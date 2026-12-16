@@ -124,7 +124,9 @@ pub fn discover(node: &MNode) -> Vec<MSpec> {
             } else if has(CL_DOOR_LOCK) {
                 push("lock", MKind::Lock, "lock", main.clone());
             } else if has(CL_ON_OFF) {
-                let is_light = types.iter().any(|t| LIGHT_TYPES.contains(t)) || has(CL_COLOR) || (has(CL_LEVEL) && !types.iter().any(|t| [DT_ON_OFF_PLUG, DT_DIMMABLE_PLUG].contains(t)));
+                let is_light = types.iter().any(|t| LIGHT_TYPES.contains(t))
+                    || has(CL_COLOR)
+                    || (has(CL_LEVEL) && !types.iter().any(|t| [DT_ON_OFF_PLUG, DT_DIMMABLE_PLUG].contains(t)));
                 if is_light {
                     push("light", MKind::Light, "light", main.clone());
                 } else {
@@ -461,7 +463,11 @@ pub fn render(node: &MNode, spec: &MSpec) -> (String, Attributes) {
                 SensorKind::Power => node.num(ep, CL_ELECTRICAL_POWER, 8).map(|v| r1(v / 1000.0)),
                 SensorKind::Voltage => node.num(ep, CL_ELECTRICAL_POWER, 4).map(|v| r1(v / 1000.0)),
                 SensorKind::Current => node.num(ep, CL_ELECTRICAL_POWER, 5).map(|v| (v / 1000.0 * 1000.0).round() / 1000.0),
-                SensorKind::Energy => node.attr(ep, CL_ELECTRICAL_ENERGY, 1).and_then(|s| field(s, 0, "energy")).and_then(Value::as_f64).map(|mwh| (mwh / 1e6 * 1000.0).round() / 1000.0),
+                SensorKind::Energy => node
+                    .attr(ep, CL_ELECTRICAL_ENERGY, 1)
+                    .and_then(|s| field(s, 0, "energy"))
+                    .and_then(Value::as_f64)
+                    .map(|mwh| (mwh / 1e6 * 1000.0).round() / 1000.0),
                 SensorKind::Battery => node.num(ep, CL_POWER_SOURCE, 12).map(|v| (v / 2.0).round()),
             };
             v.map(fmt_num).unwrap_or_else(unknown)
@@ -519,7 +525,9 @@ pub fn command(node: &MNode, spec: &MSpec, service: &str, data: &Map<String, Val
             if !c.on {
                 return Ok(vec![dc(ep, CL_ON_OFF, "Off", json!({}))]);
             }
-            let move_xy = |(x, y): (f64, f64)| dc(ep, CL_COLOR, "MoveToColor", opts(json!({ "colorX": (x * 65536.0).round() as i64, "colorY": (y * 65536.0).round() as i64 })));
+            let move_xy = |(x, y): (f64, f64)| {
+                dc(ep, CL_COLOR, "MoveToColor", opts(json!({ "colorX": (x * 65536.0).round() as i64, "colorY": (y * 65536.0).round() as i64 })))
+            };
             if let Some(xy) = c.xy.filter(|_| modes.contains(&"xy")) {
                 v.push(move_xy(xy));
             } else if let Some((h, s)) = c.hs {
@@ -569,7 +577,13 @@ pub fn command(node: &MNode, spec: &MSpec, service: &str, data: &Map<String, Val
                 use base64::Engine;
                 payload["pinCode"] = json!(base64::engine::general_purpose::STANDARD.encode(code.as_bytes()));
             }
-            vec![Cmd::Device { endpoint: ep, cluster: CL_DOOR_LOCK, command: if service == "lock" { "LockDoor" } else { "UnlockDoor" }, payload, timed_ms: Some(1000) }]
+            vec![Cmd::Device {
+                endpoint: ep,
+                cluster: CL_DOOR_LOCK,
+                command: if service == "lock" { "LockDoor" } else { "UnlockDoor" },
+                payload,
+                timed_ms: Some(1000),
+            }]
         }
         (MKind::Climate, "set_hvac_mode" | "turn_on" | "turn_off") => {
             let m = match service {
@@ -589,7 +603,11 @@ pub fn command(node: &MNode, spec: &MSpec, service: &str, data: &Map<String, Val
                 d.insert("hvac_mode".into(), json!(m));
                 v.extend(command(node, spec, "set_hvac_mode", &d)?);
             }
-            let mode = data.get("hvac_mode").and_then(Value::as_str).map(str::to_owned).or_else(|| node.num(ep, CL_THERMOSTAT, 28).and_then(|m| system_mode(m as i64)).map(str::to_owned));
+            let mode = data
+                .get("hvac_mode")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+                .or_else(|| node.num(ep, CL_THERMOSTAT, 28).and_then(|m| system_mode(m as i64)).map(str::to_owned));
             let w = |attr: u32, t: f64| Cmd::Write { path: format!("{ep}/{CL_THERMOSTAT}/{attr}"), value: json!((t * 100.0).round() as i64) };
             if let (Some(lo), Some(hi)) = (num(data, "target_temp_low"), num(data, "target_temp_high")) {
                 v.push(w(18, lo));

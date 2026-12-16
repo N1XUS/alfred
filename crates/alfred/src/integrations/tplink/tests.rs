@@ -17,7 +17,8 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use crate::testkit::hub;
 
 async fn setup(h: &Arc<Hub>, opts: Value) -> Result<()> {
-    let entry = ConfigEntry { entry_id: "e".into(), domain: "tplink".into(), title: "TP-Link".into(), options: opts.as_object().cloned().unwrap(), enabled: true };
+    let entry =
+        ConfigEntry { entry_id: "e".into(), domain: "tplink".into(), title: "TP-Link".into(), options: opts.as_object().cloned().unwrap(), enabled: true };
     let mut ctx = SetupCtx::new(h.clone(), entry);
     Tplink.setup(&mut ctx).await
 }
@@ -167,10 +168,16 @@ fn tdp_probe_header() {
 fn iot_plug_with_emeter() {
     let i = parse_iot(&hs110());
     assert_eq!((i.name.as_str(), i.model.as_str(), i.on, i.led, i.has_emeter, i.caps.is_none()), ("Kettle", "HS110(EU)", true, Some(true), true, true));
-    let e = parse_iot_emeter(&json!({"get_realtime": {"current": 0.45, "voltage": 230.1, "power": 103.5, "total": 12.345, "err_code": 0}, "get_daystat": {"day_list": [{"year": 2026, "month": 12, "day": 5, "energy": 0.9}, {"year": 2026, "month": 12, "day": 6, "energy": 0.25}]}}), 6);
+    let e = parse_iot_emeter(
+        &json!({"get_realtime": {"current": 0.45, "voltage": 230.1, "power": 103.5, "total": 12.345, "err_code": 0}, "get_daystat": {"day_list": [{"year": 2026, "month": 12, "day": 5, "energy": 0.9}, {"year": 2026, "month": 12, "day": 6, "energy": 0.25}]}}),
+        6,
+    );
     assert_eq!(e, Emeter { power: Some(103.5), voltage: Some(230.1), current: Some(0.45), today: Some(0.25), total: Some(12.345) });
     // Newer firmware: milli-units.
-    let e = parse_iot_emeter(&json!({"get_realtime": {"current_ma": 450, "voltage_mv": 230100, "power_mw": 103500, "total_wh": 12345}, "get_daystat": {"day_list": []}}), 6);
+    let e = parse_iot_emeter(
+        &json!({"get_realtime": {"current_ma": 450, "voltage_mv": 230100, "power_mw": 103500, "total_wh": 12345}, "get_daystat": {"day_list": []}}),
+        6,
+    );
     assert_eq!((e.power, e.voltage, e.current, e.total, e.today), (Some(103.5), Some(230.1), Some(0.45), Some(12.345), Some(0.0)));
     let mut i = i;
     i.emeter = Some(e);
@@ -195,7 +202,10 @@ fn iot_bulb_and_strip() {
     assert_eq!((r[0].domain, r[0].state.as_str()), ("light", "off"));
     let mut i = i;
     let req = command(&mut i, &Target::Main, "turn_on", &d(json!({"hs_color": [120, 50], "brightness_pct": 40, "transition": 1}))).unwrap();
-    assert_eq!(req, json!({"smartlife.iot.smartbulb.lightingservice": {"transition_light_state": {"on_off": 1, "brightness": 40, "hue": 120, "saturation": 50, "color_temp": 0, "ignore_default": 1, "transition_period": 1000}}}));
+    assert_eq!(
+        req,
+        json!({"smartlife.iot.smartbulb.lightingservice": {"transition_light_state": {"on_off": 1, "brightness": 40, "hue": 120, "saturation": 50, "color_temp": 0, "ignore_default": 1, "transition_period": 1000}}})
+    );
     assert_eq!((i.on, i.light.mode, i.light.hs), (true, Some("hs"), Some((120.0, 50.0))));
     let req = command(&mut i, &Target::Main, "turn_on", &d(json!({"color_temp_kelvin": 12000}))).unwrap();
     assert_eq!(req["smartlife.iot.smartbulb.lightingservice"]["transition_light_state"]["color_temp"], 9000);
@@ -211,7 +221,9 @@ fn iot_bulb_and_strip() {
     let req = command(&mut i, &Target::Main, "turn_on", &d(json!({"brightness": 255}))).unwrap();
     assert_eq!(req, json!({"smartlife.iot.lightStrip": {"set_light_state": {"on_off": 1, "brightness": 100, "ignore_default": 1}}}));
     // HS220 dimmer.
-    let mut i = parse_iot(&json!({"model": "HS220(US)", "type": "IOT.SMARTPLUGSWITCH", "relay_state": 0, "brightness": 30, "mac": "AA:BB:CC:00:00:01", "alias": "Hall"}));
+    let mut i = parse_iot(
+        &json!({"model": "HS220(US)", "type": "IOT.SMARTPLUGSWITCH", "relay_state": 0, "brightness": 30, "mac": "AA:BB:CC:00:00:01", "alias": "Hall"}),
+    );
     assert!(i.dimmer);
     let req = command(&mut i, &Target::Main, "turn_on", &d(json!({"brightness_pct": 70}))).unwrap();
     assert_eq!(req, json!({"system": {"set_relay_state": {"state": 1}}, "smartlife.iot.dimmer": {"set_brightness": {"brightness": 70}}}));
@@ -239,7 +251,10 @@ fn iot_power_strip_children() {
 fn smart_plug_bulb_and_children() {
     let mut i = parse_smart(&p110());
     assert_eq!((i.name.as_str(), i.model.as_str(), i.on, i.caps.is_none()), ("Coffee", "P110", false, true));
-    i.emeter = Some(parse_smart_energy(&json!({"today_runtime": 30, "month_runtime": 300, "today_energy": 120, "month_energy": 2000, "current_power": 15300}), Some(&json!({"current_ma": 120, "voltage_mv": 231500, "power_mw": 15400, "energy_wh": 34567}))));
+    i.emeter = Some(parse_smart_energy(
+        &json!({"today_runtime": 30, "month_runtime": 300, "today_energy": 120, "month_energy": 2000, "current_power": 15300}),
+        Some(&json!({"current_ma": 120, "voltage_mv": 231500, "power_mw": 15400, "energy_wh": 34567})),
+    ));
     assert_eq!(i.emeter, Some(Emeter { power: Some(15.4), voltage: Some(231.5), current: Some(0.12), today: Some(0.12), total: Some(34.567) }));
     assert_eq!(parse_smart_energy(&json!({"today_energy": 120, "current_power": 15300}), None).power, Some(15.3));
     let req = command(&mut i, &Target::Main, "turn_on", &Map::new()).unwrap();
@@ -256,11 +271,17 @@ fn smart_plug_bulb_and_children() {
     let req = command(&mut b, &Target::Main, "turn_on", &d(json!({"hs_color": [30, 90], "brightness": 128}))).unwrap();
     assert_eq!(req["params"], json!({"brightness": 50, "hue": 30, "saturation": 90, "color_temp": 0, "device_on": true}));
 
-    let mut ps = parse_smart(&json!({"model": "P300", "type": "SMART.TAPOPLUG", "device_on": true, "mac": "AA-BB-CC-00-00-02", "nickname": "UG93ZXIgc3RyaXA="}));
-    ps.children = parse_smart_children(&json!({"child_device_list": [{"device_id": "8022C0", "position": 1, "device_on": true, "nickname": "TGFtcA=="}, {"device_id": "8022C1", "position": 2, "device_on": false, "nickname": ""}], "start_index": 0, "sum": 2}));
+    let mut ps =
+        parse_smart(&json!({"model": "P300", "type": "SMART.TAPOPLUG", "device_on": true, "mac": "AA-BB-CC-00-00-02", "nickname": "UG93ZXIgc3RyaXA="}));
+    ps.children = parse_smart_children(
+        &json!({"child_device_list": [{"device_id": "8022C0", "position": 1, "device_on": true, "nickname": "TGFtcA=="}, {"device_id": "8022C1", "position": 2, "device_on": false, "nickname": ""}], "start_index": 0, "sum": 2}),
+    );
     assert_eq!((ps.children[0].name.as_str(), ps.children[1].name.as_str(), ps.children[1].suffix.as_str()), ("Lamp", "Socket 2", "02"));
     let req = command(&mut ps, &Target::Child("8022C1".into()), "turn_on", &Map::new()).unwrap();
-    assert_eq!((req["method"].as_str(), &req["params"]), (Some("control_child"), &json!({"device_id": "8022C1", "requestData": {"method": "set_device_info", "params": {"device_on": true}}})));
+    assert_eq!(
+        (req["method"].as_str(), &req["params"]),
+        (Some("control_child"), &json!({"device_id": "8022C1", "requestData": {"method": "set_device_info", "params": {"device_on": true}}}))
+    );
     let keys: Vec<String> = readings(&ps, "Power strip").into_iter().map(|r| r.key).collect();
     assert_eq!(keys, ["child_01", "child_02"]);
 }
@@ -297,7 +318,9 @@ async fn fake_xor(state: Arc<Mutex<Value>>, log: Log) -> (SocketAddr, tokio::tas
                                 json!({"err_code": 0})
                             }
                             ("emeter", "get_realtime") => st["realtime"].clone(),
-                            ("emeter", "get_daystat") => json!({"day_list": [{"year": p["year"], "month": p["month"], "day": chrono::Utc::now().day(), "energy_wh": 321}], "err_code": 0}),
+                            ("emeter", "get_daystat") => {
+                                json!({"day_list": [{"year": p["year"], "month": p["month"], "day": chrono::Utc::now().day(), "energy_wh": 321}], "err_code": 0})
+                            }
                             _ => json!({"err_code": -1, "err_msg": "module not support"}),
                         };
                         resp[module][method] = r;
@@ -314,7 +337,9 @@ async fn fake_xor(state: Arc<Mutex<Value>>, log: Log) -> (SocketAddr, tokio::tas
 
 #[tokio::test]
 async fn xor_plug_end_to_end() {
-    let state = Arc::new(Mutex::new(json!({"sys": hs110(), "realtime": {"current_ma": 450, "voltage_mv": 230100, "power_mw": 103500, "total_wh": 12345, "err_code": 0}})));
+    let state = Arc::new(Mutex::new(
+        json!({"sys": hs110(), "realtime": {"current_ma": 450, "voltage_mv": 230100, "power_mw": 103500, "total_wh": 12345, "err_code": 0}}),
+    ));
     let log: Log = Default::default();
     let (addr, server) = fake_xor(state.clone(), log.clone()).await;
     let (h, _d) = hub();
@@ -332,7 +357,10 @@ async fn xor_plug_end_to_end() {
     energy.sort();
     assert_eq!(energy, ["0.321", "12.345"]);
     let dev = h.registry.devices().into_iter().find(|d| d.id == "tplink_50_c7_bf_00_11_22").expect("device");
-    assert_eq!((dev.model.as_deref(), dev.sw_version.as_deref(), dev.identifiers.clone()), (Some("HS110(EU) (hw 2.0)"), Some("1.5.6 Build 191125 Rel.135209"), vec!["50:c7:bf:00:11:22".to_string()]));
+    assert_eq!(
+        (dev.model.as_deref(), dev.sw_version.as_deref(), dev.identifiers.clone()),
+        (Some("HS110(EU) (hw 2.0)"), Some("1.5.6 Build 191125 Rel.135209"), vec!["50:c7:bf:00:11:22".to_string()])
+    );
 
     call(&h, "switch", "turn_off", &main, json!({})).await;
     assert!(log.lock().iter().any(|r| r == &json!({"system": {"set_relay_state": {"state": 0}}})));
@@ -388,7 +416,8 @@ async fn hs1(AxState(st): AxState<Klap>, body: Bytes) -> impl IntoResponse {
 
 async fn hs2(AxState(st): AxState<Klap>, headers: HeaderMap, body: Bytes) -> StatusCode {
     let mut d = st.lock();
-    let ok = headers.get("cookie").and_then(|c| c.to_str().ok()) == Some("TP_SESSIONID=ABC123") && body[..] == klap_hs2_payload(true, &d.local, &d.remote, &d.auth);
+    let ok =
+        headers.get("cookie").and_then(|c| c.to_str().ok()) == Some("TP_SESSIONID=ABC123") && body[..] == klap_hs2_payload(true, &d.local, &d.remote, &d.auth);
     if ok {
         d.session = Some(KlapSession::new(&d.local, &d.remote, &d.auth));
         StatusCode::OK
@@ -431,7 +460,8 @@ async fn klap_req(AxState(st): AxState<Klap>, Query(q): Query<HashMap<String, St
 async fn klap_tapo_bulb_end_to_end() {
     let creds = Creds { user: "me@example.com".into(), pass: "pw".into() };
     let st: Klap = Arc::new(Mutex::new(KlapDev { auth: klap_auth_hash(true, &creds), bulb: l530(true, 80, 0, 0, 4000), ..Default::default() }));
-    let app = Router::new().route("/app/handshake1", post(hs1)).route("/app/handshake2", post(hs2)).route("/app/request", post(klap_req)).with_state(st.clone());
+    let app =
+        Router::new().route("/app/handshake1", post(hs1)).route("/app/handshake2", post(hs2)).route("/app/request", post(klap_req)).with_state(st.clone());
     let addr = crate::testkit::serve(app).await;
     let (h, _d) = hub();
     // Wrong password → clear auth error (no fallback creds match either).
@@ -443,7 +473,10 @@ async fn klap_tapo_bulb_end_to_end() {
     assert_eq!(lights.len(), 1);
     let l0 = &lights[0];
     assert_eq!((l0.state.as_str(), l0.attributes["friendly_name"].as_str()), ("on", Some("Desk lamp")));
-    assert_eq!((l0.attributes["color_mode"].as_str(), l0.attributes["color_temp_kelvin"].as_u64(), l0.attributes["brightness"].as_u64()), (Some("color_temp"), Some(4000), Some(204)));
+    assert_eq!(
+        (l0.attributes["color_mode"].as_str(), l0.attributes["color_temp_kelvin"].as_u64(), l0.attributes["brightness"].as_u64()),
+        (Some("color_temp"), Some(4000), Some(204))
+    );
     assert_eq!(l0.attributes["min_color_temp_kelvin"], 2500);
     assert!(h.states.domain("sensor").is_empty(), "bulb has no energy meter");
     let id = l0.entity_id.clone();
@@ -452,7 +485,10 @@ async fn klap_tapo_bulb_end_to_end() {
     let set = st.lock().log.iter().find(|r| r["method"] == "set_device_info").cloned().unwrap();
     assert_eq!(set["params"], json!({"brightness": 30, "hue": 200, "saturation": 70, "color_temp": 0, "device_on": true}));
     let s = h.states.get(&id).unwrap();
-    assert_eq!((s.attributes["color_mode"].as_str(), s.attributes["hs_color"].clone(), s.attributes["brightness"].as_u64()), (Some("hs"), json!([200.0, 70.0]), Some(77)));
+    assert_eq!(
+        (s.attributes["color_mode"].as_str(), s.attributes["hs_color"].clone(), s.attributes["brightness"].as_u64()),
+        (Some("hs"), json!([200.0, 70.0]), Some(77))
+    );
 
     // Change from the app → poll picks it up; a lost session (device reboot) re-handshakes.
     {
@@ -490,7 +526,9 @@ async fn aes_app(AxState(st): AxState<Arc<Mutex<AesDev>>>, Query(q): Query<HashM
     let method = inner["method"].as_str().unwrap().to_owned();
     d.log.push(format!("{method} token={}", q.get("token").cloned().unwrap_or_default()));
     let resp = match method.as_str() {
-        "login_device" if inner["params"]["password"] == b64(b"pw") && inner["params"]["username"] == b64(b"7197f75b9213873c4679bfcb982a00943fc0ffb3") => json!({"error_code": 0, "result": {"token": "T0K"}}),
+        "login_device" if inner["params"]["password"] == b64(b"pw") && inner["params"]["username"] == b64(b"7197f75b9213873c4679bfcb982a00943fc0ffb3") => {
+            json!({"error_code": 0, "result": {"token": "T0K"}})
+        }
         "login_device" => json!({"error_code": -1501}),
         "get_device_info" => json!({"error_code": 0, "result": d.plug}),
         "set_device_info" => {
@@ -551,11 +589,17 @@ async fn scan_finds_local_fakes() {
     let (a, b) = tokio::join!(scan_with(&xt, &[], Duration::from_millis(400)), scan_with(&[], &tt, Duration::from_millis(400)));
     let a = a.unwrap();
     assert_eq!(a.len(), 1);
-    assert_eq!((a[0].name.as_str(), a[0].host.as_str(), a[0].mac.as_deref(), a[0].model.as_deref()), ("Kettle", "127.0.0.1", Some("50:c7:bf:00:11:22"), Some("HS110(EU)")));
+    assert_eq!(
+        (a[0].name.as_str(), a[0].host.as_str(), a[0].mac.as_deref(), a[0].model.as_deref()),
+        ("Kettle", "127.0.0.1", Some("50:c7:bf:00:11:22"), Some("HS110(EU)"))
+    );
     assert_eq!(a[0].options["protocol"], "xor");
     let b = b.unwrap();
     assert_eq!(b.len(), 1);
-    assert_eq!((b[0].options["host"].as_str(), b[0].options["protocol"].as_str(), b[0].model.as_deref()), (Some("127.0.0.1:8080"), Some("klap"), Some("P110(EU)")));
+    assert_eq!(
+        (b[0].options["host"].as_str(), b[0].options["protocol"].as_str(), b[0].model.as_deref()),
+        (Some("127.0.0.1:8080"), Some("klap"), Some("P110(EU)"))
+    );
     assert_eq!(b[0].options["mac"], "5c:a6:e6:00:11:22");
 }
 
@@ -586,8 +630,13 @@ fn hub_children() -> Vec<Value> {
         child("C300", "T300", "Kitchen leak", json!({"in_alarm": false, "water_leak_status": "normal"})),
         child("C315", "T315", "Bedroom climate", json!({"current_temp": 21.4, "current_humidity": 48, "temp_unit": "celsius"})),
         child("C200", "S200B", "Desk button", json!({})),
-        child("CE10", "KE100", "Living radiator", json!({"type": "SMART.KASAENERGY", "target_temp": 20.0, "current_temp": 19.5, "frost_protection_on": false, "child_protection": false,
-            "trv_states": ["heating"], "min_control_temp": 5, "max_control_temp": 30, "battery_percentage": 80, "temp_unit": "celsius"})),
+        child(
+            "CE10",
+            "KE100",
+            "Living radiator",
+            json!({"type": "SMART.KASAENERGY", "target_temp": 20.0, "current_temp": 19.5, "frost_protection_on": false, "child_protection": false,
+            "trv_states": ["heating"], "min_control_temp": 5, "max_control_temp": 30, "battery_percentage": 80, "temp_unit": "celsius"}),
+        ),
     ]
 }
 
@@ -661,12 +710,17 @@ fn hub_one(st: &mut Value, method: &str, p: &Value) -> Value {
 fn hub_reply(st: &mut Value, req: &Value) -> Value {
     let method = req["method"].as_str().unwrap_or("");
     if method == "multipleRequest" {
-        let resps: Vec<Value> = req["params"]["requests"].as_array().unwrap().iter().map(|r| {
-            let m = r["method"].as_str().unwrap();
-            let mut x = hub_one(st, m, &r["params"]);
-            x["method"] = json!(m);
-            x
-        }).collect();
+        let resps: Vec<Value> = req["params"]["requests"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| {
+                let m = r["method"].as_str().unwrap();
+                let mut x = hub_one(st, m, &r["params"]);
+                x["method"] = json!(m);
+                x
+            })
+            .collect();
         return json!({"error_code": 0, "result": {"responses": resps}});
     }
     hub_one(st, method, &req["params"])
@@ -691,7 +745,10 @@ fn hub_child_parsing_and_commands() {
     assert_eq!((get("hc_C315_temperature").state.as_str(), get("hc_C315_humidity").state.as_str()), ("21.4", "48"));
     assert_eq!(get("hc_C200_button").domain, "event");
     let cl = get("hc_CE10_climate");
-    assert_eq!((cl.state.as_str(), cl.name.as_str(), cl.attrs["hvac_action"].as_str(), cl.attrs["temperature"].as_f64()), ("heat", "Living radiator", Some("heating"), Some(20.0)));
+    assert_eq!(
+        (cl.state.as_str(), cl.name.as_str(), cl.attrs["hvac_action"].as_str(), cl.attrs["temperature"].as_f64()),
+        ("heat", "Living radiator", Some("heating"), Some(20.0))
+    );
     assert_eq!(get("hc_CE10_battery").state, "80");
     assert_eq!(get("hc_C110_battery_low").attrs["entity_category"], "diagnostic");
     assert_eq!(get("hc_C100_rssi").attrs["device_class"], "signal_strength");
@@ -705,7 +762,10 @@ fn hub_child_parsing_and_commands() {
     let mut h = hub::HubInfo { children: cs, siren: true, tones: vec!["Siren".into()], ..Default::default() };
     let r = hub::command(&mut h, &Target::HubChild("CE10".into(), hub::ChildCmd::Trv), "set_temperature", &d(json!({"temperature": 21.3}))).unwrap();
     assert_eq!(r["method"], "control_child");
-    assert_eq!(r["params"], json!({"device_id": "CE10", "requestData": {"method": "multipleRequest", "params": {"requests": [{"method": "set_device_info", "params": {"target_temp": 21.5, "frost_protection_on": false}}]}}}));
+    assert_eq!(
+        r["params"],
+        json!({"device_id": "CE10", "requestData": {"method": "multipleRequest", "params": {"requests": [{"method": "set_device_info", "params": {"target_temp": 21.5, "frost_protection_on": false}}]}}})
+    );
     let r = hub::command(&mut h, &Target::HubChild("CE10".into(), hub::ChildCmd::Trv), "set_temperature", &d(json!({"temperature": 50}))).unwrap();
     assert_eq!(r["params"]["requestData"]["params"]["requests"][0]["params"]["target_temp"], 30.0);
     let r = hub::command(&mut h, &Target::HubChild("CE10".into(), hub::ChildCmd::Trv), "set_hvac_mode", &d(json!({"hvac_mode": "off"}))).unwrap();
@@ -720,8 +780,14 @@ fn hub_child_parsing_and_commands() {
     assert!(hub::command(&mut h, &Target::HubChild("C100".into(), hub::ChildCmd::Switch), "turn_on", &Map::new()).is_err());
 
     // Nested error codes are surfaced.
-    assert!(hub::smart_check(&json!({"error_code": 0, "result": {"responseData": {"error_code": 0, "result": {"responses": [{"method": "set_device_info", "error_code": -1001}]}}}})).is_err());
-    assert!(hub::smart_check(&json!({"error_code": 0, "result": {"responseData": {"error_code": 0, "result": {"responses": [{"method": "set_device_info", "error_code": 0}]}}}})).is_ok());
+    assert!(hub::smart_check(
+        &json!({"error_code": 0, "result": {"responseData": {"error_code": 0, "result": {"responses": [{"method": "set_device_info", "error_code": -1001}]}}}})
+    )
+    .is_err());
+    assert!(hub::smart_check(
+        &json!({"error_code": 0, "result": {"responseData": {"error_code": 0, "result": {"responses": [{"method": "set_device_info", "error_code": 0}]}}}})
+    )
+    .is_ok());
 }
 
 #[test]
@@ -754,7 +820,8 @@ async fn tapo_hub_end_to_end() {
     // Fake credentials only: never the user's real TP-Link account.
     let creds = Creds { user: "hub-test@example.invalid".into(), pass: "fake-pw".into() };
     let st: Klap = Arc::new(Mutex::new(KlapDev { auth: klap_auth_hash(true, &creds), hub: Some(hub_state()), ..Default::default() }));
-    let app = Router::new().route("/app/handshake1", post(hs1)).route("/app/handshake2", post(hs2)).route("/app/request", post(klap_req)).with_state(st.clone());
+    let app =
+        Router::new().route("/app/handshake1", post(hs1)).route("/app/handshake2", post(hs2)).route("/app/request", post(klap_req)).with_state(st.clone());
     let addr = crate::testkit::serve(app).await;
     let (h, _d) = hub();
     let mut bus = h.bus.subscribe();
@@ -774,13 +841,19 @@ async fn tapo_hub_end_to_end() {
     let fw = state_of(&h, "update", "Hall hub Firmware");
     assert_eq!((fw.state.as_str(), fw.attributes["installed_version"].as_str()), ("off", Some("1.5.5 Build 240105 Rel.192438")));
     let trv = state_of(&h, "climate", "Living radiator");
-    assert_eq!((trv.state.as_str(), trv.attributes["current_temperature"].as_f64(), trv.attributes["hvac_action"].as_str()), ("heat", Some(19.5), Some("heating")));
+    assert_eq!(
+        (trv.state.as_str(), trv.attributes["current_temperature"].as_f64(), trv.attributes["hvac_action"].as_str()),
+        ("heat", Some(19.5), Some("heating"))
+    );
 
     // Registry: children are their own devices via the hub.
     let hub_dev = h.registry.device("tplink_3c_52_a1_00_11_22").expect("hub device");
     assert_eq!(hub_dev.model.as_deref(), Some("H100 (hw 1.0)"));
     let trv_dev = h.registry.device("tplink_ce10").expect("KE100 device");
-    assert_eq!((trv_dev.via_device.as_deref(), trv_dev.model.as_deref(), trv_dev.sw_version.as_deref(), trv_dev.name.as_str()), (Some(hub_dev.id.as_str()), Some("KE100 (hw 1.0)"), Some("1.12.0 Build 230512 Rel.103011"), "Living radiator"));
+    assert_eq!(
+        (trv_dev.via_device.as_deref(), trv_dev.model.as_deref(), trv_dev.sw_version.as_deref(), trv_dev.name.as_str()),
+        (Some(hub_dev.id.as_str()), Some("KE100 (hw 1.0)"), Some("1.12.0 Build 230512 Rel.103011"), "Living radiator")
+    );
     let trv_reg = h.registry.entity(&trv.entity_id).unwrap();
     assert_eq!(trv_reg.device_id.as_deref(), Some("tplink_ce10"));
     // Heating's mapping assistant offers the KE100 as a TRV (by device model).
@@ -799,7 +872,10 @@ async fn tapo_hub_end_to_end() {
         assert!(!methods.contains(&"get_support_alarm_type_list"), "tones probed once");
         let pages: Vec<u64> = d.log.iter().filter(|r| r["method"] == "get_child_device_list").filter_map(|r| r["params"]["start_index"].as_u64()).collect();
         assert!(pages.contains(&2) && pages.contains(&4), "{pages:?}");
-        assert!(!d.log.iter().any(|r| r["method"] == "control_child" && r["params"]["requestData"]["params"]["requests"][0]["method"] == "get_device_info"), "no per-child state queries");
+        assert!(
+            !d.log.iter().any(|r| r["method"] == "control_child" && r["params"]["requestData"]["params"]["requests"][0]["method"] == "get_device_info"),
+            "no per-child state queries"
+        );
     }
 
     // Sensor changes picked up by the poll.
@@ -839,7 +915,9 @@ async fn tapo_hub_end_to_end() {
 
     // Button: old log entry (id 2) never fires; new ones fire once each, in id order.
     let eid = state_of(&h, "event", "Desk button Button").entity_id;
-    assert!(wait_for(|| st.lock().log.iter().filter(|r| r["params"]["requestData"]["params"]["requests"][0]["method"] == "get_trigger_logs").count() >= 2).await);
+    assert!(
+        wait_for(|| st.lock().log.iter().filter(|r| r["params"]["requestData"]["params"]["requests"][0]["method"] == "get_trigger_logs").count() >= 2).await
+    );
     while bus.try_recv().is_ok() {}
     hs(&mut |s| {
         let logs = s["logs"]["C200"].as_array_mut().unwrap();
@@ -870,7 +948,14 @@ async fn tapo_hub_end_to_end() {
     assert!(wait_for(|| state_of(&h, "binary_sensor", "Hall motion Motion").state == "on").await);
 
     // A child paired later appears on the next poll; an unpaired one goes unavailable.
-    hs(&mut |s| s["children"].as_array_mut().unwrap().push(child("C310", "T310", "Attic", json!({"current_temp": 12.0, "current_humidity": 70, "temp_unit": "celsius"}))));
+    hs(&mut |s| {
+        s["children"].as_array_mut().unwrap().push(child(
+            "C310",
+            "T310",
+            "Attic",
+            json!({"current_temp": 12.0, "current_humidity": 70, "temp_unit": "celsius"}),
+        ))
+    });
     assert!(wait_for(|| h.states.domain("sensor").iter().any(|s| s.attributes["friendly_name"] == "Attic Temperature" && s.state == "12")).await);
     assert_eq!(h.registry.device("tplink_c310").unwrap().via_device.as_deref(), Some("tplink_3c_52_a1_00_11_22"));
     hs(&mut |s| {
@@ -894,12 +979,16 @@ async fn tapo_hub_firmware_update() {
     let mut s = hub_state();
     s["latest"] = json!({"need_to_upgrade": true, "fw_ver": "1.5.10 Build 241010 Rel.100000", "release_note": "Improves stability.", "type": 1});
     let st: Klap = Arc::new(Mutex::new(KlapDev { auth: klap_auth_hash(true, &creds), hub: Some(s), ..Default::default() }));
-    let app = Router::new().route("/app/handshake1", post(hs1)).route("/app/handshake2", post(hs2)).route("/app/request", post(klap_req)).with_state(st.clone());
+    let app =
+        Router::new().route("/app/handshake1", post(hs1)).route("/app/handshake2", post(hs2)).route("/app/request", post(klap_req)).with_state(st.clone());
     let addr = crate::testkit::serve(app).await;
     let (h, _d) = hub();
     setup(&h, json!({"host": addr.to_string(), "username": creds.user, "password": creds.pass, "scan_interval": 0.2})).await.unwrap();
     let fw = state_of(&h, "update", "Hall hub Firmware");
-    assert_eq!((fw.state.as_str(), fw.attributes["latest_version"].as_str(), fw.attributes["release_summary"].as_str()), ("on", Some("1.5.10 Build 241010 Rel.100000"), Some("Improves stability.")));
+    assert_eq!(
+        (fw.state.as_str(), fw.attributes["latest_version"].as_str(), fw.attributes["release_summary"].as_str()),
+        ("on", Some("1.5.10 Build 241010 Rel.100000"), Some("Improves stability."))
+    );
     assert_eq!(fw.attributes["entity_category"], "config");
     call(&h, "update", "install", &fw.entity_id, json!({})).await;
     assert!(st.lock().log.iter().any(|r| r["method"] == "fw_download"));

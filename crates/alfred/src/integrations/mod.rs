@@ -14,25 +14,25 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use tokio::task::JoinHandle;
 
+pub mod calendar;
 pub mod demo;
 pub mod digest; // HTTP digest auth (cameras, ONVIF, FRITZ!Box, Shelly)
+pub mod entsoe;
 pub mod esphome;
+pub mod heating; // whole-house heating planner (integrations/heating)
 pub mod helpers;
-pub mod calendar;
+pub mod helpers_ext;
 pub mod image;
 pub mod met;
 pub mod netatmo;
-pub mod entsoe;
-pub mod tado;
-pub mod tenko;
 pub mod nordpool;
 pub mod oauth2;
 pub mod octopus;
 pub mod prices;
 pub mod rainbird;
+pub mod tado;
+pub mod tenko;
 pub mod tibber;
-pub mod helpers_ext;
-pub mod heating; // whole-house heating planner (integrations/heating)
 #[cfg(feature = "wifi-sensing")]
 pub mod wifi_sensing; // Wi-Fi CSI presence + RSSI placement (integrations/wifi_sensing)
 /// Stand-in when the `wifi-sensing` feature is off (keeps the API/AI gates compiling).
@@ -43,9 +43,12 @@ pub mod wifi_sensing {
         false
     }
 }
+pub mod command_line;
+pub mod easee;
+pub mod ev_charger;
+pub mod go_e;
 pub mod homekit;
 pub mod hue;
-pub mod command_line;
 pub mod matter;
 pub mod mqtt;
 pub mod notify;
@@ -53,9 +56,6 @@ pub mod ping;
 pub mod rest;
 pub mod samsungtv;
 pub mod shelly;
-pub mod easee;
-pub mod ev_charger;
-pub mod go_e;
 pub mod solar;
 pub mod sun;
 pub mod system_monitor;
@@ -72,19 +72,19 @@ pub mod zigbee2mqtt;
 pub mod zone;
 pub mod zwave_js;
 // Wi-Fi lights / plugs (local protocols).
+pub mod fritz;
 pub mod govee_light_local;
 pub mod lifx;
 pub mod light; // shared light.turn_on parsing + colour maths
 pub mod nanoleaf;
+pub mod openwrt;
+pub mod router_presence; // shared by the router presence integrations below
 pub mod tplink;
+pub mod unifi;
 pub mod wifi_common;
 pub mod wiz;
 pub mod wled;
 pub mod xiaomi_miio;
-pub mod router_presence; // shared by the router presence integrations below
-pub mod unifi;
-pub mod fritz;
-pub mod openwrt;
 pub mod xiaomi_miwifi; // router presence (always built: presence drives heating away)
 pub mod yeelight;
 // cameras
@@ -274,7 +274,15 @@ impl SetupCtx {
     }
 
     /// Register an entity owned by this entry. Returns entity id.
-    pub fn add_entity(&mut self, unique_id: &str, domain: &str, name: &str, device: Option<crate::core::registry::Device>, area: Option<&str>, owner: Option<Arc<dyn EntityOwner>>) -> String {
+    pub fn add_entity(
+        &mut self,
+        unique_id: &str,
+        domain: &str,
+        name: &str,
+        device: Option<crate::core::registry::Device>,
+        area: Option<&str>,
+        owner: Option<Arc<dyn EntityOwner>>,
+    ) -> String {
         let platform = self.entry.domain.clone();
         let device_id = device.map(|d| self.hub.registry.upsert_device(crate::core::registry::Device { platform: platform.clone(), ..d }).id);
         let uid = format!("{}:{}", self.entry.entry_id, unique_id);
@@ -295,7 +303,16 @@ impl SetupCtx {
 
     /// Register a service owned by this entry with its access level.
     #[allow(clippy::too_many_arguments)]
-    pub fn add_service_access(&mut self, access: crate::core::Access, domain: &str, service: &str, name: &str, description: &str, fields: Value, f: crate::core::ServiceFn) {
+    pub fn add_service_access(
+        &mut self,
+        access: crate::core::Access,
+        domain: &str,
+        service: &str,
+        name: &str,
+        description: &str,
+        fields: Value,
+        f: crate::core::ServiceFn,
+    ) {
         self.hub.register_service_access(access, domain, service, name, description, fields, f);
         self.services.push((domain.into(), service.into()));
     }
@@ -415,12 +432,21 @@ pub const RETRY_SECS: [u64; 7] = [30, 60, 120, 300, 600, 900, 1800];
 /// automatically (repeated bad logins can lock cloud accounts).
 pub fn needs_user(error: &str) -> bool {
     let e = error.to_lowercase();
-    ["401", "403", "unauthorized", "forbidden", "invalid_grant", "reauth", "password", "credentials", "token rejected", "invalid api key", "invalid key"].iter().any(|k| e.contains(k))
+    ["401", "403", "unauthorized", "forbidden", "invalid_grant", "reauth", "password", "credentials", "token rejected", "invalid api key", "invalid key"]
+        .iter()
+        .any(|k| e.contains(k))
 }
 
 impl IntegrationManager {
     pub fn new(hub: Arc<Hub>) -> Arc<Self> {
-        let mut m = Self { hub, integrations: HashMap::new(), loaded: Mutex::new(HashMap::new()), errors: Mutex::new(HashMap::new()), retries: Mutex::new(HashMap::new()), plugins: Default::default() };
+        let mut m = Self {
+            hub,
+            integrations: HashMap::new(),
+            loaded: Mutex::new(HashMap::new()),
+            errors: Mutex::new(HashMap::new()),
+            retries: Mutex::new(HashMap::new()),
+            plugins: Default::default(),
+        };
         for i in builtin() {
             m.integrations.insert(i.domain(), i);
         }
@@ -447,7 +473,14 @@ impl IntegrationManager {
     #[cfg(test)]
     pub fn with_integrations(hub: Arc<Hub>, list: Vec<Arc<dyn Integration>>) -> Arc<Self> {
         let integrations = list.into_iter().map(|i| (i.domain(), i)).collect();
-        Arc::new(Self { hub, integrations, loaded: Mutex::new(HashMap::new()), errors: Mutex::new(HashMap::new()), retries: Mutex::new(HashMap::new()), plugins: Default::default() })
+        Arc::new(Self {
+            hub,
+            integrations,
+            loaded: Mutex::new(HashMap::new()),
+            errors: Mutex::new(HashMap::new()),
+            retries: Mutex::new(HashMap::new()),
+            plugins: Default::default(),
+        })
     }
 
     pub fn list(&self) -> Vec<Arc<dyn Integration>> {
@@ -485,7 +518,13 @@ impl IntegrationManager {
             return l.entities.clone();
         }
         let prefix = format!("{}:", e.entry_id);
-        self.hub.registry.entities().into_iter().filter(|r| r.platform == e.domain && r.unique_id.as_deref().is_some_and(|u| u.starts_with(&prefix))).map(|r| r.entity_id).collect()
+        self.hub
+            .registry
+            .entities()
+            .into_iter()
+            .filter(|r| r.platform == e.domain && r.unique_id.as_deref().is_some_and(|u| u.starts_with(&prefix)))
+            .map(|r| r.entity_id)
+            .collect()
     }
 
     /// Redacted support bundle of one entry (Download diagnostics): entry,
@@ -581,11 +620,21 @@ impl IntegrationManager {
     pub(crate) fn register_scan_services(&self) {
         for i in self.integrations.values().filter(|i| i.can_scan()) {
             let i = i.clone();
-            let desc = format!("One-shot LAN scan for {} devices (never periodic); returns host / name / model / mac and pre-filled options for adding an entry", i.name());
-            self.hub.register_service(i.domain(), "scan_network", "Scan network", &desc, json!({}), Arc::new(move |_hub, _call| {
-                let i = i.clone();
-                Box::pin(async move { Ok(json!({ "devices": i.scan().await? })) })
-            }));
+            let desc = format!(
+                "One-shot LAN scan for {} devices (never periodic); returns host / name / model / mac and pre-filled options for adding an entry",
+                i.name()
+            );
+            self.hub.register_service(
+                i.domain(),
+                "scan_network",
+                "Scan network",
+                &desc,
+                json!({}),
+                Arc::new(move |_hub, _call| {
+                    let i = i.clone();
+                    Box::pin(async move { Ok(json!({ "devices": i.scan().await? })) })
+                }),
+            );
         }
     }
 
@@ -609,7 +658,13 @@ impl IntegrationManager {
         Ok(entry)
     }
 
-    pub async fn update_entry(self: &Arc<Self>, entry_id: &str, title: Option<String>, options: Option<Map<String, Value>>, enabled: Option<bool>) -> Result<ConfigEntry> {
+    pub async fn update_entry(
+        self: &Arc<Self>,
+        entry_id: &str,
+        title: Option<String>,
+        options: Option<Map<String, Value>>,
+        enabled: Option<bool>,
+    ) -> Result<ConfigEntry> {
         let mut e: ConfigEntry = self.hub.storage.get(&format!("{K_ENTRY}{entry_id}"))?.ok_or_else(|| anyhow!("entry not found"))?;
         if let Some(t) = title {
             e.title = t;
@@ -662,7 +717,10 @@ impl IntegrationManager {
                 let msg = format!("{e:#}");
                 let was_waiting = self.errors.lock().get(&entry.entry_id).is_some_and(|m| needs_user(m));
                 if needs_user(&msg) && !was_waiting {
-                    self.hub.notify_msg(crate::i18n::Msg::new("notify.reauth.title").p("title", entry.title.clone()), crate::i18n::Msg::new("notify.reauth.message"));
+                    self.hub.notify_msg(
+                        crate::i18n::Msg::new("notify.reauth.title").p("title", entry.title.clone()),
+                        crate::i18n::Msg::new("notify.reauth.message"),
+                    );
                 }
                 let mut r = self.retries.lock();
                 if needs_user(&msg) {
@@ -1026,7 +1084,17 @@ mod tests {
         let (h, d) = crate::integrations::helpers_ext::testutil::hub();
         let mut integrations: HashMap<&'static str, Arc<dyn Integration>> = HashMap::new();
         integrations.insert("flaky", Arc::new(Flaky(std::sync::atomic::AtomicU32::new(fails), error)));
-        (Arc::new(IntegrationManager { hub: h, integrations, loaded: Mutex::new(HashMap::new()), errors: Mutex::new(HashMap::new()), retries: Mutex::new(HashMap::new()), plugins: Default::default() }), d)
+        (
+            Arc::new(IntegrationManager {
+                hub: h,
+                integrations,
+                loaded: Mutex::new(HashMap::new()),
+                errors: Mutex::new(HashMap::new()),
+                retries: Mutex::new(HashMap::new()),
+                plugins: Default::default(),
+            }),
+            d,
+        )
     }
 
     #[tokio::test]
@@ -1066,4 +1134,3 @@ mod tests {
         assert!(!m.retry_entry("e2").await);
     }
 }
-

@@ -65,7 +65,15 @@ async fn calendars_with_events_per_permission() {
     assert_eq!(v.as_array().unwrap().len(), 1, "{v}");
     assert_eq!((v[0]["entity_id"].as_str(), v[0]["writable"].as_bool()), (Some("calendar.family"), Some(false)));
     assert_eq!(v[0]["events"][0]["summary"], json!("Dentist"));
-    let (st, _) = call(&t, "POST", "/api/services/calendar/create_event", Some(&tok), Some(json!({"entity_id": "calendar.family", "summary": "x", "in": {"days": 1}})), None).await;
+    let (st, _) = call(
+        &t,
+        "POST",
+        "/api/services/calendar/create_event",
+        Some(&tok),
+        Some(json!({"entity_id": "calendar.family", "summary": "x", "in": {"days": 1}})),
+        None,
+    )
+    .await;
     assert_eq!(st, StatusCode::FORBIDDEN);
 
     // Bad windows.

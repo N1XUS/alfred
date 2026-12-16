@@ -62,7 +62,16 @@ pub struct Charger {
 
 impl Default for Charger {
     fn default() -> Self {
-        Self { switch: String::new(), status: String::new(), name: String::new(), enabled: true, ready_by: "07:00".into(), hours: 3.0, power_kw: 11.0, price_entity: None }
+        Self {
+            switch: String::new(),
+            status: String::new(),
+            name: String::new(),
+            enabled: true,
+            ready_by: "07:00".into(),
+            hours: 3.0,
+            power_kw: 11.0,
+            price_entity: None,
+        }
     }
 }
 
@@ -99,7 +108,15 @@ pub fn plan(slots: &[Slot], now: DateTime<Utc>, ready_by: DateTime<Utc>, hours: 
     }
     let now_avg = average(slots, now, minutes)?;
     let (start, end, window_avg) = crate::integrations::prices::cheapest_window(slots, minutes, now, ready_by)?;
-    (start - now >= Duration::minutes(MIN_DELAY_MIN) && now_avg - window_avg >= MIN_GAIN_PER_KWH).then(|| Session { held_at: now, start, end, now_avg, window_avg, money: money.to_owned(), resumed: false })
+    (start - now >= Duration::minutes(MIN_DELAY_MIN) && now_avg - window_avg >= MIN_GAIN_PER_KWH).then(|| Session {
+        held_at: now,
+        start,
+        end,
+        now_avg,
+        window_avg,
+        money: money.to_owned(),
+        resumed: false,
+    })
 }
 
 /// The move a resumed session logs.
@@ -113,13 +130,28 @@ pub fn session_move(c: &Charger, s: &Session, tz: Tz) -> Move {
         .fixed("now_price", s.now_avg, 2)
         .p("money", s.money.clone())
         .p("ready_by", c.ready_by.clone());
-    Move { domain: "ev".into(), subject: c.name.clone(), from: s.start, to: s.end, text: text.en(), saved: vec![Amount::money(saved.max(0.0), s.money.clone())], i18n: Some(text.json()) }
+    Move {
+        domain: "ev".into(),
+        subject: c.name.clone(),
+        from: s.start,
+        to: s.end,
+        text: text.en(),
+        saved: vec![Amount::money(saved.max(0.0), s.money.clone())],
+        i18n: Some(text.json()),
+    }
 }
 
 /// Price slots from a sensor's `raw_today` / `raw_tomorrow` (or similar) attributes.
 fn sensor_slots(st: &crate::core::State) -> Vec<Slot> {
     let pts = crate::integrations::heating::tariff::sensor_points(st);
-    pts.iter().enumerate().map(|(i, (t, v))| Slot { start: *t, end: pts.get(i + 1).map(|n| n.0).filter(|n| *n - *t <= Duration::hours(1)).unwrap_or(*t + Duration::hours(1)), value: *v }).collect()
+    pts.iter()
+        .enumerate()
+        .map(|(i, (t, v))| Slot {
+            start: *t,
+            end: pts.get(i + 1).map(|n| n.0).filter(|n| *n - *t <= Duration::hours(1)).unwrap_or(*t + Duration::hours(1)),
+            value: *v,
+        })
+        .collect()
 }
 
 /// Electricity prices: (slots, money unit) from `price_entity`, else the only price sensor, else the heating tariff.
@@ -130,7 +162,13 @@ pub fn price_slots(hub: &Hub, price_entity: Option<&str>, now: DateTime<Utc>) ->
     });
     if let Some(id) = sensor {
         let st = hub.states.get(&id)?;
-        let money = st.attributes.get("currency").and_then(Value::as_str).map(str::to_owned).or_else(|| st.attributes.get("unit_of_measurement").and_then(Value::as_str).map(|u| u.replace("/kWh", ""))).unwrap_or_else(|| "€".into());
+        let money = st
+            .attributes
+            .get("currency")
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+            .or_else(|| st.attributes.get("unit_of_measurement").and_then(Value::as_str).map(|u| u.replace("/kWh", "")))
+            .unwrap_or_else(|| "€".into());
         let slots = sensor_slots(&st);
         return (!slots.is_empty()).then_some((slots, money));
     }
@@ -145,7 +183,11 @@ pub fn price_slots(hub: &Hub, price_entity: Option<&str>, now: DateTime<Utc>) ->
     let start = crate::integrations::heating::runtime::step_start(now, 1.0);
     let entity = t.entity_id.as_deref().and_then(|e| hub.states.get(e));
     let prices = crate::integrations::heating::tariff::forecast(t, hub.core_config().tz(), start, 1.0, 36, entity.as_ref());
-    let slots = prices.iter().enumerate().map(|(k, v)| Slot { start: start + Duration::hours(k as i64), end: start + Duration::hours(k as i64 + 1), value: *v }).collect();
+    let slots = prices
+        .iter()
+        .enumerate()
+        .map(|(k, v)| Slot { start: start + Duration::hours(k as i64), end: start + Duration::hours(k as i64 + 1), value: *v })
+        .collect();
     Some((slots, t.unit.replace("/kWh", "")))
 }
 
@@ -293,7 +335,12 @@ impl SmartCharge {
         let mut all = self.chargers();
         let mut c = all.iter().find(|c| c.switch == switch).cloned().unwrap_or_else(|| {
             let base = switch.trim_start_matches("switch.").trim_end_matches("_charging").to_owned();
-            let name = self.hub.states.get(&format!("sensor.{base}_status")).and_then(|s| s.attributes.get("friendly_name").and_then(Value::as_str).map(|n| n.trim_end_matches(" Status").to_owned())).unwrap_or_else(|| base.replace('_', " "));
+            let name = self
+                .hub
+                .states
+                .get(&format!("sensor.{base}_status"))
+                .and_then(|s| s.attributes.get("friendly_name").and_then(Value::as_str).map(|n| n.trim_end_matches(" Status").to_owned()))
+                .unwrap_or_else(|| base.replace('_', " "));
             Charger { switch: switch.clone(), status: format!("sensor.{base}_status"), name, ..Default::default() }
         });
         let s = |k: &str| data.get(k).and_then(Value::as_str).map(str::to_owned);

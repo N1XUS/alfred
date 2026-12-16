@@ -3,7 +3,9 @@
 
 use super::discovery::Discovered;
 use super::mapping::Dps;
-use super::protocol::{check_neg_resp, cmd, control_payload, heartbeat_payload, hmac_sha256, parse_reply, query_payload, session_key, Codec, Dialect, Reply, Version};
+use super::protocol::{
+    check_neg_resp, cmd, control_payload, heartbeat_payload, hmac_sha256, parse_reply, query_payload, session_key, Codec, Dialect, Reply, Version,
+};
 use anyhow::{anyhow, bail, Result};
 use parking_lot::Mutex;
 use serde_json::Value;

@@ -369,7 +369,8 @@ impl Auth {
             }
             for g in ended {
                 n += 1;
-                self.audit.record(AccessEntry::new(kind::GRANT_EXPIRED, Outcome::Ok).system().target(u.display_name()).target_id(&u.id).action(grant_label(&g)));
+                self.audit
+                    .record(AccessEntry::new(kind::GRANT_EXPIRED, Outcome::Ok).system().target(u.display_name()).target_id(&u.id).action(grant_label(&g)));
             }
         }
         n
@@ -394,7 +395,13 @@ impl Auth {
             match self.delete_user(&u.id) {
                 Ok(()) => {
                     n += 1;
-                    self.audit.record(AccessEntry::new(kind::GUEST_CLEANUP, Outcome::Ok).system().target(u.display_name()).target_id(&u.id).action(format!("ended {}", u.expires_at.map(|e| e.format("%Y-%m-%d").to_string()).unwrap_or_default())));
+                    self.audit.record(
+                        AccessEntry::new(kind::GUEST_CLEANUP, Outcome::Ok)
+                            .system()
+                            .target(u.display_name())
+                            .target_id(&u.id)
+                            .action(format!("ended {}", u.expires_at.map(|e| e.format("%Y-%m-%d").to_string()).unwrap_or_default())),
+                    );
                     tracing::info!("guest account {} removed ({} days after it ended)", u.username, grace.num_days());
                 }
                 Err(e) => tracing::warn!("removing expired guest {}: {e:#}", u.username),
@@ -440,7 +447,8 @@ impl Auth {
                 .ok()
                 .flatten();
                 // Sleep until the next end (at most an hour: clock changes), or until grants change.
-                let wait = next.map_or(std::time::Duration::from_secs(3600), |t| (t - Utc::now()).to_std().unwrap_or_default().min(std::time::Duration::from_secs(3600)));
+                let wait = next
+                    .map_or(std::time::Duration::from_secs(3600), |t| (t - Utc::now()).to_std().unwrap_or_default().min(std::time::Duration::from_secs(3600)));
                 tokio::select! {
                     _ = tokio::time::sleep(wait + std::time::Duration::from_millis(50)) => {}
                     _ = a.grants_changed.notified() => {}

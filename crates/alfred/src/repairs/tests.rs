@@ -4,7 +4,14 @@ use crate::integrations::helpers_ext::testutil::hub;
 
 fn put(h: &Hub, id: &str, state: &str, attrs: Value, mins_ago: i64) {
     let t = Utc::now() - Duration::minutes(mins_ago);
-    h.states.restore(vec![State { entity_id: id.into(), state: state.into(), attributes: attrs.as_object().cloned().unwrap_or_default(), last_changed: t, last_updated: t, context: Context::new() }]);
+    h.states.restore(vec![State {
+        entity_id: id.into(),
+        state: state.into(),
+        attributes: attrs.as_object().cloned().unwrap_or_default(),
+        last_changed: t,
+        last_updated: t,
+        context: Context::new(),
+    }]);
 }
 
 fn ids(r: &Report) -> Vec<String> {
@@ -14,7 +21,12 @@ fn ids(r: &Report) -> Vec<String> {
 #[test]
 fn offline_devices_are_grouped_and_debounced() {
     let (h, _d) = hub();
-    let dev = h.registry.upsert_device(crate::core::registry::Device { id: "dev1".into(), name: "Hall sensor".into(), platform: "test".into(), ..Default::default() });
+    let dev = h.registry.upsert_device(crate::core::registry::Device {
+        id: "dev1".into(),
+        name: "Hall sensor".into(),
+        platform: "test".into(),
+        ..Default::default()
+    });
     for e in ["sensor.hall_temp", "sensor.hall_hum"] {
         h.registry.get_or_create_entity("test", Some(e), e, Some(dev.id.clone()), None);
         put(&h, e, "unavailable", json!({}), 40);

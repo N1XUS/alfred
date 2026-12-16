@@ -65,7 +65,20 @@ fn two() -> u64 {
 }
 
 /// Setup codes Apple rejects (HAP spec §5.6.1 / HAP-NodeJS list).
-const INVALID_CODES: &[&str] = &["000-00-000", "111-11-111", "222-22-222", "333-33-333", "444-44-444", "555-55-555", "666-66-666", "777-77-777", "888-88-888", "999-99-999", "123-45-678", "876-54-321"];
+const INVALID_CODES: &[&str] = &[
+    "000-00-000",
+    "111-11-111",
+    "222-22-222",
+    "333-33-333",
+    "444-44-444",
+    "555-55-555",
+    "666-66-666",
+    "777-77-777",
+    "888-88-888",
+    "999-99-999",
+    "123-45-678",
+    "876-54-321",
+];
 
 impl Persist {
     pub fn generate() -> Self {
@@ -310,7 +323,10 @@ pub fn pair_verify_with(p: &Persist, sess: &mut Option<VerifySession>, body: &[u
 pub enum PairingsOutcome {
     Reply(Vec<u8>),
     /// Persist; controllers in `removed` must be disconnected.
-    Changed { body: Vec<u8>, removed: Vec<String> },
+    Changed {
+        body: Vec<u8>,
+        removed: Vec<String>,
+    },
 }
 
 /// `POST /pairings` from a verified session of `controller`.

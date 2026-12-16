@@ -104,7 +104,14 @@ struct Api {
 
 impl Api {
     async fn get(&self, what: &str) -> Result<Value> {
-        let r = self.http.get(format!("{}/site/{}/{what}", self.base, self.site)).timeout(Duration::from_secs(20)).query(&[("api_key", &self.key)]).send().await.map_err(|e| anyhow!("SolarEdge unreachable: {}", e.without_url()))?;
+        let r = self
+            .http
+            .get(format!("{}/site/{}/{what}", self.base, self.site))
+            .timeout(Duration::from_secs(20))
+            .query(&[("api_key", &self.key)])
+            .send()
+            .await
+            .map_err(|e| anyhow!("SolarEdge unreachable: {}", e.without_url()))?;
         match r.status() {
             s if s.is_success() => Ok(r.json().await?),
             reqwest::StatusCode::FORBIDDEN | reqwest::StatusCode::UNAUTHORIZED => bail!("SolarEdge refused the API key or site ID"),
@@ -130,7 +137,11 @@ fn publish_flow(s: &Sensors, v: &Value) {
         _ => 1000.0,
     };
     let p = |k: &str| f[k]["currentPower"].as_f64().map(|x| x * scale);
-    let conn = |from: &str, to: &str| f["connections"].as_array().is_some_and(|a| a.iter().any(|c| c["from"].as_str().is_some_and(|x| x.eq_ignore_ascii_case(from)) && c["to"].as_str().is_some_and(|x| x.eq_ignore_ascii_case(to))));
+    let conn = |from: &str, to: &str| {
+        f["connections"].as_array().is_some_and(|a| {
+            a.iter().any(|c| c["from"].as_str().is_some_and(|x| x.eq_ignore_ascii_case(from)) && c["to"].as_str().is_some_and(|x| x.eq_ignore_ascii_case(to)))
+        })
+    };
     s.set(Kind::SolarPower, Some(p("PV").unwrap_or(0.0)));
     s.set(Kind::LoadPower, p("LOAD"));
     // Grid positive = import (GRID → Load), negative = export (Load → Grid).

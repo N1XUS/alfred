@@ -23,11 +23,11 @@ mod tests;
 
 use super::media_source::{self, BrowseMedia, Provider, Resolved};
 use super::{Integration, Meta, SetupCtx};
-use crate::flows::{schema_with_defaults, sub_schema, FlowCtx, FlowResult};
-use crate::i18n::Msg;
 use crate::core::features::media_player as mf;
 use crate::core::registry::Device;
 use crate::core::{slugify, Attributes, Context, EntityOwner, Hub, ServiceCall, STATE_UNKNOWN};
+use crate::flows::{schema_with_defaults, sub_schema, FlowCtx, FlowResult};
+use crate::i18n::Msg;
 use anyhow::{anyhow, bail, Result};
 use async_trait::async_trait;
 use parking_lot::Mutex;
@@ -194,22 +194,42 @@ pub fn session_attrs(s: &Value) -> (String, Attributes, Option<f64>, Option<Stri
     let img = if item["ImageTags"]["Primary"].is_string() {
         item["Id"].as_str()
     } else {
-        item["AlbumId"].as_str().filter(|_| item["AlbumPrimaryImageTag"].is_string()).or_else(|| item["SeriesId"].as_str().filter(|_| item["SeriesPrimaryImageTag"].is_string())).or_else(|| item["ParentThumbItemId"].as_str())
+        item["AlbumId"]
+            .as_str()
+            .filter(|_| item["AlbumPrimaryImageTag"].is_string())
+            .or_else(|| item["SeriesId"].as_str().filter(|_| item["SeriesPrimaryImageTag"].is_string()))
+            .or_else(|| item["ParentThumbItemId"].as_str())
     };
     (state.into(), a, pos, img.map(str::to_owned))
 }
 
 /// Sessions worth a player: remote-controllable, not ourselves.
 pub fn controllable<'a>(sessions: &'a Value, own_device_id: &str) -> Vec<&'a Value> {
-    sessions.as_array().map(|v| v.iter().filter(|s| s["SupportsRemoteControl"].as_bool() == Some(true) && s["DeviceId"].as_str().is_some_and(|d| d != own_device_id) && s["Id"].is_string()).collect()).unwrap_or_default()
+    sessions
+        .as_array()
+        .map(|v| {
+            v.iter()
+                .filter(|s| {
+                    s["SupportsRemoteControl"].as_bool() == Some(true) && s["DeviceId"].as_str().is_some_and(|d| d != own_device_id) && s["Id"].is_string()
+                })
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// Pick the user: by name (case-insensitive) or id; default the first administrator.
 pub fn pick_user(users: &Value, wanted: Option<&str>) -> Result<(String, String)> {
     let list = users.as_array().ok_or_else(|| anyhow!("unexpected /Users response"))?;
     let found = match wanted {
-        Some(w) => list.iter().find(|u| u["Name"].as_str().is_some_and(|n| n.eq_ignore_ascii_case(w)) || u["Id"].as_str() == Some(w)).ok_or_else(|| anyhow!("Jellyfin user '{w}' not found"))?,
-        None => list.iter().find(|u| u["Policy"]["IsAdministrator"].as_bool() == Some(true)).or_else(|| list.first()).ok_or_else(|| anyhow!("the Jellyfin server has no users"))?,
+        Some(w) => list
+            .iter()
+            .find(|u| u["Name"].as_str().is_some_and(|n| n.eq_ignore_ascii_case(w)) || u["Id"].as_str() == Some(w))
+            .ok_or_else(|| anyhow!("Jellyfin user '{w}' not found"))?,
+        None => list
+            .iter()
+            .find(|u| u["Policy"]["IsAdministrator"].as_bool() == Some(true))
+            .or_else(|| list.first())
+            .ok_or_else(|| anyhow!("the Jellyfin server has no users"))?,
     };
     let id = found["Id"].as_str().ok_or_else(|| anyhow!("user without id"))?;
     Ok((id.to_owned(), found["Name"].as_str().unwrap_or("").to_owned()))
@@ -227,7 +247,13 @@ async fn probe(url: &str, api_key: &str) -> std::result::Result<(Value, Value), 
     let auth = auth_header(api_key, "alfred-setup");
     let mut out = Vec::new();
     for path in ["/System/Info", "/Users"] {
-        let r = http.get(format!("{url}{path}")).header("Authorization", &auth).header("Accept", "application/json").send().await.map_err(|e| Probe::Failed(shared::http_error(&e)))?;
+        let r = http
+            .get(format!("{url}{path}"))
+            .header("Authorization", &auth)
+            .header("Accept", "application/json")
+            .send()
+            .await
+            .map_err(|e| Probe::Failed(shared::http_error(&e)))?;
         match r.status().as_u16() {
             401 | 403 => return Err(Probe::KeyRejected),
             s if !(200..300).contains(&s) => return Err(Probe::Failed(format!("HTTP {s}"))),
@@ -290,7 +316,8 @@ impl Server {
     }
 
     async fn send(&self, req: reqwest::RequestBuilder) -> Result<reqwest::Response> {
-        let r = req.header("Authorization", self.auth()).header("Accept", "application/json").send().await.map_err(|e| anyhow!("{}", shared::http_error(&e)))?;
+        let r =
+            req.header("Authorization", self.auth()).header("Accept", "application/json").send().await.map_err(|e| anyhow!("{}", shared::http_error(&e)))?;
         match r.status().as_u16() {
             401 | 403 => bail!("the Jellyfin server rejected the API key (HTTP {})", r.status().as_u16()),
             s if !(200..300).contains(&s) => bail!("HTTP {s}"),
@@ -371,10 +398,16 @@ impl Server {
             self.publish(&dev);
             seen.insert(dev);
         }
-        let gone: Vec<String> = self.players.lock().iter_mut().filter(|(d, p)| !seen.contains(*d) && p.session.is_some()).map(|(d, p)| {
-            p.session = None;
-            d.clone()
-        }).collect();
+        let gone: Vec<String> = self
+            .players
+            .lock()
+            .iter_mut()
+            .filter(|(d, p)| !seen.contains(*d) && p.session.is_some())
+            .map(|(d, p)| {
+                p.session = None;
+                d.clone()
+            })
+            .collect();
         for d in gone {
             self.publish(&d);
         }
@@ -382,10 +415,15 @@ impl Server {
     }
 
     fn all_unavailable(&self) {
-        let devs: Vec<String> = self.players.lock().iter_mut().map(|(d, p)| {
-            p.session = None;
-            d.clone()
-        }).collect();
+        let devs: Vec<String> = self
+            .players
+            .lock()
+            .iter_mut()
+            .map(|(d, p)| {
+                p.session = None;
+                d.clone()
+            })
+            .collect();
         for d in devs {
             self.publish(&d);
         }
@@ -454,11 +492,26 @@ impl Server {
                 title = format!("{n}. {title}");
             }
         }
-        let playable = if session { !folder || matches!(ty, "MusicAlbum" | "Playlist" | "Season" | "Series" | "BoxSet" | "MusicArtist") } else { !folder && matches!(it["MediaType"].as_str(), Some("Audio" | "Video")) };
+        let playable = if session {
+            !folder || matches!(ty, "MusicAlbum" | "Playlist" | "Season" | "Series" | "BoxSet" | "MusicArtist")
+        } else {
+            !folder && matches!(it["MediaType"].as_str(), Some("Audio" | "Video"))
+        };
         let cid = if session { id.to_owned() } else { media_source::source_id(&self.provider_id, id) };
         let ctype = if folder { "directory" } else { content_type(ty) };
         let thumb = it["ImageTags"]["Primary"].is_string().then(|| media_source::proxy_url(&self.image_url(id), self.image_headers())).flatten();
-        Some(BrowseMedia { title, media_class: class.into(), media_content_id: cid, media_content_type: ctype.into(), can_play: playable, can_expand: folder, ..Default::default() }.thumb(thumb))
+        Some(
+            BrowseMedia {
+                title,
+                media_class: class.into(),
+                media_content_id: cid,
+                media_content_type: ctype.into(),
+                can_play: playable,
+                can_expand: folder,
+                ..Default::default()
+            }
+            .thumb(thumb),
+        )
     }
 
     /// Library tree: `None` = the user's views, else the children of an item.
@@ -651,13 +704,16 @@ impl Integration for Jellyfin {
                 let Some(api_key) = s("api_key") else {
                     return Ok(server_form(ctx, &input).with_error_msg("api_key", Msg::new("flows.error.required").p("field", "api_key")));
                 };
-                if ctx.existing.iter().any(|e| e.options.get("url").and_then(Value::as_str).is_some_and(|u| u.trim_end_matches('/').eq_ignore_ascii_case(&url))) {
+                if ctx.existing.iter().any(|e| e.options.get("url").and_then(Value::as_str).is_some_and(|u| u.trim_end_matches('/').eq_ignore_ascii_case(&url)))
+                {
                     return Ok(FlowResult::abort("already_configured").with_msg(Msg::new("flows.jellyfin.already_configured").p("url", url)));
                 }
                 let (info, users) = match probe(&url, &api_key).await {
                     Ok(r) => r,
                     Err(Probe::KeyRejected) => return Ok(server_form(ctx, &input).with_error_msg("api_key", Msg::new("flows.jellyfin.key_rejected"))),
-                    Err(Probe::Failed(e)) => return Ok(server_form(ctx, &input).with_error_msg("base", Msg::new("flows.jellyfin.unreachable").p("url", url).p("error", e))),
+                    Err(Probe::Failed(e)) => {
+                        return Ok(server_form(ctx, &input).with_error_msg("base", Msg::new("flows.jellyfin.unreachable").p("url", url).p("error", e)))
+                    }
                 };
                 let list: Vec<Value> = users
                     .as_array()
@@ -732,7 +788,11 @@ impl Integration for Jellyfin {
         let users = srv.get("/Users").await.map_err(|e| anyhow!("listing Jellyfin users: {e:#}"))?;
         let (uid, uname) = pick_user(&users, ctx.opt_str("user").as_deref())?;
         srv.user_id = uid;
-        tracing::info!("jellyfin {name}: connected to {} {} as {uname}", info["ServerName"].as_str().unwrap_or("server"), info["Version"].as_str().unwrap_or(""));
+        tracing::info!(
+            "jellyfin {name}: connected to {} {} as {uname}",
+            info["ServerName"].as_str().unwrap_or("server"),
+            info["Version"].as_str().unwrap_or("")
+        );
         let ident = info["Id"].as_str().map(str::to_owned).unwrap_or_else(|| url.clone());
         let device = super::webostv::device_for(DOMAIN, &name, "Jellyfin", Some(format!("Jellyfin Server {}", info["Version"].as_str().unwrap_or(""))), &ident);
         for (i, (key, label, _, icon)) in COUNTS.iter().enumerate() {

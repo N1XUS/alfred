@@ -25,7 +25,12 @@ use std::time::Duration;
 pub const DOMAIN: &str = "openwrt";
 pub const DEFAULT_HOST: &str = "192.168.1.1";
 const NULL_SESSION: &str = "00000000000000000000000000000000";
-const BRAND: Brand = Brand { domain: DOMAIN, label: "OpenWrt router", manufacturer: "OpenWrt", note: "Only Wi-Fi devices connected to this router's own radios are seen (not wired ones, not other access points)." };
+const BRAND: Brand = Brand {
+    domain: DOMAIN,
+    label: "OpenWrt router",
+    manufacturer: "OpenWrt",
+    note: "Only Wi-Fi devices connected to this router's own radios are seen (not wired ones, not other access points).",
+};
 const DENIED_HELP: &str = "the OpenWrt user may not read Wi-Fi clients: use root, or give the user LuCI's \"luci-mod-status-index-wifi\" access";
 
 #[derive(Debug, PartialEq)]
@@ -52,7 +57,11 @@ pub struct Openwrt {
 
 impl std::fmt::Debug for Openwrt {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Openwrt").field("url", &self.url).field("username", &self.username).field("logged_in", &self.sid.lock().is_some()).finish_non_exhaustive()
+        f.debug_struct("Openwrt")
+            .field("url", &self.url)
+            .field("username", &self.username)
+            .field("logged_in", &self.sid.lock().is_some())
+            .finish_non_exhaustive()
     }
 }
 
@@ -154,13 +163,30 @@ pub fn parse_leases(v: &Value) -> BTreeMap<String, (Option<String>, Option<Strin
 
 impl Openwrt {
     pub fn new(url: &str, username: &str, password: &str, timeout: Duration) -> Self {
-        let http = crate::integrations::http_client(reqwest::Client::builder().timeout(timeout).connect_timeout(timeout.min(Duration::from_secs(5))).danger_accept_invalid_certs(true), Some(timeout));
-        Self { http, url: url.to_owned(), username: username.to_owned(), password: password.to_owned(), sid: Mutex::new(None), via: Mutex::new(None), seq: Default::default() }
+        let http = crate::integrations::http_client(
+            reqwest::Client::builder().timeout(timeout).connect_timeout(timeout.min(Duration::from_secs(5))).danger_accept_invalid_certs(true),
+            Some(timeout),
+        );
+        Self {
+            http,
+            url: url.to_owned(),
+            username: username.to_owned(),
+            password: password.to_owned(),
+            sid: Mutex::new(None),
+            via: Mutex::new(None),
+            seq: Default::default(),
+        }
     }
 
     async fn rpc(&self, method: &str, params: Value) -> Result<Value, Ubus> {
         let id = self.seq.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
-        let r = self.http.post(&self.url).json(&json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params })).send().await.map_err(|e| Ubus::Fetch(net_err(e)))?;
+        let r = self
+            .http
+            .post(&self.url)
+            .json(&json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }))
+            .send()
+            .await
+            .map_err(|e| Ubus::Fetch(net_err(e)))?;
         if r.status() == reqwest::StatusCode::NOT_FOUND {
             return Err(Ubus::Fetch(FetchError::Other("no /ubus on this router: install uhttpd-mod-ubus (LuCI includes it)".into())));
         }
@@ -398,9 +424,13 @@ mod tests {
         match (obj, method) {
             ("iwinfo", _) if !s.iwinfo => err(-32000),
             ("iwinfo", "devices") => ok(json!({"devices": ["phy0-ap0", "phy1-ap0"]})),
-            ("iwinfo", "assoclist") if args["device"] == "phy0-ap0" => ok(json!({"results": macs.iter().map(|m| json!({"mac": m.to_uppercase(), "signal": -55, "connected_time": 120})).collect::<Vec<_>>()})),
+            ("iwinfo", "assoclist") if args["device"] == "phy0-ap0" => {
+                ok(json!({"results": macs.iter().map(|m| json!({"mac": m.to_uppercase(), "signal": -55, "connected_time": 120})).collect::<Vec<_>>()}))
+            }
             ("iwinfo", "assoclist") => ok(json!({"results": macs.iter().take(1).map(|m| json!({"mac": m.to_uppercase(), "signal": -70})).collect::<Vec<_>>()})),
-            ("hostapd.phy0-ap0", "get_clients") => ok(json!({"freq": 5180, "clients": macs.iter().map(|m| (m.to_string(), json!({"signal": -50}))).collect::<Map<String, Value>>()})),
+            ("hostapd.phy0-ap0", "get_clients") => {
+                ok(json!({"freq": 5180, "clients": macs.iter().map(|m| (m.to_string(), json!({"signal": -50}))).collect::<Map<String, Value>>()}))
+            }
             ("luci-rpc", "getHostHints") => ok(json!({"02:00:5E:10:00:01": {"ipaddrs": ["192.168.1.20"], "name": "Annas-iPhone"}})),
             _ => Json(json!({"jsonrpc": "2.0", "id": id, "result": [4]})),
         }

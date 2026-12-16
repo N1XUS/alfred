@@ -52,7 +52,11 @@ async fn save(t: &Arc<Toolbox>, grant: &Grant, args: &Value) -> Result<Value> {
     let (lat, lon) = match (num(args, "latitude"), num(args, "longitude"), str_arg(args, "address")) {
         (Some(a), Some(b), _) => (a, b),
         (None, None, Some(addr)) => {
-            let p = search(t, &addr, args).await?.into_iter().next().ok_or_else(|| crate::i18n::error(crate::i18n::Msg::new("geocode.error.no_results").p("query", addr.clone())))?;
+            let p = search(t, &addr, args)
+                .await?
+                .into_iter()
+                .next()
+                .ok_or_else(|| crate::i18n::error(crate::i18n::Msg::new("geocode.error.no_results").p("query", addr.clone())))?;
             found = Some(p.clone());
             (p.lat, p.lon)
         }
@@ -61,7 +65,10 @@ async fn save(t: &Arc<Toolbox>, grant: &Grant, args: &Value) -> Result<Value> {
             _ => bail!("give latitude and longitude together, or an address"),
         },
     };
-    let name = str_arg(args, "name").or_else(|| before.as_ref().map(|b| b.name.clone())).or_else(|| found.as_ref().map(|p| p.name.clone())).ok_or_else(|| anyhow!("name required"))?;
+    let name = str_arg(args, "name")
+        .or_else(|| before.as_ref().map(|b| b.name.clone()))
+        .or_else(|| found.as_ref().map(|p| p.name.clone()))
+        .ok_or_else(|| anyhow!("name required"))?;
     let round = |v: f64| (v * 1e6).round() / 1e6;
     let z = ZoneCfg {
         id: String::new(),

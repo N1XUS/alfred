@@ -3,16 +3,8 @@ use super::*;
 #[test]
 fn entity_config_serializes_minimal() {
     let v = serde_json::to_value(EntityConfig::new("switch", "a", "A")).unwrap();
-    assert_eq!(
-        v,
-        json!({ "domain": "switch", "unique_id": "a", "name": "A" })
-    );
-    let v = serde_json::to_value(
-        EntityConfig::new("sensor", "t", "T")
-            .attr("unit_of_measurement", "°C")
-            .state("1"),
-    )
-    .unwrap();
+    assert_eq!(v, json!({ "domain": "switch", "unique_id": "a", "name": "A" }));
+    let v = serde_json::to_value(EntityConfig::new("sensor", "t", "T").attr("unit_of_measurement", "°C").state("1")).unwrap();
     assert_eq!(v["attributes"]["unit_of_measurement"], "°C");
     assert_eq!(v["state"], "1");
 }
@@ -138,10 +130,22 @@ async fn entry_flows_and_oauth_tokens() {
     let t = tokio::spawn(async move { q.oauth2_token("e1", true).await });
     let req = next_json(&mut rx).await;
     assert_eq!((req["method"].as_str(), &req["params"]), (Some("oauth2_token"), &json!({"entry_id": "e1", "force_refresh": true})));
-    p.handle_line(&json!({"jsonrpc": "2.0", "id": req["id"], "result": {"access_token": "a1", "token_type": "Bearer", "expires_at": 9}}).to_string(), &mut init);
+    p.handle_line(
+        &json!({"jsonrpc": "2.0", "id": req["id"], "result": {"access_token": "a1", "token_type": "Bearer", "expires_at": 9}}).to_string(),
+        &mut init,
+    );
     assert_eq!(t.await.unwrap().unwrap(), "a1");
     let q = p.clone();
-    let flow = Flow { flow_id: "f9".into(), source: "user".into(), step_id: "user".into(), input: None, discovery: Map::new(), entries: vec![], context: Default::default(), entry: None };
+    let flow = Flow {
+        flow_id: "f9".into(),
+        source: "user".into(),
+        step_id: "user".into(),
+        input: None,
+        discovery: Map::new(),
+        entries: vec![],
+        context: Default::default(),
+        entry: None,
+    };
     let t = tokio::spawn(async move { q.flow_oauth2_token(&flow).await });
     let req = next_json(&mut rx).await;
     assert_eq!(req["params"], json!({"flow_id": "f9"}));
@@ -168,7 +172,10 @@ fn flow_results_wire_shape() {
         serde_json::to_value(FlowResult::form("creds", json!({})).last_step().title("Sign in").total_steps(3)).unwrap(),
         json!({"type": "form", "step_id": "creds", "schema": {}, "last_step": true, "title": "Sign in", "total_steps": 3})
     );
-    assert_eq!(serde_json::to_value(FlowResult::menu("m", ["a"]).describe("Pick")).unwrap(), json!({"type": "menu", "step_id": "m", "options": [{"id": "a", "label": "a"}], "description": "Pick"}));
+    assert_eq!(
+        serde_json::to_value(FlowResult::menu("m", ["a"]).describe("Pick")).unwrap(),
+        json!({"type": "menu", "step_id": "m", "options": [{"id": "a", "label": "a"}], "description": "Pick"})
+    );
     let r: FlowResult = serde_json::from_value(json!({"type": "menu", "step_id": "m", "options": ["a", {"id": "b", "label": "Bee"}, {"id": "c"}]})).unwrap();
     assert_eq!(r, FlowResult::menu("m", [("a", "a"), ("b", "Bee"), ("c", "c")]));
 }
@@ -181,33 +188,14 @@ fn service_desc_name() {
 #[tokio::test]
 async fn dispatch_and_announce() {
     let p = Plugin::new();
-    p.on_service("switch", "turn_on", |c| async move {
-        Ok(json!({ "ids": c.entity_ids }))
-    });
+    p.on_service("switch", "turn_on", |c| async move { Ok(json!({ "ids": c.entity_ids })) });
     p.on_service("demo", "*", |c| async move { Ok(c.service) });
-    let r = p
-        .dispatch_service(
-            json!({ "domain": "switch", "service": "turn_on", "entity_ids": ["switch.a"] }),
-        )
-        .await
-        .unwrap();
+    let r = p.dispatch_service(json!({ "domain": "switch", "service": "turn_on", "entity_ids": ["switch.a"] })).await.unwrap();
     assert_eq!(r, json!({ "ids": ["switch.a"] }));
-    let r = p
-        .dispatch_service(json!({ "domain": "demo", "service": "zap" }))
-        .await
-        .unwrap();
+    let r = p.dispatch_service(json!({ "domain": "demo", "service": "zap" })).await.unwrap();
     assert_eq!(r, json!("zap"));
-    let e = p
-        .dispatch_service(json!({ "domain": "nope", "service": "x" }))
-        .await
-        .unwrap_err();
+    let e = p.dispatch_service(json!({ "domain": "nope", "service": "x" })).await.unwrap_err();
     assert_eq!(e.downcast::<RpcError>().unwrap().code, METHOD_NOT_FOUND);
     // Entity-domain and wildcard services are not announced.
-    assert!(p
-        .inner
-        .services
-        .read()
-        .unwrap_or_else(PoisonError::into_inner)
-        .values()
-        .all(|e| !e.announce));
+    assert!(p.inner.services.read().unwrap_or_else(PoisonError::into_inner).values().all(|e| !e.announce));
 }

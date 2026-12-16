@@ -42,8 +42,8 @@ pub use passwords::random_token;
 use passwords::{argon, ct_eq, hash_token, DUMMY_HASH};
 pub use tokens::{TokenGrant, TokenInfo, TokenKind};
 pub(crate) use users::may_manage;
-pub use users::{Forbidden, NewUser, User, UserEdit};
 use users::{forbidden, Stored};
+pub use users::{Forbidden, NewUser, User, UserEdit};
 
 const K_USER: &str = "auth/users/";
 const K_TOKEN: &str = "auth/tokens/";

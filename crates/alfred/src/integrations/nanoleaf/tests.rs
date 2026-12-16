@@ -54,7 +54,10 @@ fn state_put_bodies() {
     let c = |s: &str, v: Value| LightCmd::parse(s, &d(v), Some(255)).unwrap();
     let r = (1200, 6500);
     assert_eq!(state_body(&c("turn_on", json!({})), r), json!({"on": {"value": true}}));
-    assert_eq!(state_body(&c("turn_on", json!({"brightness_pct": 50, "transition": 2})), r), json!({"on": {"value": true}, "brightness": {"value": 50, "duration": 2}}));
+    assert_eq!(
+        state_body(&c("turn_on", json!({"brightness_pct": 50, "transition": 2})), r),
+        json!({"on": {"value": true}, "brightness": {"value": 50, "duration": 2}})
+    );
     assert_eq!(state_body(&c("turn_on", json!({"hs_color": [240, 100]})), r), json!({"on": {"value": true}, "hue": {"value": 240}, "sat": {"value": 100}}));
     assert_eq!(state_body(&c("turn_on", json!({"color_temp_kelvin": 9000})), r), json!({"on": {"value": true}, "ct": {"value": 6500}}));
     assert_eq!(state_body(&c("turn_off", json!({})), r), json!({"on": {"value": false}}));
@@ -77,7 +80,9 @@ fn sse_parsing() {
 #[test]
 fn events_and_gestures() {
     let mut s = parse_info(&shapes_info()).state;
-    assert!(!s.apply_event(1, &json!({"events": [{"attr": 1, "value": false}, {"attr": 2, "value": 30}, {"attr": 5, "value": 3000}, {"attr": 6, "value": "ct"}]})));
+    assert!(
+        !s.apply_event(1, &json!({"events": [{"attr": 1, "value": false}, {"attr": 2, "value": 30}, {"attr": 5, "value": 3000}, {"attr": 6, "value": "ct"}]}))
+    );
     assert_eq!((s.on, s.brightness, s.ct, s.color_mode.as_str()), (false, 30, 3000, "ct"));
     assert!(!s.apply_event(3, &json!({"events": [{"attr": 1, "value": "Starlight"}]})));
     assert_eq!(s.effect().as_deref(), Some("Starlight"));
@@ -106,7 +111,14 @@ struct Fake {
 const TOKEN: &str = "QxbV2V3bFHz7Ckjd5WnMfp4Xe5qYv8uR";
 
 async fn fake(pair_after: u32) -> (Fake, String) {
-    let f = Fake { info: Arc::new(Mutex::new(shapes_info())), puts: Default::default(), pair_calls: Default::default(), pair_after, down: Default::default(), tx: tokio::sync::broadcast::channel(16).0 };
+    let f = Fake {
+        info: Arc::new(Mutex::new(shapes_info())),
+        puts: Default::default(),
+        pair_calls: Default::default(),
+        pair_after,
+        down: Default::default(),
+        tx: tokio::sync::broadcast::channel(16).0,
+    };
     let app = Router::new()
         .route(
             "/api/v1/new",
@@ -211,7 +223,10 @@ async fn pairing_setup_commands_and_events() {
     assert!(h.call_service("light", "turn_on", Target::entities([id.clone()]), d(json!({"effect": "Nope"})), Context::new()).await.is_err());
     assert_eq!(
         f.puts.lock().clone(),
-        vec![("state".to_owned(), json!({"on": {"value": true}, "brightness": {"value": 50}, "hue": {"value": 30}, "sat": {"value": 50}})), ("effects".to_owned(), json!({"select": "Blaze"}))]
+        vec![
+            ("state".to_owned(), json!({"on": {"value": true}, "brightness": {"value": 50}, "hue": {"value": 30}, "sat": {"value": 50}})),
+            ("effects".to_owned(), json!({"select": "Blaze"}))
+        ]
     );
     let s = h.states.get(&id).unwrap();
     assert_eq!((s.attributes["brightness"].as_i64(), s.attributes["effect"].as_str()), (Some(128), Some("Blaze")));

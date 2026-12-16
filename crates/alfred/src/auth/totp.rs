@@ -91,7 +91,9 @@ pub fn verify(secret_b32: &str, code: &str, now_step: u64) -> Option<u64> {
 
 /// `otpauth://` URI for authenticator apps (shown as a QR code).
 pub fn uri(secret_b32: &str, account: &str, issuer: &str) -> String {
-    let enc = |s: &str| s.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-._~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect::<String>();
+    let enc = |s: &str| {
+        s.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-._~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect::<String>()
+    };
     format!("otpauth://totp/{}:{}?secret={secret_b32}&issuer={}&algorithm=SHA1&digits=6&period={PERIOD}", enc(issuer), enc(account), enc(issuer))
 }
 

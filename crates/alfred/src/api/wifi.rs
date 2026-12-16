@@ -18,7 +18,13 @@ async fn scan(State(s): State<AppState>, _a: Admin, Path(domain): Path<String>) 
         return Err(super::ApiError(axum::http::StatusCode::BAD_REQUEST, format!("{} has no network scan", i.name())));
     }
     let found = i.scan().await?;
-    let configured: Vec<String> = s.integrations.entries().iter().filter(|e| e.domain == domain).filter_map(|e| e.options.get("host").and_then(Value::as_str).map(|h| h.trim().to_lowercase())).collect();
+    let configured: Vec<String> = s
+        .integrations
+        .entries()
+        .iter()
+        .filter(|e| e.domain == domain)
+        .filter_map(|e| e.options.get("host").and_then(Value::as_str).map(|h| h.trim().to_lowercase()))
+        .collect();
     let out: Vec<Value> = found
         .into_iter()
         .map(|f| {

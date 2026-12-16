@@ -45,7 +45,13 @@ impl Integration for ScheduleHelper {
             week[i] = parse_day(ctx.entry.options.get(*d).unwrap_or(&Value::Null)).map_err(|e| anyhow!("{d}: {e}"))?;
         }
         let id = ctx.add_entity("schedule", "schedule", &name, None, None, None);
-        let rt = Arc::new(Rt { hub: ctx.hub.clone(), id: id.clone(), owner: format!("schedule:{}", ctx.entry.entry_id), week, base: base_attrs(&name, ctx.opt_str("icon")) });
+        let rt = Arc::new(Rt {
+            hub: ctx.hub.clone(),
+            id: id.clone(),
+            owner: format!("schedule:{}", ctx.entry.entry_id),
+            week,
+            base: base_attrs(&name, ctx.opt_str("icon")),
+        });
         ctx.hub.services.set_owner(&id, rt.clone());
         let next = rt.publish();
         ctx.spawn(async move {
@@ -53,7 +59,10 @@ impl Integration for ScheduleHelper {
             let mut rx = rt.hub.bus.subscribe();
             loop {
                 // Re-evaluate at the next change (at least hourly: time zone edits, clock jumps).
-                let wait = next.map(|n| (n - Utc::now()).to_std().unwrap_or_default()).unwrap_or(std::time::Duration::from_secs(3600)).min(std::time::Duration::from_secs(3600));
+                let wait = next
+                    .map(|n| (n - Utc::now()).to_std().unwrap_or_default())
+                    .unwrap_or(std::time::Duration::from_secs(3600))
+                    .min(std::time::Duration::from_secs(3600));
                 tokio::select! {
                     _ = tokio::time::sleep(wait) => {}
                     ev = crate::core::bus::recv(&mut rx) => match ev {

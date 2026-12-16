@@ -74,7 +74,11 @@ async fn create(State(s): State<AppState>, Admin(a): Admin, req: ReqCtx, headers
         }
     };
     let who = if inv.name.is_empty() { "someone".to_owned() } else { inv.name.clone() };
-    s.auth.audit.record(req.entry(kind::INVITE_CREATE, Outcome::Ok).user(&a).target(&who).target_id(&inv.id).action(format!("role {}, until {}", role_word(&inv), inv.expires_at.format("%Y-%m-%d %H:%M UTC"))));
+    s.auth.audit.record(req.entry(kind::INVITE_CREATE, Outcome::Ok).user(&a).target(&who).target_id(&inv.id).action(format!(
+        "role {}, until {}",
+        role_word(&inv),
+        inv.expires_at.format("%Y-%m-%d %H:%M UTC")
+    )));
     let url = base_url(&s, &headers).map(|b| invite_url(&b, &code));
     Ok(Json(json!({ "code": code, "url": url, "invite": inv })))
 }
@@ -115,7 +119,14 @@ async fn accept(State(s): State<AppState>, req: ReqCtx, Json(r): Json<AcceptInvi
     match res {
         Ok(a) => {
             let who = if a.invite.name.is_empty() { a.user.username.clone() } else { a.invite.name.clone() };
-            s.auth.audit.record(req.entry(kind::INVITE_ACCEPT, Outcome::Ok).surface("invite").user(&a.user).target(who).target_id(&a.invite.id).action(format!("role {}", role_word(&a.invite))));
+            s.auth.audit.record(
+                req.entry(kind::INVITE_ACCEPT, Outcome::Ok)
+                    .surface("invite")
+                    .user(&a.user)
+                    .target(who)
+                    .target_id(&a.invite.id)
+                    .action(format!("role {}", role_word(&a.invite))),
+            );
             Ok(Json(json!({ "token": a.token, "user": a.user })))
         }
         Err(e) => {
@@ -123,7 +134,10 @@ async fn accept(State(s): State<AppState>, req: ReqCtx, Json(r): Json<AcceptInvi
             // Only refused codes are logged (a typo in the username is not an access event).
             if matches!(key, Some("invites.error.invalid" | "invites.error.too_many")) {
                 let reason = if key == Some("invites.error.too_many") { "too many attempts" } else { "invalid, expired or revoked invite" };
-                s.auth.audit.record_limited(&format!("invite|{}", req.ip), req.entry(kind::INVITE_ACCEPT, Outcome::Failed).surface("invite").target("unknown invite").reason(reason));
+                s.auth.audit.record_limited(
+                    &format!("invite|{}", req.ip),
+                    req.entry(kind::INVITE_ACCEPT, Outcome::Failed).surface("invite").target("unknown invite").reason(reason),
+                );
             }
             Err(public_err(e))
         }

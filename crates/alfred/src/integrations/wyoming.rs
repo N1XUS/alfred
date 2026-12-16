@@ -32,7 +32,9 @@ pub fn providers(entry_id: &str, host: &str, port: u16, info: &Info, closed: Opt
         l.dedup();
         l
     };
-    let models = |ms: &[wyoming::Model]| ms.iter().map(|m| ModelInfo { name: m.name.clone(), languages: m.languages.clone(), phrase: m.phrase.clone() }).collect::<Vec<_>>();
+    let models = |ms: &[wyoming::Model]| {
+        ms.iter().map(|m| ModelInfo { name: m.name.clone(), languages: m.languages.clone(), phrase: m.phrase.clone() }).collect::<Vec<_>>()
+    };
     let mut push = |kind: ProviderKind, p: &Program, closed_vocabulary: bool| {
         let all: Vec<wyoming::Model> = if kind == ProviderKind::Tts { p.voices.clone() } else { p.models.clone() };
         let pv = Provider {
@@ -49,7 +51,14 @@ pub fn providers(entry_id: &str, host: &str, port: u16, info: &Info, closed: Opt
             models: if kind == ProviderKind::Tts { vec![] } else { models(&all) },
             generation: 0,
             voices: if kind == ProviderKind::Tts {
-                p.voices.iter().map(|v| VoiceInfo { name: v.name.clone(), languages: v.languages.clone(), speakers: v.speakers.clone().unwrap_or_default().into_iter().map(|s| s.name).collect() }).collect()
+                p.voices
+                    .iter()
+                    .map(|v| VoiceInfo {
+                        name: v.name.clone(),
+                        languages: v.languages.clone(),
+                        speakers: v.speakers.clone().unwrap_or_default().into_iter().map(|s| s.name).collect(),
+                    })
+                    .collect()
             } else {
                 vec![]
             },
@@ -79,11 +88,14 @@ fn attrs(p: &Provider) -> Map<String, Value> {
     if !p.voices.is_empty() {
         a.insert("voices".into(), json!(p.voices.len()));
     }
-    a.insert("icon".into(), json!(match p.kind {
-        ProviderKind::Stt => "microphone-message",
-        ProviderKind::Tts => "speaker-message",
-        ProviderKind::WakeWord => "chat-sleep",
-    }));
+    a.insert(
+        "icon".into(),
+        json!(match p.kind {
+            ProviderKind::Stt => "microphone-message",
+            ProviderKind::Tts => "speaker-message",
+            ProviderKind::WakeWord => "chat-sleep",
+        }),
+    );
     a
 }
 
@@ -103,7 +115,11 @@ impl Drop for Guard {
     }
 }
 
-const META: Meta = Meta::new("wyoming", "Wyoming (voice services)", "Speech-to-text, text-to-speech and wake word services over the Wyoming protocol (whisper, piper, vosk, openWakeWord)");
+const META: Meta = Meta::new(
+    "wyoming",
+    "Wyoming (voice services)",
+    "Speech-to-text, text-to-speech and wake word services over the Wyoming protocol (whisper, piper, vosk, openWakeWord)",
+);
 
 #[async_trait]
 impl Integration for Wyoming {
@@ -112,7 +128,10 @@ impl Integration for Wyoming {
     }
     fn discovery(&self) -> crate::discovery::Matchers {
         use crate::discovery::matchers::mdns;
-        crate::discovery::Matchers { mdns: vec![mdns("_wyoming._tcp").unique_id("{name}").title("{name}").prefill("host", "{host}").prefill("port", "{port}")], ..Default::default() }
+        crate::discovery::Matchers {
+            mdns: vec![mdns("_wyoming._tcp").unique_id("{name}").title("{name}").prefill("host", "{host}").prefill("port", "{port}")],
+            ..Default::default()
+        }
     }
     fn config_schema(&self) -> Value {
         json!({

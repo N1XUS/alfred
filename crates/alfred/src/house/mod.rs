@@ -322,7 +322,8 @@ pub fn area_facts(hub: &Hub, area_id: &str) -> Option<AreaFacts> {
 pub fn entity_facts(hub: &Hub, entity_id: &str) -> Option<Value> {
     let (plan, d) = facts(hub)?;
     let p = d.placements.iter().find(|p| p.entity_id == entity_id);
-    let ids: Vec<&str> = plan.floors.iter().flat_map(|f| f.emitters.iter()).filter(|x| x.entity_id.as_deref() == Some(entity_id)).map(|x| x.id.as_str()).collect();
+    let ids: Vec<&str> =
+        plan.floors.iter().flat_map(|f| f.emitters.iter()).filter(|x| x.entity_id.as_deref() == Some(entity_id)).map(|x| x.id.as_str()).collect();
     let emitters: Vec<&derive::DEmitter> = d.emitters.iter().filter(|e| ids.contains(&e.id.as_str())).collect();
     if p.is_none() && emitters.is_empty() {
         return None;
@@ -350,7 +351,14 @@ pub fn describe(plan: &HousePlan, d: &Derived) -> String {
     ));
     for f in &plan.floors {
         let df = d.floors.iter().find(|x| x.id == f.id);
-        s.push_str(&format!("\nFloor '{}' (id {}, level {}, {:.2} m high, elevation {:.2} m):\n", f.name, f.id, f.level, f.height_m, df.map(|x| x.elevation_m).unwrap_or(0.0)));
+        s.push_str(&format!(
+            "\nFloor '{}' (id {}, level {}, {:.2} m high, elevation {:.2} m):\n",
+            f.name,
+            f.id,
+            f.level,
+            f.height_m,
+            df.map(|x| x.elevation_m).unwrap_or(0.0)
+        ));
         for r in &f.rooms {
             let Some(dr) = d.room(&r.id) else { continue };
             let b = geom::bbox(r.polygon.iter().copied());
@@ -386,7 +394,13 @@ pub fn describe(plan: &HousePlan, d: &Derived) -> String {
             ));
         }
         for o in d.windows.iter().filter(|o| o.floor_id == f.id) {
-            s.push_str(&format!("  window {} in {} facing {} ({:.1} m²)\n", o.id, o.room_id.as_deref().unwrap_or("?"), o.orientation.as_deref().unwrap_or("inside"), o.area_m2));
+            s.push_str(&format!(
+                "  window {} in {} facing {} ({:.1} m²)\n",
+                o.id,
+                o.room_id.as_deref().unwrap_or("?"),
+                o.orientation.as_deref().unwrap_or("inside"),
+                o.area_m2
+            ));
         }
         for st in &f.stairs {
             s.push_str(&format!("  stairs {} up to level {}\n", st.id, st.to_level));
@@ -408,7 +422,12 @@ pub fn describe(plan: &HousePlan, d: &Derived) -> String {
             let size = match q.kind {
                 EquipmentKind::HotWaterTank => src.capacity_l.map(|c| format!(", {c:.0} l")).unwrap_or_default(),
                 EquipmentKind::Battery => src.capacity_kwh.map(|c| format!(", {c:.1} kWh")).unwrap_or_default(),
-                EquipmentKind::SolarPanels => format!(", {:.1} m²{}{}", q.width_m, src.peak_kw.map(|k| format!(", {k:.1} kWp")).unwrap_or_default(), if q.on_roof { ", on the roof" } else { "" }),
+                EquipmentKind::SolarPanels => format!(
+                    ", {:.1} m²{}{}",
+                    q.width_m,
+                    src.peak_kw.map(|k| format!(", {k:.1} kWp")).unwrap_or_default(),
+                    if q.on_roof { ", on the roof" } else { "" }
+                ),
                 EquipmentKind::WaterPump => String::new(),
             };
             s.push_str(&format!(
@@ -428,7 +447,16 @@ pub fn describe(plan: &HousePlan, d: &Derived) -> String {
     if !d.placements.is_empty() {
         s.push_str("\nDevices:\n");
         for p in &d.placements {
-            s.push_str(&format!("- {} on {} in {} at ({:.2},{:.2}), {:.2} m high → {}\n", p.entity_id, p.floor_id, p.room_id.as_deref().unwrap_or("?"), p.x, p.y, p.height_m, p.sensor_role));
+            s.push_str(&format!(
+                "- {} on {} in {} at ({:.2},{:.2}), {:.2} m high → {}\n",
+                p.entity_id,
+                p.floor_id,
+                p.room_id.as_deref().unwrap_or("?"),
+                p.x,
+                p.y,
+                p.height_m,
+                p.sensor_role
+            ));
         }
     }
     if let Some(h) = &plan.heat_source {
@@ -471,25 +499,45 @@ pub fn register_services(hub: &Arc<Hub>) {
             }),
         );
     };
-    reg("get", "Get house plan", "The stored floor plan with derived data (walls, rooms m²/m³, windows by orientation, adjacency, heating priors). Response: {plan, derived, issues}.", json!({}), |h, _, _| Ok(snapshot(h)));
-    reg("describe", "Describe house", "Text summary of the house (floors, rooms with sizes and positions, doors, windows, emitters, devices). Read this before editing. Response: {text}.", json!({}), |h, _, _| {
-        Ok(match facts(h) {
-            Some((p, d)) => json!({ "text": describe(&p, &d) }),
-            None => json!({ "text": "No house plan yet. Ask the user for a floor plan photo (upload button on the Heating page) or build it with house.set_plan / house.update_room." }),
-        })
-    });
-    reg("validate", "Validate plan", "Check a plan (or the stored one) without saving: closed outlines, overlaps, openings on walls. Response: {issues, plan (normalized), areas}.", json!({ "plan": sel_object("plan JSON (omit = stored plan)", false) }), |h, v, _| {
-        let draft = v.get("plan").is_some();
-        let mut plan: HousePlan = match v.get("plan") {
-            Some(p) => serde_json::from_value(p.clone())?,
-            None => load(h).ok_or_else(|| anyhow::anyhow!("no house plan"))?,
-        };
-        let issues = derive::normalize(&mut plan);
-        let areas = resolve_areas(h, &mut plan, false);
-        let out = json!({ "issues": issues, "plan": plan, "areas": areas });
-        // A drafted plan gets a preview card in chat (the user can look before it is saved).
-        Ok(if draft { with_plan_hint(h, out, &plan, true) } else { out })
-    });
+    reg(
+        "get",
+        "Get house plan",
+        "The stored floor plan with derived data (walls, rooms m²/m³, windows by orientation, adjacency, heating priors). Response: {plan, derived, issues}.",
+        json!({}),
+        |h, _, _| Ok(snapshot(h)),
+    );
+    reg(
+        "describe",
+        "Describe house",
+        "Text summary of the house (floors, rooms with sizes and positions, doors, windows, emitters, devices). Read this before editing. Response: {text}.",
+        json!({}),
+        |h, _, _| {
+            Ok(match facts(h) {
+                Some((p, d)) => json!({ "text": describe(&p, &d) }),
+                None => {
+                    json!({ "text": "No house plan yet. Ask the user for a floor plan photo (upload button on the Heating page) or build it with house.set_plan / house.update_room." })
+                }
+            })
+        },
+    );
+    reg(
+        "validate",
+        "Validate plan",
+        "Check a plan (or the stored one) without saving: closed outlines, overlaps, openings on walls. Response: {issues, plan (normalized), areas}.",
+        json!({ "plan": sel_object("plan JSON (omit = stored plan)", false) }),
+        |h, v, _| {
+            let draft = v.get("plan").is_some();
+            let mut plan: HousePlan = match v.get("plan") {
+                Some(p) => serde_json::from_value(p.clone())?,
+                None => load(h).ok_or_else(|| anyhow::anyhow!("no house plan"))?,
+            };
+            let issues = derive::normalize(&mut plan);
+            let areas = resolve_areas(h, &mut plan, false);
+            let out = json!({ "issues": issues, "plan": plan, "areas": areas });
+            // A drafted plan gets a preview card in chat (the user can look before it is saved).
+            Ok(if draft { with_plan_hint(h, out, &plan, true) } else { out })
+        },
+    );
     reg(
         "set_plan",
         "Set house plan",
@@ -503,7 +551,13 @@ pub fn register_services(hub: &Arc<Hub>) {
         },
     );
     reg("clear", "Clear house plan", "Delete the stored floor plan.", json!({}), |h, _, ctx| Ok(json!({ "removed": clear(h, ctx)? })));
-    reg("set_north", "Set north", "Set the compass bearing plan-up points to (0 = up is north, 90 = up is east).", json!({ "north_deg": sel_num("degrees", true) }), |h, v, ctx| edit::apply(h, ctx, |p| edit::set_north(p, v)));
+    reg(
+        "set_north",
+        "Set north",
+        "Set the compass bearing plan-up points to (0 = up is north, 90 = up is east).",
+        json!({ "north_deg": sel_num("degrees", true) }),
+        |h, v, ctx| edit::apply(h, ctx, |p| edit::set_north(p, v)),
+    );
     reg(
         "set_floor",
         "Add / change floor",
@@ -531,7 +585,13 @@ pub fn register_services(hub: &Arc<Hub>) {
         }),
         |h, v, ctx| edit::apply(h, ctx, |p| edit::update_room(p, v)),
     );
-    reg("remove", "Remove item", "Remove a room, door, window, stairs, emitter or equipment (tank, pump, solar array, battery) by id, or a device placement by entity_id.", json!({ "id": sel_text("item id or entity_id", true) }), |h, v, ctx| edit::apply(h, ctx, |p| edit::remove(p, v)));
+    reg(
+        "remove",
+        "Remove item",
+        "Remove a room, door, window, stairs, emitter or equipment (tank, pump, solar array, battery) by id, or a device placement by entity_id.",
+        json!({ "id": sel_text("item id or entity_id", true) }),
+        |h, v, ctx| edit::apply(h, ctx, |p| edit::remove(p, v)),
+    );
     reg(
         "add_door",
         "Add door",
@@ -546,9 +606,13 @@ pub fn register_services(hub: &Arc<Hub>) {
         json!({ "floor": sel_text("floor", false), "at": sel_object("[x, y]", false), "room": sel_text("room", false), "side": sel_text("north|south|east|west", false), "offset": sel_num("0..1 along the wall (default 0.5)", false), "width_m": sel_num("width", false), "height_m": sel_num("height", false), "sill_m": sel_num("sill height", false), "entity_id": sel_text("window contact", false), "name": sel_text("name", false) }),
         |h, v, ctx| edit::apply(h, ctx, |p| edit::add_opening(p, v, true)),
     );
-    reg("add_stairs", "Add stairs", "Add stairs {floor, polygon | at+size, to_level}.", json!({ "floor": sel_text("floor", true), "polygon": sel_object("[[x,y]...]", false), "at": sel_object("[x,y]", false), "size": sel_object("[w,d]", false), "to_level": sel_num("level it leads to", false) }), |h, v, ctx| {
-        edit::apply(h, ctx, |p| edit::add_stairs(p, v))
-    });
+    reg(
+        "add_stairs",
+        "Add stairs",
+        "Add stairs {floor, polygon | at+size, to_level}.",
+        json!({ "floor": sel_text("floor", true), "polygon": sel_object("[[x,y]...]", false), "at": sel_object("[x,y]", false), "size": sel_object("[w,d]", false), "to_level": sel_num("level it leads to", false) }),
+        |h, v, ctx| edit::apply(h, ctx, |p| edit::add_stairs(p, v)),
+    );
     reg(
         "add_emitter",
         "Add emitter",
@@ -656,10 +720,14 @@ pub fn preview_or_apply(hub: &Hub, imp: import::Imported, apply: bool, ctx: Cont
     if apply {
         let (p, issues) = save(hub, plan, true, ctx)?;
         let d = derive::derive(&p);
-        return Ok(json!({ "plan": p, "derived": d, "issues": issues, "saved": true, "notes": imp.notes, "i18n": imp.notes_i18n.as_ref().map(|n| json!({ "notes": n })) }));
+        return Ok(
+            json!({ "plan": p, "derived": d, "issues": issues, "saved": true, "notes": imp.notes, "i18n": imp.notes_i18n.as_ref().map(|n| json!({ "notes": n })) }),
+        );
     }
     let issues = derive::normalize(&mut plan);
     let areas = resolve_areas(hub, &mut plan, false);
     let d = derive::derive(&plan);
-    Ok(json!({ "plan": plan, "derived": d, "issues": issues, "areas": areas, "needs_scale": imp.needs_scale, "notes": imp.notes, "i18n": imp.notes_i18n.as_ref().map(|n| json!({ "notes": n })), "saved": false }))
+    Ok(
+        json!({ "plan": plan, "derived": d, "issues": issues, "areas": areas, "needs_scale": imp.needs_scale, "notes": imp.notes, "i18n": imp.notes_i18n.as_ref().map(|n| json!({ "notes": n })), "saved": false }),
+    )
 }

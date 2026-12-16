@@ -46,7 +46,11 @@ pub fn verdict(last_seen: Option<DateTime<Utc>>, now: DateTime<Utc>, consider_ho
             let ago = (now - t).max(Duration::zero());
             if ago <= consider_home {
                 let left = (consider_home - ago).num_seconds();
-                let reason = if ago.num_seconds() < 5 { "connected now".to_owned() } else { format!("last seen {} ago (within the {} grace period)", human(ago), human(consider_home)) };
+                let reason = if ago.num_seconds() < 5 {
+                    "connected now".to_owned()
+                } else {
+                    format!("last seen {} ago (within the {} grace period)", human(ago), human(consider_home))
+                };
                 Verdict { state: "home", reason, away_in_s: Some(left) }
             } else {
                 Verdict { state: "not_home", reason: format!("not seen for {} (grace period {})", human(ago), human(consider_home)), away_in_s: None }

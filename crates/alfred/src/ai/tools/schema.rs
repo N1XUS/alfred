@@ -24,7 +24,12 @@ const SKIP_DOMAINS: &[&str] = &["ai", "system", "homeassistant", "python_script"
 fn candidates(hub: &Hub, grant: &Grant) -> Vec<ServiceDesc> {
     // A restricted grant sees a domain's services only when it may use one of its entities.
     let allowed: Option<std::collections::HashSet<String>> = grant.restricted().then(|| {
-        hub.states.entity_ids().into_iter().filter(|e| grant.allows(hub, e)).filter_map(|e| crate::core::split_entity_id(&e).map(|(d, _)| d.to_owned())).collect()
+        hub.states
+            .entity_ids()
+            .into_iter()
+            .filter(|e| grant.allows(hub, e))
+            .filter_map(|e| crate::core::split_entity_id(&e).map(|(d, _)| d.to_owned()))
+            .collect()
     });
     hub.describe_services()
         .into_iter()
@@ -63,8 +68,16 @@ pub fn field_schema(f: &Value) -> Value {
                     n
                 }
                 "select" => {
-                    let opts: Vec<Value> = opts.get("options").and_then(Value::as_array).map(|a| a.iter().map(|o| o.get("value").cloned().unwrap_or_else(|| o.clone())).collect()).unwrap_or_default();
-                    if opts.is_empty() { json!({ "type": "string" }) } else { json!({ "type": "string", "enum": opts }) }
+                    let opts: Vec<Value> = opts
+                        .get("options")
+                        .and_then(Value::as_array)
+                        .map(|a| a.iter().map(|o| o.get("value").cloned().unwrap_or_else(|| o.clone())).collect())
+                        .unwrap_or_default();
+                    if opts.is_empty() {
+                        json!({ "type": "string" })
+                    } else {
+                        json!({ "type": "string", "enum": opts })
+                    }
                 }
                 "entity" => json!({ "type": ["string", "array"], "items": { "type": "string" } }),
                 "object" => json!({ "type": "object" }),
@@ -205,5 +218,7 @@ pub fn resolve_service_tool(hub: &Hub, name: &str, args: &Value) -> Option<Resul
     if !services.iter().any(|d| d.domain == dom && d.service == service) {
         return Some(Err(format!("unknown service {dom}.{service}")));
     }
-    Some(Ok(json!({ "domain": dom, "service": service, "entity_id": args.get("entity_id"), "area_id": args.get("area_id"), "data": args.get("data").cloned().unwrap_or(json!({})) })))
+    Some(Ok(
+        json!({ "domain": dom, "service": service, "entity_id": args.get("entity_id"), "area_id": args.get("area_id"), "data": args.get("data").cloned().unwrap_or(json!({})) }),
+    ))
 }

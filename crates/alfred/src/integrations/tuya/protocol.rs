@@ -62,7 +62,16 @@ pub mod cmd {
 }
 
 /// Commands whose payload is never prefixed with the `"3.x" + 12 zero` header.
-const NO_HEADER_CMDS: &[u32] = &[cmd::DP_QUERY, cmd::DP_QUERY_NEW, cmd::UPDATEDPS, cmd::HEART_BEAT, cmd::SESS_KEY_NEG_START, cmd::SESS_KEY_NEG_RESP, cmd::SESS_KEY_NEG_FINISH, cmd::LAN_EXT_STREAM];
+const NO_HEADER_CMDS: &[u32] = &[
+    cmd::DP_QUERY,
+    cmd::DP_QUERY_NEW,
+    cmd::UPDATEDPS,
+    cmd::HEART_BEAT,
+    cmd::SESS_KEY_NEG_START,
+    cmd::SESS_KEY_NEG_RESP,
+    cmd::SESS_KEY_NEG_FINISH,
+    cmd::LAN_EXT_STREAM,
+];
 
 /// Key used to encrypt UDP discovery broadcasts: `md5("yGAdlopoPVldABfn")`.
 pub fn udp_key() -> [u8; 16] {
@@ -161,7 +170,8 @@ pub fn gcm_open(key: &[u8; 16], iv: &[u8], aad: &[u8], ct: &[u8], tag: &[u8]) ->
     }
     let c = Aes128Gcm::new(GenericArray::from_slice(key));
     let mut buf = ct.to_vec();
-    c.decrypt_in_place_detached(GenericArray::from_slice(iv), aad, &mut buf, GenericArray::from_slice(tag)).map_err(|_| anyhow!("GCM tag mismatch (wrong key?)"))?;
+    c.decrypt_in_place_detached(GenericArray::from_slice(iv), aad, &mut buf, GenericArray::from_slice(tag))
+        .map_err(|_| anyhow!("GCM tag mismatch (wrong key?)"))?;
     Ok(buf)
 }
 
@@ -420,7 +430,16 @@ impl FrameKeyOwned {
 /// Wrap a plaintext payload for the wire. `key` is the session key (3.4/3.5)
 /// or the local key. `retcode` is prepended for device→client frames.
 #[allow(clippy::too_many_arguments)]
-pub fn encode_payload(version: Version, local_key: &[u8; 16], key: &[u8; 16], seq: u32, command: u32, payload: &[u8], retcode: Option<u32>, iv: &[u8; 12]) -> Vec<u8> {
+pub fn encode_payload(
+    version: Version,
+    local_key: &[u8; 16],
+    key: &[u8; 16],
+    seq: u32,
+    command: u32,
+    payload: &[u8],
+    retcode: Option<u32>,
+    iv: &[u8; 12],
+) -> Vec<u8> {
     let header = !NO_HEADER_CMDS.contains(&command);
     let mut body = retcode.map(|r| r.to_be_bytes().to_vec()).unwrap_or_default();
     match version {

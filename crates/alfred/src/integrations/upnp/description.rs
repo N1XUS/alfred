@@ -152,6 +152,9 @@ mod tests {
         assert_eq!(d.model_name, "Sonos One");
         assert_eq!(d.service("urn:schemas-upnp-org:service:ZoneGroupTopology:").unwrap().control_url, "http://192.168.1.31:1400/ZoneGroupTopology/Control");
         assert_eq!(d.service("urn:schemas-upnp-org:service:AVTransport:").unwrap().control_url, "http://192.168.1.31:1400/MediaRenderer/AVTransport/Control");
-        assert_eq!(d.service("urn:schemas-upnp-org:service:ContentDirectory:").unwrap().control_url, "http://192.168.1.31:1400/MediaServer/ContentDirectory/Control");
+        assert_eq!(
+            d.service("urn:schemas-upnp-org:service:ContentDirectory:").unwrap().control_url,
+            "http://192.168.1.31:1400/MediaServer/ContentDirectory/Control"
+        );
     }
 }

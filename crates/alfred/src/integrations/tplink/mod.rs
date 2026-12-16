@@ -441,7 +441,13 @@ fn parse_reply(from: SocketAddr, data: &[u8], tdp: bool) -> Option<ScanFound> {
     if !tdp {
         let v: Value = serde_json::from_slice(&protocol::xor_decrypt(data)).ok()?;
         let info = device::parse_iot(v.pointer("/system/get_sysinfo")?);
-        return Some(ScanFound::new(info.name, ip).model(Some(info.model.clone())).mac(Some(info.mac.clone())).option("protocol", json!("xor")).option("model", json!(info.model)));
+        return Some(
+            ScanFound::new(info.name, ip)
+                .model(Some(info.model.clone()))
+                .mac(Some(info.mac.clone()))
+                .option("protocol", json!("xor"))
+                .option("model", json!(info.model)),
+        );
     }
     let v: Value = serde_json::from_slice(data.get(16..)?).ok()?;
     let r = v.get("result")?;
@@ -450,7 +456,8 @@ fn parse_reply(from: SocketAddr, data: &[u8], tdp: bool) -> Option<ScanFound> {
     let port = r.pointer("/mgt_encrypt_schm/http_port").and_then(Value::as_u64).unwrap_or(80);
     let ip = r["ip"].as_str().unwrap_or(&ip).to_owned();
     let host = if port == 80 { ip.clone() } else { format!("{ip}:{port}") };
-    let mut f = ScanFound::new(format!("{model} ({ip})"), host).model(Some(model.clone())).mac(r["mac"].as_str().map(str::to_owned)).option("model", json!(model));
+    let mut f =
+        ScanFound::new(format!("{model} ({ip})"), host).model(Some(model.clone())).mac(r["mac"].as_str().map(str::to_owned)).option("model", json!(model));
     f.host = ip;
     if let Some(p) = match enc.to_uppercase().as_str() {
         "KLAP" => Some("klap"),

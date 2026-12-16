@@ -45,7 +45,9 @@ pub async fn register(ws: &mut Ws, key: Option<&str>, prompt_timeout: Duration, 
     loop {
         let until = deadline_prompt.unwrap_or(deadline);
         let msg = match tokio::time::timeout_at(until, ws.next()).await {
-            Err(_) => bail!(if deadline_prompt.is_some() { "pairing timed out: the prompt on the TV was not accepted" } else { "TV did not answer the registration" }),
+            Err(_) => {
+                bail!(if deadline_prompt.is_some() { "pairing timed out: the prompt on the TV was not accepted" } else { "TV did not answer the registration" })
+            }
             Ok(None) => bail!("TV closed the connection during registration"),
             Ok(Some(Err(e))) => bail!("registration: {e}"),
             Ok(Some(Ok(m))) => m,
@@ -176,5 +178,9 @@ pub fn pointer_url(payload: &Value, tls: bool) -> Result<String> {
     if !(p.starts_with("ws://") || p.starts_with("wss://")) {
         bail!("unexpected pointer socket url");
     }
-    Ok(if tls && p.starts_with("ws://") { p.replacen("ws://", "wss://", 1).replacen(&format!(":{}/", ssap::WS_PORT), &format!(":{}/", ssap::WSS_PORT), 1) } else { p.to_owned() })
+    Ok(if tls && p.starts_with("ws://") {
+        p.replacen("ws://", "wss://", 1).replacen(&format!(":{}/", ssap::WS_PORT), &format!(":{}/", ssap::WSS_PORT), 1)
+    } else {
+        p.to_owned()
+    })
 }

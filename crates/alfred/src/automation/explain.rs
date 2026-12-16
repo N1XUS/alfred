@@ -88,8 +88,13 @@ pub fn describe_trigger(hub: &Hub, t: &Value) -> String {
         "homeassistant" | "start" => "Alfred starts".into(),
         "template" => "a template becomes true".into(),
         "mqtt" => format!("an MQTT message arrives on {}", s(t.get("topic"))),
-        "zone" => format!("{} {} {}", ent(), if t.get("event").and_then(Value::as_str) == Some("leave") { "leaves" } else { "enters" }, names(hub, t.get("zone"))),
-        "device" => t.as_object().and_then(|o| super::device::describe(hub, o, "trigger")).unwrap_or_else(|| format!("{} sends {}", s(t.get("device_id")), s(t.get("subtype")).replace('_', " "))),
+        "zone" => {
+            format!("{} {} {}", ent(), if t.get("event").and_then(Value::as_str) == Some("leave") { "leaves" } else { "enters" }, names(hub, t.get("zone")))
+        }
+        "device" => t
+            .as_object()
+            .and_then(|o| super::device::describe(hub, o, "trigger"))
+            .unwrap_or_else(|| format!("{} sends {}", s(t.get("device_id")), s(t.get("subtype")).replace('_', " "))),
         "tag" => format!("tag {} is scanned{}", s(t.get("tag_id")), t.get("device_id").map(|d| format!(" by {}", s(Some(d)))).unwrap_or_default()),
         "conversation" => {
             let c: Vec<String> = as_list(t.get("command").unwrap_or(&Value::Null)).iter().map(|c| format!("\"{}\"", s(Some(c)))).collect();
@@ -130,12 +135,25 @@ pub fn describe_condition(hub: &Hub, c: &Value) -> String {
             }
             format!("it is {}", p.join(", "))
         }
-        "sun" => format!("the sun is {}{}", c.get("after").map(|a| format!("after {}", s(Some(a)))).unwrap_or_default(), c.get("before").map(|a| format!(" before {}", s(Some(a)))).unwrap_or_default()),
+        "sun" => format!(
+            "the sun is {}{}",
+            c.get("after").map(|a| format!("after {}", s(Some(a)))).unwrap_or_default(),
+            c.get("before").map(|a| format!(" before {}", s(Some(a)))).unwrap_or_default()
+        ),
         "template" => "a template is true".into(),
         "trigger" => format!("it was triggered by trigger id {}", s(c.get("id"))),
         "zone" => format!("{} is in {}", names(hub, c.get("entity_id")), s(c.get("zone"))),
-        "device" => c.as_object().and_then(|o| super::device::describe(hub, o, "condition")).map(|d| format!("{d}{}", dur(c.get("for")))).unwrap_or_else(|| "a device condition holds".into()),
-        "learned" => format!("the learned {} is {} (confidence ≥ {})", c.get("entity_id").and_then(Value::as_str).unwrap_or("house state"), s(c.get("state")), c.get("min_confidence").and_then(Value::as_f64).unwrap_or(0.0)),
+        "device" => c
+            .as_object()
+            .and_then(|o| super::device::describe(hub, o, "condition"))
+            .map(|d| format!("{d}{}", dur(c.get("for"))))
+            .unwrap_or_else(|| "a device condition holds".into()),
+        "learned" => format!(
+            "the learned {} is {} (confidence ≥ {})",
+            c.get("entity_id").and_then(Value::as_str).unwrap_or("house state"),
+            s(c.get("state")),
+            c.get("min_confidence").and_then(Value::as_f64).unwrap_or(0.0)
+        ),
         "and" => format!("({})", subs(" and ")),
         "or" => format!("({})", subs(" or ")),
         "not" => format!("not ({})", subs(" or ")),
@@ -151,7 +169,8 @@ pub fn describe_action(hub: &Hub, a: &Value) -> String {
     if let Some(svc) = o.get("service").or_else(|| o.get("action")).and_then(Value::as_str) {
         let target = o.get("target").and_then(|t| t.get("entity_id")).or_else(|| o.get("entity_id")).or_else(|| o.get("data").and_then(|d| d.get("entity_id")));
         let area = o.get("target").and_then(|t| t.get("area_id")).map(|a| format!(" in area {}", s(Some(a)))).unwrap_or_default();
-        let data = o.get("data").and_then(Value::as_object).filter(|d| !d.is_empty()).map(|d| format!(" with {}", Value::Object(d.clone()))).unwrap_or_default();
+        let data =
+            o.get("data").and_then(Value::as_object).filter(|d| !d.is_empty()).map(|d| format!(" with {}", Value::Object(d.clone()))).unwrap_or_default();
         let who = if target.is_some() { format!(" on {}", names(hub, target).replace(" or ", " and ")) } else { String::new() };
         return format!("calls {svc}{who}{area}{data}");
     }
@@ -277,10 +296,15 @@ pub fn explain(hub: &Arc<Hub>, engine: &Engine, id: &str) -> Result<Value> {
             let trig = t.trigger.get("description").and_then(Value::as_str).unwrap_or("its trigger");
             match t.outcome.as_str() {
                 "conditions_failed" => {
-                    let failing: Vec<String> = conditions_now.iter().filter(|c| c["true_now"] == json!(false)).filter_map(|c| c["condition"].as_str().map(str::to_owned)).collect();
+                    let failing: Vec<String> =
+                        conditions_now.iter().filter(|c| c["true_now"] == json!(false)).filter_map(|c| c["condition"].as_str().map(str::to_owned)).collect();
                     format!(
                         "Last triggered at {when} by {trig}, but its conditions were not met so it did nothing.{}",
-                        if failing.is_empty() { " All conditions are true right now.".to_owned() } else { format!(" Right now these are false: {}.", failing.join("; ")) }
+                        if failing.is_empty() {
+                            " All conditions are true right now.".to_owned()
+                        } else {
+                            format!(" Right now these are false: {}.", failing.join("; "))
+                        }
                     )
                 }
                 "error" => format!("Last run at {when} (by {trig}) failed: {}.", t.error.clone().unwrap_or_default()),
@@ -321,9 +345,15 @@ mod tests {
         let mut a = crate::core::Attributes::new();
         a.insert("friendly_name".into(), json!("Anna"));
         hub.set_state("person.anna", "home", a, Context::new());
-        assert_eq!(describe_trigger(&hub, &json!({"trigger": "zone", "entity_id": "person.anna", "zone": "zone.home", "event": "leave"})), "Anna leaves zone.home");
+        assert_eq!(
+            describe_trigger(&hub, &json!({"trigger": "zone", "entity_id": "person.anna", "zone": "zone.home", "event": "leave"})),
+            "Anna leaves zone.home"
+        );
         assert_eq!(describe_trigger(&hub, &json!({"trigger": "tag", "tag_id": "abc", "device_id": "phone"})), "tag abc is scanned by phone");
-        assert_eq!(describe_trigger(&hub, &json!({"trigger": "conversation", "command": ["party time", "let's party"]})), "someone says \"party time\" or \"let's party\"");
+        assert_eq!(
+            describe_trigger(&hub, &json!({"trigger": "conversation", "command": ["party time", "let's party"]})),
+            "someone says \"party time\" or \"let's party\""
+        );
         assert_eq!(describe_action(&hub, &json!({"set_conversation_response": "Done!"})), "answers \"Done!\"");
     }
 }

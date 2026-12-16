@@ -484,7 +484,13 @@ impl Brief {
                 }
                 let automation = ev.data.get("entity_id").and_then(Value::as_str).unwrap_or_default().to_owned();
                 let def = self.engine.list().into_iter().find(|a| format!("automation.{}", slugify(&a.id)) == automation);
-                let name = ev.data.get("name").and_then(Value::as_str).map(str::to_owned).or_else(|| def.as_ref().map(|d| d.alias.clone())).unwrap_or_else(|| automation.clone());
+                let name = ev
+                    .data
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned)
+                    .or_else(|| def.as_ref().map(|d| d.alias.clone()))
+                    .unwrap_or_else(|| automation.clone());
                 let why = why_msg(&self.hub, def.as_ref().map(|d| d.description.as_str()).unwrap_or(""), source);
                 let e = Entry {
                     id: ev.context.id.clone(),
@@ -570,7 +576,11 @@ impl Brief {
                     // a device reporting back in a context of its own counts for the run that just commanded it;
                     // a person's change never does
                     l.run_of(&ev.context).or_else(|| {
-                        ev.context.user_id.is_none().then(|| l.targets.get(&new.entity_id).filter(|(_, t)| ev.time_fired - *t <= Duration::seconds(LINK_S)).map(|(r, _)| r.clone())).flatten()
+                        ev.context
+                            .user_id
+                            .is_none()
+                            .then(|| l.targets.get(&new.entity_id).filter(|(_, t)| ev.time_fired - *t <= Duration::seconds(LINK_S)).map(|(r, _)| r.clone()))
+                            .flatten()
                     })
                 };
                 // a person's change (by hand, or through an agent they asked) may put back what a run did
@@ -586,7 +596,14 @@ impl Brief {
     }
 
     fn record(&self, run: &str, old: &State, new: &State) {
-        let change = Change { entity_id: new.entity_id.clone(), name: new.name(), before: snapshot(old), from: old.state.clone(), to: new.state.clone(), to_label: to_label(new) };
+        let change = Change {
+            entity_id: new.entity_id.clone(),
+            name: new.name(),
+            before: snapshot(old),
+            from: old.state.clone(),
+            to: new.state.clone(),
+            to_label: to_label(new),
+        };
         let mut log = self.log.lock();
         if let Some(e) = log.iter_mut().rev().find(|e| e.id == run) {
             match e.changes.iter_mut().find(|c| c.entity_id == change.entity_id) {
@@ -608,9 +625,11 @@ impl Brief {
     /// Someone (not an automation) put an entity back the way it was before a recent run.
     fn check_revert(&self, new: &State, at: DateTime<Utc>) {
         let mut log = self.log.lock();
-        let hit = log.iter_mut().rev().take_while(|e| at - e.at <= Duration::minutes(REVERT_MIN)).find(|e| {
-            !e.overridden() && e.changes.iter().any(|c| c.entity_id == new.entity_id && c.from == new.state && c.to != new.state)
-        });
+        let hit = log
+            .iter_mut()
+            .rev()
+            .take_while(|e| at - e.at <= Duration::minutes(REVERT_MIN))
+            .find(|e| !e.overridden() && e.changes.iter().any(|c| c.entity_id == new.entity_id && c.from == new.state && c.to != new.state));
         if let Some(e) = hit {
             e.reverted = Some(at);
             self.save(&mut log);
@@ -658,7 +677,12 @@ impl Brief {
     }
 
     fn automation_id(&self, entity: &str) -> Result<String> {
-        self.engine.list().into_iter().find(|a| format!("automation.{}", slugify(&a.id)) == entity).map(|a| a.id).ok_or_else(|| anyhow!("no automation {entity}"))
+        self.engine
+            .list()
+            .into_iter()
+            .find(|a| format!("automation.{}", slugify(&a.id)) == entity)
+            .map(|a| a.id)
+            .ok_or_else(|| anyhow!("no automation {entity}"))
     }
 
     pub fn seen(&self, user: &str) -> Result<()> {
@@ -704,7 +728,8 @@ impl Brief {
     /// The brief for `user`: the last 24 h of what Alfred did, newest first.
     pub async fn view(&self, user: Option<&str>) -> Value {
         let now = Utc::now();
-        let seen: Option<DateTime<Utc>> = user.and_then(|u| self.hub.storage.get::<BTreeMap<String, DateTime<Utc>>>(K_SEEN).ok().flatten().and_then(|m| m.get(u).copied()));
+        let seen: Option<DateTime<Utc>> =
+            user.and_then(|u| self.hub.storage.get::<BTreeMap<String, DateTime<Utc>>>(K_SEEN).ok().flatten().and_then(|m| m.get(u).copied()));
         let day = now - Duration::hours(24);
         let (items, total, new, attention) = {
             let log = self.log.lock();
@@ -828,11 +853,22 @@ impl Brief {
         let wasted = v.pointer("/waste/money").and_then(Value::as_f64).unwrap_or(0.0);
         if wasted >= 0.5 {
             let unit = v.pointer("/waste/unit").and_then(Value::as_str).unwrap_or_default();
-            let top = v.pointer("/waste/by_kind").and_then(Value::as_array).and_then(|k| k.iter().max_by(|a, b| a["money"].as_f64().unwrap_or(0.0).total_cmp(&b["money"].as_f64().unwrap_or(0.0)))).and_then(|k| k["label"].as_str()).unwrap_or_default().to_lowercase();
+            let top = v
+                .pointer("/waste/by_kind")
+                .and_then(Value::as_array)
+                .and_then(|k| k.iter().max_by(|a, b| a["money"].as_f64().unwrap_or(0.0).total_cmp(&b["money"].as_f64().unwrap_or(0.0))))
+                .and_then(|k| k["label"].as_str())
+                .unwrap_or_default()
+                .to_lowercase();
             out.push(format!("About {wasted:.2} {unit} went to waste, mostly {top}."));
         }
         if let Some(t) = v["tips"].as_array().and_then(|t| t.iter().find(|t| t["monthly"].as_f64().is_some_and(|m| m >= 1.0))) {
-            out.push(format!("Tip: {} (about {:.0} {} a month).", t["title"].as_str().unwrap_or_default(), t["monthly"].as_f64().unwrap_or(0.0), t["unit"].as_str().unwrap_or_default()));
+            out.push(format!(
+                "Tip: {} (about {:.0} {} a month).",
+                t["title"].as_str().unwrap_or_default(),
+                t["monthly"].as_f64().unwrap_or(0.0),
+                t["unit"].as_str().unwrap_or_default()
+            ));
         }
         (!out.is_empty()).then(|| out.join(" "))
     }

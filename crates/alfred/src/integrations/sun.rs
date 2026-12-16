@@ -60,8 +60,10 @@ fn solar_params(jd: f64) -> (f64, f64) {
     let y = (obliq.to_radians() / 2.0).tan().powi(2);
     let l0r = l0.to_radians();
     let eq_time = 4.0
-        * (y * (2.0 * l0r).sin() - 2.0 * e * mr.sin() + 4.0 * e * y * mr.sin() * (2.0 * l0r).cos() - 0.5 * y * y * (4.0 * l0r).sin() - 1.25 * e * e * (2.0 * mr).sin())
-            .to_degrees();
+        * (y * (2.0 * l0r).sin() - 2.0 * e * mr.sin() + 4.0 * e * y * mr.sin() * (2.0 * l0r).cos()
+            - 0.5 * y * y * (4.0 * l0r).sin()
+            - 1.25 * e * e * (2.0 * mr).sin())
+        .to_degrees();
     (decl, eq_time)
 }
 
@@ -170,7 +172,10 @@ pub fn sun_state(lat: f64, lon: f64, now: DateTime<Utc>) -> (String, Attributes)
     let fmt = |e| next_sun_event(lat, lon, e, now).map(|t| json!(t.to_rfc3339())).unwrap_or(Value::Null);
     a.insert("next_dawn".into(), fmt(SunEvent::Dawn));
     a.insert("next_dusk".into(), fmt(SunEvent::Dusk));
-    a.insert("next_midnight".into(), next_sun_event(lat, lon, SunEvent::Noon, now - Duration::hours(12)).map(|t| json!((t + Duration::hours(12)).to_rfc3339())).unwrap_or(Value::Null));
+    a.insert(
+        "next_midnight".into(),
+        next_sun_event(lat, lon, SunEvent::Noon, now - Duration::hours(12)).map(|t| json!((t + Duration::hours(12)).to_rfc3339())).unwrap_or(Value::Null),
+    );
     a.insert("next_noon".into(), fmt(SunEvent::Noon));
     a.insert("next_rising".into(), fmt(SunEvent::Sunrise));
     a.insert("next_setting".into(), fmt(SunEvent::Sunset));

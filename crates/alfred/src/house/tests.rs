@@ -21,8 +21,14 @@ fn two_rooms() -> HousePlan {
             name: "Ground".into(),
             height_m: 2.8,
             rooms: vec![room("living", rect(0.0, 0.0, 5.0, 4.0)), room("kitchen", rect(5.0, 0.0, 3.0, 4.0))],
-            doors: vec![Door { at: [5.0, 2.0], width_m: 0.9, ..Default::default() }, Door { at: [2.0, 4.05], width_m: 1.0, entity_id: Some("binary_sensor.front".into()), ..Default::default() }],
-            windows: vec![Window { at: [2.5, 0.0], width_m: 2.0, height_m: 1.5, sill_m: 0.8, ..Default::default() }, Window { at: [8.0, 2.0], width_m: 1.0, height_m: 1.0, ..Default::default() }],
+            doors: vec![
+                Door { at: [5.0, 2.0], width_m: 0.9, ..Default::default() },
+                Door { at: [2.0, 4.05], width_m: 1.0, entity_id: Some("binary_sensor.front".into()), ..Default::default() },
+            ],
+            windows: vec![
+                Window { at: [2.5, 0.0], width_m: 2.0, height_m: 1.5, sill_m: 0.8, ..Default::default() },
+                Window { at: [8.0, 2.0], width_m: 1.0, height_m: 1.0, ..Default::default() },
+            ],
             ..Default::default()
         }],
         ..Default::default()
@@ -141,7 +147,10 @@ fn plan_json_round_trip() {
     normalize(&mut again);
     assert_eq!(again, p);
     // Missing optional fields get defaults.
-    let minimal: HousePlan = serde_json::from_value(json!({"floors": [{"name": "G", "rooms": [{"name": "A", "polygon": [[0,0],[3,0],[3,3],[0,3]]}], "windows": [{"at": [1.5, 0]}]}]})).unwrap();
+    let minimal: HousePlan = serde_json::from_value(
+        json!({"floors": [{"name": "G", "rooms": [{"name": "A", "polygon": [[0,0],[3,0],[3,3],[0,3]]}], "windows": [{"at": [1.5, 0]}]}]}),
+    )
+    .unwrap();
     assert_eq!(minimal.floors[0].height_m, 2.8);
     assert_eq!(minimal.floors[0].windows[0].width_m, 1.2);
     // Derived data serializes with the field names the UI uses.
@@ -167,7 +176,10 @@ fn demo_house_derived() {
     assert_eq!(names[1], ["Balcony", "Master bedroom", "Bedroom 2", "Landing", "Secondary bathroom", "Bedroom 4", "Bathroom"]);
     assert!(!p.floors[1].rooms[6].assumed, "bathroom position confirmed by the user");
     assert_eq!(p.floors[1].rooms[6].id, "bath2");
-    assert!(p.floors.iter().flat_map(|f| &f.rooms).all(|r| r.outdoor() || r.area_id.as_deref() == Some(r.id.as_str())), "area ids = room ids = heating zone ids");
+    assert!(
+        p.floors.iter().flat_map(|f| &f.rooms).all(|r| r.outdoor() || r.area_id.as_deref() == Some(r.id.as_str())),
+        "area ids = room ids = heating zone ids"
+    );
     assert_eq!(geom::bbox(p.floors[0].rooms[0].polygon.iter().copied()), [0.0, 0.0, 3.0, 5.0], "garage front-left");
     assert_eq!(geom::bbox(p.floors[1].rooms[2].polygon.iter().copied()), [4.6, 0.4, 8.0, 5.4]);
     let living = d.room("living").unwrap();
@@ -207,15 +219,20 @@ fn demo_house_derived() {
     assert_eq!(role("sensor.landing_temperature"), "room_air");
     assert_eq!(role("sensor.living_floor_temperature"), "floor_surface");
     // Every window and door lands on a wall.
-    assert!(d.windows.iter().chain(d.doors.iter()).all(|o| o.wall.is_some()), "{:?}", d.windows.iter().chain(d.doors.iter()).filter(|o| o.wall.is_none()).map(|o| &o.id).collect::<Vec<_>>());
+    assert!(
+        d.windows.iter().chain(d.doors.iter()).all(|o| o.wall.is_some()),
+        "{:?}",
+        d.windows.iter().chain(d.doors.iter()).filter(|o| o.wall.is_none()).map(|o| &o.id).collect::<Vec<_>>()
+    );
     assert_eq!(d.windows.iter().find(|w| w.id == "bath_sec_back").unwrap().orientation.as_deref(), Some("S"));
 }
 
 #[test]
 fn mat_power_from_coverage() {
-    let mut p: HousePlan = serde_json::from_value(json!({"floors": [{"name": "G", "rooms": [{"id": "bath", "name": "Bath", "polygon": rect(0.0, 0.0, 3.0, 2.0)}],
+    let mut p: HousePlan =
+        serde_json::from_value(json!({"floors": [{"name": "G", "rooms": [{"id": "bath", "name": "Bath", "polygon": rect(0.0, 0.0, 3.0, 2.0)}],
         "emitters": [{"id": "mat", "kind": "mat", "room_id": "bath", "polygon": rect(0.5, 0.5, 2.2, 1.5), "w_per_m2": 150.0}]}]}))
-    .unwrap();
+        .unwrap();
     normalize(&mut p);
     let d = derive(&p);
     let mat = d.emitters.iter().find(|e| e.id == "mat").unwrap();
@@ -355,13 +372,15 @@ fn conversational_edits() {
     super::save(&h, two_rooms(), true, Context::new()).unwrap();
     let ctx = Context::new;
     // "the hall is 4 by 3.5 and it's north of the living room"
-    super::edit::apply(&h, ctx(), |p| super::edit::update_room(p, &json!({ "room": "Hall", "size": [4, 3.5], "relative_to": "living", "side": "north" }))).unwrap();
+    super::edit::apply(&h, ctx(), |p| super::edit::update_room(p, &json!({ "room": "Hall", "size": [4, 3.5], "relative_to": "living", "side": "north" })))
+        .unwrap();
     let (p, d) = super::facts(&h).unwrap();
     let hall = p.floors[0].rooms.iter().find(|r| r.name == "Hall").unwrap();
     assert_eq!(geom::bbox(hall.polygon.iter().copied()), [0.0, -3.5, 4.0, 0.0]);
     assert!(d.adjacency.iter().any(|e| e.kind == "wall" && e.shared == 4.0 && (e.a == "hall" || e.b == "hall")));
     // Windows and doors by side; radiator to the outer wall.
-    super::edit::apply(&h, ctx(), |p| super::edit::add_opening(p, &json!({ "room": "kitchen", "side": "east", "entity_id": "binary_sensor.kw" }), true)).unwrap();
+    super::edit::apply(&h, ctx(), |p| super::edit::add_opening(p, &json!({ "room": "kitchen", "side": "east", "entity_id": "binary_sensor.kw" }), true))
+        .unwrap();
     super::edit::apply(&h, ctx(), |p| super::edit::add_opening(p, &json!({ "between": ["hall", "living"] }), false)).unwrap();
     super::edit::apply(&h, ctx(), |p| super::edit::add_emitter(p, &json!({ "kind": "radiator", "room": "kitchen", "at": [6.5, 0.2] }))).unwrap();
     super::edit::apply(&h, ctx(), |p| super::edit::move_emitter(p, &json!({ "room": "kitchen", "kind": "radiator", "to": "east" }))).unwrap();
@@ -545,9 +564,10 @@ fn heat_source_hangs_on_nearest_wall() {
 #[test]
 fn wall_heating_round_trip_snap_and_power() {
     // Old plans (no height_m / bottom_m / equipment) still load; new fields round-trip.
-    let mut p: HousePlan = serde_json::from_value(json!({"floors": [{"name": "G", "rooms": [{"id": "liv", "name": "Living", "polygon": rect(0.0, 0.0, 5.0, 4.0)}],
+    let mut p: HousePlan =
+        serde_json::from_value(json!({"floors": [{"name": "G", "rooms": [{"id": "liv", "name": "Living", "polygon": rect(0.0, 0.0, 5.0, 4.0)}],
         "emitters": [{"id": "wh", "kind": "wall_heating", "room_id": "liv", "at": [0.3, 2.0], "length_m": 3.0}]}]}))
-    .unwrap();
+        .unwrap();
     assert!(p.floors[0].equipment.is_empty());
     assert_eq!(p.floors[0].emitters[0].kind, EmitterKind::WallHeating);
     assert!(p.floors[0].emitters[0].height_m.is_none());
@@ -644,7 +664,12 @@ fn render_draws_every_new_kind() {
     let mut p = two_rooms();
     normalize(&mut p);
     super::edit::add_emitter(&mut p, &json!({ "kind": "wall_heating", "room": "kitchen", "wall": "east", "length_m": 2 })).unwrap();
-    for (k, extra) in [("hot_water_tank", json!({ "at": [7.8, 1.0] })), ("water_pump", json!({ "at": [7.8, 3.0] })), ("battery", json!({ "at": [0.1, 1.0] })), ("solar_panels", json!({ "polygon": rect(1.0, 1.0, 3.0, 2.0) }))] {
+    for (k, extra) in [
+        ("hot_water_tank", json!({ "at": [7.8, 1.0] })),
+        ("water_pump", json!({ "at": [7.8, 3.0] })),
+        ("battery", json!({ "at": [0.1, 1.0] })),
+        ("solar_panels", json!({ "polygon": rect(1.0, 1.0, 3.0, 2.0) })),
+    ] {
         let mut v = extra;
         v["kind"] = json!(k);
         super::edit::set_equipment(&mut p, &v).unwrap();
@@ -663,7 +688,10 @@ async fn set_equipment_service_registered() {
     let (h, _d) = hub();
     super::register_services(&h);
     h.call_service("house", "set_plan", Default::default(), json!({ "plan": two_rooms() }).as_object().unwrap().clone(), Context::new()).await.unwrap();
-    let r = h.call_service("house", "set_equipment", Default::default(), json!({ "kind": "battery", "room": "living" }).as_object().unwrap().clone(), Context::new()).await.unwrap();
+    let r = h
+        .call_service("house", "set_equipment", Default::default(), json!({ "kind": "battery", "room": "living" }).as_object().unwrap().clone(), Context::new())
+        .await
+        .unwrap();
     assert_eq!(r.response["result"]["snapped_to_wall"], true);
     let (p, d) = super::facts(&h).unwrap();
     assert_eq!(p.floors[0].equipment.len(), 1);
@@ -713,7 +741,7 @@ fn rooms_on_different_floors_never_share_an_area() {
     let mut b = room("baie_2", rect(0.0, 0.0, 2.0, 2.0));
     b.name = "Bathroom first floor".into();
     b.area_id = Some("baie".into()); // wrongly points at the ground-floor bathroom's area
-    // Same floor: an open plan drawn as two outlines may share one area.
+                                     // Same floor: an open plan drawn as two outlines may share one area.
     let mut c = room("kitchen", rect(2.0, 0.0, 2.0, 2.0));
     c.area_id = Some("baie".into());
     let mut p = HousePlan {

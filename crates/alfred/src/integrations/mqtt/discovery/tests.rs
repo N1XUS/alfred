@@ -76,7 +76,13 @@ fn friendly_name_and_device() {
 #[tokio::test]
 async fn sensor_value_template() {
     let (h, _d) = hub();
-    let d = Disc::new("sensor", None, "t", &obj(json!({"name": "Temp", "stat_t": "s/t", "val_tpl": "{{ value_json.temperature | round(1) }}", "unit_of_meas": "°C", "dev_cla": "temperature"}))).unwrap();
+    let d = Disc::new(
+        "sensor",
+        None,
+        "t",
+        &obj(json!({"name": "Temp", "stat_t": "s/t", "val_tpl": "{{ value_json.temperature | round(1) }}", "unit_of_meas": "°C", "dev_cla": "temperature"})),
+    )
+    .unwrap();
     let mut rt = Rt::default();
     assert!(d.apply_message(&h, "state_topic", r#"{"temperature": 21.46, "humidity": 50}"#, &mut rt).unwrap());
     let (st, a) = d.hub_state(&rt, true);
@@ -145,7 +151,13 @@ async fn json_light_state_and_commands() {
 #[tokio::test]
 async fn default_light_and_switch() {
     let (h, _d) = hub();
-    let d = Disc::new("light", None, "l", &obj(json!({"cmd_t": "l/set", "stat_t": "l/state", "bri_cmd_t": "l/bri/set", "bri_stat_t": "l/bri", "bri_scl": 100, "pl_on": "1", "pl_off": "0"}))).unwrap();
+    let d = Disc::new(
+        "light",
+        None,
+        "l",
+        &obj(json!({"cmd_t": "l/set", "stat_t": "l/state", "bri_cmd_t": "l/bri/set", "bri_stat_t": "l/bri", "bri_scl": 100, "pl_on": "1", "pl_off": "0"})),
+    )
+    .unwrap();
     let mut rt = Rt::default();
     d.apply_message(&h, "state_topic", "1", &mut rt).unwrap();
     d.apply_message(&h, "brightness_state_topic", "50", &mut rt).unwrap();
@@ -169,7 +181,13 @@ async fn light_commands_shared_parser() {
     // Gained via LightCmd: brightness steps, kelvin / color_temp mireds and
     // hs / xy colours on the default schema.
     let (h, _d) = hub();
-    let d = Disc::new("light", None, "l", &obj(json!({"cmd_t": "l/set", "bri_cmd_t": "l/bri/set", "bri_scl": 100, "clr_temp_cmd_t": "l/ct/set", "hs_cmd_t": "l/hs/set"}))).unwrap();
+    let d = Disc::new(
+        "light",
+        None,
+        "l",
+        &obj(json!({"cmd_t": "l/set", "bri_cmd_t": "l/bri/set", "bri_scl": 100, "clr_temp_cmd_t": "l/ct/set", "hs_cmd_t": "l/hs/set"})),
+    )
+    .unwrap();
     let mut rt = Rt { state: Some("on".into()), ..Default::default() };
     rt.attrs.insert("brightness".into(), json!(128));
     let (msgs, _) = d.build_commands(&h, "turn_on", &data(json!({"brightness_step_pct": 10})), &rt).unwrap();
@@ -188,7 +206,13 @@ async fn light_commands_shared_parser() {
 #[tokio::test]
 async fn availability_modes() {
     let (h, _d) = hub();
-    let d = Disc::new("binary_sensor", None, "b", &obj(json!({"stat_t": "b/s", "avty": [{"t": "a1"}, {"t": "a2", "pl_avail": "1", "pl_not_avail": "0"}], "avty_mode": "all"}))).unwrap();
+    let d = Disc::new(
+        "binary_sensor",
+        None,
+        "b",
+        &obj(json!({"stat_t": "b/s", "avty": [{"t": "a1"}, {"t": "a2", "pl_avail": "1", "pl_not_avail": "0"}], "avty_mode": "all"})),
+    )
+    .unwrap();
     let mut rt = Rt::default();
     d.apply_message(&h, "state_topic", "ON", &mut rt).unwrap();
     assert_eq!(d.hub_state(&rt, true).0, "unavailable");
@@ -213,7 +237,13 @@ async fn cover_fan_number() {
     let (msgs, _) = c.build_commands(&h, "set_cover_position", &data, &rt).unwrap();
     assert_eq!(msgs, vec![("c/pos/set".to_owned(), "0".to_owned())]);
 
-    let f = Disc::new("fan", None, "f", &obj(json!({"cmd_t": "f/set", "stat_t": "f/s", "pct_stat_t": "f/p", "pct_cmd_t": "f/p/set", "spd_rng_min": 1, "spd_rng_max": 4}))).unwrap();
+    let f = Disc::new(
+        "fan",
+        None,
+        "f",
+        &obj(json!({"cmd_t": "f/set", "stat_t": "f/s", "pct_stat_t": "f/p", "pct_cmd_t": "f/p/set", "spd_rng_min": 1, "spd_rng_max": 4})),
+    )
+    .unwrap();
     f.apply_message(&h, "percentage_state_topic", "2", &mut rt).unwrap();
     assert_eq!(rt.attrs["percentage"], 50);
 
@@ -234,7 +264,13 @@ async fn light_capabilities() {
     use features::light as l;
     let (h, _d) = hub();
     // Default schema: effect via effect_command_topic, no flash/transition.
-    let d = Disc::new("light", None, "l", &obj(json!({"cmd_t": "l/set", "stat_t": "l/s", "bri_cmd_t": "l/b", "fx_cmd_t": "l/fx", "fx_list": ["rainbow", "blink"]}))).unwrap();
+    let d = Disc::new(
+        "light",
+        None,
+        "l",
+        &obj(json!({"cmd_t": "l/set", "stat_t": "l/s", "bri_cmd_t": "l/b", "fx_cmd_t": "l/fx", "fx_list": ["rainbow", "blink"]})),
+    )
+    .unwrap();
     let a = d.static_attrs();
     assert_eq!(a["supported_features"], l::EFFECT);
     assert_eq!(a["supported_color_modes"], json!(["brightness"]));
@@ -378,7 +414,14 @@ async fn climate_capabilities_and_commands() {
     let a = d.static_attrs();
     assert_eq!(
         a["supported_features"],
-        cf::TARGET_TEMPERATURE | cf::TARGET_TEMPERATURE_RANGE | cf::TARGET_HUMIDITY | cf::FAN_MODE | cf::SWING_MODE | cf::PRESET_MODE | cf::TURN_ON | cf::TURN_OFF
+        cf::TARGET_TEMPERATURE
+            | cf::TARGET_TEMPERATURE_RANGE
+            | cf::TARGET_HUMIDITY
+            | cf::FAN_MODE
+            | cf::SWING_MODE
+            | cf::PRESET_MODE
+            | cf::TURN_ON
+            | cf::TURN_OFF
     );
     assert_eq!(a["fan_modes"], json!(["low", "high"]));
     assert_eq!(a["swing_modes"], json!(["on", "off"]));
@@ -480,8 +523,17 @@ async fn new_components_text_siren_valve_scene() {
 #[tokio::test]
 async fn device_automation_topic_and_z2m_templates() {
     let (h, _d) = hub();
-    assert_eq!(parse_discovery_topic("homeassistant", "homeassistant/device_automation/0x1/action_single/config"), Some(("device_automation".into(), Some("0x1".into()), "action_single".into())));
-    let d = Disc::new("device_automation", Some("0x1".into()), "action_single", &obj(json!({"atype": "trigger", "t": "z2m/b/action", "type": "action", "stype": "single", "pl": "single"}))).unwrap();
+    assert_eq!(
+        parse_discovery_topic("homeassistant", "homeassistant/device_automation/0x1/action_single/config"),
+        Some(("device_automation".into(), Some("0x1".into()), "action_single".into()))
+    );
+    let d = Disc::new(
+        "device_automation",
+        Some("0x1".into()),
+        "action_single",
+        &obj(json!({"atype": "trigger", "t": "z2m/b/action", "type": "action", "stype": "single", "pl": "single"})),
+    )
+    .unwrap();
     assert_eq!(d.component, "device_trigger");
     assert!(Disc::new("image", None, "x", &obj(json!({"stat_t": "a"}))).is_err());
 
@@ -510,7 +562,10 @@ async fn device_automation_topic_and_z2m_templates() {
         f.apply_message(&h, k, msg, &mut frt).unwrap();
     }
     assert_eq!((frt.state.as_deref(), frt.attrs["percentage"].clone(), frt.attrs["preset_mode"].clone()), (Some("on"), json!(50), Value::Null));
-    assert_eq!(f.build_commands(&h, "set_percentage", &data(json!({"percentage": 75})), &frt).unwrap().0, vec![("z/f/set/fan_mode".to_owned(), "high".to_owned())]);
+    assert_eq!(
+        f.build_commands(&h, "set_percentage", &data(json!({"percentage": 75})), &frt).unwrap().0,
+        vec![("z/f/set/fan_mode".to_owned(), "high".to_owned())]
+    );
 
     // Z2M climate: action template with a None key, swing_horizontal
     let cl = Disc::new("climate", None, "cl", &obj(json!({"mode_cmd_t": "z/t/set/system_mode", "mode_stat_t": "z/t", "mode_stat_tpl": "{{ value_json.system_mode }}", "modes": ["off", "heat"],
@@ -521,11 +576,20 @@ async fn device_automation_topic_and_z2m_templates() {
     for k in ["mode_state_topic", "action_topic", "swing_horizontal_mode_state_topic"] {
         cl.apply_message(&h, k, m, &mut crt).unwrap();
     }
-    assert_eq!((crt.state.as_deref(), crt.attrs["hvac_action"].clone(), crt.attrs["swing_horizontal_mode"].clone()), (Some("heat"), json!("heating"), json!("left")));
+    assert_eq!(
+        (crt.state.as_deref(), crt.attrs["hvac_action"].clone(), crt.attrs["swing_horizontal_mode"].clone()),
+        (Some("heat"), json!("heating"), json!("left"))
+    );
     assert_eq!(cl.static_attrs()["swing_horizontal_modes"], json!(["left", "right"]));
 
     // JSON light xy / hs arguments
-    let l = Disc::new("light", None, "l", &obj(json!({"schema": "json", "cmd_t": "z/l/set", "stat_t": "z/l", "sup_clrm": ["xy", "color_temp"], "brightness": true}))).unwrap();
+    let l = Disc::new(
+        "light",
+        None,
+        "l",
+        &obj(json!({"schema": "json", "cmd_t": "z/l/set", "stat_t": "z/l", "sup_clrm": ["xy", "color_temp"], "brightness": true})),
+    )
+    .unwrap();
     let p: Value = serde_json::from_str(&l.build_commands(&h, "turn_on", &data(json!({"xy_color": [0.3, 0.4]})), &Rt::default()).unwrap().0[0].1).unwrap();
     assert_eq!(p["color"], json!({"x": 0.3, "y": 0.4}));
     let p: Value = serde_json::from_str(&l.build_commands(&h, "turn_on", &data(json!({"hs_color": [0.0, 100.0]})), &Rt::default()).unwrap().0[0].1).unwrap();
@@ -588,14 +652,26 @@ async fn humidifier_water_heater_lawn_mower() {
     )
     .unwrap();
     let a = hu.static_attrs();
-    assert_eq!((a["device_class"].clone(), a["min_humidity"].clone(), a["available_modes"].clone()), (json!("dehumidifier"), json!(30.0), json!(["normal", "eco"])));
+    assert_eq!(
+        (a["device_class"].clone(), a["min_humidity"].clone(), a["available_modes"].clone()),
+        (json!("dehumidifier"), json!(30.0), json!(["normal", "eco"]))
+    );
     assert_eq!(a["supported_features"], json!(features::humidifier::MODES));
     let mut rt = Rt::default();
-    for (k, m) in [("state_topic", "ON"), ("target_humidity_state_topic", "55"), ("mode_state_topic", "eco"), ("current_humidity_topic", "61.5"), ("action_topic", "drying")] {
+    for (k, m) in [
+        ("state_topic", "ON"),
+        ("target_humidity_state_topic", "55"),
+        ("mode_state_topic", "eco"),
+        ("current_humidity_topic", "61.5"),
+        ("action_topic", "drying"),
+    ] {
         hu.apply_message(&h, k, m, &mut rt).unwrap();
     }
     let (st, a) = hu.hub_state(&rt, true);
-    assert_eq!((st.as_str(), a["humidity"].clone(), a["mode"].clone(), a["current_humidity"].clone(), a["action"].clone()), ("on", json!(55.0), json!("eco"), json!(61.5), json!("drying")));
+    assert_eq!(
+        (st.as_str(), a["humidity"].clone(), a["mode"].clone(), a["current_humidity"].clone(), a["action"].clone()),
+        ("on", json!(55.0), json!("eco"), json!(61.5), json!("drying"))
+    );
     assert!(hu.apply_message(&h, "mode_state_topic", "turbo", &mut rt).is_err());
     assert_eq!(hu.build_commands(&h, "set_humidity", &obj(json!({"humidity": 45})), &rt).unwrap().0, vec![("hu/hum/set".to_owned(), "45".to_owned())]);
     assert!(hu.build_commands(&h, "set_humidity", &obj(json!({"humidity": 90})), &rt).is_err());
@@ -619,7 +695,13 @@ async fn humidifier_water_heater_lawn_mower() {
     assert!(wh.build_commands(&h, "set_operation_mode", &obj(json!({"operation_mode": "gas"})), &rt).is_err(), "not in modes");
     assert_eq!(wh.build_commands(&h, "turn_on", &Map::new(), &rt).unwrap().0, vec![("wh/power".to_owned(), "ON".to_owned())]);
 
-    let lm = Disc::new("lawn_mower", None, "lm", &obj(json!({"act_stat_t": "lm/act", "strt_mow_cmd_t": "lm/start", "dock_cmd_t": "lm/dock", "dock_cmd_tpl": "{\"cmd\": \"{{ value }}\"}"}))).unwrap();
+    let lm = Disc::new(
+        "lawn_mower",
+        None,
+        "lm",
+        &obj(json!({"act_stat_t": "lm/act", "strt_mow_cmd_t": "lm/start", "dock_cmd_t": "lm/dock", "dock_cmd_tpl": "{\"cmd\": \"{{ value }}\"}"})),
+    )
+    .unwrap();
     use features::lawn_mower as m;
     assert_eq!(lm.static_attrs()["supported_features"], json!(m::START_MOWING | m::DOCK));
     let mut rt = Rt::default();

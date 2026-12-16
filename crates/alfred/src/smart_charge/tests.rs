@@ -27,7 +27,9 @@ async fn rig() -> (Arc<Hub>, Arc<SmartCharge>, tempfile::TempDir) {
     virtual_entity(&h, "sensor.garage_status", "idle", json!({"friendly_name": "Garage Status"}));
     virtual_entity(&h, "sensor.power_price", "0.30", price_attrs());
     let sc = SmartCharge::start(h.clone());
-    call(&h, DOMAIN, "set", json!({"switch": "switch.garage_charging", "ready_by": "07:00", "hours": 3, "power_kw": 10, "price_entity": "sensor.power_price"})).await.unwrap();
+    call(&h, DOMAIN, "set", json!({"switch": "switch.garage_charging", "ready_by": "07:00", "hours": 3, "power_kw": 10, "price_entity": "sensor.power_price"}))
+        .await
+        .unwrap();
     (h, sc, d)
 }
 

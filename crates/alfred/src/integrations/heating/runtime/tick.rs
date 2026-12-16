@@ -64,7 +64,8 @@ impl Runtime {
             ents.extend(b.charge_entity.as_deref());
         }
         let l = self.live.lock();
-        let mut out: Vec<String> = ents.into_iter().filter(|e| !e.starts_with("climate.") && l.sent.get(*e).is_some_and(|s| s.value == "true")).map(str::to_owned).collect();
+        let mut out: Vec<String> =
+            ents.into_iter().filter(|e| !e.starts_with("climate.") && l.sent.get(*e).is_some_and(|s| s.value == "true")).map(str::to_owned).collect();
         out.sort();
         out.dedup();
         let sel = selects.into_iter().find(|e| l.sent.get(*e).is_some_and(|s| s.value != "0")).map(str::to_owned);
@@ -127,7 +128,8 @@ impl Runtime {
             let l = self.live.lock();
             l.last_tick.map(|t| ((now - t).num_seconds() as f64 / 3600.0).clamp(0.0, 0.5)).unwrap_or(0.0)
         };
-        let outdoor = cfg.outdoor_sensor.as_deref().and_then(|e| num(&self.hub, e).or_else(|| self.hub.states.get(e).and_then(|s| attr_f64(&s, "temperature"))));
+        let outdoor =
+            cfg.outdoor_sensor.as_deref().and_then(|e| num(&self.hub, e).or_else(|| self.hub.states.get(e).and_then(|s| attr_f64(&s, "temperature"))));
         self.read_zones(&cfg, &learned, now, dt_h);
         self.read_tanks(&cfg, now, dt_h);
         self.presence(&cfg, now);
@@ -188,7 +190,8 @@ impl Runtime {
             // House planner off: plain thermostats on the comfort band, no cost optimisation.
             let policy = if l.persist.disabled.iter().any(|d| d == "house_planner") { Policy::Baseline } else { Policy::Planned };
             let mut u = planner::request(&house, &mut st, &hz, 0, &vars, &slots, policy);
-            let setpoints: Vec<Option<f64>> = house.emitters.iter().map(|e| e.thermostatic.then(|| planner::trv_setpoint(&house, &hz, e.zone, 0, policy))).collect();
+            let setpoints: Vec<Option<f64>> =
+                house.emitters.iter().map(|e| e.thermostatic.then(|| planner::trv_setpoint(&house, &hz, e.zone, 0, policy))).collect();
             // Real TRVs report their own demand.
             for (i, e) in house.emitters.iter().enumerate() {
                 if e.thermostatic {
@@ -240,10 +243,26 @@ impl Runtime {
     pub fn notify_changed(&self) {
         let st = self.status();
         let digest = {
-            let zones: Vec<String> = st["zones"].as_array().map(|z| z.iter().map(|z| format!("{}|{}|{}|{}|{}|{}", z["id"], z["state"], z["operative"], z["target"], z["power_w"], z["window_open"])).collect()).unwrap_or_default();
-            let src: Vec<String> = st["sources"].as_array().map(|s| s.iter().map(|s| format!("{}|{}|{}", s["on"], s["stages_on"], s["power_w"])).collect()).unwrap_or_default();
-            let dhw: Vec<String> = st["dhw"].as_array().map(|d| d.iter().map(|d| format!("{}|{}|{}", d["state"], d["temperature"], d["mode"])).collect()).unwrap_or_default();
-            format!("{}#{}#{}#{}#{}#{}#{}", st["mode"], st["effective_mode"], st["headline"], zones.join(","), src.join(","), dhw.join(","), st["buffer"]["charge_pct"])
+            let zones: Vec<String> = st["zones"]
+                .as_array()
+                .map(|z| {
+                    z.iter().map(|z| format!("{}|{}|{}|{}|{}|{}", z["id"], z["state"], z["operative"], z["target"], z["power_w"], z["window_open"])).collect()
+                })
+                .unwrap_or_default();
+            let src: Vec<String> =
+                st["sources"].as_array().map(|s| s.iter().map(|s| format!("{}|{}|{}", s["on"], s["stages_on"], s["power_w"])).collect()).unwrap_or_default();
+            let dhw: Vec<String> =
+                st["dhw"].as_array().map(|d| d.iter().map(|d| format!("{}|{}|{}", d["state"], d["temperature"], d["mode"])).collect()).unwrap_or_default();
+            format!(
+                "{}#{}#{}#{}#{}#{}#{}",
+                st["mode"],
+                st["effective_mode"],
+                st["headline"],
+                zones.join(","),
+                src.join(","),
+                dhw.join(","),
+                st["buffer"]["charge_pct"]
+            )
         };
         {
             let mut l = self.live.lock();

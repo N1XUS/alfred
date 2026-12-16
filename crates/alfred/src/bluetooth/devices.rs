@@ -39,8 +39,22 @@ pub fn integrations() -> Vec<Arc<dyn Integration>> {
     };
     vec![
         Arc::new(BluetoothAdapter),
-        p("bthome", "BTHome", "BTHome v2 BLE sensors, buttons and dimmers (Shelly BLU, pvvx/ATC firmware, DIY), incl. encrypted", vec![M::service_data(0xfcd2)], true, false),
-        p("xiaomi_ble", "Xiaomi BLE", "Xiaomi MiBeacon sensors (LYWSD03MMC, Flower Care, motion/door sensors), incl. encrypted, and ATC/pvvx custom firmware", vec![M::service_data(0xfe95), M::service_data(0x181a)], true, false),
+        p(
+            "bthome",
+            "BTHome",
+            "BTHome v2 BLE sensors, buttons and dimmers (Shelly BLU, pvvx/ATC firmware, DIY), incl. encrypted",
+            vec![M::service_data(0xfcd2)],
+            true,
+            false,
+        ),
+        p(
+            "xiaomi_ble",
+            "Xiaomi BLE",
+            "Xiaomi MiBeacon sensors (LYWSD03MMC, Flower Care, motion/door sensors), incl. encrypted, and ATC/pvvx custom firmware",
+            vec![M::service_data(0xfe95), M::service_data(0x181a)],
+            true,
+            false,
+        ),
         p(
             "govee_ble",
             "Govee BLE",
@@ -49,10 +63,31 @@ pub fn integrations() -> Vec<Arc<dyn Integration>> {
             false,
             false,
         ),
-        p("switchbot", "SwitchBot", "SwitchBot Meter / Meter Plus / Outdoor Meter / Contact / Motion (passive); Bot & Curtain state (read-only)", vec![M::service_data(0xfd3d), M::service_data(0x0d00), M::manufacturer(0x0969)], false, false),
-        p("ibeacon", "iBeacon Tracker", "Presence from iBeacons: distance estimate and a device tracker per beacon", vec![M::manufacturer(0x004c).with_data_start(&[0x02, 0x15])], false, true),
+        p(
+            "switchbot",
+            "SwitchBot",
+            "SwitchBot Meter / Meter Plus / Outdoor Meter / Contact / Motion (passive); Bot & Curtain state (read-only)",
+            vec![M::service_data(0xfd3d), M::service_data(0x0d00), M::manufacturer(0x0969)],
+            false,
+            false,
+        ),
+        p(
+            "ibeacon",
+            "iBeacon Tracker",
+            "Presence from iBeacons: distance estimate and a device tracker per beacon",
+            vec![M::manufacturer(0x004c).with_data_start(&[0x02, 0x15])],
+            false,
+            true,
+        ),
         p("inkbird", "Inkbird", "Inkbird IBS-TH / IBS-TH2 BLE thermometers", vec![M::local_name("sps"), M::local_name("tps")], false, false),
-        p("thermobeacon", "ThermoBeacon", "ThermoBeacon / Brifit BLE thermo-hygrometers", [0x10u16, 0x11, 0x14, 0x15, 0x18, 0x1b, 0x30].iter().map(|id| M::manufacturer(*id).with_service_uuid(0xfff0)).collect(), false, false),
+        p(
+            "thermobeacon",
+            "ThermoBeacon",
+            "ThermoBeacon / Brifit BLE thermo-hygrometers",
+            [0x10u16, 0x11, 0x14, 0x15, 0x18, 0x1b, 0x30].iter().map(|id| M::manufacturer(*id).with_service_uuid(0xfff0)).collect(),
+            false,
+            false,
+        ),
     ]
 }
 
@@ -60,7 +95,12 @@ pub fn integrations() -> Vec<Arc<dyn Integration>> {
 
 struct BluetoothAdapter;
 
-const BLUETOOTH_ADAPTER_META: Meta = Meta::new("bluetooth", "Bluetooth", "Local Bluetooth LE adapter (Linux, kernel mgmt API: works with or without BlueZ). ESPHome Bluetooth proxies need no entry here.").single();
+const BLUETOOTH_ADAPTER_META: Meta = Meta::new(
+    "bluetooth",
+    "Bluetooth",
+    "Local Bluetooth LE adapter (Linux, kernel mgmt API: works with or without BlueZ). ESPHome Bluetooth proxies need no entry here.",
+)
+.single();
 
 #[async_trait]
 impl Integration for BluetoothAdapter {
@@ -270,7 +310,15 @@ impl Runtime {
                     ..Default::default()
                 });
             }
-            let d = st.devices.entry(ident.clone()).or_insert(DevState { device_id: device_id.clone(), name: name.clone(), sw: None, last: now, last_packet: None, sleepy: false, away: false });
+            let d = st.devices.entry(ident.clone()).or_insert(DevState {
+                device_id: device_id.clone(),
+                name: name.clone(),
+                sw: None,
+                last: now,
+                last_packet: None,
+                sleepy: false,
+                away: false,
+            });
             d.last = now;
             d.sw.clone_from(&u.sw_version);
             d.last_packet = u.packet_id;

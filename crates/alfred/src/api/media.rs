@@ -42,7 +42,8 @@ async fn browse(State(s): State<AppState>, CurrentUser(u): CurrentUser, Query(q)
             return Err(super::not_found("media player"));
         }
     }
-    let node = crate::integrations::media_source::browse(&s.hub, q.entity_id.as_deref(), q.media_content_id.as_deref(), q.media_content_type.as_deref()).await?;
+    let node =
+        crate::integrations::media_source::browse(&s.hub, q.entity_id.as_deref(), q.media_content_id.as_deref(), q.media_content_type.as_deref()).await?;
     Ok(Json(node.to_value()))
 }
 
@@ -128,7 +129,12 @@ fn tokio_util_stream<R: tokio::io::AsyncRead + Unpin + Send + 'static>(mut r: R)
 async fn proxy(Path(token): Path<String>) -> Response {
     let Some((url, hdrs)) = crate::integrations::media_source::token_proxy(&token) else { return not_found() };
     static HTTP: once_cell::sync::Lazy<reqwest::Client> = once_cell::sync::Lazy::new(|| {
-        reqwest::Client::builder().timeout(Duration::from_secs(15)).danger_accept_invalid_certs(true).redirect(reqwest::redirect::Policy::limited(3)).build().unwrap_or_default()
+        reqwest::Client::builder()
+            .timeout(Duration::from_secs(15))
+            .danger_accept_invalid_certs(true)
+            .redirect(reqwest::redirect::Policy::limited(3))
+            .build()
+            .unwrap_or_default()
     });
     let mut req = HTTP.get(&url);
     for (k, v) in hdrs {
@@ -147,7 +153,8 @@ async fn proxy(Path(token): Path<String>) -> Response {
     }
     match res.bytes().await {
         Ok(b) if b.len() <= 16 << 20 => {
-            let mut resp = (StatusCode::OK, [(header::CONTENT_TYPE, ct.clone()), (header::CACHE_CONTROL, "private, max-age=3600".to_owned())], b).into_response();
+            let mut resp =
+                (StatusCode::OK, [(header::CONTENT_TYPE, ct.clone()), (header::CACHE_CONTROL, "private, max-age=3600".to_owned())], b).into_response();
             media_safety(&mut resp, &ct);
             resp
         }

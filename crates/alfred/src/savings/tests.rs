@@ -22,7 +22,14 @@ fn mv(domain: &str, saved: Vec<Amount>) -> Move {
 fn the_report_adds_heating_against_a_plain_thermostat_to_every_other_features_moves() {
     let mut d = heat_day("2026-01-05", 2.0, 3.0);
     // Heating moves are already inside the heating saving: counted, not added.
-    fold_moves(&mut d, &[mv("heating", vec![Amount::money(0.4, "€")]), mv("ev", vec![Amount::money(0.5, "€")]), mv("irrigation", vec![Amount::new(900.0, "L"), Amount::money(1.8, "€")])]);
+    fold_moves(
+        &mut d,
+        &[
+            mv("heating", vec![Amount::money(0.4, "€")]),
+            mv("ev", vec![Amount::money(0.5, "€")]),
+            mv("irrigation", vec![Amount::new(900.0, "L"), Amount::money(1.8, "€")]),
+        ],
+    );
     let older = heat_day("2025-12-20", 5.0, 9.0); // outside the week
     let days = vec![older, d];
     let r = report(&days, date("2026-01-06"), 7, "week");
@@ -96,11 +103,16 @@ fn a_room_one_degree_cooler_is_estimated_from_finished_days_only() {
 #[test]
 fn smart_charging_tip_prices_the_cheapest_hours_against_the_daily_average() {
     let now = Utc.with_ymd_and_hms(2026, 1, 5, 18, 0, 0).unwrap();
-    let slots: Vec<Slot> = (0..24).map(|h| Slot { start: now + Duration::hours(h), end: now + Duration::hours(h + 1), value: if (7..10).contains(&h) { 0.10 } else { 0.30 } }).collect();
+    let slots: Vec<Slot> = (0..24)
+        .map(|h| Slot { start: now + Duration::hours(h), end: now + Duration::hours(h + 1), value: if (7..10).contains(&h) { 0.10 } else { 0.30 } })
+        .collect();
     let t = ev_tip("switch.garage_charging", "Garage", &slots, "€", now).unwrap();
     // average 0.275, window 0.10 → 0.175 × 11 kW × 3 h × 20
     assert_eq!(t.monthly, Some(115.5));
-    assert_eq!(t.action, json!({"label": "Charge smartly", "service": "smart_charge.set", "data": {"switch": "switch.garage_charging"}, "i18n": {"label": "energy.tip.ev.action"}}));
+    assert_eq!(
+        t.action,
+        json!({"label": "Charge smartly", "service": "smart_charge.set", "data": {"switch": "switch.garage_charging"}, "i18n": {"label": "energy.tip.ev.action"}})
+    );
     // English unchanged; the UI gets the message keys + params.
     assert_eq!(t.title, "Charge the car on Garage in the cheapest hours");
     assert_eq!(t.why, "The cheapest 3 hours of the next day cost 0.10 €/kWh against 0.27 on average. Estimate: about 20 charges a month of 3 h at 11 kW.");
@@ -157,11 +169,17 @@ async fn ai_tips_come_from_a_data_summary_and_join_the_report() {
     let today = now.with_timezone(&h.core_config().tz()).date_naive();
     let days: Vec<Day> = (1..=6).rev().map(|k| heat_day(&(today - Duration::days(k)).to_string(), 2.0, 2.5)).collect();
     h.storage.set(K_DAYS, &days).unwrap();
-    crate::integrations::helpers_ext::testutil::virtual_entity(&h, "sensor.dehumidifier_power", "310", json!({"friendly_name": "Dehumidifier power", "unit_of_measurement": "W"}));
+    crate::integrations::helpers_ext::testutil::virtual_entity(
+        &h,
+        "sensor.dehumidifier_power",
+        "310",
+        json!({"friendly_name": "Dehumidifier power", "unit_of_measurement": "W"}),
+    );
     register_services(&h);
     // A weather entity with only an hourly forecast: -2° at night, 6° by day, 1 mm of rain an hour on day 2.
     crate::integrations::helpers_ext::testutil::virtual_entity(&h, "weather.home", "cloudy", json!({"friendly_name": "Home"}));
-    let start = h.now_local().date_naive().and_hms_opt(0, 0, 0).unwrap().and_local_timezone(h.core_config().tz()).unwrap().with_timezone(&Utc) + Duration::days(1);
+    let start =
+        h.now_local().date_naive().and_hms_opt(0, 0, 0).unwrap().and_local_timezone(h.core_config().tz()).unwrap().with_timezone(&Utc) + Duration::days(1);
     h.register_service(
         "weather",
         "get_forecasts",
@@ -189,7 +207,9 @@ async fn ai_tips_come_from_a_data_summary_and_join_the_report() {
     let s2 = seen.clone();
     analyze::set_analyst(Arc::new(move |system: String, prompt: String| {
         *s2.lock() = format!("{system}\n{prompt}");
-        Box::pin(async move { Ok(json!({"tips": [{"title": "Dehumidifier off at night", "why": "310 W all night.", "monthly": 20, "ask": "Turn the dehumidifier off at night"}]})) })
+        Box::pin(async move {
+            Ok(json!({"tips": [{"title": "Dehumidifier off at night", "why": "310 W all night.", "monthly": 20, "ask": "Turn the dehumidifier off at night"}]}))
+        })
     }));
     let r = call(&h, DOMAIN, "analyze", json!({})).await.unwrap().response;
     assert_eq!(r["tips"][0]["title"], "Dehumidifier off at night");
@@ -206,7 +226,10 @@ async fn ai_tips_come_from_a_data_summary_and_join_the_report() {
     let rep = call(&h, DOMAIN, "report", json!({})).await.unwrap().response;
     let tips: Vec<&str> = rep["tips"].as_array().unwrap().iter().map(|t| t["kind"].as_str().unwrap()).collect();
     assert_eq!(tips, ["ai", "heating"]);
-    assert_eq!(rep["tips"][0]["action"], json!({"label": "Ask Alfred", "ask": "Turn the dehumidifier off at night", "i18n": {"label": "energy.tip.ask_alfred"}}));
+    assert_eq!(
+        rep["tips"][0]["action"],
+        json!({"label": "Ask Alfred", "ask": "Turn the dehumidifier off at night", "i18n": {"label": "energy.tip.ask_alfred"}})
+    );
     // AI texts stay as written; the built-in tip carries its message keys.
     assert!(rep["tips"][0].get("i18n").is_none());
     assert_eq!(rep["tips"][1]["i18n"]["title"], "energy.tip.setpoint.title");

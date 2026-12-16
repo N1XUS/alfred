@@ -83,14 +83,33 @@ fn learned_context_matches_ground_truth() {
     let w = world();
     let split = w.day(SPLIT_DAY);
     let trained = w.train_until(split);
-    let weekend_beds: Vec<String> = w.sim.segs.iter().filter(|s| s.1 == Loc::Asleep && s.0 < split).filter(|s| matches!(((s.0 - w.sim.start) / 86_400) % 7, 5 | 6) && (s.0 - w.sim.start) % 86_400 > 19 * 3600).map(|s| topology::fmt_minute(((s.0 - w.sim.start) % 86_400) as f32 / 60.0)).collect();
+    let weekend_beds: Vec<String> = w
+        .sim
+        .segs
+        .iter()
+        .filter(|s| s.1 == Loc::Asleep && s.0 < split)
+        .filter(|s| matches!(((s.0 - w.sim.start) / 86_400) % 7, 5 | 6) && (s.0 - w.sim.start) % 86_400 > 19 * 3600)
+        .map(|s| topology::fmt_minute(((s.0 - w.sim.start) % 86_400) as f32 / 60.0))
+        .collect();
     println!("sim weekend bedtimes: {weekend_beds:?}");
     // Day types: Mon–Fri vs Sat/Sun, auto-clustered.
     assert_eq!(trained.day_type, vec![0, 0, 0, 0, 0, 1, 1], "{}", trained.day_type_explanation);
     // Routines within ±15 min of the simulated means.
-    for (kind, dt, want) in [("wake", 0, 6.0 * 60.0 + 45.0), ("leave", 0, 8.0 * 60.0 + 11.0), ("return", 0, 18.0 * 60.0 + 28.0), ("bedtime", 0, 23.0 * 60.0), ("wake", 1, 8.0 * 60.0 + 30.0), ("bedtime", 1, 23.0 * 60.0 + 45.0)] {
+    for (kind, dt, want) in [
+        ("wake", 0, 6.0 * 60.0 + 45.0),
+        ("leave", 0, 8.0 * 60.0 + 11.0),
+        ("return", 0, 18.0 * 60.0 + 28.0),
+        ("bedtime", 0, 23.0 * 60.0),
+        ("wake", 1, 8.0 * 60.0 + 30.0),
+        ("bedtime", 1, 23.0 * 60.0 + 45.0),
+    ] {
         let got = routine_min(&trained, kind, dt);
-        println!("routine {kind}/{dt}: learned {} (want {}) conf {:?}", topology::fmt_minute(got), topology::fmt_minute(want), trained.routine(kind, dt).map(|r| r.confidence));
+        println!(
+            "routine {kind}/{dt}: learned {} (want {}) conf {:?}",
+            topology::fmt_minute(got),
+            topology::fmt_minute(want),
+            trained.routine(kind, dt).map(|r| r.confidence)
+        );
         assert!((got - want).abs() <= 15.0, "{kind} day type {dt}: learned {got} want {want}");
     }
     assert_eq!(trained.sleep_area.as_deref(), Some("bedroom"));
@@ -218,13 +237,21 @@ fn suggestions_from_behaviour_and_devices() {
     }
     let hall = cands
         .iter()
-        .find(|c| c.kind == "pattern" && c.automation["triggers"][0]["entity_id"] == "binary_sensor.front_door" && c.automation["triggers"][0]["to"] == "on" && c.actions.iter().any(|a| a == "light.hall_light"))
+        .find(|c| {
+            c.kind == "pattern"
+                && c.automation["triggers"][0]["entity_id"] == "binary_sensor.front_door"
+                && c.automation["triggers"][0]["to"] == "on"
+                && c.actions.iter().any(|a| a == "light.hall_light")
+        })
         .expect("hall light after front door");
     assert!(hall.confidence >= 0.6, "hall confidence {}", hall.confidence);
     assert!(hall.why.contains("Hall Light") && hall.why.contains("Front Door opened"), "{}", hall.why);
     assert!(hall.automation["conditions"].as_array().is_some_and(|c| !c.is_empty()), "evening condition expected");
     // TV on → living room light dims.
-    assert!(cands.iter().any(|c| c.triggers.iter().any(|t| t == "media_player.tv") && c.automation["actions"][0]["data"]["brightness_pct"].is_number()), "TV → dim");
+    assert!(
+        cands.iter().any(|c| c.triggers.iter().any(|t| t == "media_player.tv") && c.automation["actions"][0]["data"]["brightness_pct"].is_number()),
+        "TV → dim"
+    );
     // The porch light is only ever switched by an automation: never suggested.
     assert!(!cands.iter().any(|c| c.actions.iter().any(|a| a == "light.porch_light")), "automation-caused action leaked into suggestions");
     // Device templates + energy.
@@ -246,7 +273,9 @@ fn suggestions_from_behaviour_and_devices() {
     assert_eq!(store.iter().filter(|s| s.id == id).count(), 1);
 
     // Already automated → not suggested.
-    let existing = vec![serde_json::json!({"triggers": [{"entity_id": "binary_sensor.front_door"}], "actions": [{"target": {"entity_id": "light.hall_light"}}]}).to_string()];
+    let existing =
+        vec![serde_json::json!({"triggers": [{"entity_id": "binary_sensor.front_door"}], "actions": [{"target": {"entity_id": "light.hall_light"}}]})
+            .to_string()];
     assert!(!mine_all(&w, &Feedback::default(), &existing).iter().any(|c| c.id() == id));
 }
 
@@ -264,7 +293,13 @@ fn test_hub() -> (Arc<Hub>, tempfile::TempDir) {
         }
         let area_id = area.map(|n| hub.registry.ensure_area(n).id);
         hub.registry.get_or_create_entity("sim", Some(id), id, None, area_id);
-        let st = if id.starts_with("person.") { "home" } else if unit.is_some() { "10" } else { "off" };
+        let st = if id.starts_with("person.") {
+            "home"
+        } else if unit.is_some() {
+            "10"
+        } else {
+            "off"
+        };
         hub.set_state(id, st, a, Context::new());
         if !id.starts_with("sensor.") && !id.starts_with("binary_sensor.") && !id.starts_with("person.") {
             hub.services.set_owner(id, virtual_owner("sim"));
@@ -293,7 +328,12 @@ async fn suggestion_drafts_validate_and_run_in_engine() {
     }
     let hall = cands
         .iter()
-        .find(|c| c.kind == "pattern" && c.automation["triggers"][0]["entity_id"] == "binary_sensor.front_door" && c.automation["triggers"][0]["to"] == "on" && c.actions.iter().any(|a| a == "light.hall_light"))
+        .find(|c| {
+            c.kind == "pattern"
+                && c.automation["triggers"][0]["entity_id"] == "binary_sensor.front_door"
+                && c.automation["triggers"][0]["to"] == "on"
+                && c.actions.iter().any(|a| a == "light.hall_light")
+        })
         .unwrap();
     let mut a: crate::automation::Automation = serde_json::from_value(hall.automation.clone()).unwrap();
     a.id = "learned_hall".into();
@@ -308,7 +348,11 @@ async fn suggestion_drafts_validate_and_run_in_engine() {
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
-    assert!(on, "suggested automation did not switch the hall light on: {:?}", engine.traces(&saved.id).iter().map(|t| (t.outcome.clone(), t.error.clone(), t.steps.len())).collect::<Vec<_>>());
+    assert!(
+        on,
+        "suggested automation did not switch the hall light on: {:?}",
+        engine.traces(&saved.id).iter().map(|t| (t.outcome.clone(), t.error.clone(), t.steps.len())).collect::<Vec<_>>()
+    );
     // Blueprint-based suggestion saves as a real automation.
     let ml = cands.iter().find(|c| c.blueprint.is_some()).unwrap();
     let mut a: crate::automation::Automation = serde_json::from_value(ml.automation.clone()).unwrap();
@@ -316,7 +360,16 @@ async fn suggestion_drafts_validate_and_run_in_engine() {
     engine.save(a).unwrap();
     // automation.explain describes it in plain language.
     crate::automation::explain::register(&hub, &engine);
-    let r = hub.call_service("automation", "explain", crate::core::Target::default(), json!({"automation_id": "learned_hall"}).as_object().cloned().unwrap(), Context::new()).await.unwrap();
+    let r = hub
+        .call_service(
+            "automation",
+            "explain",
+            crate::core::Target::default(),
+            json!({"automation_id": "learned_hall"}).as_object().cloned().unwrap(),
+            Context::new(),
+        )
+        .await
+        .unwrap();
     let summary = r.response["summary"].as_str().unwrap();
     println!("explain: {summary}\nwhy: {}", r.response["why_last_run"]);
     let lower = summary.to_lowercase();
@@ -355,11 +408,20 @@ async fn hub_integration_services_cause_and_privacy() {
     // Publish learned entities; explain + pending summary + home data.
     l.tick_and_publish();
     let hs = hub.states.get("sensor.learned_house_state").expect("house state published");
-    assert!(hs.attributes.contains_key("confidence") && hs.attributes.contains_key("explanation") && hs.attributes.contains_key("learned_from") && hs.attributes.contains_key("last_trained"));
+    assert!(
+        hs.attributes.contains_key("confidence")
+            && hs.attributes.contains_key("explanation")
+            && hs.attributes.contains_key("learned_from")
+            && hs.attributes.contains_key("last_trained")
+    );
     assert!(hub.states.get("binary_sensor.learned_hallway_occupied").is_some());
     let call = |svc: &'static str, data: Value| {
         let hub = hub.clone();
-        async move { hub.call_service("learning", svc, crate::core::Target::default(), data.as_object().cloned().unwrap_or_default(), Context::new()).await.map(|r| r.response) }
+        async move {
+            hub.call_service("learning", svc, crate::core::Target::default(), data.as_object().cloned().unwrap_or_default(), Context::new())
+                .await
+                .map(|r| r.response)
+        }
     };
     let ex = call("explain_entity", json!({"entity_id": "sensor.learned_house_state"})).await.unwrap();
     assert!(ex["explanation"].as_str().is_some_and(|s| !s.is_empty()) && ex["factors"]["sleep_window"].is_string(), "{ex}");
@@ -468,7 +530,8 @@ fn live_hub_dump() {
     for a in d["areas"].as_array().unwrap() {
         topo.areas.insert(a["id"].as_str().unwrap().into(), a["name"].as_str().unwrap().into());
     }
-    let area_of: HashMap<String, String> = d["entities"].as_array().unwrap().iter().filter_map(|e| Some((e["entity_id"].as_str()?.to_owned(), e["area_id"].as_str()?.to_owned()))).collect();
+    let area_of: HashMap<String, String> =
+        d["entities"].as_array().unwrap().iter().filter_map(|e| Some((e["entity_id"].as_str()?.to_owned(), e["area_id"].as_str()?.to_owned()))).collect();
     for s in d["states"].as_array().unwrap() {
         let id = s["entity_id"].as_str().unwrap();
         let a = &s["attributes"];
@@ -479,7 +542,14 @@ fn live_hub_dump() {
             topo.ents.remove(id);
         }
     }
-    let mut autos: Vec<u32> = d["logbook"].as_array().unwrap().iter().filter(|e| e["domain"] == "automation").filter_map(|e| e["when"].as_str()?.parse::<DateTime<Utc>>().ok()).map(to_t).collect();
+    let mut autos: Vec<u32> = d["logbook"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["domain"] == "automation")
+        .filter_map(|e| e["when"].as_str()?.parse::<DateTime<Utc>>().ok())
+        .map(to_t)
+        .collect();
     autos.sort_unstable();
     let mut all: Vec<(u32, String, String, f32)> = vec![];
     for (id, pts) in d["history"].as_object().unwrap() {

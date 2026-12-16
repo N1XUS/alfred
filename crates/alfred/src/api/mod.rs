@@ -3,18 +3,18 @@
 mod backups;
 mod blueprints;
 mod bluetooth;
+mod brief;
+mod calendar;
 mod camera;
 mod diagnostics;
 mod discovery;
 mod flows;
 mod guests;
-mod invites;
 mod heating;
 mod homekit;
 mod house;
-mod brief;
-mod calendar;
 mod interview;
+mod invites;
 mod media;
 mod mobile;
 mod notifications;
@@ -293,7 +293,14 @@ pub fn bearer(parts: &Parts) -> Option<String> {
 }
 
 /// The single service-call gate for REST / WS ([`crate::auth::Principal::check_call`]).
-pub fn check_call(p: &Principal, hub: &Hub, domain: &str, service: &str, target: &crate::core::Target, data: &serde_json::Map<String, serde_json::Value>) -> Result<(), ApiError> {
+pub fn check_call(
+    p: &Principal,
+    hub: &Hub,
+    domain: &str,
+    service: &str,
+    target: &crate::core::Target,
+    data: &serde_json::Map<String, serde_json::Value>,
+) -> Result<(), ApiError> {
     p.check_call(hub, domain, service, target, data).map_err(|d| ApiError(StatusCode::FORBIDDEN, d.0))
 }
 
@@ -310,9 +317,7 @@ pub fn check_fire_allowed(user: &User, event_type: &str) -> Result<(), ApiError>
 /// Option keys treated as secrets even without `format: "password"` in the schema.
 pub fn is_secret_key(key: &str) -> bool {
     let k = key.to_ascii_lowercase();
-    ["password", "passwd", "secret", "token", "api_key", "apikey", "access_key", "private_key", "psk", "credential", "auth"]
-        .iter()
-        .any(|p| k.contains(p))
+    ["password", "passwd", "secret", "token", "api_key", "apikey", "access_key", "private_key", "psk", "credential", "auth"].iter().any(|p| k.contains(p))
         || k == "key"
         || k.ends_with("_key")
 }
@@ -473,7 +478,11 @@ pub fn keep_nested_secrets(new: &mut serde_json::Map<String, serde_json::Value>,
 /// Reconfigure without re-entering secrets: a secret option that is missing
 /// or [`REDACTED`] in `new` keeps its stored value; an explicit `null` clears it.
 /// Nested secrets (e.g. `local_key` in a device list) are restored too.
-pub fn keep_secrets(new: &mut serde_json::Map<String, serde_json::Value>, old: &serde_json::Map<String, serde_json::Value>, schema: Option<&serde_json::Value>) {
+pub fn keep_secrets(
+    new: &mut serde_json::Map<String, serde_json::Value>,
+    old: &serde_json::Map<String, serde_json::Value>,
+    schema: Option<&serde_json::Value>,
+) {
     for (k, v) in old {
         if !is_secret_option(k, schema) {
             continue;
@@ -541,7 +550,10 @@ impl FromRequestParts<AppState> for Admin {
 async fn audit_refusal(parts: &mut Parts, state: &AppState, u: &User, reason: &str) {
     let req = ReqCtx::from_request_parts(parts, state).await.unwrap_or_default();
     let what = format!("{} {}", parts.method, parts.uri.path());
-    state.auth.audit.record_limited(&format!("{}|denied|{what}", u.id), req.entry(crate::auth::audit::kind::DENIED, crate::auth::audit::Outcome::Denied).user(u).action(&what).reason(reason));
+    state.auth.audit.record_limited(
+        &format!("{}|denied|{what}", u.id),
+        req.entry(crate::auth::audit::kind::DENIED, crate::auth::audit::Outcome::Denied).user(u).action(&what).reason(reason),
+    );
 }
 
 /// Paths a guest-link session may not use: account changes (password, two-factor,
@@ -558,7 +570,8 @@ pub fn link_allows_path(l: &crate::auth::LinkSession, path: &str) -> bool {
 /// Account changes that create or reset credentials (password, two-factor, tokens, OAuth
 /// consent, MCP tokens, phone pairing). Refused for guest-link sessions and phone tokens.
 pub fn mints_credential(path: &str) -> bool {
-    const ACCOUNT: &[&str] = &["/api/auth/password", "/api/auth/mfa", "/api/auth/tokens", "/api/auth/revoke_all", "/api/oauth/", "/api/mcp/tokens", "/api/mobile/pair"];
+    const ACCOUNT: &[&str] =
+        &["/api/auth/password", "/api/auth/mfa", "/api/auth/tokens", "/api/auth/revoke_all", "/api/oauth/", "/api/mcp/tokens", "/api/mobile/pair"];
     ACCOUNT.iter().any(|p| path.starts_with(p))
 }
 
@@ -594,7 +607,12 @@ impl FromRequestParts<AppState> for ClientIp {
         if let Some(ip) = crate::remote::cloudflare::connecting_ip(&parts.headers, peer, cf.enabled(), on_origin) {
             return Ok(ClientIp(ip.to_string()));
         }
-        if !on_origin && cf.enabled() && peer.is_some_and(|p| p.is_loopback()) && parts.headers.contains_key("cf-connecting-ip") && !parts.headers.contains_key(alfred_tunnel::proto::VIA_HEADER) {
+        if !on_origin
+            && cf.enabled()
+            && peer.is_some_and(|p| p.is_loopback())
+            && parts.headers.contains_key("cf-connecting-ip")
+            && !parts.headers.contains_key(alfred_tunnel::proto::VIA_HEADER)
+        {
             cf.note_misrouted();
         }
         let trusted = peer.is_some_and(|p| state.cfg.http.trusted_proxies.iter().any(|t| t.parse::<IpAddr>().ok() == Some(p)));

@@ -27,14 +27,33 @@ fn events() {
     assert_eq!(parse_event(r#"{"event":"ms.channel.connect","data":{}}"#), Event::Connect { token: None });
     assert_eq!(parse_event(r#"{"event":"ms.channel.unauthorized"}"#), Event::Unauthorized);
     assert_eq!(parse_event(r#"{"event":"ms.channel.timeOut"}"#), Event::Timeout);
-    let apps = parse_event(r#"{"event":"ed.installedApp.get","from":"host","data":{"data":[{"appId":"111299001912","app_type":2,"name":"YouTube"},{"appId":"3201907018807","app_type":4,"name":"Netflix"}]}}"#);
-    assert_eq!(apps, Event::Apps(vec![App { id: "111299001912".into(), name: "YouTube".into(), app_type: Some(2) }, App { id: "3201907018807".into(), name: "Netflix".into(), app_type: Some(4) }]));
+    let apps = parse_event(
+        r#"{"event":"ed.installedApp.get","from":"host","data":{"data":[{"appId":"111299001912","app_type":2,"name":"YouTube"},{"appId":"3201907018807","app_type":4,"name":"Netflix"}]}}"#,
+    );
+    assert_eq!(
+        apps,
+        Event::Apps(vec![
+            App { id: "111299001912".into(), name: "YouTube".into(), app_type: Some(2) },
+            App { id: "3201907018807".into(), name: "Netflix".into(), app_type: Some(4) }
+        ])
+    );
     assert_eq!(parse_event("nope"), Event::Other);
 }
 
 #[test]
 fn key_mapping() {
-    for (i, o) in [("KEY_VOLUP", "KEY_VOLUP"), ("volume_up", "KEY_VOLUP"), ("ok", "KEY_ENTER"), ("back", "KEY_RETURN"), ("up", "KEY_UP"), ("5", "KEY_5"), ("blue", "KEY_CYAN"), ("channel_down", "KEY_CHDOWN"), ("hdmi1", "KEY_HDMI1"), ("power", "KEY_POWER")] {
+    for (i, o) in [
+        ("KEY_VOLUP", "KEY_VOLUP"),
+        ("volume_up", "KEY_VOLUP"),
+        ("ok", "KEY_ENTER"),
+        ("back", "KEY_RETURN"),
+        ("up", "KEY_UP"),
+        ("5", "KEY_5"),
+        ("blue", "KEY_CYAN"),
+        ("channel_down", "KEY_CHDOWN"),
+        ("hdmi1", "KEY_HDMI1"),
+        ("power", "KEY_POWER"),
+    ] {
         assert_eq!(key_name(i).unwrap(), o, "{i}");
     }
     assert!(key_name("KEY_\"x").is_err());
@@ -248,7 +267,12 @@ async fn pairing_then_control_against_fake_tv() {
     assert_eq!(stored.options["mac"], "84:a4:66:01:02:03");
 
     let mp = "media_player.bedroom_tv";
-    wait_for(|| hub.states.get(mp).is_some_and(|s| s.state == "on" && s.attributes.get("volume_level").is_some() && s.attributes["app_list"].as_array().is_some_and(|a| !a.is_empty()))).await;
+    wait_for(|| {
+        hub.states.get(mp).is_some_and(|s| {
+            s.state == "on" && s.attributes.get("volume_level").is_some() && s.attributes["app_list"].as_array().is_some_and(|a| !a.is_empty())
+        })
+    })
+    .await;
     let st = hub.states.get(mp).unwrap();
     assert_eq!(st.attributes["volume_level"], json!(0.17));
     assert_eq!(st.attributes["is_volume_muted"], json!(false));
@@ -266,7 +290,11 @@ async fn pairing_then_control_against_fake_tv() {
     wait_for(|| fake.log.lock().iter().any(|t| t.contains("ed.apps.launch") && t.contains("111299001912") && t.contains("DEEP_LINK"))).await;
 
     call(&hub, "media_player", "volume_set", json!({"entity_id": mp, "volume_level": 0.3})).await.unwrap();
-    assert!(fake.log.lock().iter().any(|t| t.starts_with("soap \"urn:schemas-upnp-org:service:RenderingControl:1#SetVolume\"") && t.contains("<DesiredVolume>30</DesiredVolume>")));
+    assert!(fake
+        .log
+        .lock()
+        .iter()
+        .any(|t| t.starts_with("soap \"urn:schemas-upnp-org:service:RenderingControl:1#SetVolume\"") && t.contains("<DesiredVolume>30</DesiredVolume>")));
     call(&hub, "media_player", "volume_mute", json!({"entity_id": mp, "is_volume_muted": true})).await.unwrap();
     assert!(fake.log.lock().iter().any(|t| t.contains("<DesiredMute>1</DesiredMute>")));
 
@@ -279,7 +307,11 @@ async fn pairing_then_control_against_fake_tv() {
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert_eq!(keys(&fake.log).iter().filter(|k| *k == "KEY_POWER").count(), 1);
     // KEY_POWER through the remote is refused while off.
-    assert!(call(&hub, "remote", "send_command", json!({"entity_id": "remote.bedroom_tv_remote", "command": "power"})).await.unwrap_err().to_string().contains("off"));
+    assert!(call(&hub, "remote", "send_command", json!({"entity_id": "remote.bedroom_tv_remote", "command": "power"}))
+        .await
+        .unwrap_err()
+        .to_string()
+        .contains("off"));
 }
 
 #[tokio::test]
@@ -328,7 +360,13 @@ fn discovery_matchers() {
     assert_eq!(f.len(), 1);
     assert_eq!(f[0].unique_id, "0f1e2d3c");
     assert_eq!(f[0].options["host"], "192.168.1.61");
-    let mut m = MdnsRecord { service_type: "_airplay._tcp.local.".into(), instance: "Samsung AU7172 55 TV".into(), host: "192.168.1.61".into(), port: 7000, ..Default::default() };
+    let mut m = MdnsRecord {
+        service_type: "_airplay._tcp.local.".into(),
+        instance: "Samsung AU7172 55 TV".into(),
+        host: "192.168.1.61".into(),
+        port: 7000,
+        ..Default::default()
+    };
     m.txt.insert("manufacturer".into(), "Samsung".into());
     m.txt.insert("deviceid".into(), "84:A4:66:01:02:03".into());
     let f = match_mdns(&owners, &m);

@@ -20,7 +20,8 @@ const V33_CONTROL: &str = "000055aa000000030000000700000067332e33000000000000000
 const V33_QUERY: &str = "000055aa000000040000000a0000005888c961f323a7583de3767fe34c87aaf2e064714545cf35869d3f50aa92d975727594d631cf3172d0a76ee240a66d4e27f9645c25b6fa8a9bfbe41e4dd4d1f3300efea48a0091daa595a3a780fe13bd0e6ff68be50000aa55";
 const V33_STATUS_IN: &str = "000055aa00000000000000080000005b00000000332e33000000000000000000000000cf86245f80a43fd581e9f874f8bade1729a6794aa335cc1d4ac4a4d873d15ae1dd5ebbf5251d8294dc245620871e66c0617ecebd4e82a3886691418a946d6766f22970b90000aa55";
 const V34_CONTROL: &str = "000055aa000000050000000d000000746a2f4275da435008b5b5d1f2e19bf95d9fabc506b104548101bafb6638e0886b1e4c9dd4fafe30e6932f5acf9b6f4646472563a0fe8ddb6914321529740d6ae08e7ce1dafdf623cb20c0a8df8172887a69981ee31a541a3e271a078e8b9d7a6e3b501d5c8cf162bec1f64dadfe0805170000aa55";
-const V34_QUERY: &str = "000055aa000000060000001000000034b7dadf8fb2a094e0cb3c1f1caaf99adeaf60ff397d045f20409aa6d00f68225c7c02c6d5282a4e9210a0c5089d3c8b150000aa55";
+const V34_QUERY: &str =
+    "000055aa000000060000001000000034b7dadf8fb2a094e0cb3c1f1caaf99adeaf60ff397d045f20409aa6d00f68225c7c02c6d5282a4e9210a0c5089d3c8b150000aa55";
 const V35_CONTROL: &str = "000066990000000000070000000d00000062303132333435363738396162815793229b4d663c1e26091ec375accb31d593f1cfc41eff3c7f1388ff7b639708337c1c095d1b4c7068e7c46967721d48dee67c4a726d988f04a5d48670fc218b6c9af796f19488412d3a614e2c876b93acbd925d9500009966";
 const V35_STATUS_IN: &str = "000066990000000000080000000800000067303132333435363738396162b279a622a863533c1e26091ec375acb013a5e1e599db0fff24324ad2bf7b2d811e203f0e035c1c4c7068e7d87b3322450b98bd73093427908f5aae859568bd77c83bc5ec8ae0dcc03e1bab69d736942cfa5dcfcb4b657d29ed702300009966";
 const DISC_6667: &str = "000055aa00000000000000130000008c00000000d09766676f3369eb10b5e9f132fd802a70172896956a9e330910344d11ac363fc43651f60bcf4ad0d36b25c31657088d5c907565b323a346d0de78c22f1fdaba1ae7c613c2cae004e54a474561367714379e7d68a02456269f4616388e2aa04ea5293c3042f2fea651a0076d6c53d48f49d7c04d4bd0e855432b819cbf4452f645e7b1930000aa55";
@@ -184,8 +185,14 @@ fn light_brightness_scaling_and_hsv() {
     // Commands.
     let cur = d(json!({"20": true, "21": "white", "22": 505}));
     assert_eq!(command(l, "turn_on", &d(json!({"brightness": 255})), &cur).unwrap(), d(json!({"20": true, "22": 1000})));
-    assert_eq!(command(l, "turn_on", &d(json!({"hs_color": [240, 50], "brightness": 255})), &cur).unwrap(), d(json!({"20": true, "21": "colour", "24": "00f001f403e8"})));
-    assert_eq!(command(l, "turn_on", &d(json!({"color_temp_kelvin": 2700, "brightness_pct": 100})), &cur).unwrap(), d(json!({"20": true, "21": "white", "23": 0, "22": 1000})));
+    assert_eq!(
+        command(l, "turn_on", &d(json!({"hs_color": [240, 50], "brightness": 255})), &cur).unwrap(),
+        d(json!({"20": true, "21": "colour", "24": "00f001f403e8"}))
+    );
+    assert_eq!(
+        command(l, "turn_on", &d(json!({"color_temp_kelvin": 2700, "brightness_pct": 100})), &cur).unwrap(),
+        d(json!({"20": true, "21": "white", "23": 0, "22": 1000}))
+    );
     let colour = d(json!({"20": true, "21": "colour", "24": "007803e801f4"}));
     assert_eq!(command(l, "turn_on", &d(json!({"brightness": 255})), &colour).unwrap(), d(json!({"20": true, "24": "007803e803e8"})));
     assert_eq!(command(l, "turn_off", &Map::new(), &cur).unwrap(), d(json!({"20": false})));
@@ -283,7 +290,11 @@ fn device_options_parse_and_merge() {
     assert!(parse_device(&d(json!({"device_id": "abc", "local_key": "0123456789abcdef", "version": "9.9"}))).is_err());
     let yaml = json!("- device_id: a1\n  local_key: 0123456789abcdef\n  type: switch\n");
     assert_eq!(list_option(Some(&yaml)).unwrap()[0]["device_id"], "a1");
-    let cloud = vec![d(json!({"device_id": "a1", "local_key": "k1k1k1k1k1k1k1k1", "name": "Cloud", "type": "plug"})), d(json!({"device_id": "sub", "local_key": "x", "sub": true})), d(json!({"device_id": "c2", "local_key": "k2k2k2k2k2k2k2k2"}))];
+    let cloud = vec![
+        d(json!({"device_id": "a1", "local_key": "k1k1k1k1k1k1k1k1", "name": "Cloud", "type": "plug"})),
+        d(json!({"device_id": "sub", "local_key": "x", "sub": true})),
+        d(json!({"device_id": "c2", "local_key": "k2k2k2k2k2k2k2k2"})),
+    ];
     let user = vec![d(json!({"device_id": "a1", "name": "Mine", "ip": "1.2.3.4"}))];
     let m = merge_devices(&user, &cloud, true);
     assert_eq!(m.len(), 2, "sub-device skipped");
@@ -359,10 +370,16 @@ fn schema_to_options() {
     let sp = mapping::device_specs(&dev).unwrap();
     assert_eq!(sp.iter().map(|s| s.domain()).collect::<Vec<_>>(), vec!["climate", "switch", "sensor"]);
     let (st, a) = state(&sp[0], &d(json!({"2": "manual", "4": 215, "5": 201}))).unwrap();
-    assert_eq!((st.as_str(), a["temperature"].clone(), a["current_temperature"].clone(), a["max_temp"].clone()), ("heat", json!(21.5), json!(20.1), json!(30.0)));
+    assert_eq!(
+        (st.as_str(), a["temperature"].clone(), a["current_temperature"].clone(), a["max_temp"].clone()),
+        ("heat", json!(21.5), json!(20.1), json!(30.0))
+    );
     assert_eq!(command(&sp[0], "set_temperature", &d(json!({"temperature": 19})), &Map::new()).unwrap(), d(json!({"4": 190})));
     assert_eq!(command(&sp[0], "set_hvac_mode", &d(json!({"hvac_mode": "auto"})), &Map::new()).unwrap(), d(json!({"2": "auto"})));
-    assert_eq!((a["preset_modes"].clone(), a["preset_mode"].clone(), a["target_temp_step"].clone()), (json!(["auto", "manual", "holiday"]), json!("manual"), json!(0.1)));
+    assert_eq!(
+        (a["preset_modes"].clone(), a["preset_mode"].clone(), a["target_temp_step"].clone()),
+        (json!(["auto", "manual", "holiday"]), json!("manual"), json!(0.1))
+    );
     assert_eq!((a["min_temp"].clone(), a["hvac_modes"].clone()), (json!(5.0), json!(["auto", "heat"])));
     assert_eq!(command(&sp[0], "set_preset_mode", &d(json!({"preset_mode": "holiday"})), &Map::new()).unwrap(), d(json!({"2": "holiday"})));
     assert!(command(&sp[0], "set_preset_mode", &d(json!({"preset_mode": "eco"})), &Map::new()).is_err());
@@ -375,15 +392,24 @@ fn schema_to_options() {
     let Kind::Light(l) = &sp[0].kind else { panic!("light expected") };
     assert_eq!((l.color_temp.clone(), l.color.clone(), l.color_format), (None, Some("24".into()), ColorFormat::Hsv12));
     let (_, a) = state(&sp[0], &d(json!({"20": true, "21": "colour", "24": "000003e803e8"}))).unwrap();
-    assert_eq!((a["effect_list"].clone(), a["effect"].clone(), a["supported_color_modes"].clone()), (json!(["white", "colour"]), json!("colour"), json!(["hs"])));
+    assert_eq!(
+        (a["effect_list"].clone(), a["effect"].clone(), a["supported_color_modes"].clone()),
+        (json!(["white", "colour"]), json!("colour"), json!(["hs"]))
+    );
     assert_eq!(command(&sp[0], "turn_on", &d(json!({"effect": "white"})), &Map::new()).unwrap(), d(json!({"20": true, "21": "white"})));
     assert!(command(&sp[0], "turn_on", &d(json!({"effect": "disco"})), &Map::new()).is_err());
 }
 
 #[test]
 fn cloud_signature_matches_reference() {
-    assert_eq!(cloud::sign("cid", "sec", "", 1700000000000, "GET", "/v1.0/token?grant_type=1", ""), "0AF64305ACFB1B4FA821572257116648E4FB4F8C20FDB47A2DDEFC59B5C310DB");
-    let pq = cloud::path_with_query("/v1.3/iot-03/devices", &[("source_type", "tuyaUser".into()), ("page_size", "75".into()), ("source_id", "u1".into()), ("last_row_key", String::new())]);
+    assert_eq!(
+        cloud::sign("cid", "sec", "", 1700000000000, "GET", "/v1.0/token?grant_type=1", ""),
+        "0AF64305ACFB1B4FA821572257116648E4FB4F8C20FDB47A2DDEFC59B5C310DB"
+    );
+    let pq = cloud::path_with_query(
+        "/v1.3/iot-03/devices",
+        &[("source_type", "tuyaUser".into()), ("page_size", "75".into()), ("source_id", "u1".into()), ("last_row_key", String::new())],
+    );
     assert_eq!(pq, "/v1.3/iot-03/devices?page_size=75&source_id=u1&source_type=tuyaUser");
     assert_eq!(cloud::sign("cid", "sec", "tok", 1700000000001, "GET", &pq, ""), "D1E6E4DF5CF0050C51DD15B6D0E3328CC998ED85AF9F4E3B2F9CCBD840B720E2");
     assert_eq!(cloud::region_url("eu").unwrap(), "https://openapi.tuyaeu.com");
@@ -408,7 +434,14 @@ impl Fake {
     async fn start(version: Version, dps: Value) -> Self {
         let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = l.local_addr().unwrap().port();
-        let f = Fake { port, dps: Arc::new(Mutex::new(d(dps))), sets: Default::default(), push: broadcast::channel(16).0, conns: Default::default(), kill: broadcast::channel(4).0 };
+        let f = Fake {
+            port,
+            dps: Arc::new(Mutex::new(d(dps))),
+            sets: Default::default(),
+            push: broadcast::channel(16).0,
+            conns: Default::default(),
+            kill: broadcast::channel(4).0,
+        };
         let (dps, sets, push, conns, kill) = (f.dps.clone(), f.sets.clone(), f.push.clone(), f.conns.clone(), f.kill.clone());
         tokio::spawn(async move {
             loop {
@@ -421,7 +454,14 @@ impl Fake {
     }
 }
 
-async fn fake_conn(mut s: TcpStream, v: Version, dps: Arc<Mutex<Dps>>, sets: Arc<Mutex<Vec<Dps>>>, mut push: broadcast::Receiver<Dps>, mut kill: broadcast::Receiver<()>) {
+async fn fake_conn(
+    mut s: TcpStream,
+    v: Version,
+    dps: Arc<Mutex<Dps>>,
+    sets: Arc<Mutex<Vec<Dps>>>,
+    mut push: broadcast::Receiver<Dps>,
+    mut kill: broadcast::Receiver<()>,
+) {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let mut buf: Vec<u8> = vec![];
     let mut session: Option<[u8; 16]> = None;
@@ -615,7 +655,9 @@ async fn hub_light_plug_push_and_unavailable() {
     assert_eq!(h.states.get("sensor.kettle_power").unwrap().state, "25");
     assert_eq!(h.states.get("sensor.kettle_voltage").unwrap().state, "230");
 
-    h.call_service("light", "turn_on", Target::entities([lid.clone()]), data(json!({"brightness": 255, "color_temp_kelvin": 6500})), Context::new()).await.unwrap();
+    h.call_service("light", "turn_on", Target::entities([lid.clone()]), data(json!({"brightness": 255, "color_temp_kelvin": 6500})), Context::new())
+        .await
+        .unwrap();
     let want = d(json!({"20": true, "21": "white", "22": 1000, "23": 1000}));
     wait_for("set recorded", || light.sets.lock().last() == Some(&want)).await;
     wait_for("brightness 255", || h.states.get(&lid).unwrap().attributes.get("brightness") == Some(&json!(255))).await;
@@ -646,7 +688,9 @@ async fn hub_light_plug_push_and_unavailable() {
 
 #[tokio::test]
 async fn ir_blaster_send_learn_persist_both_layouts() {
-    for (version, dps, layout_dp) in [(Version::V35, json!({"201": "", "101": 236, "102": 41}), "201"), (Version::V33, json!({"1": "study_exit", "10": 300, "13": 0}), "1")] {
+    for (version, dps, layout_dp) in
+        [(Version::V35, json!({"201": "", "101": 236, "102": 41}), "201"), (Version::V33, json!({"1": "study_exit", "10": 300, "13": 0}), "1")]
+    {
         let fake = Fake::start(version, dps).await;
         let (h, _d) = hub();
         let _ctx = setup_entry(&h, json!({"discovery": false, "devices": [{"device_id": "bf9876543210fedcba01x2", "local_key": "0123456789abcdef", "ip": format!("127.0.0.1:{}", fake.port), "version": version.as_str(), "name": "Smart IR", "type": "ir"}]})).await;
@@ -658,7 +702,16 @@ async fn ir_blaster_send_learn_persist_both_layouts() {
             assert_eq!(h.states.get("sensor.smart_ir_humidity").unwrap().state, "41");
         }
         // Learn "power" for device "tv".
-        let r = h.call_service("remote", "learn_command", Target::entities([rid.clone()]), data(json!({"device": "tv", "command": "power", "timeout": 5})), Context::new()).await.unwrap();
+        let r = h
+            .call_service(
+                "remote",
+                "learn_command",
+                Target::entities([rid.clone()]),
+                data(json!({"device": "tv", "command": "power", "timeout": 5})),
+                Context::new(),
+            )
+            .await
+            .unwrap();
         assert_eq!(r.response["learned"]["power"], LEARNED);
         wait_for("study exit", || fake.sets.lock().len() >= 2).await;
         let sets = fake.sets.lock().clone();
@@ -677,8 +730,18 @@ async fn ir_blaster_send_learn_persist_both_layouts() {
 
         // Send the learned command twice, then a raw code.
         fake.sets.lock().clear();
-        h.call_service("remote", "send_command", Target::entities([rid.clone()]), data(json!({"device": "tv", "command": "power", "num_repeats": 2, "delay_secs": 0})), Context::new()).await.unwrap();
-        h.call_service("remote", "send_command", Target::entities([rid.clone()]), data(json!({"command": ["raw:9000,4500,560"]})), Context::new()).await.unwrap();
+        h.call_service(
+            "remote",
+            "send_command",
+            Target::entities([rid.clone()]),
+            data(json!({"device": "tv", "command": "power", "num_repeats": 2, "delay_secs": 0})),
+            Context::new(),
+        )
+        .await
+        .unwrap();
+        h.call_service("remote", "send_command", Target::entities([rid.clone()]), data(json!({"command": ["raw:9000,4500,560"]})), Context::new())
+            .await
+            .unwrap();
         wait_for("3 sends", || fake.sets.lock().len() >= 3).await;
         let sets = fake.sets.lock().clone();
         assert_eq!(sets.len(), 3);
@@ -690,9 +753,14 @@ async fn ir_blaster_send_learn_persist_both_layouts() {
             assert_eq!(sets[0], d(json!({"1": "study_key", "7": LEARNED, "13": 0})));
         }
         assert_eq!(sets[0], sets[1]);
-        assert!(h.call_service("remote", "send_command", Target::entities([rid.clone()]), data(json!({"device": "tv", "command": "mute"})), Context::new()).await.is_err());
+        assert!(h
+            .call_service("remote", "send_command", Target::entities([rid.clone()]), data(json!({"device": "tv", "command": "mute"})), Context::new())
+            .await
+            .is_err());
 
-        h.call_service("remote", "delete_command", Target::entities([rid.clone()]), data(json!({"device": "tv", "command": "power"})), Context::new()).await.unwrap();
+        h.call_service("remote", "delete_command", Target::entities([rid.clone()]), data(json!({"device": "tv", "command": "power"})), Context::new())
+            .await
+            .unwrap();
         let book: ir::CodeBook = h.storage.get(&ir::storage_key("bf9876543210fedcba01x2")).unwrap().unwrap();
         assert!(book.is_empty());
     }
@@ -711,7 +779,8 @@ async fn cloud_import_creates_entities_and_persists_keys() {
         assert_eq!(hm["client_id"], "cid");
     };
     let ir_spec = json!({"category": "wnykq", "functions": [spec_item(201, "ir_send", "String", json!({}))], "status": [spec_item(202, "ir_study_code", "String", json!({})), spec_item(101, "va_temperature", "Integer", json!({"scale": 1})), spec_item(102, "va_humidity", "Integer", json!({}))]});
-    let plug_spec = json!({"functions": [spec_item(1, "switch_1", "Boolean", json!({}))], "status": [spec_item(19, "cur_power", "Integer", json!({"scale": 1}))]});
+    let plug_spec =
+        json!({"functions": [spec_item(1, "switch_1", "Boolean", json!({}))], "status": [spec_item(19, "cur_power", "Integer", json!({"scale": 1}))]});
     let app = Router::new()
         .route("/v1.0/token", get(move |hm: HeaderMap| async move {
             check(&hm, "/v1.0/token?grant_type=1", "");

@@ -24,7 +24,11 @@ const PUBLISHED: (Tz, u32, u32) = (chrono_tz::Europe::London, 16, 0);
 
 pub struct OctopusEnergy;
 
-const META: Meta = Meta::new("octopus_energy", "Electricity prices (Octopus Agile, UK)", "Half-hourly Agile Octopus prices for today and tomorrow from the public Octopus API; lets heating and automations use cheap slots");
+const META: Meta = Meta::new(
+    "octopus_energy",
+    "Electricity prices (Octopus Agile, UK)",
+    "Half-hourly Agile Octopus prices for today and tomorrow from the public Octopus API; lets heating and automations use cheap slots",
+);
 
 #[async_trait]
 impl Integration for OctopusEnergy {
@@ -54,7 +58,10 @@ impl Integration for OctopusEnergy {
         }
         let feed = Arc::new(Agile {
             client: crate::integrations::public_http().clone(),
-            url: format!("{}/products/{product}/electricity-tariffs/E-1R-{product}-{region}/standard-unit-rates/", ctx.opt_str("x_base_url").unwrap_or_else(|| API.into()).trim_end_matches('/')),
+            url: format!(
+                "{}/products/{product}/electricity-tariffs/E-1R-{product}-{region}/standard-unit-rates/",
+                ctx.opt_str("x_base_url").unwrap_or_else(|| API.into()).trim_end_matches('/')
+            ),
             vat: ctx.opt_bool("include_vat").unwrap_or(true),
         });
         let mut extra = Map::new();
@@ -77,7 +84,14 @@ impl Feed for Agile {
     async fn fetch(&self, now: DateTime<Utc>) -> Result<Vec<Slot>> {
         let from = (now - Duration::days(1)).to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
         let to = (now + Duration::days(2)).to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
-        let r = self.client.get(&self.url).timeout(std::time::Duration::from_secs(30)).query(&[("period_from", from), ("period_to", to), ("page_size", "1500".into())]).send().await.map_err(|e| anyhow!("Octopus unreachable: {e}"))?;
+        let r = self
+            .client
+            .get(&self.url)
+            .timeout(std::time::Duration::from_secs(30))
+            .query(&[("period_from", from), ("period_to", to), ("page_size", "1500".into())])
+            .send()
+            .await
+            .map_err(|e| anyhow!("Octopus unreachable: {e}"))?;
         if r.status() == reqwest::StatusCode::NOT_FOUND {
             bail!("unknown Octopus product or region");
         }
@@ -150,7 +164,14 @@ mod tests {
         assert_eq!(p.len(), 144);
         assert_eq!(p[0]["value"], json!(0.2625), "inc VAT, GBP, oldest first");
         let day = base + Duration::days(1);
-        let r = call(&h, "octopus_energy", "cheapest_window", json!({"entity_id": "sensor.octopus_agile_c", "duration": 120, "from": day.to_rfc3339(), "to": (day + Duration::days(1)).to_rfc3339()})).await.unwrap();
+        let r = call(
+            &h,
+            "octopus_energy",
+            "cheapest_window",
+            json!({"entity_id": "sensor.octopus_agile_c", "duration": 120, "from": day.to_rfc3339(), "to": (day + Duration::days(1)).to_rfc3339()}),
+        )
+        .await
+        .unwrap();
         assert_eq!(r.response["start"], json!((day + Duration::hours(2)).to_rfc3339()));
         assert_eq!(r.response["average"], json!(0.0525));
     }

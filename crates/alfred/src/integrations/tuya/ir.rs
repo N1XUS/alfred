@@ -115,7 +115,8 @@ pub fn pulses_to_b64(pulses: &[u32]) -> String {
 /// Pronto hex (raw, type 0000) → pulse durations in µs, like tinytuya's
 /// `pronto_to_pulses` (timebase must be 90–139, i.e. ~30–46 kHz).
 pub fn pronto_to_pulses(pronto: &str) -> Result<Vec<u32>> {
-    let words: Vec<u32> = pronto.split_whitespace().map(|w| u32::from_str_radix(w, 16)).collect::<Result<_, _>>().map_err(|_| anyhow!("pronto code must be hex words"))?;
+    let words: Vec<u32> =
+        pronto.split_whitespace().map(|w| u32::from_str_radix(w, 16)).collect::<Result<_, _>>().map_err(|_| anyhow!("pronto code must be hex words"))?;
     if words.len() < 4 {
         bail!("pronto code too short");
     }
@@ -146,7 +147,12 @@ pub fn resolve_code(cmd: &str, learned: Option<&BTreeMap<String, String>>) -> Re
         return Ok(pulses_to_b64(&pronto_to_pulses(p)?));
     }
     if let Some(r) = c.strip_prefix("raw:") {
-        let pulses: Vec<u32> = r.split(|ch: char| ch == ',' || ch.is_whitespace()).filter(|x| !x.is_empty()).map(|x| x.parse::<i64>().map(|v| v.unsigned_abs() as u32)).collect::<Result<_, _>>().map_err(|_| anyhow!("raw: expects comma-separated microseconds"))?;
+        let pulses: Vec<u32> = r
+            .split(|ch: char| ch == ',' || ch.is_whitespace())
+            .filter(|x| !x.is_empty())
+            .map(|x| x.parse::<i64>().map(|v| v.unsigned_abs() as u32))
+            .collect::<Result<_, _>>()
+            .map_err(|_| anyhow!("raw: expects comma-separated microseconds"))?;
         if pulses.is_empty() {
             bail!("raw: code is empty");
         }

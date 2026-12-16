@@ -46,7 +46,8 @@ async fn blueprint_automation_runs_and_follows_blueprint_updates() {
     assert!(wait_for(|| h.states.is_state("light.l", "off")).await, "{:?}", eng.traces("bp_light"));
 
     // Missing required input → save fails with a readable error.
-    let bad: Automation = serde_json::from_value(json!({ "alias": "Bad", "use_blueprint": { "path": "homeassistant/motion_light.yaml", "input": {} } })).unwrap();
+    let bad: Automation =
+        serde_json::from_value(json!({ "alias": "Bad", "use_blueprint": { "path": "homeassistant/motion_light.yaml", "input": {} } })).unwrap();
     assert!(eng.save(bad).unwrap_err().to_string().contains("required"));
 
     // Override the blueprint (new required input): the user becomes inert but stays listed.
@@ -113,7 +114,16 @@ async fn calendar_trigger_fires_with_offset() {
     let (h, _d) = hub();
     h.services.set_owner("light.l", virtual_owner("t"));
     h.set_state("light.l", "off", Default::default(), Context::new());
-    let mut ctx = crate::integrations::SetupCtx::new(h.clone(), crate::integrations::ConfigEntry { entry_id: "c".into(), domain: "local_calendar".into(), title: "Home".into(), options: json!({"name": "Home"}).as_object().cloned().unwrap(), enabled: true });
+    let mut ctx = crate::integrations::SetupCtx::new(
+        h.clone(),
+        crate::integrations::ConfigEntry {
+            entry_id: "c".into(),
+            domain: "local_calendar".into(),
+            title: "Home".into(),
+            options: json!({"name": "Home"}).as_object().cloned().unwrap(),
+            enabled: true,
+        },
+    );
     use crate::integrations::Integration as _;
     crate::integrations::calendar::local::LocalCalendar.setup(&mut ctx).await.unwrap();
     // Event starts in 3 s; the trigger fires 2 s before (offset -2 s).
@@ -175,21 +185,31 @@ async fn numeric_state_fires_on_crossing_only() {
     h.set_state("sensor.t", "20", Default::default(), Context::new());
     let eng = Engine::new(h.clone());
     eng.start().await.unwrap();
-    eng.save(serde_json::from_value(json!({
-        "id": "hot", "mode": "parallel",
-        "trigger": {"platform": "numeric_state", "entity_id": "sensor.t", "above": 25},
-        "action": {"service": "counter_test.inc"}
-    })).unwrap())
+    eng.save(
+        serde_json::from_value(json!({
+            "id": "hot", "mode": "parallel",
+            "trigger": {"platform": "numeric_state", "entity_id": "sensor.t", "above": 25},
+            "action": {"service": "counter_test.inc"}
+        }))
+        .unwrap(),
+    )
     .unwrap();
     let hits = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let h2 = hits.clone();
-    h.register_service("counter_test", "inc", "", "", json!({}), Arc::new(move |_h, _c| {
-        let h2 = h2.clone();
-        Box::pin(async move {
-            h2.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            Ok(Value::Null)
-        })
-    }));
+    h.register_service(
+        "counter_test",
+        "inc",
+        "",
+        "",
+        json!({}),
+        Arc::new(move |_h, _c| {
+            let h2 = h2.clone();
+            Box::pin(async move {
+                h2.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                Ok(Value::Null)
+            })
+        }),
+    );
     for v in ["26", "27", "24", "30"] {
         h.set_state("sensor.t", v, Default::default(), Context::new());
         tokio::time::sleep(Duration::from_millis(30)).await;
@@ -206,8 +226,12 @@ async fn scene_apply_and_script_run() {
     }
     let eng = Engine::new(h.clone());
     eng.start().await.unwrap();
-    eng.save_scene(serde_json::from_value(json!({"name": "Movie", "entities": {"light.a": {"state": "on", "brightness": 50}, "switch.b": "on"}})).unwrap()).unwrap();
-    eng.save_script(serde_json::from_value(json!({"alias": "Movie time", "sequence": [{"scene": "scene.movie"}, {"variables": {"response": "{{ 'ok' }}"}}]})).unwrap()).unwrap();
+    eng.save_scene(serde_json::from_value(json!({"name": "Movie", "entities": {"light.a": {"state": "on", "brightness": 50}, "switch.b": "on"}})).unwrap())
+        .unwrap();
+    eng.save_script(
+        serde_json::from_value(json!({"alias": "Movie time", "sequence": [{"scene": "scene.movie"}, {"variables": {"response": "{{ 'ok' }}"}}]})).unwrap(),
+    )
+    .unwrap();
     let r = h.call_service("script", "movie_time", Target::default(), Map::new(), Context::new()).await.unwrap();
     assert_eq!(r.response, json!("ok"));
     assert!(h.states.is_state("light.a", "on") && h.states.is_state("switch.b", "on"));
@@ -276,7 +300,10 @@ async fn editing_an_automation_cancels_its_pending_for_timer() {
     let eng = Engine::new(h.clone());
     eng.start().await.unwrap();
     let def = |entity: &str| -> Automation {
-        serde_json::from_value(json!({"id": "open_long", "trigger": {"platform": "state", "entity_id": entity, "to": "on", "for": 0.3}, "action": [{"event": "open_long_fired"}]})).unwrap()
+        serde_json::from_value(
+            json!({"id": "open_long", "trigger": {"platform": "state", "entity_id": entity, "to": "on", "for": 0.3}, "action": [{"event": "open_long_fired"}]}),
+        )
+        .unwrap()
     };
     eng.save(def("binary_sensor.door")).unwrap();
     let mut rx = h.bus.subscribe();
@@ -298,7 +325,13 @@ async fn queued_and_parallel_runs_are_capped_by_max() {
     let eng = Engine::new(h.clone());
     eng.start().await.unwrap();
     eng.save(serde_json::from_value(json!({"id": "par", "mode": "parallel", "max": 2, "max_exceeded": "silent", "trigger": {"platform": "event", "event_type": "go"}, "action": [{"delay": 0.3}]})).unwrap()).unwrap();
-    eng.save(serde_json::from_value(json!({"id": "q", "mode": "queued", "max": 3, "trigger": {"platform": "event", "event_type": "go"}, "action": [{"delay": 0.05}]})).unwrap()).unwrap();
+    eng.save(
+        serde_json::from_value(
+            json!({"id": "q", "mode": "queued", "max": 3, "trigger": {"platform": "event", "event_type": "go"}, "action": [{"delay": 0.05}]}),
+        )
+        .unwrap(),
+    )
+    .unwrap();
     for _ in 0..6 {
         h.bus.fire(Event::new("go", json!({}), Context::new()));
     }
@@ -336,7 +369,9 @@ impl std::io::Write for LogBuf {
 impl LogBuf {
     fn capture(&self) -> tracing::subscriber::DefaultGuard {
         let w = self.clone();
-        tracing::subscriber::set_default(tracing_subscriber::fmt().with_ansi(false).with_max_level(tracing::Level::DEBUG).with_writer(move || w.clone()).finish())
+        tracing::subscriber::set_default(
+            tracing_subscriber::fmt().with_ansi(false).with_max_level(tracing::Level::DEBUG).with_writer(move || w.clone()).finish(),
+        )
     }
     fn text(&self) -> String {
         String::from_utf8_lossy(&self.0.lock()).into_owned()
@@ -507,7 +542,8 @@ async fn mqtt_trigger_topics_are_released_on_edit_disable_delete_and_abort() {
     let eng = Engine::new(h.clone());
     eng.start().await.unwrap();
     let auto = |topic: &str, enabled: bool| -> Automation {
-        serde_json::from_value(json!({"id": "mq_topics", "alias": "MQ", "enabled": enabled, "triggers": [{"trigger": "mqtt", "topic": topic}], "actions": []})).unwrap()
+        serde_json::from_value(json!({"id": "mq_topics", "alias": "MQ", "enabled": enabled, "triggers": [{"trigger": "mqtt", "topic": topic}], "actions": []}))
+            .unwrap()
     };
     eng.save(auto("test/release/a", true)).unwrap();
     assert!(has("test/release/a"));
@@ -525,7 +561,8 @@ async fn mqtt_trigger_topics_are_released_on_edit_disable_delete_and_abort() {
 
     // A run aborted inside wait_for_trigger releases its topic too.
     let a: Automation = serde_json::from_value(json!({"id": "mq_wait", "alias": "Wait", "triggers": [{"trigger": "event", "event_type": "go_wait"}],
-        "actions": [{"wait_for_trigger": [{"trigger": "mqtt", "topic": "test/release/wait"}]}]})).unwrap();
+        "actions": [{"wait_for_trigger": [{"trigger": "mqtt", "topic": "test/release/wait"}]}]}))
+    .unwrap();
     eng.save(a).unwrap();
     eng.trigger("mq_wait", json!({}), Context::new(), false);
     assert!(wait_for(|| has("test/release/wait")).await);
@@ -539,19 +576,22 @@ async fn nested_action_shapes_run() {
     let eng = Engine::new(h.clone());
     eng.start().await.unwrap();
     let mut rx = h.bus.subscribe();
-    eng.save(serde_json::from_value(json!({
-        "id": "shapes", "trigger": {"platform": "event", "event_type": "go"},
-        "action": [
-            {"if": [{"condition": "template", "value_template": "{{ false }}"}], "then": [{"event": "then"}], "else": [{"event": "else"}]},
-            {"parallel": [{"event": "p1"}, {"sequence": [{"delay": {"milliseconds": 20}}, {"event": "p2"}]}]},
-            {"repeat": {"count": 2, "sequence": [{"event": "rep"}]}},
-            {"choose": [{"conditions": ["{{ false }}"], "sequence": [{"event": "nope"}]}], "default": [{"event": "dflt"}]},
-            {"variables": {"x": "{{ 2 * 3 }}"}},
-            {"event": "var", "event_data": {"x": "{{ x }}"}},
-            {"stop": "done"},
-            {"event": "never"}
-        ]
-    })).unwrap())
+    eng.save(
+        serde_json::from_value(json!({
+            "id": "shapes", "trigger": {"platform": "event", "event_type": "go"},
+            "action": [
+                {"if": [{"condition": "template", "value_template": "{{ false }}"}], "then": [{"event": "then"}], "else": [{"event": "else"}]},
+                {"parallel": [{"event": "p1"}, {"sequence": [{"delay": {"milliseconds": 20}}, {"event": "p2"}]}]},
+                {"repeat": {"count": 2, "sequence": [{"event": "rep"}]}},
+                {"choose": [{"conditions": ["{{ false }}"], "sequence": [{"event": "nope"}]}], "default": [{"event": "dflt"}]},
+                {"variables": {"x": "{{ 2 * 3 }}"}},
+                {"event": "var", "event_data": {"x": "{{ x }}"}},
+                {"stop": "done"},
+                {"event": "never"}
+            ]
+        }))
+        .unwrap(),
+    )
     .unwrap();
     eng.trigger("shapes", json!({}), Context::new(), false);
     assert!(wait_for(|| eng.traces("shapes").first().is_some_and(|t| t.outcome != "running" && !t.outcome.is_empty())).await);
@@ -572,7 +612,9 @@ async fn nested_action_shapes_run() {
     assert_eq!(seen.iter().filter(|e| *e == "rep").count(), 2);
     assert!(!seen.iter().any(|e| e == "then" || e == "nope" || e == "never"), "{seen:?}");
     // Validation recurses into nested branches.
-    let bad: Automation = serde_json::from_value(json!({"id": "bad", "trigger": {"platform": "event", "event_type": "x"}, "action": [{"if": [], "then": [{"bogus": 1}]}]})).unwrap();
+    let bad: Automation =
+        serde_json::from_value(json!({"id": "bad", "trigger": {"platform": "event", "event_type": "x"}, "action": [{"if": [], "then": [{"bogus": 1}]}]}))
+            .unwrap();
     assert!(eng.save(bad).is_err());
 }
 
@@ -583,13 +625,16 @@ async fn wait_for_trigger_waits_and_times_out() {
     let eng = Engine::new(h.clone());
     eng.start().await.unwrap();
     let mut rx = h.bus.subscribe();
-    eng.save(serde_json::from_value(json!({
-        "id": "w", "mode": "parallel", "trigger": {"platform": "event", "event_type": "go"},
-        "action": [
-            {"wait_for_trigger": [{"platform": "state", "entity_id": "binary_sensor.door", "to": "on"}], "timeout": 2},
-            {"event": "after", "event_data": {"to": "{{ wait.trigger.to_state.state if wait.trigger else 'timeout' }}"}}
-        ]
-    })).unwrap())
+    eng.save(
+        serde_json::from_value(json!({
+            "id": "w", "mode": "parallel", "trigger": {"platform": "event", "event_type": "go"},
+            "action": [
+                {"wait_for_trigger": [{"platform": "state", "entity_id": "binary_sensor.door", "to": "on"}], "timeout": 2},
+                {"event": "after", "event_data": {"to": "{{ wait.trigger.to_state.state if wait.trigger else 'timeout' }}"}}
+            ]
+        }))
+        .unwrap(),
+    )
     .unwrap();
     eng.trigger("w", json!({}), Context::new(), false);
     tokio::time::sleep(Duration::from_millis(100)).await;
@@ -668,7 +713,13 @@ async fn tag_trigger_matches_tag_and_device() {
     let eng = Engine::new(h.clone());
     eng.start().await.unwrap();
     eng.save(serde_json::from_value(json!({"id": "tag_any", "mode": "parallel", "trigger": {"trigger": "tag", "tag_id": ["abc", "def"]}, "action": {"event": "hit", "event_data": {"t": "{{ trigger.tag_id }}", "d": "{{ trigger.device_id }}"}}})).unwrap()).unwrap();
-    eng.save(serde_json::from_value(json!({"id": "tag_dev", "mode": "parallel", "trigger": {"trigger": "tag", "tag_id": "xyz", "device_id": "phone1"}, "action": {"event": "hit_dev"}})).unwrap()).unwrap();
+    eng.save(
+        serde_json::from_value(
+            json!({"id": "tag_dev", "mode": "parallel", "trigger": {"trigger": "tag", "tag_id": "xyz", "device_id": "phone1"}, "action": {"event": "hit_dev"}}),
+        )
+        .unwrap(),
+    )
+    .unwrap();
     let mut rx = h.bus.subscribe();
     let scan = |tag: &str, dev: &str| h.bus.fire(Event::new(EVENT_TAG_SCANNED, json!({"tag_id": tag, "device_id": dev}), Context::new()));
     scan("nope", "phone1");
@@ -693,11 +744,19 @@ async fn conversation_trigger_runs_and_answers() {
         "id": "party", "trigger": {"trigger": "conversation", "command": ["turn on the party", "[it's ]party time"]},
         "action": [{"action": "light.turn_on", "target": {"entity_id": "light.party"}}, {"set_conversation_response": "Let's party, {{ trigger.sentence | lower }}"}]
     })).unwrap()).unwrap();
-    eng.save(serde_json::from_value(json!({
-        "id": "music", "trigger": {"trigger": "conversation", "command": "play {album} by {artist}"},
-        "action": [{"set_conversation_response": "Playing {{ trigger.slots.album }} by {{ trigger.slots.artist }}"}]
-    })).unwrap()).unwrap();
-    eng.save(serde_json::from_value(json!({"id": "quiet", "trigger": {"trigger": "conversation", "command": "(be|stay) quiet"}, "action": [{"event": "shh"}]})).unwrap()).unwrap();
+    eng.save(
+        serde_json::from_value(json!({
+            "id": "music", "trigger": {"trigger": "conversation", "command": "play {album} by {artist}"},
+            "action": [{"set_conversation_response": "Playing {{ trigger.slots.album }} by {{ trigger.slots.artist }}"}]
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    eng.save(
+        serde_json::from_value(json!({"id": "quiet", "trigger": {"trigger": "conversation", "command": "(be|stay) quiet"}, "action": [{"event": "shh"}]}))
+            .unwrap(),
+    )
+    .unwrap();
     eng.save(serde_json::from_value(json!({"id": "off", "enabled": false, "trigger": {"trigger": "conversation", "command": "disabled one"}, "action": [{"set_conversation_response": "no"}]})).unwrap()).unwrap();
 
     let (reply, ran) = eng.handle_sentence("It's party time!", Context::new(), None).await.unwrap();
@@ -711,6 +770,7 @@ async fn conversation_trigger_runs_and_answers() {
     assert_eq!(eng.handle_sentence("stay quiet", Context::new(), None).await.unwrap().0, "Done");
     assert!(eng.handle_sentence("disabled one", Context::new(), None).await.is_none(), "disabled automations do not answer");
     assert!(eng.handle_sentence("what's the weather", Context::new(), None).await.is_none());
-    let bad: Automation = serde_json::from_value(json!({"alias": "bad", "trigger": {"trigger": "conversation", "command": "(a|b"}, "action": {"event": "x"}})).unwrap();
+    let bad: Automation =
+        serde_json::from_value(json!({"alias": "bad", "trigger": {"trigger": "conversation", "command": "(a|b"}, "action": {"event": "x"}})).unwrap();
     assert!(eng.save(bad).unwrap_err().to_string().contains("sentence"));
 }

@@ -27,7 +27,10 @@ fn data(v: Value) -> Map<String, Value> {
 }
 
 fn spec(n: &MNode, domain: &str, key: &str) -> MSpec {
-    map::discover(n).into_iter().find(|s| s.domain == domain && s.key == key).unwrap_or_else(|| panic!("{domain} {key} in {:?}", map::discover(n).iter().map(|s| (&s.key, s.domain)).collect::<Vec<_>>()))
+    map::discover(n)
+        .into_iter()
+        .find(|s| s.domain == domain && s.key == key)
+        .unwrap_or_else(|| panic!("{domain} {key} in {:?}", map::discover(n).iter().map(|s| (&s.key, s.domain)).collect::<Vec<_>>()))
 }
 
 fn dev(cmd: &Cmd) -> (&'static str, Value) {
@@ -44,7 +47,10 @@ fn framing_and_results() {
     let p = MatterProto;
     assert_eq!(p.request("3", "remove_node", args([("node_id", json!(4))])), json!({"message_id": "3", "command": "remove_node", "args": {"node_id": 4}}));
     assert_eq!(p.classify(json!({"message_id": "3", "result": null})), Incoming::Result { id: "3".into(), result: Ok(Value::Null) });
-    assert_eq!(p.classify(json!({"message_id": "4", "error_code": 1, "details": "Commission with code failed for node 9"})), Incoming::Result { id: "4".into(), result: Err("commissioning failed: Commission with code failed for node 9".into()) });
+    assert_eq!(
+        p.classify(json!({"message_id": "4", "error_code": 1, "details": "Commission with code failed for node 9"})),
+        Incoming::Result { id: "4".into(), result: Err("commissioning failed: Commission with code failed for node 9".into()) }
+    );
     assert_eq!(p.classify(json!({"message_id": "5", "error_code": 5})), Incoming::Result { id: "5".into(), result: Err("node does not exist".into()) });
     assert!(matches!(p.classify(ev("light_off")), Incoming::Event(_)));
     assert!(matches!(p.classify(serde_json::from_str(INFO).unwrap()), Incoming::Other(_)));
@@ -160,7 +166,10 @@ fn maps_plug_with_energy() {
     assert_eq!(map::render(p, &spec(p, "sensor", "1-current")).0, "0.512");
     let energy = spec(p, "sensor", "1-energy");
     let (st, a) = map::render(p, &energy);
-    assert_eq!((st.as_str(), &a["device_class"], &a["unit_of_measurement"], &a["state_class"]), ("12.346", &json!("energy"), &json!("kWh"), &json!("total_increasing")));
+    assert_eq!(
+        (st.as_str(), &a["device_class"], &a["unit_of_measurement"], &a["state_class"]),
+        ("12.346", &json!("energy"), &json!("kWh"), &json!("total_increasing"))
+    );
     assert_eq!(dev(&map::command(p, &sw, "turn_on", &Map::new()).unwrap()[0]), ("On", json!({})));
 }
 
@@ -228,7 +237,10 @@ fn maps_cover_lock_fan_occupancy_and_leak() {
     let s = spec(&cov, "cover", "1-cover");
     let (st, a) = map::render(&cov, &s);
     assert_eq!((st.as_str(), &a["current_position"], &a["supported_features"]), ("open", &json!(75), &json!(15)));
-    assert_eq!(dev(&map::command(&cov, &s, "set_cover_position", &data(json!({"position": 30}))).unwrap()[0]), ("GoToLiftPercentage", json!({"liftPercent100thsValue": 7000})));
+    assert_eq!(
+        dev(&map::command(&cov, &s, "set_cover_position", &data(json!({"position": 30}))).unwrap()[0]),
+        ("GoToLiftPercentage", json!({"liftPercent100thsValue": 7000}))
+    );
     assert_eq!(dev(&map::command(&cov, &s, "stop_cover", &Map::new()).unwrap()[0]).0, "StopMotion");
     let mut moving = cov.clone();
     moving.set_attr("1/258/10", json!(2));
@@ -251,7 +263,10 @@ fn maps_cover_lock_fan_occupancy_and_leak() {
     let f = &specs[0];
     let (st, a) = map::render(&fan, f);
     assert_eq!((st.as_str(), &a["percentage"]), ("on", &json!(66)));
-    assert_eq!(map::command(&fan, f, "set_percentage", &data(json!({"percentage": 40}))).unwrap(), vec![Cmd::Write { path: "1/514/2".into(), value: json!(40) }]);
+    assert_eq!(
+        map::command(&fan, f, "set_percentage", &data(json!({"percentage": 40}))).unwrap(),
+        vec![Cmd::Write { path: "1/514/2".into(), value: json!(40) }]
+    );
     assert_eq!(map::command(&fan, f, "turn_off", &Map::new()).unwrap(), vec![Cmd::Write { path: "1/514/0".into(), value: json!(0) }]);
 
     let occ = synthetic(json!({"1/29/0": [{"0": 263, "1": 1}], "1/1030/0": 1, "1/1024/0": 30001}));
@@ -429,7 +444,10 @@ async fn end_to_end_with_fake_server() {
     // Services → device_command / write_attribute.
     call(&hub, "light", "turn_on", &light, json!({"brightness_pct": 50})).await.unwrap();
     let c = fake.last("device_command");
-    assert_eq!(c["args"], json!({"node_id": 1, "endpoint_id": 1, "cluster_id": 8, "command_name": "MoveToLevelWithOnOff", "payload": {"level": 127, "transitionTime": 0, "optionsMask": 0, "optionsOverride": 0}}));
+    assert_eq!(
+        c["args"],
+        json!({"node_id": 1, "endpoint_id": 1, "cluster_id": 8, "command_name": "MoveToLevelWithOnOff", "payload": {"level": 127, "transitionTime": 0, "optionsMask": 0, "optionsOverride": 0}})
+    );
     let clim = eid(&hub, "0000000000000004-1-climate");
     call(&hub, "climate", "set_temperature", &clim, json!({"temperature": 22})).await.unwrap();
     assert_eq!(fake.last("write_attribute")["args"], json!({"node_id": 4, "attribute_path": "1/513/18", "value": 2200}));
@@ -456,7 +474,10 @@ async fn end_to_end_with_fake_server() {
     })
     .await
     .unwrap();
-    assert_eq!((got["event_type"].clone(), got["node_id"].clone(), got["data"]["totalNumberOfPressesCounted"].clone()), (json!("multi_press_complete"), json!(1), json!(2)));
+    assert_eq!(
+        (got["event_type"].clone(), got["node_id"].clone(), got["data"]["totalNumberOfPressesCounted"].clone()),
+        (json!("multi_press_complete"), json!(1), json!(2))
+    );
 
     // Node unavailable.
     let plug = eid(&hub, "0000000000000002-1-switch");
@@ -472,9 +493,15 @@ async fn end_to_end_with_fake_server() {
     assert_eq!(p["thread"]["credentials_set"], true);
     let nets = p["thread"]["networks"].as_array().unwrap();
     assert_eq!(nets.len(), 1);
-    assert_eq!((nets[0]["network_name"].clone(), nets[0]["channel"].clone(), nets[0]["pan_id"].clone(), nets[0]["nodes"].clone()), (json!("MyHome"), json!(15.0), json!("1234"), json!([3])));
+    assert_eq!(
+        (nets[0]["network_name"].clone(), nets[0]["channel"].clone(), nets[0]["pan_id"].clone(), nets[0]["nodes"].clone()),
+        (json!("MyHome"), json!(15.0), json!("1234"), json!([3]))
+    );
     let n3 = p["nodes"].as_array().unwrap().iter().find(|n| n["node_id"] == 3).unwrap().clone();
-    assert_eq!((n3["network_type"].clone(), n3["device_types"].clone(), n3["thread"]["role"].clone()), (json!("thread"), json!(["Contact sensor"]), json!("sleepy end device")));
+    assert_eq!(
+        (n3["network_type"].clone(), n3["device_types"].clone(), n3["thread"]["role"].clone()),
+        (json!("thread"), json!(["Contact sensor"]), json!("sleepy end device"))
+    );
     let n5 = p["nodes"].as_array().unwrap().iter().find(|n| n["node_id"] == 5).unwrap().clone();
     assert_eq!(n5["bridged"], json!([{"endpoint": 2, "name": "Garage temperature", "reachable": true}]));
 

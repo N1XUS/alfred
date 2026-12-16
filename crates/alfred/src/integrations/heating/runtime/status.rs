@@ -22,9 +22,21 @@ impl Runtime {
             return ("idle", Said::new(Msg::new("heating.zone.sensors_failed").p("temp", cfg.frost_temp)));
         }
         if matches!(mode, Mode::Away | Mode::Vacation) {
-            return ("away", if mode == Mode::Away { Said::new(Msg::new("heating.zone.away").p("temp", z.eco_at_time(Utc::now(), self.tz()))) } else { Said::new(Msg::new("heating.zone.vacation")) });
+            return (
+                "away",
+                if mode == Mode::Away {
+                    Said::new(Msg::new("heating.zone.away").p("temp", z.eco_at_time(Utc::now(), self.tz())))
+                } else {
+                    Said::new(Msg::new("heating.zone.vacation"))
+                },
+            );
         }
-        let cooling = cfg.zones[zi].emitters.iter().filter_map(|e| e.entity_id.as_deref()).filter_map(|id| self.hub.states.get(id)).any(|s| s.attributes.get("hvac_action").and_then(Value::as_str) == Some("cooling"));
+        let cooling = cfg.zones[zi]
+            .emitters
+            .iter()
+            .filter_map(|e| e.entity_id.as_deref())
+            .filter_map(|id| self.hub.states.get(id))
+            .any(|s| s.attributes.get("hvac_action").and_then(Value::as_str) == Some("cooling"));
         if cooling {
             return ("cooling", Said::new(Msg::new("heating.zone.cooling")));
         }
@@ -39,7 +51,8 @@ impl Runtime {
         for (zi, z) in cfg.zones.iter().enumerate() {
             let d = plan.decisions.iter().find(|d| d.subject.contains(&z.name));
             let boost = l.persist.boost.get(&z.id).is_some_and(|t| Utc::now() < *t);
-            let hold = !l.persist.disabled.iter().any(|d| d == "door_holdoff") && (l.zones[zi].door_closed_at.is_some_and(|c| Utc::now() < c + Duration::minutes(cfg.door_holdoff_min as i64)) || l.zones[zi].door_open);
+            let hold = !l.persist.disabled.iter().any(|d| d == "door_holdoff")
+                && (l.zones[zi].door_closed_at.is_some_and(|c| Utc::now() < c + Duration::minutes(cfg.door_holdoff_min as i64)) || l.zones[zi].door_open);
             l.zones[zi].reason = if boost {
                 Said::new(Msg::new("heating.zone.boost"))
             } else if hold {
@@ -71,7 +84,8 @@ impl Runtime {
             let (state, reason) = self.zone_state(cfg, zi, mode, &l);
             let sched = self.schedule(&z.id);
             let ideal = sched.as_ref().and_then(|s| evaluate(s, tz, now).target.and_then(|x| x.temperature)).unwrap_or(z.ideal);
-            let target = l.persist.overrides.get(&z.id).filter(|(_, u)| now < *u).map(|o| o.0).unwrap_or(ideal) + if l.persist.boost.get(&z.id).is_some_and(|t| now < *t) { cfg.boost_delta } else { 0.0 };
+            let target = l.persist.overrides.get(&z.id).filter(|(_, u)| now < *u).map(|o| o.0).unwrap_or(ideal)
+                + if l.persist.boost.get(&z.id).is_some_and(|t| now < *t) { cfg.boost_delta } else { 0.0 };
             let hvac_mode = if state == "off" { "off" } else { "heat" };
             let action = match state {
                 "heating" => "heating",
@@ -158,7 +172,14 @@ impl Runtime {
         };
         sensor("sensor.heating_power", "Heating power", json!(total_w.round()), "W", "power", json!({"state_class": "measurement"}));
         sensor("sensor.heating_energy_today", "Heating energy today", json!(r2(l.today.kwh)), "kWh", "energy", json!({"state_class": "total_increasing"}));
-        sensor("sensor.heating_cost_today", "Heating cost today", json!(r2(l.today.cost)), &cfg.tariff.unit.replace("/kWh", ""), "monetary", json!({"baseline": r2(l.today.baseline_cost)}));
+        sensor(
+            "sensor.heating_cost_today",
+            "Heating cost today",
+            json!(r2(l.today.cost)),
+            &cfg.tariff.unit.replace("/kWh", ""),
+            "monetary",
+            json!({"baseline": r2(l.today.baseline_cost)}),
+        );
         let level = tariff::level(l.price_now, &l.prices);
         sensor("sensor.heating_price", "Heating energy price", json!(l.price_now), &cfg.tariff.unit, "", json!({"level": level}));
         let demand = l.sources.iter().any(|s| s.stages > 0);
@@ -168,7 +189,14 @@ impl Runtime {
         self.hub.set_state("binary_sensor.heating_demand", if demand { "on" } else { "off" }, a, ctx());
         self.publish_tanks(cfg, &l, now);
         if let Some(p) = &l.plan {
-            sensor("sensor.heating_plan_cost", "Heating plan cost (24 h)", json!(p.cost), &cfg.tariff.unit.replace("/kWh", ""), "monetary", json!({"baseline_cost": p.baseline_cost, "headline": p.headline}));
+            sensor(
+                "sensor.heating_plan_cost",
+                "Heating plan cost (24 h)",
+                json!(p.cost),
+                &cfg.tariff.unit.replace("/kWh", ""),
+                "monetary",
+                json!({"baseline_cost": p.baseline_cost, "headline": p.headline}),
+            );
         }
     }
 
@@ -193,7 +221,8 @@ impl Runtime {
             let (state, reason) = self.zone_state(&cfg, zi, mode, &l);
             let sched = self.schedule(&z.id);
             let ideal = sched.as_ref().and_then(|s| evaluate(s, tz, now).target.and_then(|x| x.temperature)).unwrap_or(z.ideal);
-            let target = l.persist.overrides.get(&z.id).filter(|(_, u)| now < *u).map(|o| o.0).unwrap_or(ideal) + if l.persist.boost.get(&z.id).is_some_and(|t| now < *t) { cfg.boost_delta } else { 0.0 };
+            let target = l.persist.overrides.get(&z.id).filter(|(_, u)| now < *u).map(|o| o.0).unwrap_or(ideal)
+                + if l.persist.boost.get(&z.id).is_some_and(|t| now < *t) { cfg.boost_delta } else { 0.0 };
             let next = self.next_change(&z.id, now).map(|(t, sp)| json!({"at": t.to_rfc3339(), "temperature": sp.unwrap_or(ideal)}));
             let mut emitters = vec![];
             for e in &z.emitters {
@@ -255,8 +284,14 @@ impl Runtime {
                 (s.en.clone(), s.i18n("headline"))
             }
         };
-        let midnight = now.with_timezone(&tz).date_naive().and_hms_opt(0, 0, 0).and_then(|t| t.and_local_timezone(tz).earliest()).map_or(now - Duration::hours(24), |t| t.with_timezone(&Utc));
-        let done_today: Vec<Value> = crate::moves::between(&self.hub, midnight, now + Duration::minutes(1), Some("heating")).iter().map(|m| crate::moves::to_json(m, tz)).collect();
+        let midnight = now
+            .with_timezone(&tz)
+            .date_naive()
+            .and_hms_opt(0, 0, 0)
+            .and_then(|t| t.and_local_timezone(tz).earliest())
+            .map_or(now - Duration::hours(24), |t| t.with_timezone(&Utc));
+        let done_today: Vec<Value> =
+            crate::moves::between(&self.hub, midnight, now + Duration::minutes(1), Some("heating")).iter().map(|m| crate::moves::to_json(m, tz)).collect();
         json!({
             "configured": true, "mode": l.persist.mode.as_str(), "effective_mode": mode.as_str(), "headline": headline, "i18n": headline_i18n,
             "price": {"current": l.price_now, "unit": cfg.tariff.unit}, "tariff": {"price": l.price_now, "level": level, "unit": cfg.tariff.unit},

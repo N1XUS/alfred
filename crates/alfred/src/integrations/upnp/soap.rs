@@ -40,7 +40,11 @@ pub fn parse_response(body: &str, action: &str) -> Result<BTreeMap<String, Strin
     let b = root.find("Body").ok_or_else(|| anyhow!("SOAP response without Body"))?;
     if let Some(f) = b.find("Fault") {
         let code = f.find("errorCode").and_then(|e| e.text.trim().parse().ok());
-        let desc = f.find("errorDescription").map(|e| e.text.trim().to_owned()).or_else(|| f.find("faultstring").map(|e| e.text.trim().to_owned())).unwrap_or_else(|| "unknown".into());
+        let desc = f
+            .find("errorDescription")
+            .map(|e| e.text.trim().to_owned())
+            .or_else(|| f.find("faultstring").map(|e| e.text.trim().to_owned()))
+            .unwrap_or_else(|| "unknown".into());
         return Err(UpnpError { code, description: desc }.into());
     }
     let want = format!("{action}Response");
@@ -80,7 +84,11 @@ mod tests {
 
     #[test]
     fn envelopes_and_faults() {
-        let e = envelope("urn:schemas-upnp-org:service:AVTransport:1", "SetAVTransportURI", &[("InstanceID", "0".into()), ("CurrentURI", "http://x/a?b=1&c=2".into()), ("CurrentURIMetaData", "<DIDL-Lite/>".into())]);
+        let e = envelope(
+            "urn:schemas-upnp-org:service:AVTransport:1",
+            "SetAVTransportURI",
+            &[("InstanceID", "0".into()), ("CurrentURI", "http://x/a?b=1&c=2".into()), ("CurrentURIMetaData", "<DIDL-Lite/>".into())],
+        );
         assert!(e.contains("<u:SetAVTransportURI xmlns:u=\"urn:schemas-upnp-org:service:AVTransport:1\">"));
         assert!(e.contains("<CurrentURI>http://x/a?b=1&amp;c=2</CurrentURI>"));
         assert!(e.contains("<CurrentURIMetaData>&lt;DIDL-Lite/&gt;</CurrentURIMetaData>"));

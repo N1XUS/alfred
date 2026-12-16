@@ -4,7 +4,13 @@ use super::*;
 /// Used by the `wait_for_trigger` action. `tmpl_last` tracks template edges;
 /// `refs` ([`trigger_entities`], computed once per wait) are the entities a
 /// template reads: other state changes are skipped without rendering.
-pub(crate) fn match_wait_trigger(hub: &Arc<Hub>, t: &Trigger, refs: Option<&std::collections::HashSet<String>>, ev: &crate::core::Event, tmpl_last: &mut bool) -> Option<Value> {
+pub(crate) fn match_wait_trigger(
+    hub: &Arc<Hub>,
+    t: &Trigger,
+    refs: Option<&std::collections::HashSet<String>>,
+    ev: &crate::core::Event,
+    tmpl_last: &mut bool,
+) -> Option<Value> {
     if let (Some(r), Some(eid)) = (refs, ev.changed_entity_id()) {
         if !r.contains(eid) {
             return None;
@@ -34,10 +40,9 @@ pub(crate) fn match_wait_trigger(hub: &Arc<Hub>, t: &Trigger, refs: Option<&std:
             let was = ch.old_state.as_ref().and_then(|o| numeric_value(hub, o, attribute, value_template)).is_some_and(|ov| in_range(hub, ov, above, below));
             (!was && in_range(hub, nv, above, below)).then(|| json!({ "platform": "numeric_state", "entity_id": ch.entity_id, "from_state": state_json(ch.old_state.as_deref()), "to_state": state_json(ch.new_state.as_deref()) }))
         }
-        Trigger::Event { event_type, event_data } => {
-            (event_type.iter().any(|t| t == &ev.event_type || t == "*") && event_data.iter().all(|(k, v)| ev.data.get(k) == Some(v)))
-                .then(|| json!({ "platform": "event", "event": { "event_type": ev.event_type, "data": ev.data } }))
-        }
+        Trigger::Event { event_type, event_data } => (event_type.iter().any(|t| t == &ev.event_type || t == "*")
+            && event_data.iter().all(|(k, v)| ev.data.get(k) == Some(v)))
+        .then(|| json!({ "platform": "event", "event": { "event_type": ev.event_type, "data": ev.data } })),
         Trigger::Webhook { webhook_id, allowed_methods, local_only } if ev.event_type == EVENT_WEBHOOK => {
             crate::automation::webhook::matches(&ev.data, webhook_id, allowed_methods, *local_only).then(|| {
                 let mut v = ev.data.to_value();
@@ -102,7 +107,9 @@ pub(super) fn entity_event_match(entity_id: &str, event_types: &[String], ev: &E
     if !event_types.is_empty() && !event_types.iter().any(|t| t == et) {
         return None;
     }
-    Some(json!({ "platform": "device", "entity_id": entity_id, "event_type": et, "to_state": state_json(ch.new_state.as_deref()), "description": format!("{entity_id} {et}") }))
+    Some(
+        json!({ "platform": "device", "entity_id": entity_id, "event_type": et, "to_state": state_json(ch.new_state.as_deref()), "description": format!("{entity_id} {et}") }),
+    )
 }
 
 pub(super) fn tag_match(tag_ids: &[String], device_ids: &Option<Vec<String>>, ev: &Event) -> Option<Value> {
@@ -147,9 +154,13 @@ pub(super) fn numeric_value(hub: &Arc<Hub>, s: &State, attribute: &Option<String
 /// `None` for any entity (and for triggers that never look at state changes).
 pub(crate) fn trigger_entities(t: &Trigger) -> Option<std::collections::HashSet<String>> {
     match t {
-        Trigger::State { entity_ids, .. } | Trigger::NumericState { entity_ids, .. } | Trigger::Zone { entity_ids, .. } => Some(entity_ids.iter().cloned().collect()),
+        Trigger::State { entity_ids, .. } | Trigger::NumericState { entity_ids, .. } | Trigger::Zone { entity_ids, .. } => {
+            Some(entity_ids.iter().cloned().collect())
+        }
         Trigger::EntityEvent { entity_id, .. } => Some([entity_id.clone()].into()),
-        Trigger::Template { value_template, .. } => Some(template::referenced_entities(value_template).into_iter().collect::<std::collections::HashSet<_>>()).filter(|r| !r.is_empty()),
+        Trigger::Template { value_template, .. } => {
+            Some(template::referenced_entities(value_template).into_iter().collect::<std::collections::HashSet<_>>()).filter(|r| !r.is_empty())
+        }
         _ => None,
     }
 }

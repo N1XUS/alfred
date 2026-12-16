@@ -40,7 +40,14 @@ impl Runtime {
             let mut air = zone_air(&readings, learned, xz);
             if air.is_none() {
                 // Fall back to the emitters' own sensors.
-                let v: Vec<f64> = z.emitters.iter().filter_map(|e| e.entity_id.as_deref()).filter_map(|id| self.hub.states.get(id)).filter(|s| !s.is_unavailable()).filter_map(|s| attr_f64(&s, "current_temperature")).collect();
+                let v: Vec<f64> = z
+                    .emitters
+                    .iter()
+                    .filter_map(|e| e.entity_id.as_deref())
+                    .filter_map(|id| self.hub.states.get(id))
+                    .filter(|s| !s.is_unavailable())
+                    .filter_map(|s| attr_f64(&s, "current_temperature"))
+                    .collect();
                 if !v.is_empty() {
                     air = Some(v.iter().sum::<f64>() / v.len() as f64 - 0.5);
                 }
@@ -64,7 +71,11 @@ impl Runtime {
             }
             let contact_open = zl.window_contact_since.is_some_and(|t| (now - t).num_seconds() as f64 >= z.window_delay_s);
             let device_open = matches!(z.window_detection, WindowDetection::Auto | WindowDetection::Device)
-                && z.emitters.iter().filter_map(|e| e.entity_id.as_deref()).filter_map(|id| self.hub.states.get(id)).any(|s| s.attributes.get("window_open").and_then(Value::as_bool) == Some(true));
+                && z.emitters
+                    .iter()
+                    .filter_map(|e| e.entity_id.as_deref())
+                    .filter_map(|id| self.hub.states.get(id))
+                    .any(|s| s.attributes.get("window_open").and_then(Value::as_bool) == Some(true));
             if let Some(a) = air {
                 zl.recent_air.push_back((now, a));
                 while zl.recent_air.front().is_some_and(|(t, _)| now - *t > keep_air) {

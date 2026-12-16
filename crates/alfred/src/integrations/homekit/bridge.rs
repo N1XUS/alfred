@@ -418,7 +418,9 @@ impl Bridge {
                 Some(p) => p,
                 None => return refuse(None, first, "the user HomeKit acts as no longer exists".into()),
             },
-            None if mapping::sensitive(st) => return refuse(None, first, "choose the user HomeKit acts as to control locks, alarms, garage doors, valves, scripts and scenes".into()),
+            None if mapping::sensitive(st) => {
+                return refuse(None, first, "choose the user HomeKit acts as to control locks, alarms, garage doors, valves, scripts and scenes".into())
+            }
             None => return Ok(None),
         };
         for c in calls {
@@ -457,7 +459,8 @@ impl Bridge {
             let p = self.persist.lock();
             (p.pairing_id.clone(), p.config_num, p.is_paired(), p.setup_id.clone())
         };
-        let txt = super::advertise::Txt { name: self.name.clone(), pairing_id: pid, config_num: cnum, paired, category: self.category(), setup_id, port: self.port };
+        let txt =
+            super::advertise::Txt { name: self.name.clone(), pairing_id: pid, config_num: cnum, paired, category: self.category(), setup_id, port: self.port };
         let mut a = self.advert.lock();
         match a.as_mut() {
             Some(adv) => adv.update(txt),

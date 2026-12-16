@@ -130,12 +130,19 @@ pub async fn subscribe(http: &reqwest::Client, event_url: &str, callback: &str, 
     if !res.status().is_success() {
         bail!("SUBSCRIBE: HTTP {}", res.status());
     }
-    let sid = res.headers().get("sid").and_then(|v| v.to_str().ok()).map(str::trim).filter(|s| !s.is_empty()).ok_or_else(|| anyhow!("SUBSCRIBE: no SID"))?.to_owned();
+    let sid =
+        res.headers().get("sid").and_then(|v| v.to_str().ok()).map(str::trim).filter(|s| !s.is_empty()).ok_or_else(|| anyhow!("SUBSCRIBE: no SID"))?.to_owned();
     Ok((sid, timeout_of(&res)))
 }
 
 pub async fn renew(http: &reqwest::Client, event_url: &str, sid: &str, timeout: Duration) -> Result<Duration> {
-    let res = http.request(method("SUBSCRIBE"), event_url).header("SID", sid).header("TIMEOUT", format!("Second-{}", timeout.as_secs())).send().await.map_err(|e| anyhow!("renew: {}", super::http_error(&e)))?;
+    let res = http
+        .request(method("SUBSCRIBE"), event_url)
+        .header("SID", sid)
+        .header("TIMEOUT", format!("Second-{}", timeout.as_secs()))
+        .send()
+        .await
+        .map_err(|e| anyhow!("renew: {}", super::http_error(&e)))?;
     if !res.status().is_success() {
         bail!("renew: HTTP {}", res.status());
     }

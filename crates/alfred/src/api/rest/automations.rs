@@ -98,7 +98,13 @@ pub(super) async fn delete_script(State(s): State<AppState>, _a: Admin, Path(id)
 /// its fields); its steps then run with the hub's rights.
 /// Runs as the caller: every step is authorized as them (403 at a refused step, 401
 /// `step_up_required` from away for unlocking / disarming / opening an entry).
-pub(super) async fn run_script(State(s): State<AppState>, u: CurrentUser, req: ReqCtx, Path(id): Path<String>, body: Option<Json<Map<String, Value>>>) -> Result<Json<Value>, Response> {
+pub(super) async fn run_script(
+    State(s): State<AppState>,
+    u: CurrentUser,
+    req: ReqCtx,
+    Path(id): Path<String>,
+    body: Option<Json<Map<String, Value>>>,
+) -> Result<Json<Value>, Response> {
     let vars = body.map(|b| b.0).unwrap_or_default();
     let eid = format!("script.{}", id.trim_start_matches("script."));
     let p = s.principal(&u.0);

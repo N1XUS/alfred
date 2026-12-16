@@ -143,7 +143,10 @@ impl SttSession for WyomingSession {
     async fn finish(mut self: Box<Self>) -> Result<SttResult> {
         wyoming::write_event(&mut self.w, &wyoming::audio_stop(self.ms)).await?;
         let rx = std::mem::replace(&mut self.done, oneshot::channel().1);
-        let (text, confidence) = tokio::time::timeout(Duration::from_secs(60), rx).await.map_err(|_| anyhow!("STT service did not return a transcript"))?.map_err(|_| anyhow!("STT connection lost"))??;
+        let (text, confidence) = tokio::time::timeout(Duration::from_secs(60), rx)
+            .await
+            .map_err(|_| anyhow!("STT service did not return a transcript"))?
+            .map_err(|_| anyhow!("STT connection lost"))??;
         Ok(SttResult { text, confidence, engine: self.engine.clone() })
     }
 }

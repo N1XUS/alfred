@@ -217,7 +217,10 @@ async fn scan_with(targets: &[SocketAddr], wait: Duration, base: Duration) -> Re
         };
         let host = if addr.port() == protocol::PORT { addr.ip().to_string() } else { addr.to_string() };
         let label = t.as_ref().map_or("Light", |t| t.class.label());
-        let mut f = ScanFound::new(format!("WiZ {label} {}", mac_tail(&mac)), host).model(t.as_ref().map(|t| t.module.clone())).mac(Some(mac.clone())).option("mac", json!(mac));
+        let mut f = ScanFound::new(format!("WiZ {label} {}", mac_tail(&mac)), host)
+            .model(t.as_ref().map(|t| t.module.clone()))
+            .mac(Some(mac.clone()))
+            .option("mac", json!(mac));
         if let Some(fw) = t.and_then(|t| t.fw) {
             f = f.option("sw_version", json!(fw));
         }
@@ -498,10 +501,23 @@ fn address_form(values: &Map<String, Value>) -> FlowResult {
 fn pick_form(ctx: &FlowCtx) -> FlowResult {
     let found: Vec<Value> = ctx.context.get("found").and_then(Value::as_array).cloned().unwrap_or_default();
     let ids: Vec<Value> = found.iter().map(|f| f["mac"].clone()).collect();
-    let names: Vec<Value> = found.iter().map(|f| json!(format!("{} ({}{})", f["name"].as_str().unwrap_or("WiZ"), f["host"].as_str().unwrap_or(""), f["model"].as_str().map(|m| format!(", {m}")).unwrap_or_default()))).collect();
+    let names: Vec<Value> = found
+        .iter()
+        .map(|f| {
+            json!(format!(
+                "{} ({}{})",
+                f["name"].as_str().unwrap_or("WiZ"),
+                f["host"].as_str().unwrap_or(""),
+                f["model"].as_str().map(|m| format!(", {m}")).unwrap_or_default()
+            ))
+        })
+        .collect();
     let schema = json!({ "type": "object", "required": ["device"], "properties": {
         "device": { "type": "string", "title": "Device", "enum": ids, "enumNames": names, "default": ids.first().cloned().unwrap_or(Value::Null) } } });
-    FlowResult::form("pick_device", schema).last_step().with_title_msg(Msg::new("flows.wiz.pick_device")).with_msg(Msg::new("flows.wiz.pick_device_hint").p("n", found.len()))
+    FlowResult::form("pick_device", schema)
+        .last_step()
+        .with_title_msg(Msg::new("flows.wiz.pick_device"))
+        .with_msg(Msg::new("flows.wiz.pick_device_hint").p("n", found.len()))
 }
 
 fn create(name: &str, host: &str, mac: &str) -> FlowResult {
@@ -543,7 +559,11 @@ impl Integration for Wiz {
                 let typed = input.get("host").and_then(Value::as_str).map(str::trim).unwrap_or_default();
                 if typed.is_empty() {
                     let found = self.scan().await.unwrap_or_default();
-                    let fresh: Vec<Value> = found.into_iter().filter(|f| !f.mac.as_deref().is_some_and(|m| ctx.configured("mac", m)) && !ctx.configured("host", &f.host)).map(|f| json!({"mac": f.mac, "host": f.host, "name": f.name, "model": f.model})).collect();
+                    let fresh: Vec<Value> = found
+                        .into_iter()
+                        .filter(|f| !f.mac.as_deref().is_some_and(|m| ctx.configured("mac", m)) && !ctx.configured("host", &f.host))
+                        .map(|f| json!({"mac": f.mac, "host": f.host, "name": f.name, "model": f.model}))
+                        .collect();
                     if fresh.is_empty() {
                         return Ok(address_form(&input).with_error_msg("base", Msg::new("flows.wiz.none_found")));
                     }
@@ -597,14 +617,29 @@ impl Integration for Wiz {
         let conn = Conn::open(addr, BASE_WAIT).await?;
         let (mac, t) = identify(&conn).await.map_err(|e| anyhow!("cannot reach the WiZ device at {host}: {e:#}"))?;
         let pilot = protocol::pilot(&conn.call("getPilot", json!({})).await.map_err(|e| anyhow!("cannot read the WiZ device at {host}: {e:#}"))?);
-        let power = if t.class == Class::Socket { conn.call("getPower", json!({})).await.ok().and_then(|r| r["power"].as_f64()).map(|mw| mw / 1000.0) } else { None };
+        let power =
+            if t.class == Class::Socket { conn.call("getPower", json!({})).await.ok().and_then(|r| r["power"].as_f64()).map(|mw| mw / 1000.0) } else { None };
         if ctx.opt_str("mac").is_none() {
             tvcommon::persist_options(&ctx.hub, &ctx.entry.entry_id, [("mac".to_owned(), json!(mac))].into_iter().collect())?;
         }
 
         let title = ctx.entry.title.trim();
-        let name = ctx.opt_str("name").unwrap_or_else(|| if title.is_empty() || title == self.name() { format!("WiZ {} {}", t.class.label(), mac_tail(&mac)) } else { title.to_owned() });
-        let device = Device { id: format!("wiz_{}", mac.replace(':', "")), name: name.clone(), manufacturer: Some("WiZ".into()), model: Some(t.module.clone()).filter(|m| !m.is_empty()), sw_version: t.fw.clone(), identifiers: vec![mac.clone()], ..Default::default() };
+        let name = ctx.opt_str("name").unwrap_or_else(|| {
+            if title.is_empty() || title == self.name() {
+                format!("WiZ {} {}", t.class.label(), mac_tail(&mac))
+            } else {
+                title.to_owned()
+            }
+        });
+        let device = Device {
+            id: format!("wiz_{}", mac.replace(':', "")),
+            name: name.clone(),
+            manufacturer: Some("WiZ".into()),
+            model: Some(t.module.clone()).filter(|m| !m.is_empty()),
+            sw_version: t.fw.clone(),
+            identifiers: vec![mac.clone()],
+            ..Default::default()
+        };
         // Entities first (ids), then the device that knows them, then its owner.
         let mut ids = Ids::default();
         let main_domain = if t.class.is_light() { "light" } else { "switch" };
@@ -621,7 +656,20 @@ impl Integration for Wiz {
         let push = listener(push_port).map_err(|e| tracing::info!("wiz {host}: {e:#}; polling only")).ok();
         let rx = push.as_ref().map(|l| l.tx.subscribe());
         let speed = pilot.speed.unwrap_or(100).clamp(protocol::MIN_SPEED, protocol::MAX_SPEED);
-        let dev = Arc::new(Dev { hub: ctx.hub.clone(), host: host.clone(), conn, t, name, ids, pilot: Mutex::new(pilot), power_w: Mutex::new(power), speed: Mutex::new(speed), last_push: Mutex::new(None), avail: Availability::new(format!("wiz {host}")), _push: push });
+        let dev = Arc::new(Dev {
+            hub: ctx.hub.clone(),
+            host: host.clone(),
+            conn,
+            t,
+            name,
+            ids,
+            pilot: Mutex::new(pilot),
+            power_w: Mutex::new(power),
+            speed: Mutex::new(speed),
+            last_push: Mutex::new(None),
+            avail: Availability::new(format!("wiz {host}")),
+            _push: push,
+        });
         let owner: Arc<dyn EntityOwner> = Arc::new(Owner(dev.clone()));
         for id in std::iter::once(&dev.ids.main).chain(&dev.ids.fan).chain(&dev.ids.speed) {
             ctx.hub.services.set_owner(id, owner.clone());

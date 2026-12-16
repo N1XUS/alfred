@@ -160,7 +160,11 @@ fn main() -> Result<()> {
     tracing_subscriber::registry().with(filter).with(tracing_subscriber::fmt::layer().compact()).with(alfred::logbuf::RingLayer).init();
 
     // Small thread pool: a Pi 2 has 4 cores and 1 GiB RAM.
-    let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(std::thread::available_parallelism().map(|n| n.get().min(4)).unwrap_or(2)).thread_stack_size(1024 * 1024).enable_all().build()?;
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(std::thread::available_parallelism().map(|n| n.get().min(4)).unwrap_or(2))
+        .thread_stack_size(1024 * 1024)
+        .enable_all()
+        .build()?;
 
     match cli.cmd.unwrap_or(Cmd::Run) {
         Cmd::Run => {
@@ -178,7 +182,11 @@ fn main() -> Result<()> {
             let storage = Storage::open(&cli.config.join("alfred.redb"))?;
             let auth = alfred::auth::Auth::new(storage).with_setup_code_dir(&cli.config);
             // The first user is the owner (as with onboarding).
-            let u = if auth.needs_onboarding() { auth.onboard(&username, &password, &name, None, true)? } else { auth.create_user(&username, &password, &name, admin)? };
+            let u = if auth.needs_onboarding() {
+                auth.onboard(&username, &password, &name, None, true)?
+            } else {
+                auth.create_user(&username, &password, &name, admin)?
+            };
             println!("created user {} (role: {})", u.username, u.role.as_str());
             Ok(())
         }
@@ -193,7 +201,9 @@ fn main() -> Result<()> {
         Cmd::Restore { archive } => restore(&cli.config, &archive),
         Cmd::Voice { cmd } => rt.block_on(async {
             match cmd {
-                VoiceCmd::Bench { pipeline, corpus, generate, service_pid, url, token, json } => alfred::voice::cli::bench(&url, &token, pipeline, corpus.as_deref(), generate, &service_pid, json).await,
+                VoiceCmd::Bench { pipeline, corpus, generate, service_pid, url, token, json } => {
+                    alfred::voice::cli::bench(&url, &token, pipeline, corpus.as_deref(), generate, &service_pid, json).await
+                }
                 VoiceCmd::Corpus { out, count, pipeline, url, token } => alfred::voice::cli::corpus(&url, &token, pipeline, count, &out).await,
             }
         }),
@@ -339,7 +349,12 @@ fn release_keygen(out: &std::path::Path) -> Result<()> {
     use std::io::{IsTerminal as _, Write as _};
     use std::os::unix::fs::OpenOptionsExt as _;
     let (secret, public) = alfred::update::keygen();
-    let mut f = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(out).with_context(|| format!("{} (refusing to overwrite an existing key)", out.display()))?;
+    let mut f = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(out)
+        .with_context(|| format!("{} (refusing to overwrite an existing key)", out.display()))?;
     writeln!(f, "{secret}")?;
     println!("{public}");
     let where_public = if std::io::stdout().is_terminal() { "printed above" } else { "written to standard output" };
@@ -380,7 +395,11 @@ async fn run(dir: PathBuf, cfg: alfred::config::FileConfig, demo: bool) -> Resul
 
     recorder::spawn(
         hub.clone(),
-        recorder::RecorderConfig { keep_days: cfg.recorder.keep_days, flush_interval: std::time::Duration::from_secs(cfg.recorder.flush_interval_secs.max(1)), exclude: cfg.recorder.exclude.clone() },
+        recorder::RecorderConfig {
+            keep_days: cfg.recorder.keep_days,
+            flush_interval: std::time::Duration::from_secs(cfg.recorder.flush_interval_secs.max(1)),
+            exclude: cfg.recorder.exclude.clone(),
+        },
     );
 
     alfred::core::statistics::spawn(hub.clone(), cfg.recorder.short_term_keep_days);
@@ -480,7 +499,19 @@ async fn run(dir: PathBuf, cfg: alfred::config::FileConfig, demo: bool) -> Resul
         storage.set("core/initialized", &true)?;
     }
 
-    let state = AppState(Arc::new(App { hub: hub.clone(), engine, integrations: integrations.clone(), plugins: plugins.clone(), store: alfred::plugins::registry::Registry::new(plugins.clone()), ai, auth, remote: remote.clone(), cfg: cfg.clone(), discovery: discovery.clone(), flows: alfred::flows::FlowManager::new(integrations.clone(), plugins.clone()) }));
+    let state = AppState(Arc::new(App {
+        hub: hub.clone(),
+        engine,
+        integrations: integrations.clone(),
+        plugins: plugins.clone(),
+        store: alfred::plugins::registry::Registry::new(plugins.clone()),
+        ai,
+        auth,
+        remote: remote.clone(),
+        cfg: cfg.clone(),
+        discovery: discovery.clone(),
+        flows: alfred::flows::FlowManager::new(integrations.clone(), plugins.clone()),
+    }));
     let app = alfred::api::router(state);
     let listener = bind(&cfg.http.bind, cfg.http.port).await?;
     let addr = listener.local_addr()?;
@@ -498,16 +529,21 @@ async fn run(dir: PathBuf, cfg: alfred::config::FileConfig, demo: bool) -> Resul
                     }
                 });
             }
-            Err(e) => tracing::warn!("tunnel origin port 127.0.0.1:{} unavailable ({e}); Cloudflare client addresses will not be trusted", cfg.http.tunnel_port),
+            Err(e) => {
+                tracing::warn!("tunnel origin port 127.0.0.1:{} unavailable ({e}); Cloudflare client addresses will not be trusted", cfg.http.tunnel_port)
+            }
         }
     }
     {
         // Heartbeat touches the state and storage locks a stuck hub would block on.
         let h = hub.clone();
-        alfred::keepalive::start(&dir, Arc::new(move || {
-            let _ = h.states.len();
-            let _ = h.storage.get::<bool>("core/initialized");
-        }));
+        alfred::keepalive::start(
+            &dir,
+            Arc::new(move || {
+                let _ = h.states.len();
+                let _ = h.storage.get::<bool>("core/initialized");
+            }),
+        );
         alfred::keepalive::ready();
     }
     alfred::core::reset::spawn_cleanup(hub.clone());
@@ -546,7 +582,8 @@ async fn run(dir: PathBuf, cfg: alfred::config::FileConfig, demo: bool) -> Resul
     // disk sync below, so in-flight requests get a bounded grace period. HTTP and
     // HTTPS stop on the same signal and share it, before anything is unloaded.
     let graceful = hub.shutdown_wait();
-    let http = std::future::IntoFuture::into_future(axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()).with_graceful_shutdown(graceful));
+    let http =
+        std::future::IntoFuture::into_future(axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()).with_graceful_shutdown(graceful));
     let https = async move {
         if let Some(server) = https {
             server.await;

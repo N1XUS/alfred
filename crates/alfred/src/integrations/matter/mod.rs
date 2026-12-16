@@ -632,7 +632,10 @@ pub async fn panel(hub: &Arc<Hub>, entry_id: &str, action: &str, body: Value) ->
             Ok(json!({ "node_id": r.get("node_id") }))
         }
         "commission_on_network" => {
-            let pin = body.get("pin").and_then(|v| v.as_u64().or_else(|| v.as_str()?.trim().parse().ok())).ok_or_else(|| anyhow!("pin (setup PIN code, 8 digits) is required"))?;
+            let pin = body
+                .get("pin")
+                .and_then(|v| v.as_u64().or_else(|| v.as_str()?.trim().parse().ok()))
+                .ok_or_else(|| anyhow!("pin (setup PIN code, 8 digits) is required"))?;
             let mut a = args([("setup_pin_code", json!(pin))]);
             if let Some(ip) = body.get("ip_addr").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) {
                 ip.parse::<std::net::IpAddr>().map_err(|_| anyhow!("ip_addr must be an IP address"))?;
@@ -647,7 +650,9 @@ pub async fn panel(hub: &Arc<Hub>, entry_id: &str, action: &str, body: Value) ->
             // Newer servers: {setup_pin_code, setup_manual_code, setup_qr_code}; old: [pin, manual code].
             let share = match &r {
                 Value::Array(a) if a.len() == 2 => json!({ "node_id": n, "setup_pin_code": a[0], "setup_manual_code": a[1], "setup_qr_code": Value::Null }),
-                other => json!({ "node_id": n, "setup_pin_code": other.get("setup_pin_code"), "setup_manual_code": other.get("setup_manual_code"), "setup_qr_code": other.get("setup_qr_code") }),
+                other => {
+                    json!({ "node_id": n, "setup_pin_code": other.get("setup_pin_code"), "setup_manual_code": other.get("setup_manual_code"), "setup_qr_code": other.get("setup_qr_code") })
+                }
             };
             rt.inner.lock().last_share = Some(share.clone());
             Ok(share)
@@ -708,12 +713,22 @@ async fn device_command(hub: Arc<Hub>, call: ServiceCall) -> Result<Value> {
         bail!("target a Matter entity or give node_id");
     }
     let cluster = d.get("cluster_id").and_then(Value::as_u64).ok_or_else(|| anyhow!("cluster_id is required"))?;
-    let command = d.get("command_name").and_then(Value::as_str).filter(|c| !c.is_empty() && c.len() < 64 && c.chars().all(|ch| ch.is_ascii_alphanumeric())).ok_or_else(|| anyhow!("command_name is required"))?;
+    let command = d
+        .get("command_name")
+        .and_then(Value::as_str)
+        .filter(|c| !c.is_empty() && c.len() < 64 && c.chars().all(|ch| ch.is_ascii_alphanumeric()))
+        .ok_or_else(|| anyhow!("command_name is required"))?;
     let payload = d.get("payload").filter(|p| p.is_object()).cloned().unwrap_or(json!({}));
     let mut out = vec![];
     for (rt, node, ep) in targets {
         let ep = d.get("endpoint_id").and_then(Value::as_u64).map(|e| e as u16).unwrap_or(ep);
-        let mut a = args([("node_id", json!(node)), ("endpoint_id", json!(ep)), ("cluster_id", json!(cluster)), ("command_name", json!(command)), ("payload", payload.clone())]);
+        let mut a = args([
+            ("node_id", json!(node)),
+            ("endpoint_id", json!(ep)),
+            ("cluster_id", json!(cluster)),
+            ("command_name", json!(command)),
+            ("payload", payload.clone()),
+        ]);
         if let Some(t) = d.get("timed_request_timeout_ms").and_then(Value::as_u64) {
             a.insert("timed_request_timeout_ms".into(), json!(t));
         }
@@ -787,7 +802,8 @@ impl Integration for Matter {
         RUNTIMES.lock().push(Arc::downgrade(&rt));
         if let Some(f) = ctx.opt_str("fabric_id") {
             let prefix = format!("{f}-");
-            for e in ctx.hub.registry.entities().into_iter().filter(|e| e.platform == DOMAIN && e.unique_id.as_deref().is_some_and(|u| u.starts_with(&prefix))) {
+            for e in ctx.hub.registry.entities().into_iter().filter(|e| e.platform == DOMAIN && e.unique_id.as_deref().is_some_and(|u| u.starts_with(&prefix)))
+            {
                 if let Some(s) = ctx.hub.states.get(&e.entity_id).filter(|s| s.state != STATE_UNAVAILABLE) {
                     ctx.hub.set_state(&e.entity_id, STATE_UNAVAILABLE, s.attributes, Context::new());
                 }

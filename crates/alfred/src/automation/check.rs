@@ -16,7 +16,37 @@ use serde_json::{Map, Value};
 
 /// Domains whose services act on entities of that domain only.
 const ENTITY_DOMAINS: &[&str] = &[
-    "light", "switch", "fan", "cover", "climate", "lock", "media_player", "vacuum", "lawn_mower", "input_boolean", "input_number", "input_select", "input_text", "input_datetime", "input_button", "select", "number", "button", "siren", "humidifier", "water_heater", "valve", "alarm_control_panel", "camera", "remote", "text", "counter", "timer", "update", "scene", "automation",
+    "light",
+    "switch",
+    "fan",
+    "cover",
+    "climate",
+    "lock",
+    "media_player",
+    "vacuum",
+    "lawn_mower",
+    "input_boolean",
+    "input_number",
+    "input_select",
+    "input_text",
+    "input_datetime",
+    "input_button",
+    "select",
+    "number",
+    "button",
+    "siren",
+    "humidifier",
+    "water_heater",
+    "valve",
+    "alarm_control_panel",
+    "camera",
+    "remote",
+    "text",
+    "counter",
+    "timer",
+    "update",
+    "scene",
+    "automation",
 ];
 /// Most problems listed in one error.
 const MAX: usize = 8;
@@ -249,7 +279,8 @@ impl Checker<'_> {
         }
         let Some((domain, service)) = svc.split_once('.') else { return };
         // Handled inside the hub itself (fan-out / generic toggle), not registered.
-        let built_in = (domain == "homeassistant" && matches!(service, "turn_on" | "turn_off" | "toggle")) || (service == "toggle" && crate::core::services::on_off_services(domain).is_some());
+        let built_in = (domain == "homeassistant" && matches!(service, "turn_on" | "turn_off" | "toggle"))
+            || (service == "toggle" && crate::core::services::on_off_services(domain).is_some());
         if !built_in && !self.hub.services.has(domain, service) {
             self.add(at, format!("there is no service {svc}"));
             return;
@@ -292,7 +323,11 @@ impl Checker<'_> {
         // (data key, list attribute, what) for "value must be one of the entity's list".
         let listed: Option<(&str, &str, &str)> = match (domain, service) {
             ("climate", "set_hvac_mode") => Some(("hvac_mode", "hvac_modes", "mode")),
-            ("climate", "set_preset_mode") | ("fan", "set_preset_mode") | ("humidifier", "set_mode") => Some((if service == "set_mode" { "mode" } else { "preset_mode" }, if service == "set_mode" { "available_modes" } else { "preset_modes" }, "preset")),
+            ("climate", "set_preset_mode") | ("fan", "set_preset_mode") | ("humidifier", "set_mode") => Some((
+                if service == "set_mode" { "mode" } else { "preset_mode" },
+                if service == "set_mode" { "available_modes" } else { "preset_modes" },
+                "preset",
+            )),
             ("climate", "set_fan_mode") => Some(("fan_mode", "fan_modes", "fan mode")),
             ("climate", "set_swing_mode") => Some(("swing_mode", "swing_modes", "swing mode")),
             ("select" | "input_select", "select_option") => Some(("option", "options", "option")),
@@ -303,7 +338,8 @@ impl Checker<'_> {
         };
         if let Some((key, list, what)) = listed {
             let opts: Option<Vec<String>> = st.attributes.get(list).and_then(Value::as_array).map(|a| a.iter().map(text).collect());
-            let wants_list = matches!(list, "preset_modes" | "fan_modes" | "swing_modes" | "effect_list" | "source_list" | "sound_mode_list" | "available_modes");
+            let wants_list =
+                matches!(list, "preset_modes" | "fan_modes" | "swing_modes" | "effect_list" | "source_list" | "sound_mode_list" | "available_modes");
             match (opts, data.get(key).filter(|v| !templated(v))) {
                 (None, _) if wants_list => self.add(at, format!("{id} has no {what}s to pick from ({domain}.{service} will not work)")),
                 (Some(o), Some(v)) if !o.contains(&text(v)) => self.add(at, format!("{id} has no {what} '{}' (it has: {})", text(v), o.join(", "))),
@@ -311,17 +347,36 @@ impl Checker<'_> {
             }
         }
         let missing = match (domain, service) {
-            ("cover", "set_cover_position") if lacks(f::cover::SET_POSITION) || (feats.is_none() && !st.attributes.contains_key("current_position")) => Some("cannot move to a position, only open and close"),
-            ("cover", "set_cover_tilt_position") if lacks(f::cover::SET_TILT_POSITION) || (feats.is_none() && !st.attributes.contains_key("current_tilt_position")) => Some("cannot tilt"),
+            ("cover", "set_cover_position") if lacks(f::cover::SET_POSITION) || (feats.is_none() && !st.attributes.contains_key("current_position")) => {
+                Some("cannot move to a position, only open and close")
+            }
+            ("cover", "set_cover_tilt_position")
+                if lacks(f::cover::SET_TILT_POSITION) || (feats.is_none() && !st.attributes.contains_key("current_tilt_position")) =>
+            {
+                Some("cannot tilt")
+            }
             ("cover", "stop_cover") if lacks(f::cover::STOP) => Some("cannot stop midway"),
             ("climate", "set_humidity") if lacks(f::climate::TARGET_HUMIDITY) => Some("cannot set a target humidity"),
-            ("climate", "set_temperature") if lacks(f::climate::TARGET_TEMPERATURE) && lacks(f::climate::TARGET_TEMPERATURE_RANGE) => Some("cannot set a target temperature"),
-            ("climate", "turn_off") if lacks(f::climate::TURN_OFF) && !st.attributes.get("hvac_modes").and_then(Value::as_array).is_some_and(|m| m.iter().any(|x| x == "off")) => Some("cannot be turned off"),
+            ("climate", "set_temperature") if lacks(f::climate::TARGET_TEMPERATURE) && lacks(f::climate::TARGET_TEMPERATURE_RANGE) => {
+                Some("cannot set a target temperature")
+            }
+            ("climate", "turn_off")
+                if lacks(f::climate::TURN_OFF) && !st.attributes.get("hvac_modes").and_then(Value::as_array).is_some_and(|m| m.iter().any(|x| x == "off")) =>
+            {
+                Some("cannot be turned off")
+            }
             ("fan", "oscillate") if lacks(f::fan::OSCILLATE) => Some("cannot oscillate"),
             ("fan", "set_percentage") if lacks(f::fan::SET_SPEED) => Some("has no speed setting"),
             ("light", "turn_on") if data.contains_key("flash") && lacks(f::light::FLASH) => Some("cannot flash"),
-            ("light", "turn_on") if ["brightness", "brightness_pct", "brightness_step", "brightness_step_pct"].iter().any(|k| data.contains_key(*k)) && dims(st) == Some(false) => Some("cannot dim (on/off only)"),
-            ("light", "turn_on") if ["rgb_color", "hs_color", "xy_color", "color_name"].iter().any(|k| data.contains_key(*k)) && colours(st) == Some(false) => Some("cannot change colour"),
+            ("light", "turn_on")
+                if ["brightness", "brightness_pct", "brightness_step", "brightness_step_pct"].iter().any(|k| data.contains_key(*k))
+                    && dims(st) == Some(false) =>
+            {
+                Some("cannot dim (on/off only)")
+            }
+            ("light", "turn_on") if ["rgb_color", "hs_color", "xy_color", "color_name"].iter().any(|k| data.contains_key(*k)) && colours(st) == Some(false) => {
+                Some("cannot change colour")
+            }
             _ => None,
         };
         if let Some(m) = missing {
@@ -331,7 +386,14 @@ impl Checker<'_> {
             if let Some(t) = data.get("temperature").and_then(Value::as_f64) {
                 let (lo, hi) = (st.attributes.get("min_temp").and_then(Value::as_f64), st.attributes.get("max_temp").and_then(Value::as_f64));
                 if lo.is_some_and(|l| t < l) || hi.is_some_and(|h| t > h) {
-                    self.add(at, format!("{t}° is outside what {id} accepts ({}–{}°)", lo.map(|x| x.to_string()).unwrap_or_default(), hi.map(|x| x.to_string()).unwrap_or_default()));
+                    self.add(
+                        at,
+                        format!(
+                            "{t}° is outside what {id} accepts ({}–{}°)",
+                            lo.map(|x| x.to_string()).unwrap_or_default(),
+                            hi.map(|x| x.to_string()).unwrap_or_default()
+                        ),
+                    );
                 }
             }
         }
@@ -395,7 +457,10 @@ mod tests {
         let e = err(&h, json!([{"service": "light.turn_on", "target": {"entity_id": "light.kitchen"}}]));
         assert!(e.contains("there is no light.kitchen (did you mean light.kitchen_lamp?)"), "{e}");
         // Nested steps, templates skipped, triggers and conditions checked.
-        let e = err(&h, json!([{"if": [{"condition": "state", "entity_id": "binary_sensor.window", "state": "on"}], "then": [{"service": "switch.turn_on", "entity_id": "{{ target }}"}]}]));
+        let e = err(
+            &h,
+            json!([{"if": [{"condition": "state", "entity_id": "binary_sensor.window", "state": "on"}], "then": [{"service": "switch.turn_on", "entity_id": "{{ target }}"}]}]),
+        );
         assert_eq!(e, "action 1 if 1: there is no binary_sensor.window");
         let e = automation(&h, &[json!({"platform": "state", "entity_id": "binary_sensor.dor"})], &[], &[]).unwrap_err().to_string();
         assert!(e.starts_with("trigger 1: there is no binary_sensor.dor"), "{e}");

@@ -295,15 +295,123 @@ pub struct TypeDefaults {
 }
 
 pub const TYPES: [TypeDefaults; 9] = [
-    TypeDefaults { kind: EmitterKind::Trv, label: "Radiator with smart TRV", gain: 3.0, tau_up_min: 15.0, tau_down_min: 25.0, surf_rise: 0.0, max_floor_temp: None, felt_bonus: 0.2, power_kw: 1.5, direct: false, thermostatic: true },
-    TypeDefaults { kind: EmitterKind::Radiator, label: "Radiator (no TRV)", gain: 3.0, tau_up_min: 15.0, tau_down_min: 25.0, surf_rise: 0.0, max_floor_temp: None, felt_bonus: 0.2, power_kw: 1.5, direct: false, thermostatic: true },
-    TypeDefaults { kind: EmitterKind::Underfloor, label: "Water underfloor (slab)", gain: 2.0, tau_up_min: 180.0, tau_down_min: 600.0, surf_rise: 8.0, max_floor_temp: Some(29.0), felt_bonus: 0.0, power_kw: 6.0, direct: false, thermostatic: false },
-    TypeDefaults { kind: EmitterKind::ElectricScreed, label: "Electric underfloor in screed", gain: 1.5, tau_up_min: 90.0, tau_down_min: 150.0, surf_rise: 9.0, max_floor_temp: Some(28.0), felt_bonus: 0.0, power_kw: 1.5, direct: true, thermostatic: false },
-    TypeDefaults { kind: EmitterKind::ElectricMat, label: "Electric mat under tiles", gain: 0.8, tau_up_min: 30.0, tau_down_min: 40.0, surf_rise: 12.0, max_floor_temp: Some(28.0), felt_bonus: 0.0, power_kw: 0.75, direct: true, thermostatic: false },
-    TypeDefaults { kind: EmitterKind::IrPanel, label: "IR panel", gain: 1.2, tau_up_min: 5.0, tau_down_min: 5.0, surf_rise: 0.0, max_floor_temp: None, felt_bonus: 1.0, power_kw: 0.6, direct: true, thermostatic: true },
-    TypeDefaults { kind: EmitterKind::Convector, label: "Convector / electric heater", gain: 2.5, tau_up_min: 7.0, tau_down_min: 7.0, surf_rise: 0.0, max_floor_temp: None, felt_bonus: 0.0, power_kw: 2.0, direct: true, thermostatic: true },
-    TypeDefaults { kind: EmitterKind::AirConditioner, label: "Air conditioner (heating)", gain: 3.0, tau_up_min: 8.0, tau_down_min: 8.0, surf_rise: 0.0, max_floor_temp: None, felt_bonus: 0.0, power_kw: 2.5, direct: true, thermostatic: true },
-    TypeDefaults { kind: EmitterKind::WallHeating, label: "Water wall heating", gain: 2.0, tau_up_min: 60.0, tau_down_min: 150.0, surf_rise: 0.0, max_floor_temp: None, felt_bonus: 0.6, power_kw: 1.5, direct: false, thermostatic: false },
+    TypeDefaults {
+        kind: EmitterKind::Trv,
+        label: "Radiator with smart TRV",
+        gain: 3.0,
+        tau_up_min: 15.0,
+        tau_down_min: 25.0,
+        surf_rise: 0.0,
+        max_floor_temp: None,
+        felt_bonus: 0.2,
+        power_kw: 1.5,
+        direct: false,
+        thermostatic: true,
+    },
+    TypeDefaults {
+        kind: EmitterKind::Radiator,
+        label: "Radiator (no TRV)",
+        gain: 3.0,
+        tau_up_min: 15.0,
+        tau_down_min: 25.0,
+        surf_rise: 0.0,
+        max_floor_temp: None,
+        felt_bonus: 0.2,
+        power_kw: 1.5,
+        direct: false,
+        thermostatic: true,
+    },
+    TypeDefaults {
+        kind: EmitterKind::Underfloor,
+        label: "Water underfloor (slab)",
+        gain: 2.0,
+        tau_up_min: 180.0,
+        tau_down_min: 600.0,
+        surf_rise: 8.0,
+        max_floor_temp: Some(29.0),
+        felt_bonus: 0.0,
+        power_kw: 6.0,
+        direct: false,
+        thermostatic: false,
+    },
+    TypeDefaults {
+        kind: EmitterKind::ElectricScreed,
+        label: "Electric underfloor in screed",
+        gain: 1.5,
+        tau_up_min: 90.0,
+        tau_down_min: 150.0,
+        surf_rise: 9.0,
+        max_floor_temp: Some(28.0),
+        felt_bonus: 0.0,
+        power_kw: 1.5,
+        direct: true,
+        thermostatic: false,
+    },
+    TypeDefaults {
+        kind: EmitterKind::ElectricMat,
+        label: "Electric mat under tiles",
+        gain: 0.8,
+        tau_up_min: 30.0,
+        tau_down_min: 40.0,
+        surf_rise: 12.0,
+        max_floor_temp: Some(28.0),
+        felt_bonus: 0.0,
+        power_kw: 0.75,
+        direct: true,
+        thermostatic: false,
+    },
+    TypeDefaults {
+        kind: EmitterKind::IrPanel,
+        label: "IR panel",
+        gain: 1.2,
+        tau_up_min: 5.0,
+        tau_down_min: 5.0,
+        surf_rise: 0.0,
+        max_floor_temp: None,
+        felt_bonus: 1.0,
+        power_kw: 0.6,
+        direct: true,
+        thermostatic: true,
+    },
+    TypeDefaults {
+        kind: EmitterKind::Convector,
+        label: "Convector / electric heater",
+        gain: 2.5,
+        tau_up_min: 7.0,
+        tau_down_min: 7.0,
+        surf_rise: 0.0,
+        max_floor_temp: None,
+        felt_bonus: 0.0,
+        power_kw: 2.0,
+        direct: true,
+        thermostatic: true,
+    },
+    TypeDefaults {
+        kind: EmitterKind::AirConditioner,
+        label: "Air conditioner (heating)",
+        gain: 3.0,
+        tau_up_min: 8.0,
+        tau_down_min: 8.0,
+        surf_rise: 0.0,
+        max_floor_temp: None,
+        felt_bonus: 0.0,
+        power_kw: 2.5,
+        direct: true,
+        thermostatic: true,
+    },
+    TypeDefaults {
+        kind: EmitterKind::WallHeating,
+        label: "Water wall heating",
+        gain: 2.0,
+        tau_up_min: 60.0,
+        tau_down_min: 150.0,
+        surf_rise: 0.0,
+        max_floor_temp: None,
+        felt_bonus: 0.6,
+        power_kw: 1.5,
+        direct: false,
+        thermostatic: false,
+    },
 ];
 
 pub fn type_defaults(k: EmitterKind) -> TypeDefaults {
@@ -687,7 +795,17 @@ pub struct MixingValve {
 
 impl Default for MixingValve {
     fn default() -> Self {
-        Self { flow_sensor: String::new(), actuator: MixActuator::Number, entity_id: None, open_entity: None, close_entity: None, run_time_s: 120.0, weather_curve: None, min_flow_c: 20.0, max_flow_c: 45.0 }
+        Self {
+            flow_sensor: String::new(),
+            actuator: MixActuator::Number,
+            entity_id: None,
+            open_entity: None,
+            close_entity: None,
+            run_time_s: 120.0,
+            weather_curve: None,
+            min_flow_c: 20.0,
+            max_flow_c: 45.0,
+        }
     }
 }
 
@@ -724,7 +842,21 @@ pub struct BufferCfg {
 
 impl Default for BufferCfg {
     fn default() -> Self {
-        Self { name: "Buffer tank".into(), area_id: None, top_sensor: String::new(), bottom_sensor: None, volume_l: 500.0, max_c: 80.0, min_useful_c: 30.0, source: String::new(), circuits: vec![], charge_entity: None, pump: None, mixing: None, loss_per_h: None }
+        Self {
+            name: "Buffer tank".into(),
+            area_id: None,
+            top_sensor: String::new(),
+            bottom_sensor: None,
+            volume_l: 500.0,
+            max_c: 80.0,
+            min_useful_c: 30.0,
+            source: String::new(),
+            circuits: vec![],
+            charge_entity: None,
+            pump: None,
+            mixing: None,
+            loss_per_h: None,
+        }
     }
 }
 
@@ -885,7 +1017,10 @@ impl HouseConfig {
             EmitterKind::WallHeating => &[CircuitKind::Underfloor, CircuitKind::Radiators],
             _ => &[CircuitKind::Radiators],
         };
-        want.iter().find_map(|w| self.circuits.iter().find(|c| c.kind == *w && c.zones.contains(&zone.id))).or_else(|| want.iter().find_map(|w| self.circuits.iter().find(|c| c.kind == *w))).map(|c| c.id.clone())
+        want.iter()
+            .find_map(|w| self.circuits.iter().find(|c| c.kind == *w && c.zones.contains(&zone.id)))
+            .or_else(|| want.iter().find_map(|w| self.circuits.iter().find(|c| c.kind == *w)))
+            .map(|c| c.id.clone())
     }
 
     /// Fill in ids/names, then check references. Errors are phrased for an AI to relay.
@@ -1118,7 +1253,9 @@ impl HouseConfig {
             }
             let id = &d.id;
             match (&d.source, &d.element) {
-                (Some(_), Some(_)) | (None, None) => bail!("hot water '{id}': give either source (a boiler heats the coil) or element {{power_kw, entity_id}} (own heating element)"),
+                (Some(_), Some(_)) | (None, None) => {
+                    bail!("hot water '{id}': give either source (a boiler heats the coil) or element {{power_kw, entity_id}} (own heating element)")
+                }
                 (Some(s), None) => {
                     if !source_ids.contains(s) {
                         bail!("hot water '{id}': unknown source '{s}'");
@@ -1142,7 +1279,8 @@ impl HouseConfig {
             if !(d.min_c < d.target_c && d.target_c <= d.max_c && d.max_c <= 90.0 && d.min_c >= 10.0) {
                 bail!("hot water '{id}': need 10 ≤ min_c < target_c ≤ max_c ≤ 90 °C");
             }
-            if d.legionella.temp_c > d.max_c || !crate::core::climate_schedule::DAYS.contains(&d.legionella.day.as_str()) || hhmm(&d.legionella.time).is_none() {
+            if d.legionella.temp_c > d.max_c || !crate::core::climate_schedule::DAYS.contains(&d.legionella.day.as_str()) || hhmm(&d.legionella.time).is_none()
+            {
                 bail!("hot water '{id}': legionella needs day mon..sun, time HH:MM and temp_c ≤ max_c");
             }
             if let Some(t) = d.ready_by.iter().find(|t| hhmm(t).is_none()) {
@@ -1173,13 +1311,21 @@ impl HouseConfig {
             add(&c.actuator);
         }
         for d in &self.dhw {
-            for v in [&d.temp_sensor, &d.entity_id, &d.enable_entity, &d.element.as_ref().map(|e| e.entity_id.clone()), &d.element.as_ref().and_then(|e| e.power_sensor.clone())] {
+            for v in [
+                &d.temp_sensor,
+                &d.entity_id,
+                &d.enable_entity,
+                &d.element.as_ref().map(|e| e.entity_id.clone()),
+                &d.element.as_ref().and_then(|e| e.power_sensor.clone()),
+            ] {
                 add(v);
             }
         }
         if let Some(b) = &self.buffer {
             let m = b.mixing.clone().unwrap_or_default();
-            for v in [&Some(b.top_sensor.clone()), &b.bottom_sensor, &b.charge_entity, &b.pump, &Some(m.flow_sensor), &m.entity_id, &m.open_entity, &m.close_entity] {
+            for v in
+                [&Some(b.top_sensor.clone()), &b.bottom_sensor, &b.charge_entity, &b.pump, &Some(m.flow_sensor), &m.entity_id, &m.open_entity, &m.close_entity]
+            {
                 add(v);
             }
         }
@@ -1324,7 +1470,9 @@ pub struct TemplateSpec {
 
 /// Build a full configuration from a topology template plus entity mapping.
 pub fn build_from_template(spec: &TemplateSpec, base: &HouseConfig) -> Result<HouseConfig> {
-    let t = TOPOLOGY_TEMPLATES.iter().find(|t| t.id == spec.template).ok_or_else(|| anyhow::anyhow!("unknown template '{}' (one of: {})", spec.template, TOPOLOGY_TEMPLATES.iter().map(|t| t.id).collect::<Vec<_>>().join(", ")))?;
+    let t = TOPOLOGY_TEMPLATES.iter().find(|t| t.id == spec.template).ok_or_else(|| {
+        anyhow::anyhow!("unknown template '{}' (one of: {})", spec.template, TOPOLOGY_TEMPLATES.iter().map(|t| t.id).collect::<Vec<_>>().join(", "))
+    })?;
     let mut c = HouseConfig { template: Some(t.id.into()), sources: vec![], circuits: vec![], zones: vec![], dhw: vec![], buffer: None, ..base.clone() };
     if spec.rooms.is_empty() {
         bail!("apply_template needs at least one room in 'rooms'");
@@ -1337,7 +1485,8 @@ pub fn build_from_template(spec: &TemplateSpec, base: &HouseConfig) -> Result<Ho
         c.tariff = tf.clone();
     }
     c.max_power_kw = spec.max_power_kw.or(c.max_power_kw);
-    let needs_boiler = matches!(t.id, "electric_boiler_ufh_radiators" | "gas_boiler_radiators" | "heat_pump_ufh" | "gas_boiler_buffer_ufh_dhw" | "mixed") && spec.rooms.iter().any(|r| r.underfloor || !r.trvs.is_empty() || r.radiators > 0);
+    let needs_boiler = matches!(t.id, "electric_boiler_ufh_radiators" | "gas_boiler_radiators" | "heat_pump_ufh" | "gas_boiler_buffer_ufh_dhw" | "mixed")
+        && spec.rooms.iter().any(|r| r.underfloor || !r.trvs.is_empty() || r.radiators > 0);
     if needs_boiler {
         let (kind, kw) = match t.id {
             "gas_boiler_radiators" | "gas_boiler_buffer_ufh_dhw" => (SourceKind::GasBoiler, 24.0),
@@ -1375,10 +1524,24 @@ pub fn build_from_template(spec: &TemplateSpec, base: &HouseConfig) -> Result<Ho
             ..Default::default()
         });
         if spec.rooms.iter().any(|r| r.underfloor) {
-            c.circuits.push(CircuitCfg { id: "underfloor".into(), name: "Underfloor loop".into(), source: "boiler".into(), kind: CircuitKind::Underfloor, actuator: spec.floor_actuator.clone(), zones: vec![] });
+            c.circuits.push(CircuitCfg {
+                id: "underfloor".into(),
+                name: "Underfloor loop".into(),
+                source: "boiler".into(),
+                kind: CircuitKind::Underfloor,
+                actuator: spec.floor_actuator.clone(),
+                zones: vec![],
+            });
         }
         if spec.rooms.iter().any(|r| !r.trvs.is_empty() || r.radiators > 0) {
-            c.circuits.push(CircuitCfg { id: "radiators".into(), name: "Radiator loop".into(), source: "boiler".into(), kind: CircuitKind::Radiators, actuator: spec.radiator_actuator.clone(), zones: vec![] });
+            c.circuits.push(CircuitCfg {
+                id: "radiators".into(),
+                name: "Radiator loop".into(),
+                source: "boiler".into(),
+                kind: CircuitKind::Radiators,
+                actuator: spec.radiator_actuator.clone(),
+                zones: vec![],
+            });
         }
     }
     for r in &spec.rooms {
@@ -1386,7 +1549,18 @@ pub fn build_from_template(spec: &TemplateSpec, base: &HouseConfig) -> Result<Ho
             bail!("every room needs a name");
         }
         let id = crate::core::slugify(&r.name);
-        let mut z = ZoneCfg { id: id.clone(), name: r.name.clone(), area_id: r.area_id.clone(), parent: r.parent.as_deref().map(crate::core::slugify), sensors: r.sensors.clone(), windows: r.windows.clone(), doors: r.doors.clone(), floor_blocks: r.floor_blocks.clone(), template: r.template.clone().or(Some(if r.floor_blocks.is_empty() { "home_all_day" } else { "workday" }.into())), ..Default::default() };
+        let mut z = ZoneCfg {
+            id: id.clone(),
+            name: r.name.clone(),
+            area_id: r.area_id.clone(),
+            parent: r.parent.as_deref().map(crate::core::slugify),
+            sensors: r.sensors.clone(),
+            windows: r.windows.clone(),
+            doors: r.doors.clone(),
+            floor_blocks: r.floor_blocks.clone(),
+            template: r.template.clone().or(Some(if r.floor_blocks.is_empty() { "home_all_day" } else { "workday" }.into())),
+            ..Default::default()
+        };
         if let Some(i) = r.ideal {
             z.ideal = i;
         }
@@ -1398,10 +1572,21 @@ pub fn build_from_template(spec: &TemplateSpec, base: &HouseConfig) -> Result<Ho
             z.band_above = 2.5;
         }
         for (i, trv) in r.trvs.iter().enumerate() {
-            z.emitters.push(EmitterCfg { id: format!("{id}_trv{}", i + 1), name: format!("TRV {}", i + 1), kind: EmitterKind::Trv, entity_id: Some(trv.clone()), ..Default::default() });
+            z.emitters.push(EmitterCfg {
+                id: format!("{id}_trv{}", i + 1),
+                name: format!("TRV {}", i + 1),
+                kind: EmitterKind::Trv,
+                entity_id: Some(trv.clone()),
+                ..Default::default()
+            });
         }
         for i in 0..r.radiators {
-            z.emitters.push(EmitterCfg { id: format!("{id}_rad{}", i + 1), name: format!("Radiator {}", i + 1), kind: EmitterKind::Radiator, ..Default::default() });
+            z.emitters.push(EmitterCfg {
+                id: format!("{id}_rad{}", i + 1),
+                name: format!("Radiator {}", i + 1),
+                kind: EmitterKind::Radiator,
+                ..Default::default()
+            });
         }
         if (!r.trvs.is_empty() || r.radiators > 0) && c.circuits.iter().any(|x| x.kind == CircuitKind::Radiators) {
             if let Some(cc) = c.circuits.iter_mut().find(|x| x.kind == CircuitKind::Radiators) {
@@ -1409,19 +1594,45 @@ pub fn build_from_template(spec: &TemplateSpec, base: &HouseConfig) -> Result<Ho
             }
         }
         for (i, h) in r.heaters.iter().enumerate() {
-            z.emitters.push(EmitterCfg { id: format!("{id}_heater{}", i + 1), name: format!("Heater {}", i + 1), kind: EmitterKind::Convector, entity_id: Some(h.clone()), ..Default::default() });
+            z.emitters.push(EmitterCfg {
+                id: format!("{id}_heater{}", i + 1),
+                name: format!("Heater {}", i + 1),
+                kind: EmitterKind::Convector,
+                entity_id: Some(h.clone()),
+                ..Default::default()
+            });
         }
         for (i, h) in r.ir_panels.iter().enumerate() {
-            z.emitters.push(EmitterCfg { id: format!("{id}_ir{}", i + 1), name: format!("IR panel {}", i + 1), kind: EmitterKind::IrPanel, entity_id: Some(h.clone()), ..Default::default() });
+            z.emitters.push(EmitterCfg {
+                id: format!("{id}_ir{}", i + 1),
+                name: format!("IR panel {}", i + 1),
+                kind: EmitterKind::IrPanel,
+                entity_id: Some(h.clone()),
+                ..Default::default()
+            });
         }
         if let Some(m) = &r.mat {
-            z.emitters.push(EmitterCfg { id: format!("{id}_mat"), name: "Floor mat".into(), kind: EmitterKind::ElectricMat, entity_id: Some(m.clone()), area_m2: Some(r.mat_area_m2.unwrap_or(DEFAULT_MAT_AREA)), ..Default::default() });
+            z.emitters.push(EmitterCfg {
+                id: format!("{id}_mat"),
+                name: "Floor mat".into(),
+                kind: EmitterKind::ElectricMat,
+                entity_id: Some(m.clone()),
+                area_m2: Some(r.mat_area_m2.unwrap_or(DEFAULT_MAT_AREA)),
+                ..Default::default()
+            });
         }
         if z.emitters.is_empty() && t.id == "gas_boiler_radiators" {
             // Minimal kit: radiators without TRVs, the boiler relay is the only control.
             z.emitters.push(EmitterCfg { id: format!("{id}_rad"), name: "Radiators".into(), kind: EmitterKind::Radiator, ..Default::default() });
             if c.circuits.iter().all(|x| x.kind != CircuitKind::Radiators) {
-                c.circuits.push(CircuitCfg { id: "radiators".into(), name: "Radiator loop".into(), source: "boiler".into(), kind: CircuitKind::Radiators, actuator: spec.radiator_actuator.clone(), zones: vec![] });
+                c.circuits.push(CircuitCfg {
+                    id: "radiators".into(),
+                    name: "Radiator loop".into(),
+                    source: "boiler".into(),
+                    kind: CircuitKind::Radiators,
+                    actuator: spec.radiator_actuator.clone(),
+                    zones: vec![],
+                });
             }
             if let Some(cc) = c.circuits.iter_mut().find(|x| x.kind == CircuitKind::Radiators) {
                 cc.zones.push(id.clone());
@@ -1452,7 +1663,9 @@ pub fn build_from_template(spec: &TemplateSpec, base: &HouseConfig) -> Result<Ho
     for d in &spec.dhw {
         let mut d = d.clone();
         if d.source.is_none() && d.element.is_none() {
-            d.source = Some(boiler.clone().ok_or_else(|| anyhow::anyhow!("hot water '{}': no boiler to heat the coil; give element {{power_kw, entity_id}} for an electric water heater", d.name))?);
+            d.source = Some(boiler.clone().ok_or_else(|| {
+                anyhow::anyhow!("hot water '{}': no boiler to heat the coil; give element {{power_kw, entity_id}} for an electric water heater", d.name)
+            })?);
         }
         c.dhw.push(d);
     }
@@ -1466,9 +1679,14 @@ pub fn schedule_template(id: &str, ideal: f64, eco: f64) -> Option<Value> {
     let (wd, we): (Value, Value) = match id {
         "workday" => (json!([blk("06:30", "08:30", ideal), blk("17:00", "22:30", ideal)]), json!([blk("08:00", "23:00", ideal)])),
         "home_all_day" => (json!([blk("06:30", "22:30", ideal)]), json!([blk("07:30", "23:00", ideal)])),
-        "bedroom_night" => (json!([blk("06:30", "07:30", ideal - 1.0), blk("21:00", "23:00", ideal - 1.0)]), json!([blk("07:30", "09:00", ideal - 1.0), blk("21:30", "23:30", ideal - 1.0)])),
+        "bedroom_night" => (
+            json!([blk("06:30", "07:30", ideal - 1.0), blk("21:00", "23:00", ideal - 1.0)]),
+            json!([blk("07:30", "09:00", ideal - 1.0), blk("21:30", "23:30", ideal - 1.0)]),
+        ),
         "office" => (json!([blk("08:00", "17:30", ideal)]), json!([])),
-        "bathroom" => (json!([blk("06:00", "08:30", ideal), blk("18:00", "22:30", ideal)]), json!([blk("07:30", "10:30", ideal), blk("18:00", "23:00", ideal)])),
+        "bathroom" => {
+            (json!([blk("06:00", "08:30", ideal), blk("18:00", "22:30", ideal)]), json!([blk("07:30", "10:30", ideal), blk("18:00", "23:00", ideal)]))
+        }
         _ => return None,
     };
     Some(json!({"mon": wd, "tue": wd, "wed": wd, "thu": wd, "fri": wd, "sat": we, "sun": we, "default": {"temperature": eco}, "enabled": true}))

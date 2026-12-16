@@ -59,7 +59,9 @@ struct PreviewBody {
 
 /// A plan the assistant drafted (chat preview card), with derived data. Admin: drafts are not yet the home's plan.
 async fn get_draft(State(s): State<AppState>, _a: Admin, axum::extract::Path(id): axum::extract::Path<String>) -> ApiResult<Json<Value>> {
-    house::draft_preview(&s.hub, &id)?.map(Json).ok_or_else(|| crate::api::ApiError(axum::http::StatusCode::NOT_FOUND, "draft not found (only the last 10 drafts are kept)".into()))
+    house::draft_preview(&s.hub, &id)?
+        .map(Json)
+        .ok_or_else(|| crate::api::ApiError(axum::http::StatusCode::NOT_FOUND, "draft not found (only the last 10 drafts are kept)".into()))
 }
 
 async fn preview(State(s): State<AppState>, _a: Admin, Json(b): Json<PreviewBody>) -> ApiResult<Json<Value>> {
@@ -93,7 +95,9 @@ async fn import_plan(State(s): State<AppState>, _a: Admin, Json(b): Json<ImportB
             base64::engine::general_purpose::STANDARD.decode(&data).map_err(|_| ApiError(StatusCode::BAD_REQUEST, "data must be base64".into()))?;
             let media = b.media_type.clone().unwrap_or_else(|| if b.format == "pdf" { "application/pdf".into() } else { "image/jpeg".into() });
             let pcfg = s.ai.provider_cfg().map_err(|e| ApiError(StatusCode::CONFLICT, format!("{e:#}")))?;
-            vision::extract(&vision::ProviderVision(pcfg), &media, &data, &opts, b.hint.as_deref(), vision::REFINE_ROUNDS).await.map_err(|e| ApiError(StatusCode::UNPROCESSABLE_ENTITY, format!("{e:#}")))?
+            vision::extract(&vision::ProviderVision(pcfg), &media, &data, &opts, b.hint.as_deref(), vision::REFINE_ROUNDS)
+                .await
+                .map_err(|e| ApiError(StatusCode::UNPROCESSABLE_ENTITY, format!("{e:#}")))?
         }
         f => import::import_text(f, &b.data, &opts).map_err(bad)?,
     };

@@ -154,7 +154,15 @@ const MAX_LOGS: usize = 500;
 impl PluginManager {
     pub fn new(hub: Arc<Hub>) -> Arc<Self> {
         let dir = hub.config_dir.join("plugins");
-        Arc::new_cyclic(|me| Self { hub, dir, me: me.clone(), plugins: Mutex::new(HashMap::new()), entry_rt: Mutex::new(HashMap::new()), flows: Default::default(), sessions: Mutex::new(HashMap::new()) })
+        Arc::new_cyclic(|me| Self {
+            hub,
+            dir,
+            me: me.clone(),
+            plugins: Mutex::new(HashMap::new()),
+            entry_rt: Mutex::new(HashMap::new()),
+            flows: Default::default(),
+            sessions: Mutex::new(HashMap::new()),
+        })
     }
 
     pub fn dir(&self) -> &Path {
@@ -173,7 +181,13 @@ impl PluginManager {
 
     /// Plugins declaring dashboard card modules: (id, name, plugin dir, module paths).
     pub fn card_modules(&self) -> Vec<(String, String, PathBuf, Vec<String>)> {
-        let mut v: Vec<_> = self.plugins.lock().values().filter(|p| !p.manifest.cards.is_empty()).map(|p| (p.manifest.id.clone(), p.manifest.name.clone(), p.dir.clone(), p.manifest.cards.clone())).collect();
+        let mut v: Vec<_> = self
+            .plugins
+            .lock()
+            .values()
+            .filter(|p| !p.manifest.cards.is_empty())
+            .map(|p| (p.manifest.id.clone(), p.manifest.name.clone(), p.dir.clone(), p.manifest.cards.clone()))
+            .collect();
         v.sort_by(|a, b| a.0.cmp(&b.0));
         v
     }
@@ -186,7 +200,11 @@ impl PluginManager {
 
     /// (domain, name, console_url) of plugins that sign in with OAuth2.
     pub fn oauth_plugins(&self) -> Vec<(String, String, String)> {
-        self.plugins.lock().values().filter_map(|p| p.manifest.oauth2.as_ref().map(|o| (p.manifest.domain().to_owned(), p.manifest.name.clone(), o.console_url.clone()))).collect()
+        self.plugins
+            .lock()
+            .values()
+            .filter_map(|p| p.manifest.oauth2.as_ref().map(|o| (p.manifest.domain().to_owned(), p.manifest.name.clone(), o.console_url.clone())))
+            .collect()
     }
 
     /// Discover plugins in `<config>/plugins/*/plugin.toml` and start enabled ones.
@@ -228,7 +246,22 @@ impl PluginManager {
             Ok(()) => (Status::Stopped, None),
             Err(e) => (Status::Incompatible, Some(format!("{e:#}"))),
         };
-        self.plugins.lock().insert(id, Plugin { dir, manifest, status, pid: None, restarts: 0, last_error, logs: VecDeque::new(), entities: vec![], conn: None, supervisor: None, services: vec![] });
+        self.plugins.lock().insert(
+            id,
+            Plugin {
+                dir,
+                manifest,
+                status,
+                pid: None,
+                restarts: 0,
+                last_error,
+                logs: VecDeque::new(),
+                entities: vec![],
+                conn: None,
+                supervisor: None,
+                services: vec![],
+            },
+        );
     }
 
     pub fn list(&self) -> Vec<PluginInfo> {
@@ -275,7 +308,12 @@ impl PluginManager {
 
     /// (id, name, matchers) of installed plugins that declare discovery matchers.
     pub fn discovery_matchers(&self) -> Vec<(String, String, crate::discovery::Matchers)> {
-        self.plugins.lock().iter().filter(|(_, p)| !p.manifest.discovery.is_empty()).map(|(id, p)| (id.clone(), p.manifest.name.clone(), p.manifest.discovery.clone())).collect()
+        self.plugins
+            .lock()
+            .iter()
+            .filter(|(_, p)| !p.manifest.discovery.is_empty())
+            .map(|(id, p)| (id.clone(), p.manifest.name.clone(), p.manifest.discovery.clone()))
+            .collect()
     }
 
     pub fn logs(&self, id: &str) -> Vec<LogLine> {
@@ -683,8 +721,12 @@ impl PluginManager {
 
     async fn forward_call(&self, id: &str, call: ServiceCall) -> Result<Value> {
         let conn = self.plugins.lock().get(id).and_then(|p| p.conn.clone()).ok_or_else(|| anyhow!("plugin {id} is not running"))?;
-        conn.request("call_service", json!({ "domain": call.domain, "service": call.service, "entity_ids": call.entity_ids, "data": call.data, "context": call.context }), Duration::from_secs(30))
-            .await
+        conn.request(
+            "call_service",
+            json!({ "domain": call.domain, "service": call.service, "entity_ids": call.entity_ids, "data": call.data, "context": call.context }),
+            Duration::from_secs(30),
+        )
+        .await
     }
 
     async fn handle_plugin_msg(self: &Arc<Self>, id: &str, conn: &Arc<Conn>, subs: &Arc<Mutex<HashMap<i64, JoinHandle<()>>>>, msg: Value) {
@@ -759,7 +801,13 @@ impl PluginManager {
                 };
                 // Its own services need no declaration; everything else does (#47).
                 let access = hub.services.access(&domain, &service);
-                self.scope(id, |pl| if pl.services.iter().any(|(d, sv)| *d == domain && *sv == service) { Ok(()) } else { pl.manifest.may_call(&domain, &service, access) })??;
+                self.scope(id, |pl| {
+                    if pl.services.iter().any(|(d, sv)| *d == domain && *sv == service) {
+                        Ok(())
+                    } else {
+                        pl.manifest.may_call(&domain, &service, access)
+                    }
+                })??;
                 let target: Target = p.get("target").map(|t| serde_json::from_value(t.clone())).transpose()?.unwrap_or_default();
                 let mut data = p.get("data").and_then(Value::as_object).cloned().unwrap_or_default();
                 if let Some(e) = p.get("entity_id") {
@@ -778,7 +826,12 @@ impl PluginManager {
             "get_states" => {
                 // Shared states (no copies); only the readable ones are serialized.
                 let domain = s("domain");
-                let all: Vec<_> = hub.states.snapshot().into_iter().filter(|st| domain.as_deref().is_none_or(|d| st.domain() == d) && self.may_read(id, &st.entity_id)).collect();
+                let all: Vec<_> = hub
+                    .states
+                    .snapshot()
+                    .into_iter()
+                    .filter(|st| domain.as_deref().is_none_or(|d| st.domain() == d) && self.may_read(id, &st.entity_id))
+                    .collect();
                 Ok(serde_json::to_value(all.iter().map(|st| &**st).collect::<Vec<_>>())?)
             }
             "subscribe_events" => {
@@ -920,7 +973,11 @@ mod tests {
         std::fs::create_dir_all(&pdir).unwrap();
         let sdk = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sdk/python/alfred_plugin.py");
         std::fs::copy(sdk, pdir.join("alfred_plugin.py")).unwrap();
-        std::fs::write(pdir.join("plugin.toml"), "id = \"echo\"\nname = \"Echo\"\ncommand = [\"python3\", \"main.py\"]\n[config_schema.properties.greeting]\ntype = \"string\"\ndefault = \"hi\"\n").unwrap();
+        std::fs::write(
+            pdir.join("plugin.toml"),
+            "id = \"echo\"\nname = \"Echo\"\ncommand = [\"python3\", \"main.py\"]\n[config_schema.properties.greeting]\ntype = \"string\"\ndefault = \"hi\"\n",
+        )
+        .unwrap();
         std::fs::write(
             pdir.join("main.py"),
             r#"
@@ -967,7 +1024,10 @@ p.run()
 /// source itself is plain http to this machine. Other `http://` sources are refused.
 pub fn git_protocols(source: &str) -> Result<&'static str> {
     if source.starts_with("http://") {
-        let local = url::Url::parse(source).ok().and_then(|u| u.host_str().map(str::to_owned)).is_some_and(|h| matches!(h.as_str(), "localhost" | "127.0.0.1" | "[::1]"));
+        let local = url::Url::parse(source)
+            .ok()
+            .and_then(|u| u.host_str().map(str::to_owned))
+            .is_some_and(|h| matches!(h.as_str(), "localhost" | "127.0.0.1" | "[::1]"));
         if !local {
             bail!("plain http:// plugin sources are not allowed (use https://)");
         }

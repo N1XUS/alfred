@@ -40,11 +40,20 @@ impl Runtime {
             let (Some(a0), Some(a1)) = (air0.get(zi).copied().flatten(), airs[zi]) else { continue };
             let ue: Vec<f64> = house.emitters.iter().enumerate().filter(|(_, e)| e.zone == zi).map(|(i, _)| u_dt[i] / span).collect();
             let coupling: f64 = house.zones[zi].coupling.iter().filter_map(|(nb, ua)| air0.get(*nb).copied().flatten().map(|v| ua * (v - a0))).sum();
-            learned.observe_zone(cfg, &z.id, &ZoneSample { dt_h: span, air0: a0, air1: a1, outdoor, door: door_dt[zi] / span, u: ue, coupling, hour: Some(hour) });
+            learned.observe_zone(
+                cfg,
+                &z.id,
+                &ZoneSample { dt_h: span, air0: a0, air1: a1, outdoor, door: door_dt[zi] / span, u: ue, coupling, hour: Some(hour) },
+            );
             // Near-radiator sensors against the zone's other sensors.
             if let Some(st) = &st {
                 let xz = house.emitters.iter().enumerate().filter(|(_, e)| e.zone == zi && e.thermostatic).map(|(i, _)| st.x[i]).fold(0.0, f64::max);
-                let others: Vec<(SensorCfg, f64)> = z.sensors.iter().filter(|s| s.role != SensorRole::NearRadiator).filter_map(|s| num(&self.hub, &s.entity_id).map(|v| (s.clone(), v))).collect();
+                let others: Vec<(SensorCfg, f64)> = z
+                    .sensors
+                    .iter()
+                    .filter(|s| s.role != SensorRole::NearRadiator)
+                    .filter_map(|s| num(&self.hub, &s.entity_id).map(|v| (s.clone(), v)))
+                    .collect();
                 if let Some(reference) = zone_air(&others, &learned, xz) {
                     for s in z.sensors.iter().filter(|s| s.role == SensorRole::NearRadiator) {
                         if let Some(v) = num(&self.hub, &s.entity_id) {
@@ -114,7 +123,11 @@ impl Runtime {
             let w = if let Some(m) = measured {
                 m
             } else if let Some(m) = modulation {
-                if burner == Some(false) { 0.0 } else { nominal * m / 100.0 * s.input_factor() }
+                if burner == Some(false) {
+                    0.0
+                } else {
+                    nominal * m / 100.0 * s.input_factor()
+                }
             } else {
                 nominal * stages as f64 / s.n_stages() as f64 * s.input_factor()
             };
@@ -237,12 +250,16 @@ impl Runtime {
             for e in &z.emitters {
                 let Some(id) = e.entity_id.as_deref() else { continue };
                 let Some(st) = self.hub.states.get(id) else { continue };
-                let batt = attr_f64(&st, "battery").or_else(|| self.sibling_entities(id).iter().find(|s| s.starts_with("sensor.") && s.ends_with("_battery")).and_then(|s| num(&self.hub, s)));
+                let batt = attr_f64(&st, "battery")
+                    .or_else(|| self.sibling_entities(id).iter().find(|s| s.starts_with("sensor.") && s.ends_with("_battery")).and_then(|s| num(&self.hub, s)));
                 if let Some(b) = batt.filter(|b| *b < cfg.battery_threshold) {
                     let warned = self.live.lock().battery_warned.get(id).cloned();
                     if warned.as_deref() != Some(&key) {
                         self.live.lock().battery_warned.insert(id.to_owned(), key.clone());
-                        self.hub.notify_msg(Msg::new("heating.notify.battery.title"), Msg::new("heating.notify.battery.message").p("device", e.name.clone()).p("zone", z.name.clone()).p("level", b.round()));
+                        self.hub.notify_msg(
+                            Msg::new("heating.notify.battery.title"),
+                            Msg::new("heating.notify.battery.message").p("device", e.name.clone()).p("zone", z.name.clone()).p("level", b.round()),
+                        );
                     }
                 }
             }

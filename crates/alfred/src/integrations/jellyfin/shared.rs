@@ -16,7 +16,10 @@ use std::time::{Duration, Instant};
 /// HTTP client with short timeouts. `insecure`: accept any TLS certificate
 /// (Plex with a self-signed / plex.direct certificate on a LAN IP).
 pub fn http_client(insecure: bool) -> reqwest::Client {
-    crate::integrations::http_client(reqwest::Client::builder().timeout(Duration::from_secs(15)).connect_timeout(Duration::from_secs(5)).danger_accept_invalid_certs(insecure), Some(Duration::from_secs(15)))
+    crate::integrations::http_client(
+        reqwest::Client::builder().timeout(Duration::from_secs(15)).connect_timeout(Duration::from_secs(5)).danger_accept_invalid_certs(insecure),
+        Some(Duration::from_secs(15)),
+    )
 }
 
 /// Error text without the request URL (which may carry a token).

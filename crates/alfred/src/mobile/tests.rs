@@ -82,7 +82,10 @@ fn note() -> Note {
     let mut data = Map::new();
     data.insert("message".into(), json!("Front door open"));
     data.insert("title".into(), json!("Door"));
-    data.insert("data".into(), json!({ "url": "#/entity/lock.front", "actions": [{ "id": "LOCK", "title": "Lock" }], "tag": "door", "thread_id": "doors", "room": "hall" }));
+    data.insert(
+        "data".into(),
+        json!({ "url": "#/entity/lock.front", "actions": [{ "id": "LOCK", "title": "Lock" }], "tag": "door", "thread_id": "doors", "room": "hall" }),
+    );
     Note::from_call(&data).unwrap()
 }
 
@@ -159,7 +162,9 @@ pub fn verify_jwt(jwt: &str, public: &[u8]) -> (Value, Value) {
     let parts: Vec<&str> = jwt.split('.').collect();
     assert_eq!(parts.len(), 3);
     let dec = |s: &str| base64::Engine::decode(&base64::engine::general_purpose::URL_SAFE_NO_PAD, s).unwrap();
-    ring::signature::UnparsedPublicKey::new(&ring::signature::ECDSA_P256_SHA256_FIXED, public).verify(format!("{}.{}", parts[0], parts[1]).as_bytes(), &dec(parts[2])).expect("valid ES256 signature");
+    ring::signature::UnparsedPublicKey::new(&ring::signature::ECDSA_P256_SHA256_FIXED, public)
+        .verify(format!("{}.{}", parts[0], parts[1]).as_bytes(), &dec(parts[2]))
+        .expect("valid ES256 signature");
     (serde_json::from_slice(&dec(parts[0])).unwrap(), serde_json::from_slice(&dec(parts[1])).unwrap())
 }
 

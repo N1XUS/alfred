@@ -236,11 +236,14 @@ impl Info {
                 a.insert("min".into(), json!(f32_val(i.min_value)));
                 a.insert("max".into(), json!(f32_val(i.max_value)));
                 a.insert("step".into(), json!(if i.step > 0.0 { f32_val(i.step) } else { 1.0 }));
-                a.insert("mode".into(), json!(match i.mode {
-                    1 => "box",
-                    2 => "slider",
-                    _ => "auto",
-                }));
+                a.insert(
+                    "mode".into(),
+                    json!(match i.mode {
+                        1 => "box",
+                        2 => "slider",
+                        _ => "auto",
+                    }),
+                );
             }
             Info::Select(i) => {
                 a.insert("options".into(), json!(i.options));
@@ -279,7 +282,10 @@ impl Info {
                 a.insert("hvac_modes".into(), json!(modes));
                 a.insert("min_temp".into(), json!(f32_val(c.visual_min_temperature)));
                 a.insert("max_temp".into(), json!(f32_val(c.visual_max_temperature)));
-                a.insert("target_temp_step".into(), json!(if c.visual_target_temperature_step > 0.0 { f32_val(c.visual_target_temperature_step) } else { 0.5 }));
+                a.insert(
+                    "target_temp_step".into(),
+                    json!(if c.visual_target_temperature_step > 0.0 { f32_val(c.visual_target_temperature_step) } else { 0.5 }),
+                );
                 a.insert("supported_features".into(), json!(self.supported_features()));
             }
             Info::Lock(_) => {}
@@ -629,14 +635,25 @@ pub fn build_command(info: &Info, service: &str, data: &Map<String, Value>, curr
                     if let Some(p) = pct.filter(|p| *p > 0.0) {
                         if f.supported_speed_count > 0 {
                             c.has_speed_level = true;
-                            c.speed_level = ((p.clamp(0.0, 100.0) / 100.0 * f64::from(f.supported_speed_count)).ceil() as i32).clamp(1, f.supported_speed_count);
+                            c.speed_level =
+                                ((p.clamp(0.0, 100.0) / 100.0 * f64::from(f.supported_speed_count)).ceil() as i32).clamp(1, f.supported_speed_count);
                         }
                     }
                 }
             }
             (id::FAN_COMMAND, enc(&c))
         }
-        (Info::Cover(_), "open_cover" | "close_cover" | "stop_cover" | "set_cover_position" | "open_cover_tilt" | "close_cover_tilt" | "set_cover_tilt_position" | "stop_cover_tilt") => {
+        (
+            Info::Cover(_),
+            "open_cover"
+            | "close_cover"
+            | "stop_cover"
+            | "set_cover_position"
+            | "open_cover_tilt"
+            | "close_cover_tilt"
+            | "set_cover_tilt_position"
+            | "stop_cover_tilt",
+        ) => {
             let mut c = CoverCommandRequest { key, ..Default::default() };
             match service {
                 "open_cover" | "close_cover" => {
@@ -694,7 +711,11 @@ pub fn build_command(info: &Info, service: &str, data: &Map<String, Value>, curr
                 "turn_on" => {
                     let last = current.and_then(|s| s.attributes.get("last_hvac_mode").and_then(Value::as_str).map(str::to_owned));
                     let supported: Vec<&str> = c.supported_modes.iter().map(|m| climate_mode_name(*m)).collect();
-                    Some(last.filter(|l| supported.contains(&l.as_str())).or_else(|| ["heat", "heat_cool", "auto", "cool"].iter().find(|m| supported.contains(m)).map(|s| (*s).to_owned())).unwrap_or_else(|| "heat".into()))
+                    Some(
+                        last.filter(|l| supported.contains(&l.as_str()))
+                            .or_else(|| ["heat", "heat_cool", "auto", "cool"].iter().find(|m| supported.contains(m)).map(|s| (*s).to_owned()))
+                            .unwrap_or_else(|| "heat".into()),
+                    )
                 }
                 _ => data.get("hvac_mode").and_then(Value::as_str).map(str::to_owned),
             };
@@ -847,7 +868,13 @@ impl Shared {
         let owner: Arc<dyn EntityOwner> = Arc::new(EsphomeOwner(self.me.clone()));
         let mut new_inner = Inner::default();
         for info in list {
-            let friendly = if info.name().is_empty() { dev_name.clone() } else if info.name().starts_with(&dev_name) { info.name().to_owned() } else { format!("{dev_name} {}", info.name()) };
+            let friendly = if info.name().is_empty() {
+                dev_name.clone()
+            } else if info.name().starts_with(&dev_name) {
+                info.name().to_owned()
+            } else {
+                format!("{dev_name} {}", info.name())
+            };
             let uid = format!("{mac}-{}-{}", info.platform(), info.object_id());
             let is_new = hub.registry.entity_by_unique_id("esphome", &uid).is_none();
             let entity_id = hub.register_entity("esphome", Some(&uid), info.domain(), &friendly, Some(device.id.clone()), None, Some(owner.clone()));
@@ -897,7 +924,11 @@ impl Shared {
         }
         if let (true, Some(cur)) = (is_climate, self.hub.states.get(&entity_id)) {
             // Remember the last active mode for climate.turn_on.
-            let last = if cur.state != "off" && cur.state != STATE_UNAVAILABLE && cur.state != STATE_UNKNOWN { Some(json!(cur.state)) } else { cur.attributes.get("last_hvac_mode").cloned() };
+            let last = if cur.state != "off" && cur.state != STATE_UNAVAILABLE && cur.state != STATE_UNKNOWN {
+                Some(json!(cur.state))
+            } else {
+                cur.attributes.get("last_hvac_mode").cloned()
+            };
             if let Some(l) = last {
                 attrs.insert("last_hvac_mode".into(), l);
             }
@@ -909,11 +940,14 @@ impl Shared {
     /// connection ends. `Ok` on a device-initiated disconnect.
     async fn session(self: &Arc<Self>) -> Result<()> {
         let cfg = &self.cfg;
-        let mut stream = tokio::time::timeout(Duration::from_secs(10), TcpStream::connect((cfg.host.as_str(), cfg.port))).await.map_err(|_| anyhow!("connect timeout"))??;
+        let mut stream = tokio::time::timeout(Duration::from_secs(10), TcpStream::connect((cfg.host.as_str(), cfg.port)))
+            .await
+            .map_err(|_| anyhow!("connect timeout"))??;
         stream.set_nodelay(true)?;
         let codec = match &cfg.psk {
             Some(psk) => {
-                let (ts, _) = tokio::time::timeout(STEP_TIMEOUT, frame::client_handshake(&mut stream, psk)).await.map_err(|_| anyhow!("handshake timeout"))??;
+                let (ts, _) =
+                    tokio::time::timeout(STEP_TIMEOUT, frame::client_handshake(&mut stream, psk)).await.map_err(|_| anyhow!("handshake timeout"))??;
                 Codec::Noise(Arc::new(ts))
             }
             None => Codec::Plain,
@@ -1085,7 +1119,8 @@ pub async fn discover(timeout: Duration) -> Result<Vec<Discovered>> {
     while let Ok(Ok(ev)) = tokio::time::timeout_at(deadline, rx.recv_async()).await {
         if let mdns_sd::ServiceEvent::ServiceResolved(info) = ev {
             let name = info.get_fullname().split('.').next().unwrap_or_default().to_owned();
-            let host = info.get_addresses_v4().into_iter().next().map(|a| a.to_string()).unwrap_or_else(|| info.get_hostname().trim_end_matches('.').to_owned());
+            let host =
+                info.get_addresses_v4().into_iter().next().map(|a| a.to_string()).unwrap_or_else(|| info.get_hostname().trim_end_matches('.').to_owned());
             if !out.iter().any(|d| d.name == name) {
                 out.push(Discovered { name, host, port: info.get_port() });
             }
@@ -1107,7 +1142,14 @@ impl Integration for Esphome {
     }
     fn discovery(&self) -> crate::discovery::Matchers {
         use crate::discovery::matchers::mdns;
-        crate::discovery::Matchers { mdns: vec![mdns("_esphomelib._tcp").unique_id("{txt:mac|name}").title("{txt:friendly_name|name}").prefill("host", "{host}").prefill("port", "{port}")], ..Default::default() }
+        crate::discovery::Matchers {
+            mdns: vec![mdns("_esphomelib._tcp")
+                .unique_id("{txt:mac|name}")
+                .title("{txt:friendly_name|name}")
+                .prefill("host", "{host}")
+                .prefill("port", "{port}")],
+            ..Default::default()
+        }
     }
     fn config_schema(&self) -> Value {
         json!({

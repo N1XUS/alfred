@@ -255,7 +255,11 @@ impl Integration for Lifx {
         let prod = product(state_version(&v).map(|v| v.1).unwrap_or(0));
         let label = conn.request(GET_LABEL, &[], &[STATE_LABEL]).await.ok().map(|(_, p)| label(&p)).filter(|l| !l.is_empty());
         let fw = conn.request(GET_HOST_FIRMWARE, &[], &[STATE_HOST_FIRMWARE]).await.ok().and_then(|(_, p)| firmware(&p));
-        let zones = if prod.multizone { conn.request(GET_COLOR_ZONES, &[0, 255], &[STATE_ZONE, STATE_MULTI_ZONE]).await.ok().and_then(|(h, p)| zone_count(h.typ, &p)) } else { None };
+        let zones = if prod.multizone {
+            conn.request(GET_COLOR_ZONES, &[0, 255], &[STATE_ZONE, STATE_MULTI_ZONE]).await.ok().and_then(|(h, p)| zone_count(h.typ, &p))
+        } else {
+            None
+        };
         let mac = conn.mac().or_else(|| ctx.opt_str("mac").and_then(|m| tvcommon::norm_mac(&m))).unwrap_or_else(|| host.clone());
         let name = ctx.opt_str("name").or(label).unwrap_or_else(|| prod.name.clone());
         let caps = if prod.color { LightCaps::new(&["color_temp", "hs"]) } else { LightCaps::new(&["color_temp"]) }
@@ -263,7 +267,15 @@ impl Integration for Lifx {
             .effects(vec!["Pulse".into(), "Breathe".into(), "Stop".into()])
             .transition()
             .flash();
-        let dev = Arc::new(Dev { conn, hub: ctx.hub.clone(), avail: Availability::new(format!("lifx {host}")), entity: OnceLock::new(), caps, zones, state: Default::default() });
+        let dev = Arc::new(Dev {
+            conn,
+            hub: ctx.hub.clone(),
+            avail: Availability::new(format!("lifx {host}")),
+            entity: OnceLock::new(),
+            caps,
+            zones,
+            state: Default::default(),
+        });
         dev.refresh().await.map_err(|e| anyhow!("reading LIFX state at {host}: {e:#}"))?;
         let device = Device {
             id: format!("lifx_{}", crate::core::slugify(&mac)),

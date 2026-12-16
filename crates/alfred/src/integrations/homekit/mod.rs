@@ -20,9 +20,9 @@ pub mod model;
 pub mod pairing;
 pub mod server;
 pub mod srp;
-pub mod tlv;
 #[cfg(test)]
 mod tests;
+pub mod tlv;
 
 use super::{Integration, Meta, SetupCtx};
 use crate::core::Hub;
@@ -40,8 +40,23 @@ pub const DEFAULT_PORT: u16 = 21064;
 
 /// Domains offered in the include/exclude pickers.
 pub const DOMAINS: &[&str] = &[
-    "alarm_control_panel", "binary_sensor", "button", "climate", "cover", "fan", "input_boolean", "input_button", "light", "lock", "media_player", "remote", "scene", "script",
-    "sensor", "switch", "valve",
+    "alarm_control_panel",
+    "binary_sensor",
+    "button",
+    "climate",
+    "cover",
+    "fan",
+    "input_boolean",
+    "input_button",
+    "light",
+    "lock",
+    "media_player",
+    "remote",
+    "scene",
+    "script",
+    "sensor",
+    "switch",
+    "valve",
 ];
 
 static BRIDGES: once_cell::sync::Lazy<Mutex<HashMap<String, Arc<Bridge>>>> = once_cell::sync::Lazy::new(Default::default);
@@ -64,7 +79,8 @@ pub fn bridge_for(entry_id: &str) -> Option<Arc<Bridge>> {
 
 pub struct HomeKit;
 
-const META: Meta = Meta::new(DOMAIN, "HomeKit Bridge", "Expose lights, switches, sensors, climate, covers, locks, fans, alarms and TVs to Apple Home and Siri.");
+const META: Meta =
+    Meta::new(DOMAIN, "HomeKit Bridge", "Expose lights, switches, sensors, climate, covers, locks, fans, alarms and TVs to Apple Home and Siri.");
 
 #[async_trait]
 impl Integration for HomeKit {
@@ -144,10 +160,19 @@ async fn run(bridge: Arc<Bridge>, listener: tokio::net::TcpListener) {
     {
         let p = bridge.persist.lock();
         let what = if bridge.entity.is_some() { "accessory" } else { "bridge" };
-        tracing::info!("homekit: {what} “{}” on port {} ({} accessories, paired: {})", bridge.name, bridge.port, bridge.db.read().accessories.len(), p.is_paired());
+        tracing::info!(
+            "homekit: {what} “{}” on port {} ({} accessories, paired: {})",
+            bridge.name,
+            bridge.port,
+            bridge.db.read().accessories.len(),
+            p.is_paired()
+        );
         if !p.is_paired() {
             // Never the code itself: notifications are readable by every user.
-            bridge.hub.notify_msg(crate::i18n::Msg::new("integrations.homekit.setup_code.title"), crate::i18n::Msg::new("integrations.homekit.setup_code.message").p("name", bridge.name.clone()));
+            bridge.hub.notify_msg(
+                crate::i18n::Msg::new("integrations.homekit.setup_code.title"),
+                crate::i18n::Msg::new("integrations.homekit.setup_code.message").p("name", bridge.name.clone()),
+            );
         }
     }
     let server = tokio::spawn(server::serve(bridge.clone(), listener));
@@ -263,7 +288,10 @@ pub fn reset(entry_id: &str) -> Result<()> {
     let b = bridge_for(entry_id).ok_or_else(|| anyhow!("homekit bridge not found (is the entry loaded?)"))?;
     b.reset_pairing();
     tracing::info!("homekit {}: pairing reset", b.name);
-    b.hub.notify_msg(crate::i18n::Msg::new("integrations.homekit.setup_code.title"), crate::i18n::Msg::new("integrations.homekit.reset.message").p("name", b.name.clone()));
+    b.hub.notify_msg(
+        crate::i18n::Msg::new("integrations.homekit.setup_code.title"),
+        crate::i18n::Msg::new("integrations.homekit.reset.message").p("name", b.name.clone()),
+    );
     Ok(())
 }
 

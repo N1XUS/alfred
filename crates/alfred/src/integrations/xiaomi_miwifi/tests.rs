@@ -4,15 +4,15 @@
 use super::luci::*;
 use super::*;
 use crate::core::Context;
-use parking_lot::Mutex;
-use std::collections::BTreeMap;
-use std::time::{Duration, Instant};
 use crate::integrations::ConfigEntry;
 use axum::body::{to_bytes, Body};
 use axum::extract::{Request, State as AxState};
 use axum::http::Method;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
+use parking_lot::Mutex;
+use std::collections::BTreeMap;
+use std::time::{Duration, Instant};
 
 const FAKE_PASS: &str = "fake-password";
 const IPHONE: &str = "02:00:5e:10:00:01";
@@ -113,7 +113,17 @@ fn phone_heuristics() {
     assert_eq!(phone_hint(&c[3]).0, 0, "mesh node");
     assert!(is_private_mac(IPHONE));
     assert!(!is_private_mac(GALAXY));
-    let tv = Client { mac: "02:00:00:00:00:09".into(), name: "Samsung TV".into(), ip: None, online: true, conn: Conn::Wifi5, signal: None, connected_s: None, is_ap: false, seen_at: None };
+    let tv = Client {
+        mac: "02:00:00:00:00:09".into(),
+        name: "Samsung TV".into(),
+        ip: None,
+        online: true,
+        conn: Conn::Wifi5,
+        signal: None,
+        connected_s: None,
+        is_ap: false,
+        seen_at: None,
+    };
     assert_eq!(phone_hint(&tv).0, 0);
 }
 
@@ -201,7 +211,8 @@ async fn serve(m: Mock) -> String {
 use crate::testkit::hub;
 
 fn ctx(h: &Arc<Hub>, opts: Value) -> SetupCtx {
-    let entry = ConfigEntry { entry_id: "r1".into(), domain: DOMAIN.into(), title: "Xiaomi router".into(), options: opts.as_object().cloned().unwrap(), enabled: true };
+    let entry =
+        ConfigEntry { entry_id: "r1".into(), domain: DOMAIN.into(), title: "Xiaomi router".into(), options: opts.as_object().cloned().unwrap(), enabled: true };
     let _ = h.storage.set("config_entries/r1", &entry);
     SetupCtx::new(h.clone(), entry)
 }

@@ -50,7 +50,12 @@ fn trigger_text(t: &Toolbox, tr: &Value) -> String {
             }
             x
         }
-        "numeric_state" => format!("when {} goes{}{}", ent_names(t, tr), tr.get("above").map(|a| format!(" above {a}")).unwrap_or_default(), tr.get("below").map(|b| format!(" below {b}")).unwrap_or_default()),
+        "numeric_state" => format!(
+            "when {} goes{}{}",
+            ent_names(t, tr),
+            tr.get("above").map(|a| format!(" above {a}")).unwrap_or_default(),
+            tr.get("below").map(|b| format!(" below {b}")).unwrap_or_default()
+        ),
         "time" => format!("at {}", tr.get("at").map(|a| a.to_string()).unwrap_or_default()),
         "time_pattern" => format!("on the time pattern {}", json!({ "hours": tr.get("hours"), "minutes": tr.get("minutes"), "seconds": tr.get("seconds") })),
         "sun" => format!("at {}{}", s(tr, "event").unwrap_or("sun event"), s(tr, "offset").map(|o| format!(" (offset {o})")).unwrap_or_default()),
@@ -59,7 +64,9 @@ fn trigger_text(t: &Toolbox, tr: &Value) -> String {
         "template" => format!("when the template {} becomes true", s(tr, "value_template").unwrap_or("?")),
         "mqtt" => format!("when an MQTT message arrives on {}", s(tr, "topic").unwrap_or("?")),
         "homeassistant" => format!("when the hub {}", s(tr, "event").unwrap_or("starts")),
-        "zone" => format!("when {} {} {}", ent_names(t, tr), if s(tr, "event") == Some("leave") { "leaves" } else { "enters" }, s(tr, "zone").unwrap_or("zone.home")),
+        "zone" => {
+            format!("when {} {} {}", ent_names(t, tr), if s(tr, "event") == Some("leave") { "leaves" } else { "enters" }, s(tr, "zone").unwrap_or("zone.home"))
+        }
         "tag" => format!("when tag {} is scanned", tr.get("tag_id").map(|v| v.to_string()).unwrap_or_default()),
         "conversation" => format!("when someone says {}", tr.get("command").map(|v| v.to_string()).unwrap_or_default()),
         other => format!("on a {other} trigger"),
@@ -72,9 +79,23 @@ fn cond_text(t: &Toolbox, c: &Value) -> String {
     }
     match s(c, "condition").unwrap_or("?") {
         "state" => format!("{} is {}", ent_names(t, c), c.get("state").map(|v| v.to_string()).unwrap_or_default()),
-        "numeric_state" => format!("{} is{}{}", ent_names(t, c), c.get("above").map(|a| format!(" above {a}")).unwrap_or_default(), c.get("below").map(|b| format!(" below {b}")).unwrap_or_default()),
-        "time" => format!("time is{}{}{}", s(c, "after").map(|a| format!(" after {a}")).unwrap_or_default(), s(c, "before").map(|a| format!(" before {a}")).unwrap_or_default(), c.get("weekday").map(|w| format!(" on {w}")).unwrap_or_default()),
-        "sun" => format!("sun is{}{}", s(c, "after").map(|a| format!(" after {a}")).unwrap_or_default(), s(c, "before").map(|a| format!(" before {a}")).unwrap_or_default()),
+        "numeric_state" => format!(
+            "{} is{}{}",
+            ent_names(t, c),
+            c.get("above").map(|a| format!(" above {a}")).unwrap_or_default(),
+            c.get("below").map(|b| format!(" below {b}")).unwrap_or_default()
+        ),
+        "time" => format!(
+            "time is{}{}{}",
+            s(c, "after").map(|a| format!(" after {a}")).unwrap_or_default(),
+            s(c, "before").map(|a| format!(" before {a}")).unwrap_or_default(),
+            c.get("weekday").map(|w| format!(" on {w}")).unwrap_or_default()
+        ),
+        "sun" => format!(
+            "sun is{}{}",
+            s(c, "after").map(|a| format!(" after {a}")).unwrap_or_default(),
+            s(c, "before").map(|a| format!(" before {a}")).unwrap_or_default()
+        ),
         "template" => format!("the template {} is true", s(c, "value_template").unwrap_or("?")),
         k @ ("and" | "or" | "not") => {
             let inner: Vec<String> = c.get("conditions").and_then(Value::as_array).map(|a| a.iter().map(|x| cond_text(t, x)).collect()).unwrap_or_default();
@@ -86,7 +107,8 @@ fn cond_text(t: &Toolbox, c: &Value) -> String {
 
 fn action_text(t: &Toolbox, a: &Value) -> String {
     if let Some(svc) = s(a, "service").or_else(|| s(a, "action")) {
-        let target = a.get("target").map(|tg| ent_names(t, tg)).filter(|x| x != "?").or_else(|| a.get("entity_id").map(|_| ent_names(t, a))).unwrap_or_default();
+        let target =
+            a.get("target").map(|tg| ent_names(t, tg)).filter(|x| x != "?").or_else(|| a.get("entity_id").map(|_| ent_names(t, a))).unwrap_or_default();
         let data = a.get("data").filter(|d| d.as_object().is_some_and(|o| !o.is_empty())).map(|d| format!(" with {d}")).unwrap_or_default();
         return format!("call {svc}{}{data}", if target.is_empty() { String::new() } else { format!(" on {target}") });
     }
@@ -140,7 +162,8 @@ fn explain(t: &Arc<Toolbox>, grant: &Grant, args: &Value) -> Result<Value> {
         .take(5)
         .map(|tr| serde_json::to_value(tr).unwrap_or_default())
         .map(|v| if grant.narrowed() { crate::automation::redact::trace_for_viewer(v, |e| grant.allows(&t.hub, e)) } else { v })
-        .map(|v| json!({ "started": v.get("started"), "finished": v.get("finished"), "error": v.get("error"), "trigger": v.get("trigger") })).collect();
+        .map(|v| json!({ "started": v.get("started"), "finished": v.get("finished"), "error": v.get("error"), "trigger": v.get("trigger") }))
+        .collect();
     Ok(json!({
         "id": a.id, "alias": a.alias, "enabled": a.enabled, "mode": r.mode, "last_triggered": a.last_triggered,
         "blueprint": a.use_blueprint.as_ref().map(|b| b.path.clone()),
@@ -206,7 +229,13 @@ async fn suggest(t: &Arc<Toolbox>, grant: &Grant, args: &Value) -> Result<Value>
         if !grant.allows(&t.hub, &id) {
             continue;
         }
-        let word = if e.message.contains("turned on") || e.message.ends_with(" on") { "on" } else if e.message.contains("turned off") || e.message.ends_with(" off") { "off" } else { continue };
+        let word = if e.message.contains("turned on") || e.message.ends_with(" on") {
+            "on"
+        } else if e.message.contains("turned off") || e.message.ends_with(" off") {
+            "off"
+        } else {
+            continue;
+        };
         events.push((e.when, id.clone(), word.into()));
         if controllable(&id) && e.context_user_id.is_some() {
             let local = e.when.with_timezone(&tz);

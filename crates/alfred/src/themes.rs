@@ -146,7 +146,16 @@ pub fn builtins() -> Vec<(&'static str, ThemeVars)> {
     // Every *-foreground of a surface gets the same text colour.
     fn with_fg(fg: &str, rest: &[(&'static str, &'static str)]) -> BTreeMap<String, String> {
         let mut m = vars(rest);
-        for k in ["foreground", "surface-foreground", "surface-secondary-foreground", "surface-tertiary-foreground", "overlay-foreground", "default-foreground", "segment-foreground", "field-foreground"] {
+        for k in [
+            "foreground",
+            "surface-foreground",
+            "surface-secondary-foreground",
+            "surface-tertiary-foreground",
+            "overlay-foreground",
+            "default-foreground",
+            "segment-foreground",
+            "field-foreground",
+        ] {
             m.insert(k.to_owned(), fg.to_owned());
         }
         m
@@ -401,13 +410,40 @@ mod tests {
 
     #[test]
     fn colours_and_lengths() {
-        for ok in ["#fff", "#A1b2C3", "#11223344", "oklch(0.55 0.13 42)", "oklch(55% 0.13 42deg / 0.5)", "rgb(10, 20, 30)", "rgba(0 0 0 / 50%)", "hsl(200 50% 40%)", "transparent", "navy"] {
+        for ok in [
+            "#fff",
+            "#A1b2C3",
+            "#11223344",
+            "oklch(0.55 0.13 42)",
+            "oklch(55% 0.13 42deg / 0.5)",
+            "rgb(10, 20, 30)",
+            "rgba(0 0 0 / 50%)",
+            "hsl(200 50% 40%)",
+            "transparent",
+            "navy",
+        ] {
             assert!(check_var("accent", ok).is_ok(), "{ok}");
         }
         for ok in ["8px", "0.5rem", "0", "1.25em", "50%"] {
             assert!(check_var("radius", ok).is_ok(), "{ok}");
         }
-        for bad in ["#ggg", "#12345", "red; background: url(x)", "url(https://x/y.png)", "expression(alert(1))", "oklch(1 2 3) }", "rgb(1,2)", "rgb(a,b,c)", "calc(1px)", "var(--accent)", "x\\65", "\"red\"", "red !important", "<script>", "@import"] {
+        for bad in [
+            "#ggg",
+            "#12345",
+            "red; background: url(x)",
+            "url(https://x/y.png)",
+            "expression(alert(1))",
+            "oklch(1 2 3) }",
+            "rgb(1,2)",
+            "rgb(a,b,c)",
+            "calc(1px)",
+            "var(--accent)",
+            "x\\65",
+            "\"red\"",
+            "red !important",
+            "<script>",
+            "@import",
+        ] {
             assert!(check_var("accent", bad).is_err(), "{bad}");
         }
         for bad in ["-1px", "1vw", "8 px", "red"] {
@@ -448,6 +484,10 @@ mod tests {
         assert!(validate_appearance(&cfg, &Appearance { theme: Some("nope".into()), ..Default::default() }).is_err());
         assert!(validate_appearance(&cfg, &Appearance { accent: Some("red".into()), ..Default::default() }).is_err());
         assert!(validate_appearance(&cfg, &Appearance { theme: Some("nord".into()), ..Default::default() }).is_ok());
-        assert_eq!(validate_appearance(&cfg, &Appearance { accent: Some(String::new()), ..Default::default() }).unwrap().accent.as_deref(), Some(""), "the theme's own accent");
+        assert_eq!(
+            validate_appearance(&cfg, &Appearance { accent: Some(String::new()), ..Default::default() }).unwrap().accent.as_deref(),
+            Some(""),
+            "the theme's own accent"
+        );
     }
 }

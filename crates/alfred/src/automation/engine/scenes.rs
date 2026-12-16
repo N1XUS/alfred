@@ -1,7 +1,6 @@
 use super::*;
 
 impl Engine {
-
     pub fn scenes(&self) -> Vec<Scene> {
         let mut v: Vec<Scene> = self.scenes.lock().values().cloned().collect();
         v.sort_by(|a, b| a.name.cmp(&b.name));
@@ -66,7 +65,18 @@ impl Engine {
             if let Some(s) = self.hub.states.get(e) {
                 let mut v = Map::new();
                 v.insert("state".into(), json!(s.state));
-                for k in ["brightness", "color_temp_kelvin", "rgb_color", "percentage", "current_position", "temperature", "hvac_mode", "volume_level", "gradient", "gradient_mode"] {
+                for k in [
+                    "brightness",
+                    "color_temp_kelvin",
+                    "rgb_color",
+                    "percentage",
+                    "current_position",
+                    "temperature",
+                    "hvac_mode",
+                    "volume_level",
+                    "gradient",
+                    "gradient_mode",
+                ] {
                     if let Some(a) = s.attributes.get(k) {
                         v.insert(k.into(), a.clone());
                     }
@@ -171,7 +181,9 @@ pub fn scene_entity_calls(hub: &Hub, eid: &str, desired: &Value) -> Vec<SceneCal
             return gradient_scene_calls(hub, eid, data);
         }
         (_, "on") => {
-            data.retain(|k, _| matches!(k.as_str(), "brightness" | "color_temp_kelvin" | "rgb_color" | "percentage" | "brightness_pct" | "transition" | "effect"));
+            data.retain(|k, _| {
+                matches!(k.as_str(), "brightness" | "color_temp_kelvin" | "rgb_color" | "percentage" | "brightness_pct" | "transition" | "effect")
+            });
             Some(("turn_on", data))
         }
         (_, "off") => Some(("turn_off", Map::new())),
@@ -219,7 +231,8 @@ pub fn check_scene_calls(hub: &Hub, entities: &Map<String, Value>, actor: &crate
 /// Light that can show a gradient (Hue gradient strips: `gradient_points_capable` ≥ 2
 /// and the `hue.set_gradient` service). Other lights ignore a scene's `gradient`.
 pub(super) fn gradient_capable(hub: &Hub, eid: &str) -> bool {
-    hub.services.has("hue", "set_gradient") && hub.states.get(eid).and_then(|s| s.attributes.get("gradient_points_capable").and_then(Value::as_u64)).is_some_and(|n| n >= 2)
+    hub.services.has("hue", "set_gradient")
+        && hub.states.get(eid).and_then(|s| s.attributes.get("gradient_points_capable").and_then(Value::as_u64)).is_some_and(|n| n >= 2)
 }
 
 /// A scene's gradient light: `light.turn_on` (brightness, transition; no single

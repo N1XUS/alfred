@@ -89,7 +89,8 @@ impl LightCmd {
             c.xy = Some((x, y));
             c.color_input = Some("xy");
         }
-        let kelvin = num(data, "color_temp_kelvin").or_else(|| num(data, "kelvin")).or_else(|| num(data, "color_temp").filter(|m| *m > 0.0).map(color::mired_to_kelvin));
+        let kelvin =
+            num(data, "color_temp_kelvin").or_else(|| num(data, "kelvin")).or_else(|| num(data, "color_temp").filter(|m| *m > 0.0).map(color::mired_to_kelvin));
         if let (Some(k), None) = (kelvin, c.hs) {
             c.kelvin = Some(k.round().clamp(1000.0, 12000.0) as u32);
         }

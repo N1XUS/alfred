@@ -405,11 +405,8 @@ pub struct ClimateScheduler {
 impl ClimateScheduler {
     /// Load stored schedules (no tasks, no services).
     pub fn new(hub: Arc<Hub>) -> Arc<Self> {
-        let records = hub
-            .storage
-            .scan::<Record>(K_PREFIX)
-            .map(|v| v.into_iter().map(|(k, r)| (k[K_PREFIX.len()..].to_owned(), r)).collect())
-            .unwrap_or_else(|e| {
+        let records =
+            hub.storage.scan::<Record>(K_PREFIX).map(|v| v.into_iter().map(|(k, r)| (k[K_PREFIX.len()..].to_owned(), r)).collect()).unwrap_or_else(|e| {
                 tracing::error!("loading climate schedules: {e:#}");
                 HashMap::new()
             });
@@ -644,7 +641,9 @@ impl ClimateScheduler {
         }
         match ev.event_type.as_str() {
             EVENT_CALL_SERVICE => {
-                if ev.data["domain"] != "climate" || !matches!(ev.data["service"].as_str(), Some("set_temperature" | "set_hvac_mode" | "set_preset_mode" | "turn_on" | "turn_off" | "toggle")) {
+                if ev.data["domain"] != "climate"
+                    || !matches!(ev.data["service"].as_str(), Some("set_temperature" | "set_hvac_mode" | "set_preset_mode" | "turn_on" | "turn_off" | "toggle"))
+                {
                     return;
                 }
                 let target = Target::deserialize(&ev.data["target"]).unwrap_or_default();
@@ -830,8 +829,12 @@ mod tests {
 
     #[test]
     fn parses_and_validates() {
-        let attrs: Attributes = serde_json::from_value(json!({"min_temp": 5, "max_temp": 30, "hvac_modes": ["off", "heat", "heat_cool"], "preset_modes": ["eco", "comfort"]})).unwrap();
-        let ok = sched(json!({"mon": [{"from": "06:00", "to": "08:30", "temperature": 21}, {"from": "8:30", "to": "24:00", "target_temp_low": 18, "target_temp_high": 24, "hvac_mode": "heat_cool"}], "default": {"temperature": 17}, "enabled": true}));
+        let attrs: Attributes =
+            serde_json::from_value(json!({"min_temp": 5, "max_temp": 30, "hvac_modes": ["off", "heat", "heat_cool"], "preset_modes": ["eco", "comfort"]}))
+                .unwrap();
+        let ok = sched(
+            json!({"mon": [{"from": "06:00", "to": "08:30", "temperature": 21}, {"from": "8:30", "to": "24:00", "target_temp_low": 18, "target_temp_high": 24, "hvac_mode": "heat_cool"}], "default": {"temperature": 17}, "enabled": true}),
+        );
         ok.validate(&attrs).unwrap();
         assert_eq!(ok.mon[1].from, 8 * 60 + 30);
         assert_eq!(ok.mon[1].to, 24 * 60);
@@ -848,8 +851,12 @@ mod tests {
         assert!(bad(json!({"mon": [{"from": "06:60", "to": "07:00", "temperature": 20}]})).contains("invalid time"));
         assert!(bad(json!({"mon": [{"from": "24:00", "to": "24:00", "temperature": 20}]})).contains("before 24:00"));
         assert!(bad(json!({"mon": [{"from": "08:00", "to": "07:00", "temperature": 20}]})).contains("after 'from'"));
-        assert!(bad(json!({"mon": [{"from": "06:00", "to": "09:00", "temperature": 20}, {"from": "08:00", "to": "10:00", "temperature": 20}]})).contains("overlap"));
-        assert!(bad(json!({"mon": [{"from": "10:00", "to": "11:00", "temperature": 20}, {"from": "06:00", "to": "07:00", "temperature": 20}]})).contains("sorted"));
+        assert!(
+            bad(json!({"mon": [{"from": "06:00", "to": "09:00", "temperature": 20}, {"from": "08:00", "to": "10:00", "temperature": 20}]})).contains("overlap")
+        );
+        assert!(
+            bad(json!({"mon": [{"from": "10:00", "to": "11:00", "temperature": 20}, {"from": "06:00", "to": "07:00", "temperature": 20}]})).contains("sorted")
+        );
         assert!(bad(json!({"mon": [{"from": "06:00", "to": "07:00", "temperature": 31}]})).contains("outside"));
         assert!(bad(json!({"mon": [{"from": "06:00", "to": "07:00", "temperature": 20, "target_temp_low": 18, "target_temp_high": 22}]})).contains("either"));
         assert!(bad(json!({"mon": [{"from": "06:00", "to": "07:00", "target_temp_low": 18}]})).contains("together"));
@@ -933,7 +940,12 @@ mod tests {
         let hub = Hub::new(s, d.path().to_owned()).unwrap();
         let id = hub.register_entity("demo", Some("trv"), "climate", "TRV", None, None, Some(crate::integrations::demo::virtual_owner("demo")));
         assert_eq!(id, "climate.trv");
-        hub.set_state(&id, "heat", serde_json::from_value(json!({"temperature": 20.0, "min_temp": 5, "max_temp": 30, "hvac_modes": ["off", "heat"]})).unwrap(), Context::new());
+        hub.set_state(
+            &id,
+            "heat",
+            serde_json::from_value(json!({"temperature": 20.0, "min_temp": 5, "max_temp": 30, "hvac_modes": ["off", "heat"]})).unwrap(),
+            Context::new(),
+        );
         Fixture { hub, _dir: d }
     }
 
@@ -961,7 +973,9 @@ mod tests {
         let t0 = utc("2026-01-05T07:00:00Z"); // Monday
         s.set_now(t0);
         let schedule = all_days(json!([{"from": "06:00", "to": "22:00", "temperature": 21}]), json!({"temperature": 17}));
-        h.call_service("climate", "set_schedule", Target::default(), data(json!({"entity_id": "climate.trv", "schedule": schedule})), Context::user("u1")).await.unwrap();
+        h.call_service("climate", "set_schedule", Target::default(), data(json!({"entity_id": "climate.trv", "schedule": schedule})), Context::user("u1"))
+            .await
+            .unwrap();
         assert_eq!(temp(&h), 21.0, "current block applied immediately");
         let a = h.states.get("climate.trv").unwrap().attributes;
         assert_eq!(a["schedule"]["mon"][0]["from"], "06:00");
@@ -1040,14 +1054,21 @@ mod tests {
         let h = Hub::new(st, d.path().to_owned()).unwrap();
         let dev = Arc::new(Flaky { down: Default::default(), calls: Default::default() });
         h.register_entity("demo", Some("trv"), "climate", "TRV", None, None, Some(dev.clone()));
-        h.set_state("climate.trv", "heat", serde_json::from_value(json!({"temperature": 20.0, "min_temp": 5, "max_temp": 30, "hvac_modes": ["off", "heat"]})).unwrap(), Context::new());
+        h.set_state(
+            "climate.trv",
+            "heat",
+            serde_json::from_value(json!({"temperature": 20.0, "min_temp": 5, "max_temp": 30, "hvac_modes": ["off", "heat"]})).unwrap(),
+            Context::new(),
+        );
         let s = ClimateScheduler::new(h.clone());
         s.register_services();
         let mut rx = h.bus.subscribe();
         s.set_now(utc("2026-01-05T06:00:00Z"));
         // 21° until 07:00, then 19°.
         let schedule = all_days(json!([{"from": "00:00", "to": "07:00", "temperature": 21}]), json!({"temperature": 19}));
-        h.call_service("climate", "set_schedule", Target::default(), data(json!({"entity_id": "climate.trv", "schedule": schedule})), Context::user("u1")).await.unwrap();
+        h.call_service("climate", "set_schedule", Target::default(), data(json!({"entity_id": "climate.trv", "schedule": schedule})), Context::user("u1"))
+            .await
+            .unwrap();
         assert_eq!(temp(&h), 21.0);
         drain(&s, &mut rx, utc("2026-01-05T06:00:00Z"));
 

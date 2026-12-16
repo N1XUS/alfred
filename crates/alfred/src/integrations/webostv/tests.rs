@@ -42,7 +42,10 @@ fn request_messages() {
 
 #[test]
 fn incoming_classification() {
-    assert_eq!(parse_incoming(r#"{"type":"response","id":3,"payload":{"returnValue":true}}"#), Some(Incoming::Response { id: "3".into(), payload: json!({"returnValue": true}) }));
+    assert_eq!(
+        parse_incoming(r#"{"type":"response","id":3,"payload":{"returnValue":true}}"#),
+        Some(Incoming::Response { id: "3".into(), payload: json!({"returnValue": true}) })
+    );
     assert_eq!(parse_incoming(r#"{"type":"registered","id":"register_0","payload":{"client-key":"K"}}"#), Some(Incoming::Registered { key: Some("K".into()) }));
     match parse_incoming(r#"{"type":"error","id":"register_0","error":"403 User denied access","payload":{}}"#) {
         Some(Incoming::Error { id, error, .. }) => {
@@ -60,7 +63,20 @@ fn incoming_classification() {
 #[test]
 fn button_mapping() {
     assert_eq!(button_frame("UP"), "type:button\nname:UP\n\n");
-    for (i, o) in [("ok", "ENTER"), ("up", "UP"), ("volume_up", "VOLUMEUP"), ("KEY_VOLDOWN", "VOLUMEDOWN"), ("back", "BACK"), ("return", "BACK"), ("channel_up", "CHANNELUP"), ("5", "5"), ("num_7", "7"), ("blue", "BLUE"), ("home", "HOME"), ("fast forward", "FASTFORWARD")] {
+    for (i, o) in [
+        ("ok", "ENTER"),
+        ("up", "UP"),
+        ("volume_up", "VOLUMEUP"),
+        ("KEY_VOLDOWN", "VOLUMEDOWN"),
+        ("back", "BACK"),
+        ("return", "BACK"),
+        ("channel_up", "CHANNELUP"),
+        ("5", "5"),
+        ("num_7", "7"),
+        ("blue", "BLUE"),
+        ("home", "HOME"),
+        ("fast forward", "FASTFORWARD"),
+    ] {
         assert_eq!(button_name(i).unwrap(), o, "{i}");
     }
     assert!(button_name("UP\nname:X").is_err());
@@ -204,7 +220,9 @@ async fn fake_tv(pairing: Pairing) -> (String, Log) {
                     match v["type"].as_str().unwrap_or("") {
                         "register" => {
                             if v["payload"]["client-key"].is_string() {
-                                ws.send(send(json!({"type": "registered", "id": id, "payload": {"client-key": v["payload"]["client-key"]}}).to_string())).await.unwrap();
+                                ws.send(send(json!({"type": "registered", "id": id, "payload": {"client-key": v["payload"]["client-key"]}}).to_string()))
+                                    .await
+                                    .unwrap();
                                 continue;
                             }
                             ws.send(send(reply(json!({"pairingType": "PROMPT", "returnValue": true})))).await.unwrap();
@@ -291,7 +309,12 @@ async fn pairing_then_control_against_fake_tv() {
     assert_eq!(stored.options["mac"], "a8:23:fe:11:22:33");
 
     let mp = "media_player.living_tv";
-    wait_for(|| hub.states.get(mp).is_some_and(|s| s.state == "on" && s.attributes.get("media_title").is_some() && s.attributes.get("volume_level").is_some() && s.attributes.get("mac").is_some())).await;
+    wait_for(|| {
+        hub.states.get(mp).is_some_and(|s| {
+            s.state == "on" && s.attributes.get("media_title").is_some() && s.attributes.get("volume_level").is_some() && s.attributes.get("mac").is_some()
+        })
+    })
+    .await;
     let st = hub.states.get(mp).unwrap();
     assert_eq!(st.attributes["volume_level"], json!(0.12));
     assert_eq!(st.attributes["source"], "Live TV");
@@ -329,7 +352,9 @@ async fn pairing_then_control_against_fake_tv() {
     let chans = crate::integrations::media_source::browse(&hub, Some(mp), Some("channels"), None).await.unwrap();
     assert_eq!(chans.children.iter().flatten().next().unwrap().title, "7 Seven");
     // Media URLs / media sources open in the TV browser (best effort).
-    call(&hub, "media_player", "play_media", json!({"entity_id": mp, "media_content_id": "http://192.168.1.5/a.mp4", "media_content_type": "video"})).await.unwrap();
+    call(&hub, "media_player", "play_media", json!({"entity_id": mp, "media_content_id": "http://192.168.1.5/a.mp4", "media_content_type": "video"}))
+        .await
+        .unwrap();
     assert!(log.lock().iter().any(|v| v["uri"] == "ssap://system.launcher/open" && v["payload"]["target"] == "http://192.168.1.5/a.mp4"));
     let r = call(&hub, "webostv", "command", json!({"entity_id": mp, "command": "system/getSystemInfo"})).await.unwrap();
     assert_eq!(r["modelName"], "OLED55C1");

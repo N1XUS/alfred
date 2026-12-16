@@ -21,7 +21,10 @@ impl Engine {
     pub fn scene_step_up(&self, id: &str) -> Option<String> {
         let id = id.trim_start_matches("scene.");
         let scene = self.scenes().into_iter().find(|s| s.id == id)?;
-        scene_calls(&self.hub, &scene.entities).into_iter().find(|(_, service, eid, _)| step_up_action(eid, service, self.hub.states.get(eid).as_ref())).map(|(d, s, _, _)| format!("{d}.{s}"))
+        scene_calls(&self.hub, &scene.entities)
+            .into_iter()
+            .find(|(_, service, eid, _)| step_up_action(eid, service, self.hub.states.get(eid).as_ref()))
+            .map(|(d, s, _, _)| format!("{d}.{s}"))
     }
 
     fn step_up_in(&self, step: &Value, seen: &mut HashSet<String>) -> Option<String> {
@@ -41,13 +44,15 @@ impl Engine {
             }
             let starts = matches!(service, "turn_on" | "toggle");
             // Scripts it starts run their own steps; scenes apply their states.
-            let mut scripts: Vec<String> = acted.iter().filter(|_| starts || domain == "script").filter_map(|e| e.strip_prefix("script.")).map(str::to_owned).collect();
+            let mut scripts: Vec<String> =
+                acted.iter().filter(|_| starts || domain == "script").filter_map(|e| e.strip_prefix("script.")).map(str::to_owned).collect();
             if domain == "script" && !matches!(service, "turn_on" | "turn_off" | "toggle" | "reload") {
                 scripts.push(service.to_owned());
             }
             for id in scripts {
                 if seen.insert(id.clone()) {
-                    let seq = self.scripts().into_iter().find(|x| x.id == id).and_then(|x| self.resolve_script(&x).ok()).map(|x| x.sequence).unwrap_or_default();
+                    let seq =
+                        self.scripts().into_iter().find(|x| x.id == id).and_then(|x| self.resolve_script(&x).ok()).map(|x| x.sequence).unwrap_or_default();
                     if let Some(r) = seq.iter().find_map(|s| self.step_up_in(s, seen)) {
                         return Some(r);
                     }

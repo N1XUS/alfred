@@ -207,7 +207,12 @@ mod tests {
         for v in small {
             assert!(json_len_below(&v, 512), "{v}");
         }
-        let big = [json!("x".repeat(600)), json!(vec![12345; 200]), json!((0..100).map(|i| (format!("key{i}"), json!(i))).collect::<serde_json::Map<_, _>>()), json!([[["y".repeat(520)]]])];
+        let big = [
+            json!("x".repeat(600)),
+            json!(vec![12345; 200]),
+            json!((0..100).map(|i| (format!("key{i}"), json!(i))).collect::<serde_json::Map<_, _>>()),
+            json!([[["y".repeat(520)]]]),
+        ];
         for v in big {
             assert!(v.to_string().len() >= 512);
             assert!(!json_len_below(&v, 512), "{v}");

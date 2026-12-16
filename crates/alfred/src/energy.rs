@@ -124,7 +124,9 @@ pub fn summary(hub: &Hub, start: DateTime<Utc>, end: DateTime<Utc>, period: Peri
     let (solar, export, import) = (t("solar"), t("grid_export"), t("grid_import"));
     totals.insert("self_consumed_solar".into(), json!(((solar - export).max(0.0) * 1000.0).round() / 1000.0));
     // Time-of-use tariff (cheaper hours): price each hour of grid import at its own price.
-    let tou = crate::integrations::heating::runtime().map(|r| r.config().tariff).filter(|t| t.kind == crate::integrations::heating::config::TariffKind::Tou && !t.windows.is_empty());
+    let tou = crate::integrations::heating::runtime()
+        .map(|r| r.config().tariff)
+        .filter(|t| t.kind == crate::integrations::heating::config::TariffKind::Tou && !t.windows.is_empty());
     if let Some(t) = tou.filter(|_| !c.grid_import.is_empty()) {
         let hourly = statistics::query(hub, &c.grid_import, start, end, Period::Hour)?;
         totals.insert("cost".into(), json!(tou_cost(&sum_series(&hourly, &c.grid_import), &t, hub.core_config().tz())));
@@ -150,10 +152,18 @@ mod tests {
     #[test]
     fn cheaper_hours_price_each_hour_of_grid_import() {
         use crate::integrations::heating::config::{Tariff, TariffKind, TouWindow};
-        let t = Tariff { kind: TariffKind::Tou, price: 0.30, windows: vec![TouWindow { from: "23:00".into(), to: "07:00".into(), price: 0.10 }], ..Default::default() };
+        let t = Tariff {
+            kind: TariffKind::Tou,
+            price: 0.30,
+            windows: vec![TouWindow { from: "23:00".into(), to: "07:00".into(), price: 0.10 }],
+            ..Default::default()
+        };
         let tz: chrono_tz::Tz = "Europe/Bucharest".parse().unwrap();
         // 21:00 and 22:00 UTC are 23:00 and 00:00 local (cheap); 06:00 UTC is 08:00 local.
-        let hourly: BTreeMap<String, f64> = [("2026-01-05T21:00:00+00:00", 2.0), ("2026-01-05T22:00:00+00:00", 3.0), ("2026-01-06T06:00:00+00:00", 1.0)].into_iter().map(|(k, v)| (k.to_owned(), v)).collect();
+        let hourly: BTreeMap<String, f64> = [("2026-01-05T21:00:00+00:00", 2.0), ("2026-01-05T22:00:00+00:00", 3.0), ("2026-01-06T06:00:00+00:00", 1.0)]
+            .into_iter()
+            .map(|(k, v)| (k.to_owned(), v))
+            .collect();
         assert_eq!(tou_cost(&hourly, &t, tz), 0.8);
     }
     use crate::core::storage::{HistoryPoint, Storage};
@@ -172,13 +182,32 @@ mod tests {
         let base = statistics::floor_hour(now) - Duration::hours(3);
         let put = |id: &str, vals: [f64; 3]| {
             for (i, v) in vals.iter().enumerate() {
-                h.storage.history_append(&[(id.to_owned(), HistoryPoint { state: v.to_string(), attributes: Default::default(), last_changed: base + Duration::hours(i as i64) + Duration::minutes(5) })]).unwrap();
+                h.storage
+                    .history_append(&[(
+                        id.to_owned(),
+                        HistoryPoint {
+                            state: v.to_string(),
+                            attributes: Default::default(),
+                            last_changed: base + Duration::hours(i as i64) + Duration::minutes(5),
+                        },
+                    )])
+                    .unwrap();
             }
         };
         put("sensor.grid", [10.0, 12.0, 15.0]);
         put("sensor.solar", [0.0, 3.0, 4.0]);
         put("sensor.export", [0.0, 1.0, 1.5]);
-        set_config(&h, EnergyConfig { grid_import: vec!["sensor.grid".into()], solar: vec!["sensor.solar".into()], grid_export: vec!["sensor.export".into(), "bad id".into()], price_per_kwh: Some(0.3), ..Default::default() }).unwrap();
+        set_config(
+            &h,
+            EnergyConfig {
+                grid_import: vec!["sensor.grid".into()],
+                solar: vec!["sensor.solar".into()],
+                grid_export: vec!["sensor.export".into(), "bad id".into()],
+                price_per_kwh: Some(0.3),
+                ..Default::default()
+            },
+        )
+        .unwrap();
         assert_eq!(config(&h).grid_export, vec!["sensor.export"], "invalid ids dropped");
         statistics::compile_pending(&h, now).unwrap();
         let s = summary(&h, base, now + Duration::hours(1), Period::Day).unwrap();

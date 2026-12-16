@@ -45,7 +45,15 @@ impl Integration for SwitchAsX {
         let name = ctx.opt_str("name");
         // Same object id as the switch (switch.kitchen → light.kitchen), like HA.
         let id = ctx.add_entity("switch_as_x", &target, object, None, None, None);
-        let rt = Arc::new(Rt { hub: ctx.hub.clone(), id: id.clone(), owner: format!("switch_as_x:{}", ctx.entry.entry_id), source: source.clone(), target, invert: ctx.opt_bool("invert").unwrap_or(false), name });
+        let rt = Arc::new(Rt {
+            hub: ctx.hub.clone(),
+            id: id.clone(),
+            owner: format!("switch_as_x:{}", ctx.entry.entry_id),
+            source: source.clone(),
+            target,
+            invert: ctx.opt_bool("invert").unwrap_or(false),
+            name,
+        });
         ctx.hub.services.set_owner(&id, rt.clone());
         rt.publish(&Context::new());
         let w = rt.clone();

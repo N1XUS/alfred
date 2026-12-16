@@ -8,7 +8,11 @@ use std::collections::BTreeMap;
 fn owners() -> Vec<(Owner, Matchers)> {
     let (storage, dir) = Storage::temp();
     let i = IntegrationManager::new(Hub::new(storage, dir.path().to_owned()).unwrap());
-    i.list().iter().map(|i| (Owner { domain: i.domain().into(), name: i.name().into(), kind: "builtin" }, i.discovery())).filter(|(_, m)| !m.is_empty()).collect()
+    i.list()
+        .iter()
+        .map(|i| (Owner { domain: i.domain().into(), name: i.name().into(), kind: "builtin" }, i.discovery()))
+        .filter(|(_, m)| !m.is_empty())
+        .collect()
 }
 
 fn txt(kv: &[(&str, &str)]) -> BTreeMap<String, String> {
@@ -16,7 +20,18 @@ fn txt(kv: &[(&str, &str)]) -> BTreeMap<String, String> {
 }
 
 fn found(domain: &str, uid: &str, host: &str, src: Source, ttl: Option<Duration>) -> Found {
-    Found { domain: domain.into(), unique_id: uid.into(), name: uid.into(), host: host.into(), port: None, source: src, properties: BTreeMap::new(), options: Map::new(), aliases: vec![], ttl }
+    Found {
+        domain: domain.into(),
+        unique_id: uid.into(),
+        name: uid.into(),
+        host: host.into(),
+        port: None,
+        source: src,
+        properties: BTreeMap::new(),
+        options: Map::new(),
+        aliases: vec![],
+        ttl,
+    }
 }
 
 // ------------------------------------------------------------------ SSDP
@@ -73,7 +88,12 @@ fn ssdp_matches_hue_and_plugin_manufacturer() {
     assert_eq!(f[0].ttl, Some(Duration::from_secs(60)));
 
     // A plugin matcher needing the description only matches once it is fetched.
-    let plugin = SsdpMatcher { st: Some("urn:schemas-upnp-org:device:MediaRenderer:1".into()), manufacturer: Some("acme".into()), prefill: [("url".to_owned(), "http://{host}:{port}/".to_owned())].into(), ..Default::default() };
+    let plugin = SsdpMatcher {
+        st: Some("urn:schemas-upnp-org:device:MediaRenderer:1".into()),
+        manufacturer: Some("acme".into()),
+        prefill: [("url".to_owned(), "http://{host}:{port}/".to_owned())].into(),
+        ..Default::default()
+    };
     let owners = vec![(Owner { domain: "acme".into(), name: "Acme".into(), kind: "plugin" }, Matchers { ssdp: vec![plugin], ..Default::default() })];
     let resp = "HTTP/1.1 200 OK\r\nST: urn:schemas-upnp-org:device:MediaRenderer:1\r\nUSN: uuid:ABC-1::x\r\nLOCATION: http://10.0.0.5:49152/d.xml\r\n\r\n";
     let (_, h) = parse(resp.as_bytes()).unwrap();
@@ -110,7 +130,14 @@ fn template_rendering() {
 #[test]
 fn mdns_matches_builtins() {
     let o = owners();
-    let esp = MdnsRecord { service_type: "_esphomelib._tcp.local.".into(), instance: "kitchen-plug".into(), hostname: "kitchen-plug.local.".into(), host: "192.168.1.50".into(), port: 6053, txt: txt(&[("mac", "A1B2C3D4E5F6"), ("friendly_name", "Kitchen plug"), ("version", "2024.6.1")]) };
+    let esp = MdnsRecord {
+        service_type: "_esphomelib._tcp.local.".into(),
+        instance: "kitchen-plug".into(),
+        hostname: "kitchen-plug.local.".into(),
+        host: "192.168.1.50".into(),
+        port: 6053,
+        txt: txt(&[("mac", "A1B2C3D4E5F6"), ("friendly_name", "Kitchen plug"), ("version", "2024.6.1")]),
+    };
     let f = match_mdns(&o, &esp);
     assert_eq!(f.len(), 1);
     let f = &f[0];
@@ -120,18 +147,33 @@ fn mdns_matches_builtins() {
     assert_eq!(f.properties["version"], "2024.6.1");
 
     // Shelly Gen1 via _http._tcp (name prefix), unrelated _http services ignored.
-    let gen1 = MdnsRecord { service_type: "_http._tcp.local.".into(), instance: "shelly1-ABC123".into(), host: "192.168.1.41".into(), port: 80, ..Default::default() };
+    let gen1 =
+        MdnsRecord { service_type: "_http._tcp.local.".into(), instance: "shelly1-ABC123".into(), host: "192.168.1.41".into(), port: 80, ..Default::default() };
     let f = match_mdns(&o, &gen1);
     assert_eq!(f.len(), 1);
     assert_eq!((f[0].domain.as_str(), f[0].unique_id.as_str()), ("shelly", "shelly1-abc123"));
-    let printer = MdnsRecord { service_type: "_http._tcp.local.".into(), instance: "Office printer".into(), host: "192.168.1.9".into(), port: 80, ..Default::default() };
+    let printer =
+        MdnsRecord { service_type: "_http._tcp.local.".into(), instance: "Office printer".into(), host: "192.168.1.9".into(), port: 80, ..Default::default() };
     assert!(match_mdns(&o, &printer).is_empty());
     // Gen2 _shelly._tcp and its _http twin dedupe to the same key.
-    let gen2 = MdnsRecord { service_type: "_shelly._tcp.local.".into(), instance: "ShellyPlus1-A8032AB1".into(), host: "192.168.1.42".into(), port: 80, ..Default::default() };
+    let gen2 = MdnsRecord {
+        service_type: "_shelly._tcp.local.".into(),
+        instance: "ShellyPlus1-A8032AB1".into(),
+        host: "192.168.1.42".into(),
+        port: 80,
+        ..Default::default()
+    };
     let twin = MdnsRecord { service_type: "_http._tcp.local.".into(), ..gen2.clone() };
     assert_eq!(match_mdns(&o, &gen2)[0].key(), match_mdns(&o, &twin)[0].key());
 
-    let hue = MdnsRecord { service_type: "_hue._tcp.local.".into(), instance: "Philips Hue - 2A3B4C".into(), host: "192.168.1.30".into(), port: 443, txt: txt(&[("bridgeid", "001788fffe2a3b4c"), ("modelid", "BSB002")]), ..Default::default() };
+    let hue = MdnsRecord {
+        service_type: "_hue._tcp.local.".into(),
+        instance: "Philips Hue - 2A3B4C".into(),
+        host: "192.168.1.30".into(),
+        port: 443,
+        txt: txt(&[("bridgeid", "001788fffe2a3b4c"), ("modelid", "BSB002")]),
+        ..Default::default()
+    };
     let f = match_mdns(&o, &hue);
     assert_eq!(f[0].unique_id, "001788fffe2a3b4c");
     assert_eq!(f[0].name, "Philips Hue - 2A3B4C");
@@ -143,9 +185,24 @@ fn mdns_matches_builtins() {
 
 #[test]
 fn mdns_txt_and_plugin_matchers() {
-    let m = Matchers { mdns: vec![MdnsMatcher { service_type: "_acme._tcp".into(), txt: [("model".to_owned(), "x1".to_owned()), ("id".to_owned(), "*".to_owned())].into(), unique_id: Some("{txt:id}".into()), ..Default::default() }], ..Default::default() };
+    let m = Matchers {
+        mdns: vec![MdnsMatcher {
+            service_type: "_acme._tcp".into(),
+            txt: [("model".to_owned(), "x1".to_owned()), ("id".to_owned(), "*".to_owned())].into(),
+            unique_id: Some("{txt:id}".into()),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
     let o = vec![(Owner { domain: "acme".into(), name: "Acme".into(), kind: "plugin" }, m)];
-    let mut rec = MdnsRecord { service_type: "_acme._tcp.local.".into(), instance: "acme-1".into(), host: "10.0.0.7".into(), port: 1, txt: txt(&[("model", "X1"), ("id", "Dev/7")]), ..Default::default() };
+    let mut rec = MdnsRecord {
+        service_type: "_acme._tcp.local.".into(),
+        instance: "acme-1".into(),
+        host: "10.0.0.7".into(),
+        port: 1,
+        txt: txt(&[("model", "X1"), ("id", "Dev/7")]),
+        ..Default::default()
+    };
     let f = match_mdns(&o, &rec);
     assert_eq!(f[0].unique_id, "dev_7");
     assert_eq!(f[0].options["host"], "10.0.0.7");
@@ -157,7 +214,8 @@ fn mdns_txt_and_plugin_matchers() {
     assert_eq!(man.discovery.mdns[0].name_prefix.as_deref(), Some("acme"));
     assert!(man.discovery.ssdp[0].needs_description());
     // Plugins cannot switch on the built-in Tuya listener.
-    let man: crate::plugins::Manifest = toml::from_str("id = \"t\"\nname = \"T\"\ncommand = [\"x\"]\n[discovery]\ntuya = true\n").unwrap_or_else(|_| toml::from_str("id = \"t\"\nname = \"T\"\ncommand = [\"x\"]\n").unwrap());
+    let man: crate::plugins::Manifest = toml::from_str("id = \"t\"\nname = \"T\"\ncommand = [\"x\"]\n[discovery]\ntuya = true\n")
+        .unwrap_or_else(|_| toml::from_str("id = \"t\"\nname = \"T\"\ncommand = [\"x\"]\n").unwrap());
     assert!(!man.discovery.tuya);
 }
 
@@ -247,7 +305,12 @@ fn configured_matching_uses_whole_tokens() {
 
 #[test]
 fn tuya_found_is_passive_prefill_and_merges() {
-    let a = crate::integrations::tuya::protocol::Announcement { id: "bf9876543210fedcba01x2".into(), ip: "192.168.1.60".into(), version: "3.3".into(), product_key: Some("keyabc".into()) };
+    let a = crate::integrations::tuya::protocol::Announcement {
+        id: "bf9876543210fedcba01x2".into(),
+        ip: "192.168.1.60".into(),
+        version: "3.3".into(),
+        product_key: Some("keyabc".into()),
+    };
     let f = tuya::found(&a);
     assert_eq!(f.key(), "tuya:bf9876543210fedcba01x2");
     assert_eq!(f.options["discovery"], false, "pre-filled entry keeps the integration's active probing off");
@@ -304,7 +367,18 @@ async fn manager_lists_hides_configured_and_persists_ignores() {
     assert!(d.flow("esphome:nope").unwrap_err().to_string().contains("not found"));
 
     // Once configured (entry storing that host) the discovery is hidden.
-    hub.storage.set("config_entries/x1", &crate::integrations::ConfigEntry { entry_id: "x1".into(), domain: "esphome".into(), title: "K".into(), options: fl.options.clone(), enabled: false }).unwrap();
+    hub.storage
+        .set(
+            "config_entries/x1",
+            &crate::integrations::ConfigEntry {
+                entry_id: "x1".into(),
+                domain: "esphome".into(),
+                title: "K".into(),
+                options: fl.options.clone(),
+                enabled: false,
+            },
+        )
+        .unwrap();
     assert_eq!(d.list().len(), 1);
     assert_eq!(d.visible_count(), 1);
 
@@ -327,7 +401,18 @@ async fn tuya_flow_edits_the_single_entry() {
     d.upsert(tuya::found(&a));
     let fl = d.flow("tuya:dev1").unwrap();
     assert!(fl.entry_id.is_none());
-    hub.storage.set("config_entries/t1", &crate::integrations::ConfigEntry { entry_id: "t1".into(), domain: "tuya".into(), title: "Tuya".into(), options: json!({"devices": [{"device_id": "zzz", "local_key": "k"}]}).as_object().cloned().unwrap(), enabled: false }).unwrap();
+    hub.storage
+        .set(
+            "config_entries/t1",
+            &crate::integrations::ConfigEntry {
+                entry_id: "t1".into(),
+                domain: "tuya".into(),
+                title: "Tuya".into(),
+                options: json!({"devices": [{"device_id": "zzz", "local_key": "k"}]}).as_object().cloned().unwrap(),
+                enabled: false,
+            },
+        )
+        .unwrap();
     let fl = d.flow("tuya:dev1").unwrap();
     assert_eq!(fl.entry_id.as_deref(), Some("t1"));
     assert_eq!(fl.options["devices"].as_array().unwrap().len(), 2);
@@ -338,7 +423,8 @@ async fn tuya_flow_edits_the_single_entry() {
 async fn disabled_config_starts_nothing() {
     let (storage, dir) = Storage::temp();
     let hub = Hub::new(storage, dir.path().to_owned()).unwrap();
-    let d = Discovery::new(hub.clone(), IntegrationManager::new(hub.clone()), PluginManager::new(hub), DiscoveryConfig { enabled: false, ..Default::default() });
+    let d =
+        Discovery::new(hub.clone(), IntegrationManager::new(hub.clone()), PluginManager::new(hub), DiscoveryConfig { enabled: false, ..Default::default() });
     d.start();
     assert!(d.tasks.lock().is_empty());
 }

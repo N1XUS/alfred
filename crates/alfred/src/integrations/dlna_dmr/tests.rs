@@ -55,7 +55,8 @@ async fn renderer_events_control_and_tts_playback() {
     assert_eq!(st.attributes["playing"], json!(true));
     assert!(st.attributes["entity_picture"].as_str().unwrap().starts_with("/api/media_source/proxy/"), "LAN art proxied");
     dev.notify("/upnp/event/RenderingControl1", "LastChange", &last_change(RCS_NS, &[("Volume", "40"), ("Mute", "1")])).await;
-    wait_for(|| hub.states.get(mp).is_some_and(|s| s.attributes.get("volume_level") == Some(&json!(0.4)) && s.attributes["is_volume_muted"] == json!(true))).await;
+    wait_for(|| hub.states.get(mp).is_some_and(|s| s.attributes.get("volume_level") == Some(&json!(0.4)) && s.attributes["is_volume_muted"] == json!(true)))
+        .await;
 
     // Control.
     call(&hub, "volume_set", json!({"entity_id": mp, "volume_level": 0.55})).await.unwrap();
@@ -84,7 +85,11 @@ async fn renderer_events_control_and_tts_playback() {
     assert_eq!(meta[0].title, "Dinner is ready");
     assert_eq!(meta[0].mime().as_deref(), Some("audio/wav"));
     let acts = dev.actions();
-    assert_eq!(acts.iter().filter(|a| *a == "Stop" || *a == "SetAVTransportURI" || *a == "Play").cloned().collect::<Vec<_>>(), ["Stop", "SetAVTransportURI", "Play"], "stop while playing, then set + play");
+    assert_eq!(
+        acts.iter().filter(|a| *a == "Stop" || *a == "SetAVTransportURI" || *a == "Play").cloned().collect::<Vec<_>>(),
+        ["Stop", "SetAVTransportURI", "Play"],
+        "stop while playing, then set + play"
+    );
 
     // Errors surface with the UPnP code.
     dev.fault("Play", 701);
@@ -112,7 +117,9 @@ async fn offline_renderer_and_polling_fallback() {
     assert!(DlnaDmr.setup(&mut SetupCtx::new(hub.clone(), entry(json!({"location": "ftp://x"})))).await.is_err());
 
     // Device that refuses SUBSCRIBE (no event URLs) is polled.
-    let desc = DESC.replace("<eventSubURL>/upnp/event/AVTransport1</eventSubURL>", "<eventSubURL></eventSubURL>").replace("<eventSubURL>/upnp/event/RenderingControl1</eventSubURL>", "<eventSubURL></eventSubURL>");
+    let desc = DESC
+        .replace("<eventSubURL>/upnp/event/AVTransport1</eventSubURL>", "<eventSubURL></eventSubURL>")
+        .replace("<eventSubURL>/upnp/event/RenderingControl1</eventSubURL>", "<eventSubURL></eventSubURL>");
     let dev = FakeDevice::start(vec![("/d.xml", desc)]).await;
     dev.respond("GetTransportInfo", &[("CurrentTransportState", "PAUSED_PLAYBACK")]);
     dev.respond("GetPositionInfo", &[("Track", "1"), ("TrackDuration", "0:02:00"), ("RelTime", "0:00:30")]);

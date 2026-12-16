@@ -9,7 +9,18 @@ use anyhow::{bail, Result};
 use serde_json::{json, Value};
 
 /// Features of a Spotify player (control needs Premium; browsing does not).
-pub const FEATURES: u64 = f::PAUSE | f::PLAY | f::SEEK | f::VOLUME_SET | f::PREVIOUS_TRACK | f::NEXT_TRACK | f::PLAY_MEDIA | f::SELECT_SOURCE | f::SHUFFLE_SET | f::REPEAT_SET | f::BROWSE_MEDIA | f::SEARCH_MEDIA;
+pub const FEATURES: u64 = f::PAUSE
+    | f::PLAY
+    | f::SEEK
+    | f::VOLUME_SET
+    | f::PREVIOUS_TRACK
+    | f::NEXT_TRACK
+    | f::PLAY_MEDIA
+    | f::SELECT_SOURCE
+    | f::SHUFFLE_SET
+    | f::REPEAT_SET
+    | f::BROWSE_MEDIA
+    | f::SEARCH_MEDIA;
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Device {
@@ -49,7 +60,11 @@ pub fn pick_image(images: &Value) -> Option<String> {
 /// The largest image (entity picture).
 fn largest_image(images: &Value) -> Option<String> {
     let a = images.as_array()?;
-    a.iter().filter(|i| i["url"].as_str().is_some_and(|u| u.starts_with("https://") || u.starts_with("http://"))).max_by_key(|i| i["width"].as_i64().unwrap_or(0)).and_then(|i| i["url"].as_str()).map(str::to_owned)
+    a.iter()
+        .filter(|i| i["url"].as_str().is_some_and(|u| u.starts_with("https://") || u.starts_with("http://")))
+        .max_by_key(|i| i["width"].as_i64().unwrap_or(0))
+        .and_then(|i| i["url"].as_str())
+        .map(str::to_owned)
 }
 
 pub fn repeat_to_ha(s: &str) -> &'static str {
@@ -284,7 +299,12 @@ pub fn track_node(t: &Value, album_images: Option<&Value>) -> Option<BrowseMedia
 pub fn playlist_node(p: &Value) -> Option<BrowseMedia> {
     let uri = p["uri"].as_str().filter(|u| u.contains(":playlist:"))?;
     let id = uri.rsplit(':').next()?;
-    Some(BrowseMedia::dir(p["name"].as_str().unwrap_or("Playlist"), format!("spotify:playlist:{id}"), "playlist").class("playlist").playable(true).thumb(pick_image(&p["images"])))
+    Some(
+        BrowseMedia::dir(p["name"].as_str().unwrap_or("Playlist"), format!("spotify:playlist:{id}"), "playlist")
+            .class("playlist")
+            .playable(true)
+            .thumb(pick_image(&p["images"])),
+    )
 }
 
 pub fn album_node(a: &Value) -> Option<BrowseMedia> {
@@ -312,7 +332,6 @@ pub fn dedup(v: Vec<BrowseMedia>) -> Vec<BrowseMedia> {
     let mut seen = std::collections::HashSet::new();
     v.into_iter().filter(|b| seen.insert(b.media_content_id.clone())).collect()
 }
-
 
 // ---------------------------------------------------------------- search
 
@@ -417,7 +436,15 @@ pub fn queue_item(v: &Value) -> Option<Value> {
     let uri = v["uri"].as_str()?;
     let episode = v["type"] == "episode";
     let artist = if episode { v["show"]["name"].as_str().map(str::to_owned) } else { artists(&v["artists"]) };
-    let images = if episode { if v["images"].is_array() { &v["images"] } else { &v["show"]["images"] } } else { &v["album"]["images"] };
+    let images = if episode {
+        if v["images"].is_array() {
+            &v["images"]
+        } else {
+            &v["show"]["images"]
+        }
+    } else {
+        &v["album"]["images"]
+    };
     Some(json!({
         "title": v["name"].as_str().unwrap_or("Unknown"),
         "artist": artist,

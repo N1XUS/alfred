@@ -6,8 +6,8 @@ use super::{not_found, Admin, ApiError, ApiResult, AppState, CurrentUser, MsgApi
 use crate::i18n::Msg;
 use crate::voice::{bench, grammar, recommend, Pipeline, ProviderKind, Voice, AGENT_ASSISTANT};
 use axum::extract::{Path, State};
-use axum::http::{header, HeaderMap};
 use axum::http::StatusCode;
+use axum::http::{header, HeaderMap};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
@@ -98,7 +98,9 @@ async fn tts(State(s): State<AppState>, _u: CurrentUser, Json(r): Json<TtsReq>) 
     if let Some(x) = r.voice.filter(|x| !x.is_empty()) {
         p.tts_voice = Some(x);
     }
-    let engine = v.tts_engine(&p).ok_or_else(|| ApiError(StatusCode::BAD_REQUEST, "no text-to-speech provider configured (add a Wyoming TTS service, e.g. wyoming-piper)".into()))?;
+    let engine = v
+        .tts_engine(&p)
+        .ok_or_else(|| ApiError(StatusCode::BAD_REQUEST, "no text-to-speech provider configured (add a Wyoming TTS service, e.g. wyoming-piper)".into()))?;
     let sel = v.tts_voice(&p, &engine);
     Ok(Json(json!(v.speak(&engine, &sel, &r.text).await?)))
 }
@@ -181,13 +183,23 @@ fn preset_name(p: recommend::Preset) -> &'static str {
 async fn recommendation(State(s): State<AppState>, _a: Admin) -> Json<Value> {
     let v = voice(&s);
     let hw = tokio::task::spawn_blocking(recommend::detect).await.unwrap_or_default();
-    let discovered: Vec<Value> = s.discovery.list().into_iter().filter(|d| d["domain"] == "wyoming" && d["ignored"] != true).map(|d| json!({ "id": d["id"], "name": d["name"], "host": d["host"], "port": d["port"], "properties": d["properties"] })).collect();
+    let discovered: Vec<Value> = s
+        .discovery
+        .list()
+        .into_iter()
+        .filter(|d| d["domain"] == "wyoming" && d["ignored"] != true)
+        .map(|d| json!({ "id": d["id"], "name": d["name"], "host": d["host"], "port": d["port"], "properties": d["properties"] }))
+        .collect();
     let ps = v.providers();
     let ids = |f: &dyn Fn(&crate::voice::Provider) -> bool| ps.iter().filter(|p| f(p)).map(|p| p.entity_id.clone()).collect::<Vec<_>>();
     let open_stt = ids(&|p| p.kind == ProviderKind::Stt && !p.closed_vocabulary);
     let closed_stt = ids(&|p| p.kind == ProviderKind::Stt && p.closed_vocabulary);
     let tts = ids(&|p| p.kind == ProviderKind::Tts);
-    let services = recommend::Services { remote_stt: !discovered.is_empty() || !open_stt.is_empty(), remote_tts: !tts.is_empty(), local_closed_stt: !closed_stt.is_empty() };
+    let services = recommend::Services {
+        remote_stt: !discovered.is_empty() || !open_stt.is_empty(),
+        remote_tts: !tts.is_empty(),
+        local_closed_stt: !closed_stt.is_empty(),
+    };
     let rec = recommend::recommend(&hw, &services);
     let rec_name = preset_name(rec.preset);
     let missing = |preset: &str| -> Vec<Msg> {
@@ -242,16 +254,18 @@ async fn setup(State(s): State<AppState>, _a: Admin, Json(r): Json<SetupReq>) ->
     let v = voice(&s);
     let ps = v.providers();
     let lang = r.language.filter(|l| !l.is_empty()).unwrap_or_else(|| "en".into());
-    let pick = |closed: bool| ps.iter().filter(|p| p.kind == ProviderKind::Stt && p.closed_vocabulary == closed && p.supports(&lang)).max_by_key(|p| p.available).map(|p| p.entity_id.clone());
+    let pick = |closed: bool| {
+        ps.iter()
+            .filter(|p| p.kind == ProviderKind::Stt && p.closed_vocabulary == closed && p.supports(&lang))
+            .max_by_key(|p| p.available)
+            .map(|p| p.entity_id.clone())
+    };
     let bad = |key: &'static str| MsgApiError::msg(StatusCode::BAD_REQUEST, Msg::new(key));
     let (closed, open) = (pick(true), pick(false));
     let (stt, name) = match r.preset.as_str() {
         "local" => (vec![closed.ok_or_else(|| bad("voice.setup.no_closed_stt"))?], "Local commands"),
         "remote" => (vec![open.ok_or_else(|| bad("voice.setup.no_open_stt"))?], "Full speech"),
-        "both" => (
-            vec![closed.ok_or_else(|| bad("voice.setup.no_closed_stt"))?, open.ok_or_else(|| bad("voice.setup.no_open_stt"))?],
-            "Local + whisper",
-        ),
+        "both" => (vec![closed.ok_or_else(|| bad("voice.setup.no_closed_stt"))?, open.ok_or_else(|| bad("voice.setup.no_open_stt"))?], "Local + whisper"),
         _ => return Err(ApiError(StatusCode::BAD_REQUEST, "preset must be local, remote or both".into()).into()),
     };
     let tts = ps.iter().filter(|p| p.kind == ProviderKind::Tts).max_by_key(|p| (p.available, p.supports(&lang))).map(|p| p.entity_id.clone());
@@ -279,14 +293,18 @@ async fn grammar_status(State(s): State<AppState>, _a: Admin) -> ApiResult<Json<
     let st = v.grammar.status();
     if st.updated_at.is_none() {
         let hub = s.hub.clone();
-        return Ok(Json(json!(tokio::task::spawn_blocking(move || grammar::regenerate(&hub)).await.map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))??)));
+        return Ok(Json(json!(tokio::task::spawn_blocking(move || grammar::regenerate(&hub))
+            .await
+            .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))??)));
     }
     Ok(Json(json!(st)))
 }
 
 async fn grammar_regenerate(State(s): State<AppState>, _a: Admin) -> ApiResult<Json<Value>> {
     let hub = s.hub.clone();
-    Ok(Json(json!(tokio::task::spawn_blocking(move || grammar::regenerate(&hub)).await.map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))??)))
+    Ok(Json(json!(tokio::task::spawn_blocking(move || grammar::regenerate(&hub))
+        .await
+        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))??)))
 }
 
 /// `GET /api/tts_proxy/<token>.wav`: the token is the credential (random, expiring).
@@ -309,7 +327,11 @@ async fn tts_proxy(State(s): State<AppState>, Path(file): Path<String>, headers:
         };
         (start <= end && end < len).then_some((start, end))
     });
-    let common = [(header::CONTENT_TYPE, "audio/wav".to_owned()), (header::ACCEPT_RANGES, "bytes".to_owned()), (header::CACHE_CONTROL, "private, max-age=300".to_owned())];
+    let common = [
+        (header::CONTENT_TYPE, "audio/wav".to_owned()),
+        (header::ACCEPT_RANGES, "bytes".to_owned()),
+        (header::CACHE_CONTROL, "private, max-age=300".to_owned()),
+    ];
     match range {
         Some((a, b)) => (StatusCode::PARTIAL_CONTENT, common, [(header::CONTENT_RANGE, format!("bytes {a}-{b}/{len}"))], bytes[a..=b].to_vec()).into_response(),
         None => (StatusCode::OK, common, bytes).into_response(),

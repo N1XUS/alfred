@@ -115,7 +115,12 @@ impl Miwifi {
 
 pub struct XiaomiMiwifi;
 
-const META: Meta = Meta::new(DOMAIN, "Xiaomi router (presence)", "Home/away from a Xiaomi MiWiFi router's connected-device list (AX3000, AX3000T, AX3600, … stock firmware). Needs the router admin password.").single();
+const META: Meta = Meta::new(
+    DOMAIN,
+    "Xiaomi router (presence)",
+    "Home/away from a Xiaomi MiWiFi router's connected-device list (AX3000, AX3000T, AX3600, … stock firmware). Needs the router admin password.",
+)
+.single();
 
 #[async_trait]
 impl Integration for XiaomiMiwifi {
@@ -125,9 +130,13 @@ impl Integration for XiaomiMiwifi {
     fn config_schema(&self) -> Value {
         let mut props = Map::new();
         props.insert("host".into(), json!({ "type": "string", "title": "Router address", "default": DEFAULT_HOST, "examples": [DEFAULT_HOST] }));
-        props.insert("password".into(), json!({ "type": "string", "title": "Router admin password (the one for the router's web page)", "format": "password" }));
+        props
+            .insert("password".into(), json!({ "type": "string", "title": "Router admin password (the one for the router's web page)", "format": "password" }));
         rp::common_schema(&mut props);
-        props.insert("encryption".into(), json!({ "type": "string", "title": "Login hash (auto works for old and new firmware)", "enum": ["auto", "sha1", "sha256"], "default": "auto" }));
+        props.insert(
+            "encryption".into(),
+            json!({ "type": "string", "title": "Login hash (auto works for old and new firmware)", "enum": ["auto", "sha1", "sha256"], "default": "auto" }),
+        );
         json!({ "type": "object", "required": ["password"], "properties": props })
     }
 
@@ -166,7 +175,11 @@ pub(crate) async fn setup_router(ctx: &mut SetupCtx) -> Result<Arc<Router<Miwifi
         Err(e @ (LuciError::Auth | LuciError::RateLimited(_))) => bail!("{e}. Check the password you use on the router's web page (http://{host})."),
         Err(e) => tracing::warn!("xiaomi_miwifi {host}: {e}; retrying in the background"),
     }
-    tracing::info!("xiaomi_miwifi {host}: {} {}", info.hardware.as_deref().or(info.model.as_deref()).unwrap_or("router"), luci.hash().map(Hash::as_str).unwrap_or("login pending"));
+    tracing::info!(
+        "xiaomi_miwifi {host}: {} {}",
+        info.hardware.as_deref().or(info.model.as_deref()).unwrap_or("router"),
+        luci.hash().map(Hash::as_str).unwrap_or("login pending")
+    );
     let source = Miwifi { luci, hub, entry_id, host: host.clone() };
     Ok(rp::build(ctx, BRAND, host, source, info))
 }

@@ -30,13 +30,13 @@ mod system;
 
 use ai::*;
 use auth::*;
+pub(super) use auth::{onboarding_local, setup_code_err};
 use automations::*;
 use core::*;
 use integrations::*;
 use registry::*;
 use remote::*;
 use system::*;
-pub(super) use auth::{onboarding_local, setup_code_err};
 
 pub fn routes() -> Router<AppState> {
     Router::new()

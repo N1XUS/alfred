@@ -21,9 +21,9 @@
 //! Never touched: `alfred.toml` (ports, logging), `update/` (staged updates) and the
 //! start-up watchdog files.
 
+use super::storage::Storage;
 use super::Hub;
 use crate::i18n::Msg;
-use super::storage::Storage;
 use anyhow::{ensure, Context as _, Result};
 use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
@@ -413,7 +413,14 @@ pub fn apply_pending(config_dir: &Path) -> Option<Outcome> {
     let outcome = match res {
         Ok((p, warnings)) => {
             tracing::warn!("reset applied: {}", p.summary());
-            Outcome { ok: true, at: now, erased: p.erase.iter().copied().collect(), error: None, warnings, copy_until: p.keep_copy().then(|| now + Duration::hours(KEEP_COPY_HOURS)) }
+            Outcome {
+                ok: true,
+                at: now,
+                erased: p.erase.iter().copied().collect(),
+                error: None,
+                warnings,
+                copy_until: p.keep_copy().then(|| now + Duration::hours(KEEP_COPY_HOURS)),
+            }
         }
         Err(e) => {
             tracing::error!("reset failed, starting with the current data: {e:#}");
@@ -525,7 +532,8 @@ fn remove_item(p: &Path, keep: Option<&Path>) -> Result<()> {
 fn erase_db(old: &Storage, dest: &Storage, plan: &Plan) -> Result<()> {
     let everything = plan.everything();
     let users: Vec<String> = old.keys("auth/users/")?.into_iter().map(|k| k["auth/users/".len()..].to_owned()).collect();
-    let kept_users: HashSet<String> = if plan.erases(C::Accounts) { plan.keep_users.iter().filter(|u| users.contains(u)).cloned().collect() } else { users.into_iter().collect() };
+    let kept_users: HashSet<String> =
+        if plan.erases(C::Accounts) { plan.keep_users.iter().filter(|u| users.contains(u)).cloned().collect() } else { users.into_iter().collect() };
     let keep_tokens: HashSet<&str> = plan.keep_tokens.iter().map(String::as_str).collect();
     let strip_areas = plan.erases(C::Rooms) && !plan.erases(C::Devices);
     let user_of = |v: &[u8]| serde_json::from_slice::<Value>(v).ok().and_then(|j| j.get("user_id").and_then(Value::as_str).map(str::to_owned));
@@ -751,7 +759,8 @@ pub fn plan_view(hub: &Hub, users: &[PlanUser], me: &str) -> Result<Value> {
     let ai: Option<Value> = get("ai/config");
     let ai_provider = ai.as_ref().and_then(|v| v["provider"].as_str()).filter(|p| !p.is_empty() && *p != "none").map(str::to_owned);
     let backups = super::backups::list(hub).len();
-    let remote = get("remote/config").is_some_and(|v| v.get("enabled").and_then(Value::as_bool).unwrap_or(false) || v.get("registration_token").is_some_and(|t| !t.is_null()));
+    let remote = get("remote/config")
+        .is_some_and(|v| v.get("enabled").and_then(Value::as_bool).unwrap_or(false) || v.get("registration_token").is_some_and(|t| !t.is_null()));
     let tls = hub.config_dir.join("tls").exists();
     let learning_keys = keys.get(&C::Learning).copied().unwrap_or(0);
     let energy_cfg = get("energy/config").is_some();
@@ -764,17 +773,39 @@ pub fn plan_view(hub: &Hub, users: &[PlanUser], me: &str) -> Result<Value> {
         match c {
             C::Accounts => (users.len(), n("reset.summary.accounts", users.len())),
             C::Sessions => (tokens + links + clients, Msg::new("reset.summary.sessions").p("tokens", tokens).p("links", links).p("clients", clients)),
-            C::Ai => (usize::from(ai_provider.is_some()), Msg::new("reset.summary.ai").p("configured", if ai_provider.is_some() { "yes" } else { "no" }).p("provider", ai_provider.clone().unwrap_or_default())),
+            C::Ai => (
+                usize::from(ai_provider.is_some()),
+                Msg::new("reset.summary.ai")
+                    .p("configured", if ai_provider.is_some() { "yes" } else { "no" })
+                    .p("provider", ai_provider.clone().unwrap_or_default()),
+            ),
             C::Integrations => (entries.len(), n("reset.summary.integrations", entries.len())),
             C::Devices => (devices.len() + entities.len(), Msg::new("reset.summary.devices").p("devices", devices.len()).p("entities", entities.len())),
             C::Rooms => (areas, n("reset.summary.rooms", areas).p("plan", if get("house/plan").is_some() { "yes" } else { "no" })),
             C::Automations => (
                 automations + scripts + scenes + blueprints + schedules,
-                Msg::new("reset.summary.automations").p("automations", automations).p("scripts", scripts).p("scenes", scenes).p("blueprints", blueprints).p("schedules", schedules),
+                Msg::new("reset.summary.automations")
+                    .p("automations", automations)
+                    .p("scripts", scripts)
+                    .p("scenes", scenes)
+                    .p("blueprints", blueprints)
+                    .p("schedules", schedules),
             ),
             C::Dashboards => (dashboards.len(), n("reset.summary.dashboards", dashboards.len())),
             C::History => ((hist + logb + stats) as usize, Msg::new("reset.summary.history").p("history", hist).p("logbook", logb).p("stats", stats)),
-            C::Energy => (k, Msg::new("reset.summary.energy").p("state", if k == 0 { "empty" } else if energy_cfg { "settings" } else { "reports" })),
+            C::Energy => (
+                k,
+                Msg::new("reset.summary.energy").p(
+                    "state",
+                    if k == 0 {
+                        "empty"
+                    } else if energy_cfg {
+                        "settings"
+                    } else {
+                        "reports"
+                    },
+                ),
+            ),
             C::Learning => (k, n("reset.summary.learning", k)),
             C::Chats => (chats, n("reset.summary.chats", chats)),
             C::Notifications => (notifications, n("reset.summary.notifications", notifications)),
@@ -806,14 +837,18 @@ pub fn plan_view(hub: &Hub, users: &[PlanUser], me: &str) -> Result<Value> {
     let mut dev_ids: HashSet<String> = entities.keys().cloned().collect();
     dev_ids.extend(devices.keys().cloned());
     let area_ids: HashSet<String> = get("registry/areas").and_then(|v| v.as_object().map(|o| o.keys().cloned().collect())).unwrap_or_default();
-    let configs: Vec<Value> = ["automations/", "scripts/", "scenes/"].iter().flat_map(|p| st.scan::<Value>(p).unwrap_or_default().into_iter().map(|(_, v)| v)).collect();
+    let configs: Vec<Value> =
+        ["automations/", "scripts/", "scenes/"].iter().flat_map(|p| st.scan::<Value>(p).unwrap_or_default().into_iter().map(|(_, v)| v)).collect();
     let auto_dev = configs.iter().filter(|v| refers(v, &dev_ids)).count();
     let auto_area = configs.iter().filter(|v| refers(v, &area_ids)).count();
     let dash_dev = dashboards.iter().filter(|v| refers(v, &dev_ids)).count();
     let entry_domains: HashSet<String> = entries.iter().filter_map(|e| e["domain"].as_str().map(str::to_owned)).collect();
     let dev_from_int = devices.values().filter(|d| d["platform"].as_str().is_some_and(|p| entry_domains.contains(p))).count();
     let in_rooms = devices.values().chain(entities.values()).filter(|d| d["area_id"].as_str().is_some_and(|a| !a.is_empty())).count();
-    let voice_int = pipelines.iter().filter(|p| p["stt_engines"].as_array().is_some_and(|a| !a.is_empty()) || p["tts_engine"].as_str().is_some_and(|t| !t.is_empty())).count();
+    let voice_int = pipelines
+        .iter()
+        .filter(|p| p["stt_engines"].as_array().is_some_and(|a| !a.is_empty()) || p["tts_engine"].as_str().is_some_and(|t| !t.is_empty()))
+        .count();
     let voice_ai = pipelines.iter().filter(|p| p["conversation_engine"].as_str() == Some(crate::voice::AGENT_ASSISTANT)).count();
     let not_mine = |p: &str| st.scan::<Value>(p).unwrap_or_default().into_iter().filter(|(_, v)| v["user_id"].as_str().is_some_and(|u| u != me)).count();
     let (others_tokens, others_chats) = (not_mine("auth/tokens/"), not_mine("ai/conv/"));

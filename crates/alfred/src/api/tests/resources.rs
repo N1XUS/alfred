@@ -72,7 +72,8 @@ async fn upload_serve_disable_delete_admin_only() {
     assert!(v["resources"].as_array().unwrap().is_empty());
 
     // Replacing the content changes the version.
-    let (_, v) = call(&t, "PUT", &format!("/api/dashboard_resources/{id}"), Some(&t.admin), Some(json!({ "enabled": true, "content": "export {};" })), None).await;
+    let (_, v) =
+        call(&t, "PUT", &format!("/api/dashboard_resources/{id}"), Some(&t.admin), Some(json!({ "enabled": true, "content": "export {};" })), None).await;
     let url2 = v["resources"][0]["url"].as_str().unwrap().to_owned();
     assert_ne!(url, url2);
     assert_eq!(fetch(&t, &url2, None).await.2, "export {};");
@@ -149,7 +150,12 @@ async fn plugin_card_modules_are_off_until_enabled() {
     assert!(body.contains("./lib/util.js"));
     assert_eq!(h["x-content-type-options"], "nosniff");
     assert_eq!(fetch(&t, "/api/dashboard_resources/plugins/weather/cards/lib/util.js", None).await.0, StatusCode::OK, "relative imports resolve");
-    for bad in ["/api/dashboard_resources/plugins/weather/secret.js", "/api/dashboard_resources/plugins/weather/cards/../secret.js", "/api/dashboard_resources/plugins/weather/plugin.toml", "/api/dashboard_resources/plugins/other/cards/weather-card.js"] {
+    for bad in [
+        "/api/dashboard_resources/plugins/weather/secret.js",
+        "/api/dashboard_resources/plugins/weather/cards/../secret.js",
+        "/api/dashboard_resources/plugins/weather/plugin.toml",
+        "/api/dashboard_resources/plugins/other/cards/weather-card.js",
+    ] {
         assert_eq!(fetch(&t, bad, None).await.0, StatusCode::NOT_FOUND, "{bad}");
     }
     let (st, _) = call(&t, "DELETE", "/api/dashboard_resources/plugin-weather-0", Some(&t.admin), None, None).await;

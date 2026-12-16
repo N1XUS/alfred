@@ -46,7 +46,19 @@ impl Integration for Multi {
     }
     async fn flow_step(&self, ctx: &mut FlowCtx, step_id: &str, input: Option<Map<String, Value>>) -> Result<FlowResult> {
         Ok(match (step_id, input) {
-            ("user", None) => FlowResult::Menu { step_id: "user".into(), options: vec![MenuOption { id: "wait".into(), label: "Wait".into() }, MenuOption { id: "web".into(), label: "Web".into() }, MenuOption { id: "boom".into(), label: "Boom".into() }, MenuOption { id: "bad".into(), label: "Bad".into() }], description: None, i18n: None, title: None, total_steps: None },
+            ("user", None) => FlowResult::Menu {
+                step_id: "user".into(),
+                options: vec![
+                    MenuOption { id: "wait".into(), label: "Wait".into() },
+                    MenuOption { id: "web".into(), label: "Web".into() },
+                    MenuOption { id: "boom".into(), label: "Boom".into() },
+                    MenuOption { id: "bad".into(), label: "Bad".into() },
+                ],
+                description: None,
+                i18n: None,
+                title: None,
+                total_steps: None,
+            },
             ("wait", _) => {
                 let n = ctx.context.get("n").and_then(Value::as_u64).unwrap_or(0) + 1;
                 ctx.context.insert("n".into(), json!(n));
@@ -80,7 +92,11 @@ impl Integration for Cloud {
         &CLOUD
     }
     fn oauth2(&self) -> Option<crate::integrations::oauth2::Spec> {
-        Some(crate::integrations::oauth2::Spec { authorize_url: "https://example.invalid/a".into(), token_url: "https://example.invalid/t".into(), ..Default::default() })
+        Some(crate::integrations::oauth2::Spec {
+            authorize_url: "https://example.invalid/a".into(),
+            token_url: "https://example.invalid/t".into(),
+            ..Default::default()
+        })
     }
     async fn setup(&self, _ctx: &mut SetupCtx) -> Result<()> {
         Ok(())
@@ -133,21 +149,30 @@ impl Integration for Wizard {
                 .with_title_msg(Msg::new("flows.step.address"))
         };
         let creds = || {
-            FlowResult::form("credentials", json!({ "type": "object", "properties": { "username": { "type": "string" }, "password": { "type": "string", "format": "password" } } }))
-                .steps(3)
-                .last_step()
-                .with_title("Sign in")
+            FlowResult::form(
+                "credentials",
+                json!({ "type": "object", "properties": { "username": { "type": "string" }, "password": { "type": "string", "format": "password" } } }),
+            )
+            .steps(3)
+            .last_step()
+            .with_title("Sign in")
         };
         Ok(match (step_id, input) {
-            ("user", None) => FlowResult::menu("user", vec![("manual", Msg::new("flows.field.host")), ("other", Msg::new("flows.field.name"))]).steps(3).with_title_msg(Msg::new("flows.step.server")),
+            ("user", None) => FlowResult::menu("user", vec![("manual", Msg::new("flows.field.host")), ("other", Msg::new("flows.field.name"))])
+                .steps(3)
+                .with_title_msg(Msg::new("flows.step.server")),
             ("manual", None) => address(),
             ("other", None) => FlowResult::abort("not_supported"),
             ("address", Some(i)) => {
                 ctx.context.insert("host".into(), i["host"].clone());
                 creds()
             }
-            ("credentials", Some(i)) if i.get("password").and_then(Value::as_str) != Some("pw") => creds().with_error_msg("password", Msg::new("flows.shelly.auth_failed")),
-            ("credentials", Some(i)) => FlowResult::create("Wizard", obj(json!({ "host": ctx.context["host"], "username": i["username"], "password": i["password"] }))),
+            ("credentials", Some(i)) if i.get("password").and_then(Value::as_str) != Some("pw") => {
+                creds().with_error_msg("password", Msg::new("flows.shelly.auth_failed"))
+            }
+            ("credentials", Some(i)) => {
+                FlowResult::create("Wizard", obj(json!({ "host": ctx.context["host"], "username": i["username"], "password": i["password"] })))
+            }
             (s, _) => bail!("unknown step {s}"),
         })
     }
@@ -215,7 +240,15 @@ async fn oauth_reauth_relinks_the_entry() {
     assert_eq!(fm.capabilities("cloud")["reauth"], true);
 
     // No application credentials yet → the hub asks for them first.
-    let v = fm.start_with(StartReq { source: Some("reauth".into()), entry_id: Some("c1".into()), redirect_uri: Some("http://hub.local/api/oauth2/callback".into()), ..Default::default() }).await.unwrap();
+    let v = fm
+        .start_with(StartReq {
+            source: Some("reauth".into()),
+            entry_id: Some("c1".into()),
+            redirect_uri: Some("http://hub.local/api/oauth2/callback".into()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
     let FlowResult::Form { step_id, description: Some(d), .. } = &v.result else { panic!("{v:?}") };
     assert_eq!(step_id, OAUTH_APP_STEP);
     assert!(d.contains("http://hub.local/api/oauth2/callback"), "{d}");
@@ -338,7 +371,17 @@ async fn menu_progress_external_and_errors() {
 #[test]
 fn results_parse_from_plugins_and_validate() {
     let r: FlowResult = serde_json::from_value(json!({ "type": "menu", "step_id": "m", "options": ["a", { "id": "b", "label": "Bee" }] })).unwrap();
-    assert_eq!(r, FlowResult::Menu { step_id: "m".into(), options: vec![MenuOption { id: "a".into(), label: "a".into() }, MenuOption { id: "b".into(), label: "Bee".into() }], description: None, i18n: None, title: None, total_steps: None });
+    assert_eq!(
+        r,
+        FlowResult::Menu {
+            step_id: "m".into(),
+            options: vec![MenuOption { id: "a".into(), label: "a".into() }, MenuOption { id: "b".into(), label: "Bee".into() }],
+            description: None,
+            i18n: None,
+            title: None,
+            total_steps: None
+        }
+    );
     let r: FlowResult = serde_json::from_value(json!({ "type": "form", "step_id": "user" })).unwrap();
     assert!(r.validate().is_ok());
     for bad in [
@@ -359,10 +402,15 @@ fn results_parse_from_plugins_and_validate() {
 
 #[test]
 fn error_and_description_keys_merge() {
-    let r = FlowResult::form("link", json!({})).with_msg(Msg::new("flows.hue.link")).with_error_msg("base", Msg::new("flows.hue.pair_failed").p("host", "10.0.0.9").p("error", "timeout"));
+    let r = FlowResult::form("link", json!({}))
+        .with_msg(Msg::new("flows.hue.link"))
+        .with_error_msg("base", Msg::new("flows.hue.pair_failed").p("host", "10.0.0.9").p("error", "timeout"));
     let v = json!(r);
     assert_eq!(v["errors"]["base"], "Cannot pair with the bridge at 10.0.0.9: timeout");
-    assert_eq!(v["i18n"], json!({ "description": "flows.hue.link", "errors": { "base": "flows.hue.pair_failed" }, "params": { "host": "10.0.0.9", "error": "timeout" } }));
+    assert_eq!(
+        v["i18n"],
+        json!({ "description": "flows.hue.link", "errors": { "base": "flows.hue.pair_failed" }, "params": { "host": "10.0.0.9", "error": "timeout" } })
+    );
     // A description added after an error keeps the error key.
     let r = FlowResult::form("x", json!({})).with_error_msg("host", Msg::new("flows.hue.host_invalid")).with_msg(Msg::new("flows.hue.user"));
     assert_eq!(json!(r)["i18n"], json!({ "errors": { "host": "flows.hue.host_invalid" }, "description": "flows.hue.user" }));
@@ -408,7 +456,15 @@ fn builtin_form_labels_get_message_keys() {
 async fn oauth_app_form_labels_are_translatable() {
     let (fm, im, _d) = manager();
     im.create_entry_with_id("c1", "cloud", "Cloud", Map::new()).await.unwrap();
-    let v = fm.start_with(StartReq { source: Some("reauth".into()), entry_id: Some("c1".into()), redirect_uri: Some("http://hub.local/cb".into()), ..Default::default() }).await.unwrap();
+    let v = fm
+        .start_with(StartReq {
+            source: Some("reauth".into()),
+            entry_id: Some("c1".into()),
+            redirect_uri: Some("http://hub.local/cb".into()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
     let FlowResult::Form { schema, .. } = &v.result else { panic!("{v:?}") };
     assert_eq!(schema["properties"]["client_id"]["i18n"]["title"], "flows.field.client_id");
     assert_eq!(schema["properties"]["client_secret"]["i18n"]["title"], "flows.field.client_secret");
@@ -458,7 +514,10 @@ async fn multi_step_flow_keeps_data_goes_back_and_keeps_values() {
     // Step 3: credentials (last step); the address is kept in the context.
     let c = fm.step(&v.flow_id, input(json!({ "host": "10.0.0.5", "name": "Box" }))).await.unwrap();
     assert_eq!((c.step, c.can_go_back), (Some(3), true));
-    assert!(matches!(&c.result, FlowResult::Form { step_id, last_step: Some(true), title: Some(t), .. } if step_id == "credentials" && t == "Sign in"), "{c:?}");
+    assert!(
+        matches!(&c.result, FlowResult::Form { step_id, last_step: Some(true), title: Some(t), .. } if step_id == "credentials" && t == "Sign in"),
+        "{c:?}"
+    );
     // A wrong password: same step, error on the field, values typed kept (not the secret).
     let bad = fm.step(&v.flow_id, input(json!({ "username": "ann", "password": "nope" }))).await.unwrap();
     assert_eq!(bad.step, Some(3), "an error does not count as a new step");
@@ -472,7 +531,10 @@ async fn multi_step_flow_keeps_data_goes_back_and_keeps_values() {
     let b = fm.step(&v.flow_id, back()).await.unwrap();
     assert_eq!((b.step, b.can_go_back), (Some(2), true));
     let FlowResult::Form { step_id, schema, errors, .. } = &b.result else { panic!("{b:?}") };
-    assert_eq!((step_id.as_str(), &schema["properties"]["host"]["default"], &schema["properties"]["name"]["default"]), ("address", &json!("10.0.0.5"), &json!("Box")));
+    assert_eq!(
+        (step_id.as_str(), &schema["properties"]["host"]["default"], &schema["properties"]["name"]["default"]),
+        ("address", &json!("10.0.0.5"), &json!("Box"))
+    );
     assert!(errors.is_empty());
     // A different address this time: the entry gets data from every step.
     fm.step(&v.flow_id, input(json!({ "host": "10.0.0.6" }))).await.unwrap();

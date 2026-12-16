@@ -130,7 +130,8 @@ pub fn open_b64(key: &[u8; 32], aad: &[u8], data: &str) -> Result<Vec<u8>> {
 /// A 32-byte X25519 public key from base64url (padded or not) or standard base64.
 pub fn parse_pub(s: &str) -> Result<[u8; 32]> {
     let t = s.trim().trim_end_matches('=');
-    let raw = URL_SAFE_NO_PAD.decode(t).or_else(|_| base64::engine::general_purpose::STANDARD_NO_PAD.decode(t)).map_err(|_| anyhow!("public key is not base64"))?;
+    let raw =
+        URL_SAFE_NO_PAD.decode(t).or_else(|_| base64::engine::general_purpose::STANDARD_NO_PAD.decode(t)).map_err(|_| anyhow!("public key is not base64"))?;
     raw.try_into().map_err(|_| anyhow!("public key must be 32 bytes"))
 }
 

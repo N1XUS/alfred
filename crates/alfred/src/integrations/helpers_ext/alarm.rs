@@ -28,7 +28,8 @@ pub const ARMED: [&str; 5] = ["armed_home", "armed_away", "armed_night", "armed_
 
 pub struct ManualAlarm;
 
-const META: Meta = Meta::new("manual", "Manual alarm panel", "An alarm panel with a code, exit and entry delays; automations trigger it and react to its state");
+const META: Meta =
+    Meta::new("manual", "Manual alarm panel", "An alarm panel with a code, exit and entry delays; automations trigger it and react to its state");
 
 #[async_trait]
 impl Integration for ManualAlarm {
@@ -54,7 +55,9 @@ impl Integration for ManualAlarm {
 
     async fn setup(&self, ctx: &mut SetupCtx) -> Result<()> {
         let name = ctx.opt_str("name").unwrap_or_else(|| ctx.entry.title.clone());
-        let secs = |ctx: &SetupCtx, k: &str, def: i64| -> Result<Duration> { Ok(opt_duration(ctx, k)?.unwrap_or_else(|| Duration::seconds(def)).max(Duration::zero())) };
+        let secs = |ctx: &SetupCtx, k: &str, def: i64| -> Result<Duration> {
+            Ok(opt_duration(ctx, k)?.unwrap_or_else(|| Duration::seconds(def)).max(Duration::zero()))
+        };
         let (arm, delay, trig) = (secs(ctx, "arming_time", 60)?, secs(ctx, "delay_time", 60)?, secs(ctx, "trigger_time", 120)?);
         let mut t = Timings { arming: HashMap::new(), delay: HashMap::new(), trigger: HashMap::new() };
         for st in ARMED.iter().chain(["disarmed"].iter()) {
@@ -213,7 +216,13 @@ impl Rt {
         let wait = Self::dur(&self.t.arming, mode);
         let from = Self::settled(&i);
         if wait > Duration::zero() {
-            *i = Inner { state: "arming".into(), previous: Some(from), next: Some(mode.into()), deadline: Some(Utc::now() + wait), changed_by: i.changed_by.take() };
+            *i = Inner {
+                state: "arming".into(),
+                previous: Some(from),
+                next: Some(mode.into()),
+                deadline: Some(Utc::now() + wait),
+                changed_by: i.changed_by.take(),
+            };
         } else {
             *i = Inner { state: mode.into(), previous: None, next: None, deadline: None, changed_by: i.changed_by.take() };
         }

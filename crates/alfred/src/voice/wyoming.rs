@@ -155,7 +155,10 @@ pub async fn connect(host: &str, port: u16) -> Result<(Reader, Writer)> {
 
 /// Read with the default timeout; EOF is an error.
 pub async fn recv(r: &mut Reader, timeout: Duration) -> Result<Event> {
-    tokio::time::timeout(timeout, read_event(r)).await.map_err(|_| anyhow!("wyoming service did not answer in {}s", timeout.as_secs()))??.ok_or_else(|| anyhow!("wyoming service closed the connection"))
+    tokio::time::timeout(timeout, read_event(r))
+        .await
+        .map_err(|_| anyhow!("wyoming service did not answer in {}s", timeout.as_secs()))??
+        .ok_or_else(|| anyhow!("wyoming service closed the connection"))
 }
 
 // ---------------------------------------------------------------- describe

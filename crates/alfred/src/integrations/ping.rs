@@ -105,7 +105,11 @@ pub async fn probe(ip: IpAddr, method: Method, ports: &[u16], timeout: Duration)
 
 pub struct Ping;
 
-const META: Meta = Meta::new("ping", "Ping (presence)", "Home/away for one device by pinging its IP (give it a fixed address in the router). Phones sleep: prefer a router integration when there is one.");
+const META: Meta = Meta::new(
+    "ping",
+    "Ping (presence)",
+    "Home/away for one device by pinging its IP (give it a fixed address in the router). Phones sleep: prefer a router integration when there is one.",
+);
 
 #[async_trait]
 impl Integration for Ping {
@@ -141,7 +145,11 @@ impl Integration for Ping {
             Some("tcp") => Method::Tcp,
             _ => Method::Auto,
         };
-        let ports: Vec<u16> = ctx.opt_str("tcp_ports").map(|s| s.split([',', ' ']).filter_map(|p| p.trim().parse().ok()).collect()).filter(|v: &Vec<u16>| !v.is_empty()).unwrap_or_else(|| DEFAULT_PORTS.to_vec());
+        let ports: Vec<u16> = ctx
+            .opt_str("tcp_ports")
+            .map(|s| s.split([',', ' ']).filter_map(|p| p.trim().parse().ok()).collect())
+            .filter(|v: &Vec<u16>| !v.is_empty())
+            .unwrap_or_else(|| DEFAULT_PORTS.to_vec());
         let id = ctx.add_entity("tracker", "device_tracker", &name, None, None, None);
         let hub = ctx.hub.clone();
         let mut last_seen: Option<DateTime<Utc>> = hub.states.get(&id).and_then(|s| last_seen_attr(&s.attributes));

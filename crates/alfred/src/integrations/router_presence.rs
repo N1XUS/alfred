@@ -128,7 +128,9 @@ pub fn phone_hint(c: &Client) -> (u8, Option<String>) {
     ];
     let kw = PHONES.iter().find(|(k, _)| n.contains(k)).map(|(_, l)| *l);
     // Not phones even if the name matches loosely.
-    let not_phone = ["tv", "watch", "ipad", "macbook", "laptop", "printer", "vacuum", "plug", "esp", "shelly"].iter().any(|k| n.split(|c: char| !c.is_ascii_alphanumeric()).any(|w| w == *k) || n.starts_with(k));
+    let not_phone = ["tv", "watch", "ipad", "macbook", "laptop", "printer", "vacuum", "plug", "esp", "shelly"]
+        .iter()
+        .any(|k| n.split(|c: char| !c.is_ascii_alphanumeric()).any(|w| w == *k) || n.starts_with(k));
     // Unknown attachment counts as possibly Wi-Fi (some routers do not say).
     let private = is_private_mac(&c.mac) && (c.conn.is_wifi() || c.conn == Conn::Unknown);
     let an = |l: &str| if l.starts_with(['a', 'e', 'i', 'o', 'u', 'A', 'E', 'I', 'O', 'U']) { "an" } else { "a" };
@@ -382,7 +384,8 @@ impl<S: Source> Router<S> {
             tracing::warn!("{} {}: {err}", self.brand.domain, self.host);
         }
         let since = self.last_ok.lock().unwrap_or(self.started);
-        let ids: Vec<String> = self.tracked.lock().values().map(|t| t.entity_id.clone()).chain(self.count_entity.lock().clone()).chain(self.wan_entity.lock().clone()).collect();
+        let ids: Vec<String> =
+            self.tracked.lock().values().map(|t| t.entity_id.clone()).chain(self.count_entity.lock().clone()).chain(self.wan_entity.lock().clone()).collect();
         if (now - since).num_seconds() >= OUTAGE_S || matches!(err, FetchError::Auth(_)) {
             for id in &ids {
                 if let Some(s) = self.hub.states.get(id).filter(|s| s.state != STATE_UNAVAILABLE) {
@@ -446,7 +449,12 @@ impl<S: Source> Router<S> {
 
     pub fn track(&self, mac: &str, name: Option<&str>, consider_home: Option<f64>) -> Result<Value> {
         let known = self.clients.lock().iter().find(|c| c.mac == mac).cloned();
-        let name = name.map(str::trim).filter(|n| !n.is_empty()).map(str::to_owned).or_else(|| known.as_ref().map(|c| c.name.clone())).unwrap_or_else(|| format!("Device {mac}"));
+        let name = name
+            .map(str::trim)
+            .filter(|n| !n.is_empty())
+            .map(str::to_owned)
+            .or_else(|| known.as_ref().map(|c| c.name.clone()))
+            .unwrap_or_else(|| format!("Device {mac}"));
         let entity_id = {
             let tr = self.tracked.lock();
             tr.get(mac).map(|t| t.entity_id.clone())
@@ -455,8 +463,17 @@ impl<S: Source> Router<S> {
         {
             let mut tr = self.tracked.lock();
             let prev_seen = tr.get(mac).and_then(|t| t.last_seen);
-            let last_seen = prev_seen.or_else(|| known.as_ref().filter(|c| c.online && self.last_ok.lock().is_some()).map(|_| self.last_ok.lock().unwrap_or_else(Utc::now)));
-            tr.insert(mac.to_owned(), Tracked { cfg: TrackCfg { name: name.clone(), consider_home: consider_home.map(super::tracker::clamp_consider_home_s) }, entity_id: entity_id.clone(), last_seen, last: known });
+            let last_seen = prev_seen
+                .or_else(|| known.as_ref().filter(|c| c.online && self.last_ok.lock().is_some()).map(|_| self.last_ok.lock().unwrap_or_else(Utc::now)));
+            tr.insert(
+                mac.to_owned(),
+                Tracked {
+                    cfg: TrackCfg { name: name.clone(), consider_home: consider_home.map(super::tracker::clamp_consider_home_s) },
+                    entity_id: entity_id.clone(),
+                    last_seen,
+                    last: known,
+                },
+            );
         }
         self.save_tracked()?;
         self.render(Utc::now());
@@ -475,7 +492,8 @@ impl<S: Source> Router<S> {
         let key = format!("config_entries/{}", self.entry_id);
         if let Ok(Some(mut e)) = self.hub.storage.get::<super::ConfigEntry>(&key) {
             if let Some(v) = e.options.get("track").cloned() {
-                let left: Vec<String> = crate::core::value_to_list(&v).into_iter().filter(|m| norm_mac(m.split('=').next().unwrap_or_default()).as_deref() != Some(mac)).collect();
+                let left: Vec<String> =
+                    crate::core::value_to_list(&v).into_iter().filter(|m| norm_mac(m.split('=').next().unwrap_or_default()).as_deref() != Some(mac)).collect();
                 e.options.insert("track".into(), json!(left.join(", ")));
                 let _ = self.hub.storage.set(&key, &e);
             }
@@ -536,7 +554,8 @@ impl<S: Source> Router<S> {
             ));
         }
         rows.sort_by_key(|a| std::cmp::Reverse(a.0));
-        let suggestions: Vec<Value> = rows.iter().filter(|(s, v)| *s > 0 && v["tracked"] == false).map(|(_, v)| json!({ "mac": v["mac"], "name": v["name"], "why": v["why"] })).collect();
+        let suggestions: Vec<Value> =
+            rows.iter().filter(|(s, v)| *s > 0 && v["tracked"] == false).map(|(_, v)| json!({ "mac": v["mac"], "name": v["name"], "why": v["why"] })).collect();
         let total = rows.len();
         let mut note = format!("Propose the likely phones to the user and track only the ones they confirm ({}.track). iPhones: keep 'Private Wi-Fi Address' fixed for the home network.", self.brand.domain);
         if !self.brand.note.is_empty() {
@@ -571,8 +590,14 @@ pub fn parse_track_option(v: Option<&Value>) -> Vec<(String, Option<String>)> {
 /// Shared option fields of every router integration's form.
 pub fn common_schema(props: &mut Map<String, Value>) {
     props.insert("track".into(), json!({ "type": "string", "title": "Devices to track (MAC addresses, comma separated; the assistant can pick them for you)", "examples": ["aa:bb:cc:dd:ee:ff"] }));
-    props.insert("consider_home".into(), json!({ "type": "number", "title": "Keep a device home this long after it disappears (seconds)", "default": DEFAULT_CONSIDER_HOME_S, "minimum": 0 }));
-    props.insert("scan_interval".into(), json!({ "type": "number", "title": "Poll interval (seconds)", "default": DEFAULT_INTERVAL_S, "minimum": MIN_INTERVAL_S }));
+    props.insert(
+        "consider_home".into(),
+        json!({ "type": "number", "title": "Keep a device home this long after it disappears (seconds)", "default": DEFAULT_CONSIDER_HOME_S, "minimum": 0 }),
+    );
+    props.insert(
+        "scan_interval".into(),
+        json!({ "type": "number", "title": "Poll interval (seconds)", "default": DEFAULT_INTERVAL_S, "minimum": MIN_INTERVAL_S }),
+    );
     props.insert("router_sensors".into(), json!({ "type": "boolean", "title": "Router sensors (connected clients, internet)", "default": true }));
 }
 
@@ -751,7 +776,8 @@ pub(crate) mod testkit {
     pub use crate::testkit::hub;
 
     pub fn ctx(h: &Arc<Hub>, domain: &str, opts: Value) -> SetupCtx {
-        let entry = ConfigEntry { entry_id: "r1".into(), domain: domain.into(), title: "Router".into(), options: opts.as_object().cloned().unwrap(), enabled: true };
+        let entry =
+            ConfigEntry { entry_id: "r1".into(), domain: domain.into(), title: "Router".into(), options: opts.as_object().cloned().unwrap(), enabled: true };
         let _ = h.storage.set("config_entries/r1", &entry);
         SetupCtx::new(h.clone(), entry)
     }

@@ -81,7 +81,8 @@ pub fn power_jump(old: Option<&Value>, new: &Value) -> bool {
     let num = |v: &Value| v.get("state").and_then(Value::as_str).and_then(|s| s.parse::<f64>().ok());
     let is_power = |v: &Value| {
         let a = v.get("attributes");
-        a.and_then(|a| a.get("device_class")).and_then(Value::as_str) == Some("power") || matches!(a.and_then(|a| a.get("unit_of_measurement")).and_then(Value::as_str), Some("W" | "kW"))
+        a.and_then(|a| a.get("device_class")).and_then(Value::as_str) == Some("power")
+            || matches!(a.and_then(|a| a.get("unit_of_measurement")).and_then(Value::as_str), Some("W" | "kW"))
     };
     if !is_power(new) {
         return false;

@@ -13,7 +13,11 @@ fn cmd(s: &str, v: Value) -> LightCmd {
 }
 
 fn rgb_type() -> BulbType {
-    bulb_type(&json!({"mac": "a8bb5006033d", "moduleName": "ESP01_SHRGB1C_31", "fwVersion": "1.22.0"}), Some(&json!({"cctRange": [2200, 2700, 6500, 6500], "nowc": 1})), None)
+    bulb_type(
+        &json!({"mac": "a8bb5006033d", "moduleName": "ESP01_SHRGB1C_31", "fwVersion": "1.22.0"}),
+        Some(&json!({"cctRange": [2200, 2700, 6500, 6500], "nowc": 1})),
+        None,
+    )
 }
 
 // ---------------------------------------------------------------- protocol
@@ -55,7 +59,10 @@ fn bulb_types_from_module_names() {
     let plug = bulb_type(&json!({"moduleName": "ESP25_SOCKET_01"}), None, None);
     assert!(!plug.class.is_light() && plug.scenes().is_empty());
 
-    assert_eq!(system_config(&json!({"mac": "a8bb5006033d", "moduleName": "M", "fwVersion": "1.2"})), Some(("a8:bb:50:06:03:3d".into(), "M".into(), Some("1.2".into()))));
+    assert_eq!(
+        system_config(&json!({"mac": "a8bb5006033d", "moduleName": "M", "fwVersion": "1.2"})),
+        Some(("a8:bb:50:06:03:3d".into(), "M".into(), Some("1.2".into())))
+    );
     assert_eq!((scene_id("ocean"), scene_id("Rhythm"), scene_id("nope"), scene_name(4)), (Some(1), Some(1000), None, Some("Party")));
 }
 
@@ -112,7 +119,10 @@ fn set_pilot_params() {
     assert_eq!(p(cmd("turn_on", json!({"effect": "Ocean"}))), json!({"state": true, "sceneId": 1}));
     assert_eq!(Value::Object(light_params(&t, &cmd("turn_on", json!({"effect": "Party"})), None, Some(250)).unwrap())["speed"], 200);
     assert!(!light_params(&t, &cmd("turn_on", json!({"effect": "Rhythm"})), None, Some(50)).unwrap().contains_key("speed"));
-    assert_eq!(Value::Object(light_params(&t, &cmd("turn_on", json!({})), Some([1, 2, 3, 4]), None).unwrap()), json!({"state": true, "r": 1, "g": 2, "b": 3, "w": 4}));
+    assert_eq!(
+        Value::Object(light_params(&t, &cmd("turn_on", json!({})), Some([1, 2, 3, 4]), None).unwrap()),
+        json!({"state": true, "r": 1, "g": 2, "b": 3, "w": 4})
+    );
     let tw = bulb_type(&json!({"moduleName": "ESP56_SHTW3_01"}), None, None);
     assert!(light_params(&tw, &cmd("turn_on", json!({"effect": "Ocean"})), None, None).is_err());
     assert_eq!(Value::Object(light_params(&tw, &cmd("turn_on", json!({"rgb_color": [1, 2, 3]})), None, None).unwrap()), json!({"state": true}));
@@ -249,7 +259,13 @@ async fn setup(h: &Arc<Hub>, f: &Fake, extra: Value) -> u16 {
 
 #[tokio::test]
 async fn rgb_bulb_setup_commands_push_and_retry() {
-    let f = Fake::new("ESP01_SHRGB1C_31", "a8bb5006033d", Some(json!({"cctRange": [2200, 2700, 6500, 6500], "nowc": 1})), json!({"mac": "a8bb5006033d", "rssi": -60, "state": true, "sceneId": 0, "temp": 3000, "dimming": 100})).await;
+    let f = Fake::new(
+        "ESP01_SHRGB1C_31",
+        "a8bb5006033d",
+        Some(json!({"cctRange": [2200, 2700, 6500, 6500], "nowc": 1})),
+        json!({"mac": "a8bb5006033d", "rssi": -60, "state": true, "sceneId": 0, "temp": 3000, "dimming": 100}),
+    )
+    .await;
     let (h, _d) = hub();
     let push_port = setup(&h, &f, json!({"scan_interval": 60})).await;
 
@@ -262,7 +278,10 @@ async fn rgb_bulb_setup_commands_push_and_retry() {
     assert_eq!(lights.len(), 1);
     let id = lights[0].entity_id.clone();
     let a = &lights[0].attributes;
-    assert_eq!((lights[0].state.as_str(), a["color_temp_kelvin"].as_u64(), a["min_color_temp_kelvin"].as_u64(), a["max_color_temp_kelvin"].as_u64()), ("on", Some(3000), Some(2200), Some(6500)));
+    assert_eq!(
+        (lights[0].state.as_str(), a["color_temp_kelvin"].as_u64(), a["min_color_temp_kelvin"].as_u64(), a["max_color_temp_kelvin"].as_u64()),
+        ("on", Some(3000), Some(2200), Some(6500))
+    );
     assert_eq!(a["supported_color_modes"], json!(["color_temp", "rgb"]));
     assert_eq!(a["effect_list"].as_array().unwrap().len(), 33);
     assert_eq!(a["multicolor_effects"].as_array().unwrap().len(), 16);
@@ -301,7 +320,11 @@ async fn rgb_bulb_setup_commands_push_and_retry() {
     assert_eq!(f.got.lock().len(), before + 1, "only the third copy reached the device");
 
     // Push from the bulb (changed in the WiZ app).
-    f.push(push_port, json!({"mac": "a8bb5006033d", "rssi": -61, "src": "udp", "state": true, "sceneId": 0, "r": 0, "g": 255, "b": 0, "c": 0, "w": 0, "dimming": 20})).await;
+    f.push(
+        push_port,
+        json!({"mac": "a8bb5006033d", "rssi": -61, "src": "udp", "state": true, "sceneId": 0, "r": 0, "g": 255, "b": 0, "c": 0, "w": 0, "dimming": 20}),
+    )
+    .await;
     wait_for("pushed green", || h.states.get(&id).unwrap().attributes.get("rgb_color") == Some(&json!([0, 255, 0]))).await;
     assert_eq!(h.states.get(&id).unwrap().attributes["brightness"], 51);
 }
@@ -316,7 +339,10 @@ async fn plug_with_power_meter_and_unavailable() {
     let sw = h.states.domain("switch");
     assert_eq!((sw.len(), sw[0].state.as_str(), sw[0].attributes["friendly_name"].as_str()), (1, "on", Some("Kettle")));
     let power = h.states.domain("sensor");
-    assert_eq!((power.len(), power[0].state.as_str(), power[0].attributes["unit_of_measurement"].as_str(), power[0].attributes["device_class"].as_str()), (1, "12.3", Some("W"), Some("power")));
+    assert_eq!(
+        (power.len(), power[0].state.as_str(), power[0].attributes["unit_of_measurement"].as_str(), power[0].attributes["device_class"].as_str()),
+        (1, "12.3", Some("W"), Some("power"))
+    );
     let (sid, pid) = (sw[0].entity_id.clone(), power[0].entity_id.clone());
 
     h.call_service("switch", "turn_off", Target::entities([sid.clone()]), Map::new(), Context::new()).await.unwrap();
@@ -336,7 +362,13 @@ async fn plug_with_power_meter_and_unavailable() {
 
 #[tokio::test]
 async fn fan_with_light() {
-    let f = Fake::new("ESP03_FANDIMS_31", "a8bb50aabbcc", Some(json!({"fanSpeed": 6})), json!({"state": true, "dimming": 60, "fanState": 0, "fanSpeed": 1, "fanMode": 1, "fanRevrs": 0})).await;
+    let f = Fake::new(
+        "ESP03_FANDIMS_31",
+        "a8bb50aabbcc",
+        Some(json!({"fanSpeed": 6})),
+        json!({"state": true, "dimming": 60, "fanState": 0, "fanSpeed": 1, "fanMode": 1, "fanRevrs": 0}),
+    )
+    .await;
     let (h, _d) = hub();
     setup(&h, &f, json!({})).await;
     let fan = h.states.domain("fan");
@@ -357,7 +389,13 @@ async fn silent_device_fails_setup() {
     let f = Fake::new("ESP01_SHRGB1C_31", "a8bb5006033d", None, json!({})).await;
     *f.silent.lock() = true;
     let (h, _d) = hub();
-    let e = ConfigEntry { entry_id: "w".into(), domain: DOMAIN.into(), title: "WiZ".into(), options: d(json!({"host": f.addr.to_string(), "_push_port": free_port()})), enabled: true };
+    let e = ConfigEntry {
+        entry_id: "w".into(),
+        domain: DOMAIN.into(),
+        title: "WiZ".into(),
+        options: d(json!({"host": f.addr.to_string(), "_push_port": free_port()})),
+        enabled: true,
+    };
     let err = Wiz.setup(&mut SetupCtx::new(h.clone(), e)).await.unwrap_err();
     assert!(format!("{err:#}").contains("cannot reach the WiZ device"), "{err:#}");
     assert_eq!(f.got.lock().len(), 0);
@@ -372,7 +410,10 @@ async fn discovery_reply_parsing() {
     let found = scan_with(&[a.addr], Duration::from_millis(200), Duration::from_millis(20)).await.unwrap();
     assert_eq!(found.len(), 1);
     let s = &found[0];
-    assert_eq!((s.name.as_str(), s.host.clone(), s.model.as_deref(), s.mac.as_deref()), ("WiZ Tunable White 000001", a.addr.to_string(), Some("ESP56_SHTW3_01"), Some("a8:bb:50:00:00:01")));
+    assert_eq!(
+        (s.name.as_str(), s.host.clone(), s.model.as_deref(), s.mac.as_deref()),
+        ("WiZ Tunable White 000001", a.addr.to_string(), Some("ESP56_SHTW3_01"), Some("a8:bb:50:00:00:01"))
+    );
     assert_eq!(s.options["mac"], "a8:bb:50:00:00:01");
     let probe = a.got.lock()[0].clone();
     assert_eq!((probe["method"].as_str(), probe["params"]["register"].as_bool()), (Some("registration"), Some(false)));
@@ -383,7 +424,16 @@ async fn discovery_reply_parsing() {
 }
 
 fn flow_ctx(h: &Arc<Hub>, existing: Vec<ConfigEntry>) -> FlowCtx {
-    FlowCtx { hub: h.clone(), flow_id: "f".into(), domain: DOMAIN.into(), source: "user".into(), context: Map::new(), discovery: Map::new(), existing, entry: None }
+    FlowCtx {
+        hub: h.clone(),
+        flow_id: "f".into(),
+        domain: DOMAIN.into(),
+        source: "user".into(),
+        context: Map::new(),
+        discovery: Map::new(),
+        existing,
+        entry: None,
+    }
 }
 
 #[tokio::test]
@@ -403,7 +453,13 @@ async fn config_flow_by_address_and_by_discovery() {
         other => panic!("{other:?}"),
     }
     // Already set up (same MAC).
-    let e = ConfigEntry { entry_id: "x".into(), domain: DOMAIN.into(), title: "x".into(), options: d(json!({"host": "10.0.0.9", "mac": "a8:bb:50:06:03:3d"})), enabled: true };
+    let e = ConfigEntry {
+        entry_id: "x".into(),
+        domain: DOMAIN.into(),
+        title: "x".into(),
+        options: d(json!({"host": "10.0.0.9", "mac": "a8:bb:50:06:03:3d"})),
+        enabled: true,
+    };
     let mut ctx2 = flow_ctx(&h, vec![e.clone()]);
     let r = Wiz.flow_step(&mut ctx2, "user", Some(d(json!({"host": f.addr.to_string()})))).await.unwrap();
     assert!(matches!(r, FlowResult::Abort { ref reason, .. } if reason == "already_configured"), "{r:?}");

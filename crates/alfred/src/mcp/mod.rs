@@ -269,7 +269,10 @@ pub fn base_url(parts: &Parts, st: &AppState) -> String {
                 Some("https") => "https",
                 _ => "http",
             };
-            let prefix = hv("x-forwarded-prefix").map(|p| p.trim().trim_end_matches('/')).filter(|p| p.starts_with('/') && p.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '/' | '-' | '_' | '.'))).unwrap_or("");
+            let prefix = hv("x-forwarded-prefix")
+                .map(|p| p.trim().trim_end_matches('/'))
+                .filter(|p| p.starts_with('/') && p.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '/' | '-' | '_' | '.')))
+                .unwrap_or("");
             return format!("{proto}://{host}{prefix}");
         }
     }
@@ -501,7 +504,10 @@ async fn post(State(st): State<AppState>, Extension(mcp): Extension<Arc<Mcp>>, r
         Err(e) => return json_response(StatusCode::BAD_REQUEST, rpc_err(&Value::Null, PARSE_ERROR, &format!("parse error: {e}"), None)),
     };
     if !msg.is_object() || msg.get("jsonrpc").and_then(Value::as_str) != Some("2.0") {
-        return json_response(StatusCode::BAD_REQUEST, rpc_err(&Value::Null, INVALID_REQUEST, "expected a single JSON-RPC 2.0 message (batches are not supported)", None));
+        return json_response(
+            StatusCode::BAD_REQUEST,
+            rpc_err(&Value::Null, INVALID_REQUEST, "expected a single JSON-RPC 2.0 message (batches are not supported)", None),
+        );
     }
     let id = msg.get("id").cloned();
     let method = msg.get("method").and_then(Value::as_str).map(str::to_owned);
@@ -533,9 +539,20 @@ async fn post(State(st): State<AppState>, Extension(mcp): Extension<Arc<Mcp>>, r
         let idv = id.clone().unwrap_or(Value::Null);
         if v != MODERN {
             if LEGACY.contains(&v.as_str()) {
-                return json_response(StatusCode::BAD_REQUEST, rpc_err(&idv, UNSUPPORTED_VERSION, &format!("protocol version {v} requires the initialize handshake"), Some(json!({ "supported": all_versions(), "requested": v }))));
+                return json_response(
+                    StatusCode::BAD_REQUEST,
+                    rpc_err(
+                        &idv,
+                        UNSUPPORTED_VERSION,
+                        &format!("protocol version {v} requires the initialize handshake"),
+                        Some(json!({ "supported": all_versions(), "requested": v })),
+                    ),
+                );
             }
-            return json_response(StatusCode::BAD_REQUEST, rpc_err(&idv, UNSUPPORTED_VERSION, "unsupported protocol version", Some(json!({ "supported": all_versions(), "requested": v }))));
+            return json_response(
+                StatusCode::BAD_REQUEST,
+                rpc_err(&idv, UNSUPPORTED_VERSION, "unsupported protocol version", Some(json!({ "supported": all_versions(), "requested": v }))),
+            );
         }
         if let Some(h) = headers.get("mcp-protocol-version").and_then(|v| v.to_str().ok()) {
             if h != v {
@@ -562,14 +579,23 @@ async fn post(State(st): State<AppState>, Extension(mcp): Extension<Arc<Mcp>>, r
         (Era::Modern, None, caps, client)
     } else if let Some(sid) = &session_hdr {
         let Some(s) = mcp.session(sid) else {
-            return json_response(StatusCode::NOT_FOUND, rpc_err(&id.clone().unwrap_or(Value::Null), INVALID_REQUEST, "session not found or expired; initialize again", None));
+            return json_response(
+                StatusCode::NOT_FOUND,
+                rpc_err(&id.clone().unwrap_or(Value::Null), INVALID_REQUEST, "session not found or expired; initialize again", None),
+            );
         };
         if s.principal != grant_for(&user, None, &info, None).principal {
-            return json_response(StatusCode::FORBIDDEN, rpc_err(&id.clone().unwrap_or(Value::Null), INVALID_REQUEST, "session belongs to another token", None));
+            return json_response(
+                StatusCode::FORBIDDEN,
+                rpc_err(&id.clone().unwrap_or(Value::Null), INVALID_REQUEST, "session belongs to another token", None),
+            );
         }
         if let Some(h) = headers.get("mcp-protocol-version").and_then(|v| v.to_str().ok()) {
             if h != s.version && !(LEGACY.contains(&h) || h == MODERN) {
-                return json_response(StatusCode::BAD_REQUEST, rpc_err(&id.clone().unwrap_or(Value::Null), INVALID_REQUEST, "unsupported MCP-Protocol-Version", None));
+                return json_response(
+                    StatusCode::BAD_REQUEST,
+                    rpc_err(&id.clone().unwrap_or(Value::Null), INVALID_REQUEST, "unsupported MCP-Protocol-Version", None),
+                );
             }
         }
         (Era::Legacy(s.version.clone()), Some(s.clone()), s.caps.clone(), s.client.clone())
@@ -578,7 +604,12 @@ async fn post(State(st): State<AppState>, Extension(mcp): Extension<Arc<Mcp>>, r
     } else {
         return json_response(
             StatusCode::BAD_REQUEST,
-            rpc_err(&id.unwrap_or(Value::Null), INVALID_PARAMS, &format!("missing _meta[\"{META_VERSION}\"] (protocol {MODERN}) or Mcp-Session-Id (call initialize first)"), Some(json!({ "supported": all_versions() }))),
+            rpc_err(
+                &id.unwrap_or(Value::Null),
+                INVALID_PARAMS,
+                &format!("missing _meta[\"{META_VERSION}\"] (protocol {MODERN}) or Mcp-Session-Id (call initialize first)"),
+                Some(json!({ "supported": all_versions() })),
+            ),
         );
     };
     let grant = grant_for(&user, Some(st.principal(&user).with_remote(crate::api::via_relay(&headers))), &info, client);
@@ -653,7 +684,9 @@ pub async fn dispatch(cx: &Cx, method: &str, params: &Value, out: Option<&mpsc::
         "resources/templates/list" => resources::templates(),
         "resources/read" => resources::read(cx, params).await?,
         "resources/subscribe" | "resources/unsubscribe" => {
-            let Some(s) = &cx.session else { return Err(RpcError(METHOD_NOT_FOUND, format!("{method} is not available in protocol {MODERN}; use subscriptions/listen"), None)) };
+            let Some(s) = &cx.session else {
+                return Err(RpcError(METHOD_NOT_FOUND, format!("{method} is not available in protocol {MODERN}; use subscriptions/listen"), None));
+            };
             let uri = params.get("uri").and_then(Value::as_str).ok_or_else(|| RpcError::params("uri required"))?;
             resources::check_uri(cx, uri)?;
             if method == "resources/subscribe" {
@@ -670,7 +703,9 @@ pub async fn dispatch(cx: &Cx, method: &str, params: &Value, out: Option<&mpsc::
         "prompts/list" => prompts::list(),
         "prompts/get" => prompts::get(cx, params)?,
         "logging/setLevel" => {
-            let Some(s) = &cx.session else { return Err(RpcError(METHOD_NOT_FOUND, "logging/setLevel is not available in this protocol version".into(), None)) };
+            let Some(s) = &cx.session else {
+                return Err(RpcError(METHOD_NOT_FOUND, "logging/setLevel is not available in this protocol version".into(), None));
+            };
             let l = params.get("level").and_then(Value::as_str).ok_or_else(|| RpcError::params("level required"))?;
             *s.log_level.lock() = l.to_owned();
             json!({})
@@ -833,7 +868,11 @@ fn call_streaming(cx: Cx, id: Value, params: Value) -> Response {
 fn listen(cx: Cx, id: Value, params: Value) -> Response {
     let n = params.get("notifications").cloned().unwrap_or(json!({}));
     let tools_changed = n.get("toolsListChanged").and_then(Value::as_bool).unwrap_or(false);
-    let uris: HashSet<String> = n.get("resourceSubscriptions").and_then(Value::as_array).map(|a| a.iter().filter_map(|u| u.as_str().map(str::to_owned)).take(200).collect()).unwrap_or_default();
+    let uris: HashSet<String> = n
+        .get("resourceSubscriptions")
+        .and_then(Value::as_array)
+        .map(|a| a.iter().filter_map(|u| u.as_str().map(str::to_owned)).take(200).collect())
+        .unwrap_or_default();
     for u in &uris {
         if let Err(e) = resources::check_uri(&cx, u) {
             return json_response(StatusCode::BAD_REQUEST, rpc_err(&id, e.0, &e.1, None));

@@ -217,7 +217,12 @@ pub(super) async fn on_connected(sh: &Arc<Shared>, dev: &DeviceInfoResponse) -> 
     if flags & feature::ACTIVE_CONNECTIONS != 0 {
         sh.send(id::SUBSCRIBE_CONNECTIONS_FREE, &[]).await?;
     }
-    tracing::info!("esphome {}: Bluetooth proxy ({}), {} advertisements", sh.cfg.host, feature_names(flags).join(", "), if sub != 0 { "raw" } else { "decoded" });
+    tracing::info!(
+        "esphome {}: Bluetooth proxy ({}), {} advertisements",
+        sh.cfg.host,
+        feature_names(flags).join(", "),
+        if sub != 0 { "raw" } else { "decoded" }
+    );
     Ok(())
 }
 

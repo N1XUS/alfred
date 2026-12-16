@@ -5,14 +5,14 @@
 
 use super::config::*;
 use super::learn::{Learned, ZoneSample};
-use super::model::{House, HState, Inputs};
+use super::model::{HState, House, Inputs};
 use super::planner::{self, Horizon, Plan, Policy, ZoneLine};
 use super::said::Said;
 use super::sim::horizon_for;
-use crate::i18n::Msg;
 use super::tariff;
 use crate::core::climate_schedule::{evaluate, Schedule};
 use crate::core::{Attributes, Context, Event, Hub, State, Target};
+use crate::i18n::Msg;
 use chrono::{DateTime, Duration, Timelike, Utc};
 use chrono_tz::Tz;
 use parking_lot::{Mutex, RwLock};
@@ -316,7 +316,10 @@ pub fn find_feed(trv: &str, siblings: &[String]) -> Option<FeedTarget> {
     if let Some(e) = numbers.iter().find(|e| obj(e).ends_with("external_measured_room_sensor")) {
         return Some(FeedTarget::Danfoss((*e).clone()));
     }
-    if let Some(e) = numbers.iter().find(|e| obj(e).ends_with("external_temperature_input") || obj(e).ends_with("external_temperature") || obj(e).ends_with("external_sensor_temperature")) {
+    if let Some(e) = numbers
+        .iter()
+        .find(|e| obj(e).ends_with("external_temperature_input") || obj(e).ends_with("external_temperature") || obj(e).ends_with("external_sensor_temperature"))
+    {
         return Some(FeedTarget::External((*e).clone()));
     }
     if let Some(e) = numbers.iter().find(|e| obj(e).ends_with("local_temperature_calibration") || obj(e).ends_with("temperature_calibration")) {
@@ -369,7 +372,11 @@ pub fn started_moves(decisions: &[planner::Decision], sources: &[String], money:
                 text: d.text.clone(),
                 saved: if d.saved > 0.0 { vec![crate::moves::Amount::money(d.saved, money)] } else { vec![] },
                 // the decision's `{text: key, params}` as a move text `{key, params}`
-                i18n: d.i18n.get("text").and_then(Value::as_str).map(|k| json!({ "key": k, "params": d.i18n.get("params").cloned().unwrap_or_else(|| json!({})) })),
+                i18n: d
+                    .i18n
+                    .get("text")
+                    .and_then(Value::as_str)
+                    .map(|k| json!({ "key": k, "params": d.i18n.get("params").cloned().unwrap_or_else(|| json!({})) })),
             })
         })
         .collect()
@@ -388,7 +395,14 @@ impl Runtime {
         let learned: Learned = hub.storage.get(K_LEARN).ok().flatten().unwrap_or_default();
         let persist: Persist = hub.storage.get(K_STATE).ok().flatten().unwrap_or_default();
         let live = Live { persist, need_replan: true, ..Default::default() };
-        Arc::new(Self { hub, cfg: RwLock::new(cfg), learned: Mutex::new(learned), live: Mutex::new(live), wake: tokio::sync::Notify::new(), tick_lock: tokio::sync::Mutex::new(()) })
+        Arc::new(Self {
+            hub,
+            cfg: RwLock::new(cfg),
+            learned: Mutex::new(learned),
+            live: Mutex::new(live),
+            wake: tokio::sync::Notify::new(),
+            tick_lock: tokio::sync::Mutex::new(()),
+        })
     }
 
     pub fn tz(&self) -> Tz {
@@ -466,7 +480,10 @@ impl Runtime {
     pub fn effective_mode(&self) -> Mode {
         let l = self.live.lock();
         let m = l.persist.mode;
-        if m == Mode::Home && l.away_since.is_some_and(|t| Utc::now() - t >= Duration::minutes(self.cfg.read().away_delay_min as i64)) && !l.persist.disabled.iter().any(|d| d == "auto_away") {
+        if m == Mode::Home
+            && l.away_since.is_some_and(|t| Utc::now() - t >= Duration::minutes(self.cfg.read().away_delay_min as i64))
+            && !l.persist.disabled.iter().any(|d| d == "auto_away")
+        {
             return Mode::Away;
         }
         m

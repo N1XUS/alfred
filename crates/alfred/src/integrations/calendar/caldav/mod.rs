@@ -10,8 +10,8 @@
 
 use super::{CalEvent, Source};
 use crate::core::Hub;
-use crate::util::xml;
 use crate::integrations::{Integration, Meta, SetupCtx};
+use crate::util::xml;
 use anyhow::{anyhow, bail, Result};
 use async_trait::async_trait;
 use chrono_tz::Tz;
@@ -79,14 +79,7 @@ impl Integration for CalDav {
                 None => return Err(e),
             },
         };
-        let src = Arc::new(Dav {
-            hub: ctx.hub.clone(),
-            key,
-            client,
-            collection,
-            tz: ctx.hub.core_config().tz(),
-            state: Mutex::new(cache),
-        });
+        let src = Arc::new(Dav { hub: ctx.hub.clone(), key, client, collection, tz: ctx.hub.core_config().tz(), state: Mutex::new(cache) });
         let cal = super::register(ctx, &name, ctx.opt_str("icon"), src.clone());
         if let Err(e) = src.sync().await {
             if src.state.lock().events.is_empty() {
@@ -182,7 +175,14 @@ impl Client {
         Ok(Self { http, user, pass, allow_local })
     }
 
-    async fn send(&self, method: &str, url: &url::Url, depth: Option<&str>, body: Option<(&str, String)>, headers: &[(&str, &str)]) -> Result<(StatusCode, HashMap<String, String>, String)> {
+    async fn send(
+        &self,
+        method: &str,
+        url: &url::Url,
+        depth: Option<&str>,
+        body: Option<(&str, String)>,
+        headers: &[(&str, &str)],
+    ) -> Result<(StatusCode, HashMap<String, String>, String)> {
         let m = Method::from_bytes(method.as_bytes())?;
         // Server-supplied hrefs may name another host: literal IPs skip the resolver guard.
         crate::net_guard::check_url(url, self.allow_local)?;
@@ -196,7 +196,8 @@ impl Client {
         if let Some((ct, b)) = body {
             req = req.header("Content-Type", ct).body(b);
         }
-        let mut resp = req.send().await.map_err(|e| anyhow!("{}: {}", url.host_str().unwrap_or("server"), crate::integrations::rest::error_chain(&e.without_url())))?;
+        let mut resp =
+            req.send().await.map_err(|e| anyhow!("{}: {}", url.host_str().unwrap_or("server"), crate::integrations::rest::error_chain(&e.without_url())))?;
         let status = resp.status();
         if status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN {
             bail!("the server refused the user name or password ({status})");
@@ -226,7 +227,10 @@ impl Client {
         let first = match self.propfind(url, "0", PROPFIND_DISCOVER).await {
             Ok(r) => r,
             Err(e) if e.to_string().contains("refused") => return Err(e),
-            Err(_) => self.propfind(&url.join("/.well-known/caldav")?, "0", PROPFIND_DISCOVER).await.map_err(|e| anyhow!("no CalDAV service found at this address ({e:#})"))?,
+            Err(_) => self
+                .propfind(&url.join("/.well-known/caldav")?, "0", PROPFIND_DISCOVER)
+                .await
+                .map_err(|e| anyhow!("no CalDAV service found at this address ({e:#})"))?,
         };
         let me = first.first().cloned().unwrap_or_default();
         if me.resourcetype.iter().any(|t| t == "calendar") && wanted.is_none() {
@@ -242,7 +246,10 @@ impl Client {
             }
         };
         let list = self.propfind(&home, "1", PROPFIND_CALENDARS).await?;
-        let cals: Vec<&DavResponse> = list.iter().filter(|r| r.resourcetype.iter().any(|t| t == "calendar") && (r.components.is_empty() || r.components.iter().any(|c| c == "VEVENT"))).collect();
+        let cals: Vec<&DavResponse> = list
+            .iter()
+            .filter(|r| r.resourcetype.iter().any(|t| t == "calendar") && (r.components.is_empty() || r.components.iter().any(|c| c == "VEVENT")))
+            .collect();
         let label = |r: &DavResponse| r.displayname.clone().unwrap_or_else(|| r.href.trim_end_matches('/').rsplit('/').next().unwrap_or_default().to_owned());
         let pick = match wanted.map(str::trim).filter(|w| !w.is_empty()) {
             Some(w) => cals.iter().find(|r| label(r).eq_ignore_ascii_case(w)).copied().ok_or_else(|| {
@@ -288,7 +295,8 @@ struct Dav {
 
 impl Dav {
     async fn sync(&self) -> Result<()> {
-        let (st, _, text) = self.client.send("REPORT", &self.collection, Some("1"), Some(("application/xml; charset=utf-8", REPORT_EVENTS.into())), &[]).await?;
+        let (st, _, text) =
+            self.client.send("REPORT", &self.collection, Some("1"), Some(("application/xml; charset=utf-8", REPORT_EVENTS.into())), &[]).await?;
         if st.as_u16() != 207 {
             bail!("REPORT answered {st}");
         }

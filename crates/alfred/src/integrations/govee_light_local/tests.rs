@@ -36,7 +36,8 @@ fn decode_replies_and_mapping() {
     assert_eq!((i.ip.as_str(), i.sku.as_str(), i.wifi_soft.as_str()), ("192.168.1.23", "H618A", "1.02.03"));
     assert_eq!(mac_of(&i.device).as_deref(), Some("c5:32:32:36:72:4e"));
     assert!(parse(b"not json").is_none());
-    let (cmd, data) = parse(br#"{"msg":{"cmd":"devStatus","data":{"onOff":1,"brightness":100,"color":{"r":255,"g":0,"b":0},"colorTemInKelvin":7200}}}"#).unwrap();
+    let (cmd, data) =
+        parse(br#"{"msg":{"cmd":"devStatus","data":{"onOff":1,"brightness":100,"color":{"r":255,"g":0,"b":0},"colorTemInKelvin":7200}}}"#).unwrap();
     assert_eq!(cmd, "devStatus");
     let s = status(&data);
     assert_eq!(s, Status { on: true, brightness: 100, rgb: [255, 0, 0], kelvin: 7200 });
@@ -76,7 +77,10 @@ fn free_port() -> u16 {
 
 /// A Govee device on 127.0.0.1 answering on `reply_port` (like port 4002).
 async fn fake(reply_port: u16) -> (Fake, SocketAddr) {
-    let f = Fake { state: Arc::new(Mutex::new(json!({"onOff": 1, "brightness": 100, "color": {"r": 255, "g": 0, "b": 0}, "colorTemInKelvin": 0}))), ..Default::default() };
+    let f = Fake {
+        state: Arc::new(Mutex::new(json!({"onOff": 1, "brightness": 100, "color": {"r": 255, "g": 0, "b": 0}, "colorTemInKelvin": 0}))),
+        ..Default::default()
+    };
     let sock = UdpSocket::bind("127.0.0.1:0").await.unwrap();
     let addr = sock.local_addr().unwrap();
     let f2 = f.clone();
@@ -138,7 +142,13 @@ async fn setup_control_poll_and_unavailable() {
     let port = free_port();
     let (f, addr) = fake(port).await;
     let (h, _d) = hub();
-    let e = ConfigEntry { entry_id: "g".into(), domain: DOMAIN.into(), title: "Govee lights (LAN)".into(), options: d(json!({"host": addr.to_string(), "_listen_port": port, "scan_interval": 0.1})), enabled: true };
+    let e = ConfigEntry {
+        entry_id: "g".into(),
+        domain: DOMAIN.into(),
+        title: "Govee lights (LAN)".into(),
+        options: d(json!({"host": addr.to_string(), "_listen_port": port, "scan_interval": 0.1})),
+        enabled: true,
+    };
     h.storage.set("config_entries/g", &e).unwrap();
     GoveeLightLocal.setup(&mut SetupCtx::new(h.clone(), e)).await.unwrap();
 
@@ -155,7 +165,9 @@ async fn setup_control_poll_and_unavailable() {
 
     // turn_on brightness + rgb → brightness + colorwc (already on: no turn).
     f.got.lock().clear();
-    h.call_service("light", "turn_on", Target::entities([id.clone()]), d(json!({"brightness_pct": 50, "rgb_color": [0, 0, 255]})), Context::new()).await.unwrap();
+    h.call_service("light", "turn_on", Target::entities([id.clone()]), d(json!({"brightness_pct": 50, "rgb_color": [0, 0, 255]})), Context::new())
+        .await
+        .unwrap();
     wait_for("blue at half brightness", || {
         let a = h.states.get(&id).unwrap().attributes;
         a["brightness"] == 128 && a["rgb_color"] == json!([0, 0, 255])
@@ -163,7 +175,13 @@ async fn setup_control_poll_and_unavailable() {
     .await;
     wait_for("commands at the device", || f.got.lock().iter().any(|m| m["cmd"] == "colorwc")).await;
     let got: Vec<Value> = f.got.lock().iter().filter(|m| m["cmd"] != "devStatus").cloned().collect();
-    assert_eq!(got, vec![json!({"cmd": "brightness", "data": {"value": 50}}), json!({"cmd": "colorwc", "data": {"color": {"r": 0, "g": 0, "b": 255}, "colorTemInKelvin": 0}})]);
+    assert_eq!(
+        got,
+        vec![
+            json!({"cmd": "brightness", "data": {"value": 50}}),
+            json!({"cmd": "colorwc", "data": {"color": {"r": 0, "g": 0, "b": 255}, "colorTemInKelvin": 0}})
+        ]
+    );
 
     // The device changes by itself → next poll picks it up.
     *f.state.lock() = json!({"onOff": 0, "brightness": 20, "color": {"r": 0, "g": 0, "b": 0}, "colorTemInKelvin": 3000});
@@ -185,7 +203,13 @@ async fn silent_device_fails_setup() {
     let (f, addr) = fake(port).await;
     *f.silent.lock() = true;
     let (h, _d) = hub();
-    let e = ConfigEntry { entry_id: "g".into(), domain: DOMAIN.into(), title: "x".into(), options: d(json!({"host": addr.to_string(), "_listen_port": port, "scan_interval": 0.1, "device_id": "AA:BB:CC:DD:EE:FF:00:11"})), enabled: true };
+    let e = ConfigEntry {
+        entry_id: "g".into(),
+        domain: DOMAIN.into(),
+        title: "x".into(),
+        options: d(json!({"host": addr.to_string(), "_listen_port": port, "scan_interval": 0.1, "device_id": "AA:BB:CC:DD:EE:FF:00:11"})),
+        enabled: true,
+    };
     let err = GoveeLightLocal.setup(&mut SetupCtx::new(h.clone(), e)).await.unwrap_err();
     assert!(format!("{err:#}").contains("LAN Control"), "{err:#}");
     assert!(h.states.domain("light").is_empty());
@@ -198,7 +222,10 @@ async fn scan_local_responder() {
     let found = scan_with(addr, port, Duration::from_millis(300)).await.unwrap();
     assert_eq!(found.len(), 1, "duplicate replies deduplicated");
     let s = &found[0];
-    assert_eq!((s.name.as_str(), s.host.as_str(), s.model.as_deref(), s.mac.as_deref()), ("Govee H618A", "127.0.0.1", Some("H618A"), Some("c5:32:32:36:72:4e")));
+    assert_eq!(
+        (s.name.as_str(), s.host.as_str(), s.model.as_deref(), s.mac.as_deref()),
+        ("Govee H618A", "127.0.0.1", Some("H618A"), Some("c5:32:32:36:72:4e"))
+    );
     assert_eq!(s.options["host"], "127.0.0.1");
     assert_eq!(s.options["device_id"], "1F:80:C5:32:32:36:72:4E");
     assert!(GoveeLightLocal.can_scan());

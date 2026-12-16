@@ -38,11 +38,30 @@ fn win(id: &str, at: Pt, w: f64, h: f64, sill: f64, entity: Option<&str>) -> Win
     Window { id: id.into(), at, width_m: w, height_m: h, sill_m: sill, entity_id: entity.map(Into::into), name: None }
 }
 fn rad(id: &str, room: &str, at: Pt, len: f64, entity: Option<&str>) -> Emitter {
-    Emitter { id: id.into(), kind: EmitterKind::Radiator, room_id: Some(room.into()), at: Some(at), length_m: Some(len), circuit: Some("Radiators".into()), entity_id: entity.map(Into::into), ..Default::default() }
+    Emitter {
+        id: id.into(),
+        kind: EmitterKind::Radiator,
+        room_id: Some(room.into()),
+        at: Some(at),
+        length_m: Some(len),
+        circuit: Some("Radiators".into()),
+        entity_id: entity.map(Into::into),
+        ..Default::default()
+    }
 }
 /// Floor 1's single underfloor circuit, one valve (`switch.floor_1_underfloor_valve`).
 fn ufh(id: &str, name: &str, room: &str, poly: Vec<Pt>) -> Emitter {
-    Emitter { id: id.into(), kind: EmitterKind::Underfloor, name: Some(name.into()), room_id: Some(room.into()), polygon: Some(poly), circuit: Some("Floor 1 underfloor".into()), entity_id: Some("switch.floor_1_underfloor_valve".into()), w_per_m2: Some(70.0), ..Default::default() }
+    Emitter {
+        id: id.into(),
+        kind: EmitterKind::Underfloor,
+        name: Some(name.into()),
+        room_id: Some(room.into()),
+        polygon: Some(poly),
+        circuit: Some("Floor 1 underfloor".into()),
+        entity_id: Some("switch.floor_1_underfloor_valve".into()),
+        w_per_m2: Some(70.0),
+        ..Default::default()
+    }
 }
 fn place(e: &str, floor: &str, x: f64, y: f64, h: f64) -> Placement {
     Placement { entity_id: e.into(), floor_id: floor.into(), x, y, height_m: h }
@@ -229,6 +248,14 @@ pub fn plan() -> HousePlan {
             place("switch.coffee_machine", "ground", 7.7, 11.3, 1.0),
             place("cover.living_room_blinds", "ground", 1.6, 11.9, 2.3),
         ],
-        heat_source: Some(HeatSource { name: "Electric boiler".into(), kind: "electric_boiler".into(), floor_id: "ground".into(), at: [7.5, 1.2], entity_id: Some("switch.boiler_stage_1".into()), power_entity: Some("sensor.heating_power".into()), angle_deg: None }),
+        heat_source: Some(HeatSource {
+            name: "Electric boiler".into(),
+            kind: "electric_boiler".into(),
+            floor_id: "ground".into(),
+            at: [7.5, 1.2],
+            entity_id: Some("switch.boiler_stage_1".into()),
+            power_entity: Some("sensor.heating_power".into()),
+            angle_deg: None,
+        }),
     }
 }

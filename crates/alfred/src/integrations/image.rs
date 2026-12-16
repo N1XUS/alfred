@@ -97,7 +97,14 @@ pub async fn fetch(entity_id: &str) -> Result<(String, axum::body::Bytes)> {
             if crate::integrations::rest::url_blocked(&u) {
                 bail!("image url points at a blocked address");
             }
-            let mut resp = crate::integrations::rest::guarded_client(true).get(u).timeout(Duration::from_secs(10)).send().await.map_err(|e| anyhow!("fetching image: {}", crate::integrations::rest::error_chain(&e.without_url())))?.error_for_status().map_err(|e| anyhow!("fetching image: {}", e.without_url()))?;
+            let mut resp = crate::integrations::rest::guarded_client(true)
+                .get(u)
+                .timeout(Duration::from_secs(10))
+                .send()
+                .await
+                .map_err(|e| anyhow!("fetching image: {}", crate::integrations::rest::error_chain(&e.without_url())))?
+                .error_for_status()
+                .map_err(|e| anyhow!("fetching image: {}", e.without_url()))?;
             let ct = resp.headers().get(reqwest::header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or("image/jpeg").to_owned();
             let mut buf = Vec::new();
             while let Some(chunk) = resp.chunk().await? {
@@ -173,7 +180,12 @@ mod tests {
     #[tokio::test]
     async fn image_urls_cannot_reach_the_hub_or_metadata() {
         let srv = crate::testkit::serve_url(axum::Router::new().route("/x.png", axum::routing::get(|| async { "secret" }))).await;
-        for url in [format!("{srv}/x.png"), "http://169.254.169.254/latest/meta-data/".into(), "http://[::1]:9/x".into(), format!("{}/x.png", srv.replace("127.0.0.1", "localhost"))] {
+        for url in [
+            format!("{srv}/x.png"),
+            "http://169.254.169.254/latest/meta-data/".into(),
+            "http://[::1]:9/x".into(),
+            format!("{}/x.png", srv.replace("127.0.0.1", "localhost")),
+        ] {
             set_url("image.test_ssrf", &url).unwrap();
             let e = fetch("image.test_ssrf").await.unwrap_err();
             assert!(!e.to_string().contains("secret"), "{url}: {e}");

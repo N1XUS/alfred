@@ -144,7 +144,10 @@ impl Topology {
         if let Some(a) = area {
             self.areas.entry(a.to_owned()).or_insert_with(|| a.replace('_', " "));
         }
-        self.ents.insert(entity_id.to_owned(), EntInfo { entity_id: entity_id.to_owned(), name: name.to_owned(), area: area.map(str::to_owned), device: None, role });
+        self.ents.insert(
+            entity_id.to_owned(),
+            EntInfo { entity_id: entity_id.to_owned(), name: name.to_owned(), area: area.map(str::to_owned), device: None, role },
+        );
         role
     }
 
@@ -157,7 +160,8 @@ impl Topology {
     }
 
     pub fn persons(&self) -> Vec<String> {
-        let mut v: Vec<String> = self.ents.values().filter(|e| e.role == Role::Presence && e.entity_id.starts_with("person.")).map(|e| e.entity_id.clone()).collect();
+        let mut v: Vec<String> =
+            self.ents.values().filter(|e| e.role == Role::Presence && e.entity_id.starts_with("person.")).map(|e| e.entity_id.clone()).collect();
         if v.is_empty() {
             v = self.ents.values().filter(|e| e.role == Role::Presence).map(|e| e.entity_id.clone()).collect();
         }

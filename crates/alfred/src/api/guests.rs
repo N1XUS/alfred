@@ -60,7 +60,9 @@ async fn revoke(State(s): State<AppState>, Admin(a): Admin, req: ReqCtx, Path(id
     if !s.auth.revoke_guest_link(&a, &id)? {
         return Err(super::not_found("guest link"));
     }
-    s.auth.audit.record(req.entry(kind::LINK_REVOKE, Outcome::Ok).user(&a).target(name.unwrap_or_default()).target_id(&id).action("link and its sessions ended"));
+    s.auth
+        .audit
+        .record(req.entry(kind::LINK_REVOKE, Outcome::Ok).user(&a).target(name.unwrap_or_default()).target_id(&id).action("link and its sessions ended"));
     Ok(Json(json!({})))
 }
 
@@ -76,7 +78,9 @@ async fn redeem(State(s): State<AppState>, req: ReqCtx, Json(r): Json<RedeemReq>
     let had_pin = r.pin.as_deref().is_some_and(|p| !p.trim().is_empty());
     // The link the code belongs to (for the log; never the code itself).
     let link = s.auth.guest_link_by_code(&r.code);
-    let res = tokio::task::spawn_blocking(move || auth.redeem_guest_link(&r.code, r.pin.as_deref(), &ip, relay)).await.map_err(|e| blocking_err(e).into_response())?;
+    let res = tokio::task::spawn_blocking(move || auth.redeem_guest_link(&r.code, r.pin.as_deref(), &ip, relay))
+        .await
+        .map_err(|e| blocking_err(e).into_response())?;
     let entry = |o: Outcome| {
         let e = req.entry(kind::LINK_REDEEM, o).surface("link");
         match &link {
@@ -87,14 +91,17 @@ async fn redeem(State(s): State<AppState>, req: ReqCtx, Json(r): Json<RedeemReq>
     match res {
         Ok(red) => {
             s.auth.audit.record(entry(Outcome::Ok).user(&red.user).action(if red.link.has_pin() { "with PIN" } else { "link only" }));
-            Ok(Json(json!({ "token": red.token, "user": red.user, "link": { "name": red.link.name, "expires_at": red.link.expires_at, "kiosk": red.link.kiosk, "chat": red.link.chat } })))
+            Ok(Json(
+                json!({ "token": red.token, "user": red.user, "link": { "name": red.link.name, "expires_at": red.link.expires_at, "kiosk": red.link.kiosk, "chat": red.link.chat } }),
+            ))
         }
         Err(e) if e.downcast_ref::<PinRequired>().is_some() => {
             // No PIN sent yet: the screen asks for it. A wrong PIN is a failure.
             if had_pin {
                 s.auth.audit.record(entry(Outcome::Failed).reason("wrong PIN"));
             }
-            Err((StatusCode::UNAUTHORIZED, Json(json!({ "error": "pin_required", "code": "pin_required", "pin_required": true, "message": e.to_string() }))).into_response())
+            Err((StatusCode::UNAUTHORIZED, Json(json!({ "error": "pin_required", "code": "pin_required", "pin_required": true, "message": e.to_string() })))
+                .into_response())
         }
         Err(e) => {
             let m = e.to_string();

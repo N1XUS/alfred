@@ -411,9 +411,14 @@ impl SmartMow {
                         if state == "mowing" || self.mower(&m.entity_id, "start_mowing").await {
                             let moved = now - start >= Duration::minutes(15);
                             if moved {
-                                let why = if day.reason.is_empty() { Text::new("mow.reason.wet_earlier") } else { Text::stored(day.reason.clone(), day.reason_i18n.clone()) };
+                                let why = if day.reason.is_empty() {
+                                    Text::new("mow.reason.wet_earlier")
+                                } else {
+                                    Text::stored(day.reason.clone(), day.reason_i18n.clone())
+                                };
                                 let end = now + Duration::minutes((m.hours * 60.0).round() as i64);
-                                let text = Text::new("mow.move.moved").p("name", m.name.clone()).time("time", now, tz).p("start", m.start.clone()).t("why", why);
+                                let text =
+                                    Text::new("mow.move.moved").p("name", m.name.clone()).time("time", now, tz).p("start", m.start.clone()).t("why", why);
                                 self.log(&m, now, end, text, vec![], now);
                             }
                             day.status = Status::Started;
@@ -473,7 +478,12 @@ impl SmartMow {
         let Some(st) = self.hub.states.get(&entity).filter(|_| entity.starts_with("lawn_mower.")) else { bail!("{entity} is not a lawn mower") };
         let mut all = self.mowers();
         let mut m = all.iter().find(|m| m.entity_id == entity).cloned().unwrap_or_else(|| {
-            let name = st.attributes.get("friendly_name").and_then(Value::as_str).map(str::to_owned).unwrap_or_else(|| entity.trim_start_matches("lawn_mower.").replace('_', " "));
+            let name = st
+                .attributes
+                .get("friendly_name")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+                .unwrap_or_else(|| entity.trim_start_matches("lawn_mower.").replace('_', " "));
             Mower { entity_id: entity.clone(), name, ..Default::default() }
         });
         let s = |k: &str| data.get(k).and_then(Value::as_str).map(str::to_owned);
@@ -495,7 +505,8 @@ impl SmartMow {
             }
         }
         if let Some(v) = data.get("days") {
-            let days: Vec<u8> = v.as_array().ok_or_else(|| anyhow!("days must be a list of weekdays 1–7"))?.iter().filter_map(Value::as_u64).map(|d| d as u8).collect();
+            let days: Vec<u8> =
+                v.as_array().ok_or_else(|| anyhow!("days must be a list of weekdays 1–7"))?.iter().filter_map(Value::as_u64).map(|d| d as u8).collect();
             if days.iter().any(|d| !(1..=7).contains(d)) {
                 bail!("days must be weekdays 1 (Monday) to 7 (Sunday)");
             }
@@ -519,7 +530,9 @@ impl SmartMow {
         if data.contains_key("weather_entity") {
             m.weather_entity = s("weather_entity").filter(|x| !x.is_empty());
         }
-        let (Some(a), Some(z)) = (NaiveTime::parse_from_str(&m.start, "%H:%M").ok(), NaiveTime::parse_from_str(&m.until, "%H:%M").ok()) else { bail!("bad times") };
+        let (Some(a), Some(z)) = (NaiveTime::parse_from_str(&m.start, "%H:%M").ok(), NaiveTime::parse_from_str(&m.until, "%H:%M").ok()) else {
+            bail!("bad times")
+        };
         if z - a < Duration::minutes((m.hours * 60.0).round() as i64) {
             bail!("{}–{} is shorter than {} h of mowing", m.start, m.until, m.hours);
         }

@@ -9,10 +9,10 @@ use super::blueprint;
 use super::engine::Engine;
 use super::model::{validate, validate_actions, Automation, Scene, Script};
 use crate::core::{slugify, Hub};
+use crate::i18n::Msg;
 use anyhow::{anyhow, bail, Context as _, Result};
 use serde::Serialize;
 use serde_json::{json, Map, Value};
-use crate::i18n::Msg;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::Arc;
@@ -202,8 +202,13 @@ pub fn read_blueprint_dir(config_dir: &Path) -> Result<Vec<BlueprintFile>> {
                     if entry.metadata()?.len() as usize > blueprint::MAX_YAML {
                         continue;
                     }
-                    let rel = p.strip_prefix(&root).unwrap_or(&p).components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect::<Vec<_>>().join("/");
-                    out.push(BlueprintFile { domain: domain.to_owned(), path: rel, yaml: std::fs::read_to_string(&p).with_context(|| format!("reading {}", p.display()))? });
+                    let rel =
+                        p.strip_prefix(&root).unwrap_or(&p).components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect::<Vec<_>>().join("/");
+                    out.push(BlueprintFile {
+                        domain: domain.to_owned(),
+                        path: rel,
+                        yaml: std::fs::read_to_string(&p).with_context(|| format!("reading {}", p.display()))?,
+                    });
                 }
             }
         }
@@ -233,7 +238,15 @@ pub fn import_config_dir(engine: &Arc<Engine>, hub: &Hub, dir: &Path, dry_run: b
     import(engine, hub, &files, a.as_deref(), s.as_deref(), sc.as_deref(), dry_run)
 }
 
-pub fn import(engine: &Arc<Engine>, hub: &Hub, blueprints: &[BlueprintFile], automations: Option<&str>, scripts: Option<&str>, scenes: Option<&str>, dry_run: bool) -> Result<Report> {
+pub fn import(
+    engine: &Arc<Engine>,
+    hub: &Hub,
+    blueprints: &[BlueprintFile],
+    automations: Option<&str>,
+    scripts: Option<&str>,
+    scenes: Option<&str>,
+    dry_run: bool,
+) -> Result<Report> {
     let mut r = Report::default();
     let mut warnings = Warnings::new();
     import_blueprints(engine, blueprints, dry_run, &mut r.blueprints);

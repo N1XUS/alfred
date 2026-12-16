@@ -47,7 +47,11 @@ pub fn origin_app(app: axum::Router) -> axum::Router {
 }
 
 /// Serve the tunnel origin listener (bind it to 127.0.0.1 only) until `shutdown`.
-pub async fn serve_origin(listener: tokio::net::TcpListener, app: axum::Router, shutdown: impl std::future::Future<Output = ()> + Send + 'static) -> std::io::Result<()> {
+pub async fn serve_origin(
+    listener: tokio::net::TcpListener,
+    app: axum::Router,
+    shutdown: impl std::future::Future<Output = ()> + Send + 'static,
+) -> std::io::Result<()> {
     axum::serve(listener, origin_app(app).into_make_service_with_connect_info::<std::net::SocketAddr>()).with_graceful_shutdown(shutdown).await
 }
 
@@ -160,8 +164,19 @@ impl Cloudflared {
 
     pub fn with_tuning(hub: Arc<Hub>, tuning: Tuning) -> Arc<Self> {
         let enabled: bool = hub.storage.get::<Stored>(K).ok().flatten().is_some_and(|s| s.enabled);
-        let http = reqwest::Client::builder().timeout(Duration::from_secs(3)).no_proxy().redirect(reqwest::redirect::Policy::none()).build().unwrap_or_default();
-        Arc::new(Self { hub, tuning, live: Mutex::new(Live::default()), task: Mutex::new(None), generation: AtomicU64::new(0), enabled: AtomicBool::new(enabled), http, origin_port: AtomicU16::new(0), misrouted_at: AtomicI64::new(0) })
+        let http =
+            reqwest::Client::builder().timeout(Duration::from_secs(3)).no_proxy().redirect(reqwest::redirect::Policy::none()).build().unwrap_or_default();
+        Arc::new(Self {
+            hub,
+            tuning,
+            live: Mutex::new(Live::default()),
+            task: Mutex::new(None),
+            generation: AtomicU64::new(0),
+            enabled: AtomicBool::new(enabled),
+            http,
+            origin_port: AtomicU16::new(0),
+            misrouted_at: AtomicI64::new(0),
+        })
     }
 
     /// The tunnel origin listener is up on `127.0.0.1:port` (main.rs).
@@ -537,7 +552,11 @@ impl Cloudflared {
         crate::net_guard::check_str(&base, loopback)?;
         let nonce = hex::encode(rand::random::<[u8; 16]>());
         self.live.lock().nonce = Some((nonce.clone(), Instant::now()));
-        let client = crate::net_guard::builder(loopback).timeout(Duration::from_secs(15)).redirect(reqwest::redirect::Policy::none()).user_agent("alfred-hub-tunnel-check").build()?;
+        let client = crate::net_guard::builder(loopback)
+            .timeout(Duration::from_secs(15))
+            .redirect(reqwest::redirect::Policy::none())
+            .user_agent("alfred-hub-tunnel-check")
+            .build()?;
         let started = Instant::now();
         let res = client.get(format!("{base}/api/health?tunnel_nonce={nonce}")).send().await;
         self.live.lock().nonce = None;

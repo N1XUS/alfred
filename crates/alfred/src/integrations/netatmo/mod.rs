@@ -72,7 +72,13 @@ impl Integration for Netatmo {
         for h in homes["body"]["homes"].as_array().into_iter().flatten() {
             let Some(home_id) = h["id"].as_str() else { continue };
             let home_name = h["name"].as_str().unwrap_or("Home").to_owned();
-            let heating: HashMap<&str, &str> = h["modules"].as_array().into_iter().flatten().filter_map(|m| Some((m["id"].as_str()?, m["type"].as_str()?))).filter(|(_, t)| HEATING_MODULES.contains(t)).collect();
+            let heating: HashMap<&str, &str> = h["modules"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|m| Some((m["id"].as_str()?, m["type"].as_str()?)))
+                .filter(|(_, t)| HEATING_MODULES.contains(t))
+                .collect();
             for r in h["rooms"].as_array().into_iter().flatten() {
                 let Some(room_id) = r["id"].as_str() else { continue };
                 let mods: Vec<&str> = r["module_ids"].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|m| heating.contains_key(m)).collect();
@@ -81,8 +87,18 @@ impl Integration for Netatmo {
                 }
                 let name = r["name"].as_str().unwrap_or(room_id).to_owned();
                 let model = heating.get(mods[0]).map(|t| (*t).to_owned());
-                let device = super::webostv::device_for("netatmo", &format!("{name} ({home_name})"), "Netatmo", model, &format!("netatmo_room_{home_id}_{room_id}"));
-                let room = Arc::new(Room { api: api.clone(), hub: ctx.hub.clone(), home_id: home_id.to_owned(), room_id: room_id.to_owned(), entity_id: Mutex::new(String::new()), name: name.clone(), last: Mutex::new(Value::Null), home_mode: Mutex::new(None) });
+                let device =
+                    super::webostv::device_for("netatmo", &format!("{name} ({home_name})"), "Netatmo", model, &format!("netatmo_room_{home_id}_{room_id}"));
+                let room = Arc::new(Room {
+                    api: api.clone(),
+                    hub: ctx.hub.clone(),
+                    home_id: home_id.to_owned(),
+                    room_id: room_id.to_owned(),
+                    entity_id: Mutex::new(String::new()),
+                    name: name.clone(),
+                    last: Mutex::new(Value::Null),
+                    home_mode: Mutex::new(None),
+                });
                 let eid = ctx.add_entity(&format!("room_{home_id}_{room_id}"), "climate", &name, Some(device), None, Some(room.clone()));
                 *room.entity_id.lock() = eid;
                 rooms.push(room);
@@ -171,13 +187,23 @@ impl Api {
     async fn send(&self, method: Method, path: &str, query: &[(&str, String)]) -> Result<Value> {
         let method = &method;
         let send = |token: String| async move {
-            let r = self.http.request(method.clone(), format!("{}{path}", self.base)).timeout(Duration::from_secs(20)).bearer_auth(&token).query(query).send().await.map_err(|e| anyhow!("Netatmo unreachable: {e}"))?;
+            let r = self
+                .http
+                .request(method.clone(), format!("{}{path}", self.base))
+                .timeout(Duration::from_secs(20))
+                .bearer_auth(&token)
+                .query(query)
+                .send()
+                .await
+                .map_err(|e| anyhow!("Netatmo unreachable: {e}"))?;
             let st = r.status();
             let v: Value = r.json().await.unwrap_or(Value::Null);
             Ok((st, v))
         };
         // Netatmo: 403 + code 2/3 = expired / invalid token.
-        let refused = |(st, v): &(StatusCode, Value)| *st == StatusCode::UNAUTHORIZED || (*st == StatusCode::FORBIDDEN && matches!(v["error"]["code"].as_i64(), Some(2 | 3)));
+        let refused = |(st, v): &(StatusCode, Value)| {
+            *st == StatusCode::UNAUTHORIZED || (*st == StatusCode::FORBIDDEN && matches!(v["error"]["code"].as_i64(), Some(2 | 3)))
+        };
         let (st, v) = self.session.with_retry(send, refused).await?;
         if !st.is_success() {
             bail!("Netatmo answered {st}: {}", v["error"]["message"].as_str().unwrap_or("").chars().take(160).collect::<String>());
@@ -240,7 +266,9 @@ async fn refresh_home(api: &Api, rooms: &[&Room], home_id: &str) {
     match api.get("/api/homestatus", &[("home_id", home_id.to_owned())]).await {
         Ok(v) => {
             let home = &v["body"]["home"];
-            let mode = home["rooms"].as_array().and_then(|rs| rs.iter().find_map(|r| r["therm_setpoint_mode"].as_str().filter(|m| matches!(*m, "away" | "hg")).map(str::to_owned)));
+            let mode = home["rooms"]
+                .as_array()
+                .and_then(|rs| rs.iter().find_map(|r| r["therm_setpoint_mode"].as_str().filter(|m| matches!(*m, "away" | "hg")).map(str::to_owned)));
             for room in rooms.iter().filter(|r| r.home_id == home_id) {
                 let r = home["rooms"].as_array().and_then(|rs| rs.iter().find(|r| r["id"].as_str() == Some(&room.room_id))).cloned().unwrap_or(Value::Null);
                 *room.last.lock() = r;
@@ -311,7 +339,16 @@ impl Room {
         }
         a.insert("preset_mode".into(), json!(preset));
         let heating = r["heating_power_request"].as_f64().unwrap_or(0.0) > 0.0;
-        a.insert("hvac_action".into(), json!(if hvac == "off" { "off" } else if heating { "heating" } else { "idle" }));
+        a.insert(
+            "hvac_action".into(),
+            json!(if hvac == "off" {
+                "off"
+            } else if heating {
+                "heating"
+            } else {
+                "idle"
+            }),
+        );
         if let Some(w) = r["open_window"].as_bool() {
             a.insert("open_window".into(), json!(w));
         }

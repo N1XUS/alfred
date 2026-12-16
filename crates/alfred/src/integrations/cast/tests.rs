@@ -35,7 +35,12 @@ impl FakeCast {
         let provider = Arc::new(rustls::crypto::ring::default_provider());
         let cert = rustls::pki_types::CertificateDer::from(include_bytes!("fixtures/test_cert.der").to_vec());
         let key = rustls::pki_types::PrivateKeyDer::Pkcs8(include_bytes!("fixtures/test_key.der").to_vec().into());
-        let cfg = rustls::ServerConfig::builder_with_provider(provider).with_safe_default_protocol_versions().unwrap().with_no_client_auth().with_single_cert(vec![cert], key).unwrap();
+        let cfg = rustls::ServerConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_no_client_auth()
+            .with_single_cert(vec![cert], key)
+            .unwrap();
         let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(cfg));
         let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = l.local_addr().unwrap().port();
@@ -80,7 +85,9 @@ impl FakeCast {
 
 fn receiver_status(s: &DevState, rid: u64) -> Value {
     let apps = match &s.app {
-        Some((id, name)) => json!([{"appId": id, "displayName": name, "sessionId": "sess-1", "transportId": "web-5", "statusText": name, "namespaces": [{"name": NS_MEDIA}]}]),
+        Some((id, name)) => {
+            json!([{"appId": id, "displayName": name, "sessionId": "sess-1", "transportId": "web-5", "statusText": name, "namespaces": [{"name": NS_MEDIA}]}])
+        }
         None => json!([]),
     };
     json!({"type": "RECEIVER_STATUS", "requestId": rid, "status": {"applications": apps, "volume": {"level": s.volume, "muted": s.muted}}})
@@ -169,7 +176,13 @@ async fn cast_device_states_control_and_tts() {
 
     // TTS: play_media of a tts media source launches the DMR, connects the transport and LOADs the LAN URL.
     crate::voice::Voice::get(&hub).tts_cache.put("feedbeef02", b"RIFF....").unwrap();
-    call(&hub, "play_media", json!({"entity_id": mp, "media_content_id": "media-source://tts/feedbeef02", "media_content_type": "music", "extra": {"title": "Dinner is ready"}})).await.unwrap();
+    call(
+        &hub,
+        "play_media",
+        json!({"entity_id": mp, "media_content_id": "media-source://tts/feedbeef02", "media_content_type": "music", "extra": {"title": "Dinner is ready"}}),
+    )
+    .await
+    .unwrap();
     assert_eq!(dev.received(NS_RECEIVER, "LAUNCH")[0]["appId"], DEFAULT_MEDIA_RECEIVER);
     let load = dev.received(NS_MEDIA, "LOAD").pop().unwrap();
     assert_eq!(load["sessionId"], "sess-1");
@@ -216,7 +229,9 @@ async fn cast_device_states_control_and_tts() {
 async fn unreachable_device_and_group() {
     let (hub, _d) = hub();
     let port = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap().local_addr().unwrap().port();
-    Cast.setup(&mut SetupCtx::new(hub.clone(), entry(json!({"host": "127.0.0.1", "port": port, "name": "Kitchen group", "model": "Google Cast Group"})))).await.unwrap();
+    Cast.setup(&mut SetupCtx::new(hub.clone(), entry(json!({"host": "127.0.0.1", "port": port, "name": "Kitchen group", "model": "Google Cast Group"}))))
+        .await
+        .unwrap();
     let mp = "media_player.kitchen_group";
     wait_for(|| hub.states.get(mp).is_some_and(|s| s.state == STATE_UNAVAILABLE)).await;
     assert_eq!(hub.states.get(mp).unwrap().attributes["cast_type"], "group");
@@ -226,7 +241,9 @@ async fn unreachable_device_and_group() {
     // Group members via multizone.
     let dev = FakeCast::start().await;
     let (hub, _d) = self::hub();
-    Cast.setup(&mut SetupCtx::new(hub.clone(), entry(json!({"host": "127.0.0.1", "port": dev.port, "name": "Downstairs", "model": "Google Cast Group"})))).await.unwrap();
+    Cast.setup(&mut SetupCtx::new(hub.clone(), entry(json!({"host": "127.0.0.1", "port": dev.port, "name": "Downstairs", "model": "Google Cast Group"}))))
+        .await
+        .unwrap();
     let mp = "media_player.downstairs";
     wait_for(|| hub.states.get(mp).is_some_and(|s| s.state == "off")).await;
     assert_eq!(dev.received(NS_MULTIZONE, "GET_STATUS").len(), 1);
@@ -238,7 +255,13 @@ async fn unreachable_device_and_group() {
 fn discovery_matcher() {
     use crate::discovery::matchers::{match_mdns, MdnsRecord, Owner};
     let owners = vec![(Owner { domain: DOMAIN.into(), name: "Google Cast".into(), kind: "builtin" }, Cast.discovery())];
-    let mut rec = MdnsRecord { service_type: "_googlecast._tcp.local.".into(), instance: "Chromecast-abc".into(), host: "192.168.1.70".into(), port: 8009, ..Default::default() };
+    let mut rec = MdnsRecord {
+        service_type: "_googlecast._tcp.local.".into(),
+        instance: "Chromecast-abc".into(),
+        host: "192.168.1.70".into(),
+        port: 8009,
+        ..Default::default()
+    };
     for (k, v) in [("id", "abc123"), ("fn", "Living Room TV"), ("md", "Chromecast")] {
         rec.txt.insert(k.into(), v.into());
     }

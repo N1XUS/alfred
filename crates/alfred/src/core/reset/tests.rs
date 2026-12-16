@@ -192,9 +192,8 @@ fn each_category_erases_only_its_own_data() {
         assert_eq!(o.erased, vec![c]);
         let after = keys(d);
         for k in &before {
-            let gone_expected = category_of(k) == Some(c)
-                || (c == C::Accounts && k.starts_with("auth/tokens/"))
-                || (c == C::Accounts && k.starts_with("ai/conv/"));
+            let gone_expected =
+                category_of(k) == Some(c) || (c == C::Accounts && k.starts_with("auth/tokens/")) || (c == C::Accounts && k.starts_with("ai/conv/"));
             assert_eq!(!after.contains(k), gone_expected, "{c:?}: key {k}");
         }
         // The reset's own entry is always there, even when the access log was erased.
@@ -482,7 +481,10 @@ async fn plan_lists_categories_and_dependencies() {
     let ids = |c: &[Category]| warnings_for(&deps, &sel(c)).into_iter().map(|d| d.id).collect::<Vec<_>>();
     // Keep automations, erase devices → warned (and backups still hold the data).
     let w = ids(&[C::Devices]);
-    assert!(w.contains(&"automations_devices") && w.contains(&"dashboards_devices") && w.contains(&"integrations_devices") && w.contains(&"backups_any"), "{w:?}");
+    assert!(
+        w.contains(&"automations_devices") && w.contains(&"dashboards_devices") && w.contains(&"integrations_devices") && w.contains(&"backups_any"),
+        "{w:?}"
+    );
     // Erasing both sides: nothing to warn about between them.
     let w = ids(&[C::Devices, C::Automations, C::Dashboards, C::Integrations, C::Learning, C::Backups]);
     assert!(!w.contains(&"automations_devices") && !w.contains(&"integrations_devices") && !w.contains(&"backups_any"), "{w:?}");

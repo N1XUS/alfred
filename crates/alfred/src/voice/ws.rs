@@ -67,10 +67,12 @@ impl WsVoice {
             }
             "assist_pipeline/pipeline/get" => {
                 let r = voice.pipeline(cmd.get("pipeline_id").and_then(Value::as_str));
-                let _ = tx.send(match r {
-                    Ok(p) => ok(json!(p)),
-                    Err(e) => err("not_found", format!("{e:#}")),
-                }).await;
+                let _ = tx
+                    .send(match r {
+                        Ok(p) => ok(json!(p)),
+                        Err(e) => err("not_found", format!("{e:#}")),
+                    })
+                    .await;
             }
             "assist_pipeline/run" => {
                 self.handlers.retain(|_, h| !h.tx.is_closed());

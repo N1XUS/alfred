@@ -24,7 +24,11 @@ const STATUSES: [&str; 6] = ["unknown", "idle", "charging", "waiting_for_car", "
 
 pub struct GoE;
 
-const META: Meta = Meta::new("go_e", "go-e Charger", "go-e EV chargers on the local network (HTTP API v2): status, power, energy, start/stop, charging current and phase mode");
+const META: Meta = Meta::new(
+    "go_e",
+    "go-e Charger",
+    "go-e EV chargers on the local network (HTTP API v2): status, power, energy, start/stop, charging current and phase mode",
+);
 
 #[async_trait]
 impl Integration for GoE {
@@ -203,19 +207,28 @@ mod tests {
             "err": 0, "psm": 0, "fna": "Garage", "sse": "012345", "typ": "go-eCharger_V4", "fwv": "56.2"})));
         let (s1, s2) = (st.clone(), st.clone());
         let app = axum::Router::new()
-            .route("/api/status", get(move || { let s = s1.clone(); async move { axum::Json(s.lock().clone()) } }))
-            .route("/api/set", get(move |Query(q): Query<HashMap<String, String>>| {
-                let s = s2.clone();
-                async move {
-                    let (k, v) = q.into_iter().next().unwrap();
-                    let v: Value = serde_json::from_str(&v).unwrap();
-                    if k == "amp" && v.as_u64() > Some(16) {
-                        return axum::Json(json!({ k: "value out of range" }));
+            .route(
+                "/api/status",
+                get(move || {
+                    let s = s1.clone();
+                    async move { axum::Json(s.lock().clone()) }
+                }),
+            )
+            .route(
+                "/api/set",
+                get(move |Query(q): Query<HashMap<String, String>>| {
+                    let s = s2.clone();
+                    async move {
+                        let (k, v) = q.into_iter().next().unwrap();
+                        let v: Value = serde_json::from_str(&v).unwrap();
+                        if k == "amp" && v.as_u64() > Some(16) {
+                            return axum::Json(json!({ k: "value out of range" }));
+                        }
+                        s.lock()[&k] = v;
+                        axum::Json(json!({ k: true }))
                     }
-                    s.lock()[&k] = v;
-                    axum::Json(json!({ k: true }))
-                }
-            }));
+                }),
+            );
         let base = crate::testkit::serve_url(app).await;
         let (h, _d) = hub();
         let _c = setup(&h, &GoE, "go_e", "g1", json!({"host": "192.0.2.30", "x_base_url": base})).await.unwrap();
@@ -230,19 +243,47 @@ mod tests {
         assert_eq!(state(&h, "select.garage_phase_mode"), "auto");
         let attrs = |id: &str| Value::Object(h.states.get(id).unwrap().attributes);
         let statuses = json!(["unknown", "idle", "charging", "waiting_for_car", "complete", "error"]);
-        assert_eq!(attrs("sensor.garage_status"), json!({"friendly_name": "Garage Status", "device_class": "enum", "options": statuses, "error_code": 0, "icon": "mdi:ev-station"}));
-        assert_eq!(attrs("sensor.garage_power"), json!({"friendly_name": "Garage Power", "unit_of_measurement": "W", "device_class": "power", "state_class": "measurement"}));
-        assert_eq!(attrs("sensor.garage_session_energy"), json!({"friendly_name": "Garage Session energy", "unit_of_measurement": "kWh", "device_class": "energy", "state_class": "total_increasing"}));
-        assert_eq!(attrs("sensor.garage_total_energy"), json!({"friendly_name": "Garage Total energy", "unit_of_measurement": "kWh", "device_class": "energy", "state_class": "total_increasing"}));
+        assert_eq!(
+            attrs("sensor.garage_status"),
+            json!({"friendly_name": "Garage Status", "device_class": "enum", "options": statuses, "error_code": 0, "icon": "mdi:ev-station"})
+        );
+        assert_eq!(
+            attrs("sensor.garage_power"),
+            json!({"friendly_name": "Garage Power", "unit_of_measurement": "W", "device_class": "power", "state_class": "measurement"})
+        );
+        assert_eq!(
+            attrs("sensor.garage_session_energy"),
+            json!({"friendly_name": "Garage Session energy", "unit_of_measurement": "kWh", "device_class": "energy", "state_class": "total_increasing"})
+        );
+        assert_eq!(
+            attrs("sensor.garage_total_energy"),
+            json!({"friendly_name": "Garage Total energy", "unit_of_measurement": "kWh", "device_class": "energy", "state_class": "total_increasing"})
+        );
         assert_eq!(attrs("switch.garage_charging"), json!({"friendly_name": "Garage Charging", "icon": "mdi:ev-plug-type2", "allowed_now": true}));
-        assert_eq!(attrs("number.garage_charging_current"), json!({"friendly_name": "Garage Charging current", "min": 6, "max": 16.0, "step": 1, "mode": "slider", "unit_of_measurement": "A", "icon": "mdi:current-ac"}));
-        assert_eq!(attrs("select.garage_phase_mode"), json!({"friendly_name": "Garage Phase mode", "options": ["auto", "1_phase", "3_phase"], "icon": "mdi:sine-wave"}));
-        for (uid, id) in [("status", "sensor.garage_status"), ("power", "sensor.garage_power"), ("session_energy", "sensor.garage_session_energy"), ("total_energy", "sensor.garage_total_energy"), ("charging", "switch.garage_charging"), ("current", "number.garage_charging_current"), ("phase_mode", "select.garage_phase_mode")] {
+        assert_eq!(
+            attrs("number.garage_charging_current"),
+            json!({"friendly_name": "Garage Charging current", "min": 6, "max": 16.0, "step": 1, "mode": "slider", "unit_of_measurement": "A", "icon": "mdi:current-ac"})
+        );
+        assert_eq!(
+            attrs("select.garage_phase_mode"),
+            json!({"friendly_name": "Garage Phase mode", "options": ["auto", "1_phase", "3_phase"], "icon": "mdi:sine-wave"})
+        );
+        for (uid, id) in [
+            ("status", "sensor.garage_status"),
+            ("power", "sensor.garage_power"),
+            ("session_energy", "sensor.garage_session_energy"),
+            ("total_energy", "sensor.garage_total_energy"),
+            ("charging", "switch.garage_charging"),
+            ("current", "number.garage_charging_current"),
+            ("phase_mode", "select.garage_phase_mode"),
+        ] {
             assert_eq!(h.registry.entity_by_unique_id("go_e", &format!("g1:{uid}")).map(|e| e.entity_id).as_deref(), Some(id));
         }
         // Only the controllable entities have the charger as owner.
         assert!(h.services.owner("sensor.garage_power").is_none());
-        assert!(["switch.garage_charging", "number.garage_charging_current", "select.garage_phase_mode"].iter().all(|e| h.services.owner(e).is_some_and(|o| o.owner_name().starts_with("go_e:http://"))));
+        assert!(["switch.garage_charging", "number.garage_charging_current", "select.garage_phase_mode"]
+            .iter()
+            .all(|e| h.services.owner(e).is_some_and(|o| o.owner_name().starts_with("go_e:http://"))));
 
         call(&h, "switch", "turn_off", json!({"entity_id": "switch.garage_charging"})).await.unwrap();
         assert_eq!(st.lock()["frc"], json!(1));

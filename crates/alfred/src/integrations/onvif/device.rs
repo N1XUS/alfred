@@ -223,17 +223,24 @@ impl OnvifDevice {
             Err(e) => tracing::debug!("onvif {}: GetSystemDateAndTime: {e:#}", base.host_str().unwrap_or("")),
         }
         let info = parse_device_info(&soap.call(&device_url, &format!("{NS_DEVICE}/GetDeviceInformation"), "<tds:GetDeviceInformation/>").await?);
-        let mut services =
-            match soap.call(&device_url, &format!("{NS_DEVICE}/GetCapabilities"), "<tds:GetCapabilities><tds:Category>All</tds:Category></tds:GetCapabilities>").await {
-                Ok(r) => parse_capabilities(&r),
-                Err(e) => {
-                    tracing::debug!("onvif: GetCapabilities: {e:#}");
-                    Services::default()
-                }
-            };
+        let mut services = match soap
+            .call(&device_url, &format!("{NS_DEVICE}/GetCapabilities"), "<tds:GetCapabilities><tds:Category>All</tds:Category></tds:GetCapabilities>")
+            .await
+        {
+            Ok(r) => parse_capabilities(&r),
+            Err(e) => {
+                tracing::debug!("onvif: GetCapabilities: {e:#}");
+                Services::default()
+            }
+        };
         if services.media.is_none() {
-            if let Ok(r) =
-                soap.call(&device_url, &format!("{NS_DEVICE}/GetServices"), "<tds:GetServices><tds:IncludeCapability>false</tds:IncludeCapability></tds:GetServices>").await
+            if let Ok(r) = soap
+                .call(
+                    &device_url,
+                    &format!("{NS_DEVICE}/GetServices"),
+                    "<tds:GetServices><tds:IncludeCapability>false</tds:IncludeCapability></tds:GetServices>",
+                )
+                .await
             {
                 let s = parse_services(&r);
                 services = Services {
@@ -292,8 +299,11 @@ impl OnvifDevice {
 
     pub async fn continuous_move(&self, profile: &str, velocity: PtzVector) -> Result<u64> {
         let gen = self.bump();
-        let body =
-            format!("<tptz:ContinuousMove><tptz:ProfileToken>{}</tptz:ProfileToken><tptz:Velocity>{}</tptz:Velocity></tptz:ContinuousMove>", escape(profile), velocity.xml());
+        let body = format!(
+            "<tptz:ContinuousMove><tptz:ProfileToken>{}</tptz:ProfileToken><tptz:Velocity>{}</tptz:Velocity></tptz:ContinuousMove>",
+            escape(profile),
+            velocity.xml()
+        );
         self.soap.call(self.ptz_url()?, &format!("{NS_PTZ}/ContinuousMove"), &body).await?;
         Ok(gen)
     }
@@ -333,7 +343,10 @@ impl OnvifDevice {
 
     pub async fn stop(&self, profile: &str, pan_tilt: bool, zoom: bool) -> Result<()> {
         self.bump();
-        let body = format!("<tptz:Stop><tptz:ProfileToken>{}</tptz:ProfileToken><tptz:PanTilt>{pan_tilt}</tptz:PanTilt><tptz:Zoom>{zoom}</tptz:Zoom></tptz:Stop>", escape(profile));
+        let body = format!(
+            "<tptz:Stop><tptz:ProfileToken>{}</tptz:ProfileToken><tptz:PanTilt>{pan_tilt}</tptz:PanTilt><tptz:Zoom>{zoom}</tptz:Zoom></tptz:Stop>",
+            escape(profile)
+        );
         self.soap.call(self.ptz_url()?, &format!("{NS_PTZ}/Stop"), &body).await.map(drop)
     }
 

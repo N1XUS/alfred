@@ -162,7 +162,7 @@ impl Integration for Template {
 #[cfg(test)]
 mod tests {
     use super::*;
-    
+
     use crate::integrations::ConfigEntry;
 
     use crate::testkit::hub;
@@ -174,7 +174,8 @@ mod tests {
         h.states.set("sensor.b", "3.5", Default::default(), false, Context::new());
         let opts = json!({"name": "Sum", "state_template": "{{ states('sensor.a') | float + states('sensor.b') | float }}", "unit": "W",
             "availability_template": "{{ has_value('sensor.a') }}"});
-        let entry = ConfigEntry { entry_id: "e1".into(), domain: "template".into(), title: "Sum".into(), options: opts.as_object().cloned().unwrap(), enabled: true };
+        let entry =
+            ConfigEntry { entry_id: "e1".into(), domain: "template".into(), title: "Sum".into(), options: opts.as_object().cloned().unwrap(), enabled: true };
         let mut ctx = SetupCtx::new(h.clone(), entry);
         Template.setup(&mut ctx).await.unwrap();
         let st = h.states.get("sensor.sum").unwrap();
@@ -206,7 +207,15 @@ mod tests {
     async fn binary_template() {
         let (h, _d) = hub();
         h.states.set("sensor.t", "25", Default::default(), false, Context::new());
-        let def = TemplateDef { binary: true, name: "Hot".into(), state_template: "{{ states('sensor.t') | float > 24 }}".into(), availability_template: None, unit: None, device_class: Some("heat".into()), icon: None };
+        let def = TemplateDef {
+            binary: true,
+            name: "Hot".into(),
+            state_template: "{{ states('sensor.t') | float > 24 }}".into(),
+            availability_template: None,
+            unit: None,
+            device_class: Some("heat".into()),
+            icon: None,
+        };
         assert_eq!(def.evaluate(&h).0, "on");
         h.states.set("sensor.t", "20", Default::default(), false, Context::new());
         assert_eq!(def.evaluate(&h).0, "off");

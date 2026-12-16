@@ -23,7 +23,8 @@ use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 pub const TIMEOUT: Duration = Duration::from_secs(5);
-static CLIENT: Lazy<reqwest::Client> = Lazy::new(|| crate::integrations::http_client(reqwest::Client::builder().timeout(TIMEOUT).connect_timeout(Duration::from_secs(4)), Some(TIMEOUT)));
+static CLIENT: Lazy<reqwest::Client> =
+    Lazy::new(|| crate::integrations::http_client(reqwest::Client::builder().timeout(TIMEOUT).connect_timeout(Duration::from_secs(4)), Some(TIMEOUT)));
 static B64: base64::engine::GeneralPurpose = base64::engine::general_purpose::STANDARD;
 
 // ---------------------------------------------------------------- XOR
@@ -31,19 +32,23 @@ static B64: base64::engine::GeneralPurpose = base64::engine::general_purpose::ST
 /// XOR autokey cipher (initial key 171, key = last ciphertext byte).
 pub fn xor_encrypt(p: &[u8]) -> Vec<u8> {
     let mut k = 171u8;
-    p.iter().map(|b| {
-        k ^= b;
-        k
-    }).collect()
+    p.iter()
+        .map(|b| {
+            k ^= b;
+            k
+        })
+        .collect()
 }
 
 pub fn xor_decrypt(c: &[u8]) -> Vec<u8> {
     let mut k = 171u8;
-    c.iter().map(|b| {
-        let p = k ^ b;
-        k = *b;
-        p
-    }).collect()
+    c.iter()
+        .map(|b| {
+            let p = k ^ b;
+            k = *b;
+            p
+        })
+        .collect()
 }
 
 /// One request over a fresh TCP connection (the plugs close idle sockets anyway).
@@ -81,7 +86,9 @@ pub fn candidates(user: Option<String>, pass: Option<String>) -> Vec<Creds> {
     if user.is_some() || pass.is_some() {
         v.push(Creds { user: user.unwrap_or_default(), pass: pass.unwrap_or_default() });
     }
-    for c in [Creds::default(), Creds { user: "kasa@tp-link.net".into(), pass: "kasaSetup".into() }, Creds { user: "test@tp-link.net".into(), pass: "test".into() }] {
+    for c in
+        [Creds::default(), Creds { user: "kasa@tp-link.net".into(), pass: "kasaSetup".into() }, Creds { user: "test@tp-link.net".into(), pass: "test".into() }]
+    {
         if !v.contains(&c) {
             v.push(c);
         }
@@ -357,7 +364,9 @@ impl Transport {
             }
             let r = match &mut *s {
                 Session::Klap { s: ks, cookie, .. } => self.klap_request(ks, cookie.as_deref(), req).await,
-                Session::Aes { s: a, cookie, token, .. } => aes_passthrough(&format!("http://{}/app?token={token}", self.addr), a, cookie.as_deref(), req).await,
+                Session::Aes { s: a, cookie, token, .. } => {
+                    aes_passthrough(&format!("http://{}/app?token={token}", self.addr), a, cookie.as_deref(), req).await
+                }
                 Session::None => unreachable!(),
             };
             match r {
@@ -414,7 +423,8 @@ impl Transport {
     async fn aes_handshake(&self) -> Result<Session> {
         let key = rsa_key().await?;
         let url = format!("http://{}/app", self.addr);
-        let r = post(&url, json!({"method": "handshake", "params": {"key": key.public_pem(), "requestTimeMils": 0}}).to_string().into_bytes(), None, true).await?;
+        let r =
+            post(&url, json!({"method": "handshake", "params": {"key": key.public_pem(), "requestTimeMils": 0}}).to_string().into_bytes(), None, true).await?;
         if r.status != 200 {
             bail!("{}: neither KLAP nor AES handshake accepted (HTTP {})", self.addr, r.status);
         }

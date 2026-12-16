@@ -27,7 +27,8 @@ use std::time::Duration;
 pub const DOMAIN: &str = "fritz";
 pub const DEFAULT_HOST: &str = "fritz.box";
 pub const DEFAULT_PORT: u16 = 49000;
-const BRAND: Brand = Brand { domain: DOMAIN, label: "FRITZ!Box", manufacturer: "AVM", note: "Names are the ones shown in the FRITZ!Box under Home Network → Network." };
+const BRAND: Brand =
+    Brand { domain: DOMAIN, label: "FRITZ!Box", manufacturer: "AVM", note: "Names are the ones shown in the FRITZ!Box under Home Network → Network." };
 
 const HOSTS: (&str, &str) = ("urn:dslforum-org:service:Hosts:1", "/upnp/control/hosts");
 const DEVICE_INFO: (&str, &str) = ("urn:dslforum-org:service:DeviceInfo:1", "/upnp/control/deviceinfo");
@@ -68,7 +69,9 @@ fn text(xml: &str, name: &str) -> Option<String> {
 
 pub fn envelope(service: &str, action: &str, args: &[(&str, String)]) -> String {
     let a: String = args.iter().map(|(k, v)| format!("<{k}>{}</{k}>", crate::util::xml_escape(v))).collect();
-    format!(r#"<?xml version="1.0" encoding="utf-8"?><s:Envelope s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/" xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><u:{action} xmlns:u="{service}">{a}</u:{action}></s:Body></s:Envelope>"#)
+    format!(
+        r#"<?xml version="1.0" encoding="utf-8"?><s:Envelope s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/" xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><u:{action} xmlns:u="{service}">{a}</u:{action}></s:Body></s:Envelope>"#
+    )
 }
 
 fn host_client(mac: &str, name: Option<String>, ip: Option<String>, active: bool, iface: Option<&str>, guest: bool) -> Option<Client> {
@@ -95,7 +98,16 @@ pub fn parse_host_list(xml: &str) -> Vec<Client> {
         let item = &after[..j];
         rest = &after[j + 7..];
         let name = text(item, "X_AVM-DE_FriendlyName").or_else(|| text(item, "HostName"));
-        if let Some(c) = text(item, "MACAddress").and_then(|m| host_client(&m, name, text(item, "IPAddress"), text(item, "Active").as_deref() == Some("1"), text(item, "InterfaceType").as_deref(), text(item, "X_AVM-DE_Guest").as_deref() == Some("1"))) {
+        if let Some(c) = text(item, "MACAddress").and_then(|m| {
+            host_client(
+                &m,
+                name,
+                text(item, "IPAddress"),
+                text(item, "Active").as_deref() == Some("1"),
+                text(item, "InterfaceType").as_deref(),
+                text(item, "X_AVM-DE_Guest").as_deref() == Some("1"),
+            )
+        }) {
             out.push(c);
         }
     }
@@ -104,7 +116,14 @@ pub fn parse_host_list(xml: &str) -> Vec<Client> {
 
 /// `GetGenericHostEntry` response → client.
 pub fn parse_generic_entry(xml: &str) -> Option<Client> {
-    host_client(&text(xml, "NewMACAddress")?, text(xml, "NewHostName"), text(xml, "NewIPAddress"), text(xml, "NewActive").as_deref() == Some("1"), text(xml, "NewInterfaceType").as_deref(), false)
+    host_client(
+        &text(xml, "NewMACAddress")?,
+        text(xml, "NewHostName"),
+        text(xml, "NewIPAddress"),
+        text(xml, "NewActive").as_deref() == Some("1"),
+        text(xml, "NewInterfaceType").as_deref(),
+        false,
+    )
 }
 
 /// `X_AVM-DE_GetUserList` → the user the box itself would suggest (last used).
@@ -191,8 +210,17 @@ fn net_err(e: reqwest::Error) -> FetchError {
 
 impl Fritz {
     pub fn new(base: &str, user: &str, password: &str, timeout: Duration) -> Self {
-        let http = crate::integrations::http_client(reqwest::Client::builder().timeout(timeout).connect_timeout(timeout.min(Duration::from_secs(5))), Some(timeout));
-        Self { http, base: base.trim_end_matches('/').to_owned(), user: Mutex::new(user.to_owned()), password: password.to_owned(), challenge: Mutex::new(None), use_list: AtomicBool::new(true), list_off_at: Mutex::new(None) }
+        let http =
+            crate::integrations::http_client(reqwest::Client::builder().timeout(timeout).connect_timeout(timeout.min(Duration::from_secs(5))), Some(timeout));
+        Self {
+            http,
+            base: base.trim_end_matches('/').to_owned(),
+            user: Mutex::new(user.to_owned()),
+            password: password.to_owned(),
+            challenge: Mutex::new(None),
+            use_list: AtomicBool::new(true),
+            list_off_at: Mutex::new(None),
+        }
     }
 
     /// Send a request, answering the digest challenge (cached; renewed once on 401).
@@ -353,7 +381,11 @@ impl Source for Fritz {
 
 pub struct FritzIntegration;
 
-const META: Meta = Meta::new(DOMAIN, "FRITZ!Box (presence)", "Home/away from a FRITZ!Box's home network list over TR-064. Needs the FRITZ!Box password (and user name, if the box uses user names).");
+const META: Meta = Meta::new(
+    DOMAIN,
+    "FRITZ!Box (presence)",
+    "Home/away from a FRITZ!Box's home network list over TR-064. Needs the FRITZ!Box password (and user name, if the box uses user names).",
+);
 
 #[async_trait]
 impl Integration for FritzIntegration {
@@ -373,7 +405,10 @@ impl Integration for FritzIntegration {
     }
     fn config_schema(&self) -> Value {
         let mut props = Map::new();
-        props.insert("host".into(), json!({ "type": "string", "title": "FRITZ!Box address", "default": DEFAULT_HOST, "examples": [DEFAULT_HOST, "192.168.178.1"] }));
+        props.insert(
+            "host".into(),
+            json!({ "type": "string", "title": "FRITZ!Box address", "default": DEFAULT_HOST, "examples": [DEFAULT_HOST, "192.168.178.1"] }),
+        );
         props.insert("username".into(), json!({ "type": "string", "title": "User name (leave empty if you sign in with a password only)" }));
         props.insert("password".into(), json!({ "type": "string", "title": "Password", "format": "password" }));
         props.insert("port".into(), json!({ "type": "integer", "title": "TR-064 port", "default": DEFAULT_PORT }));
@@ -437,7 +472,11 @@ mod tests {
         ([("content-type", "text/xml")], format!(r#"<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><u:{action}Response xmlns:u="x">{inner}</u:{action}Response></s:Body></s:Envelope>"#)).into_response()
     }
     fn fault(code: i64) -> Response {
-        (StatusCode::INTERNAL_SERVER_ERROR, format!("<s:Envelope><s:Body><s:Fault><detail><UPnPError><errorCode>{code}</errorCode></UPnPError></detail></s:Fault></s:Body></s:Envelope>")).into_response()
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("<s:Envelope><s:Body><s:Fault><detail><UPnPError><errorCode>{code}</errorCode></UPnPError></detail></s:Fault></s:Body></s:Envelope>"),
+        )
+            .into_response()
     }
 
     fn check_digest(h: &axum::http::HeaderMap, method: &str, uri: &str) -> bool {
@@ -461,24 +500,36 @@ mod tests {
         let mut s = m.lock();
         s.requests.push(if action.is_empty() { path.clone() } else { action.clone() });
         if action == "X_AVM-DE_GetUserList" {
-            return soap_reply(&action, &format!(r#"<NewX_AVM-DE_UserList>&lt;List&gt;&lt;Username last_user="0"&gt;other&lt;/Username&gt;&lt;Username last_user="1"&gt;{USER}&lt;/Username&gt;&lt;/List&gt;</NewX_AVM-DE_UserList>"#));
+            return soap_reply(
+                &action,
+                &format!(
+                    r#"<NewX_AVM-DE_UserList>&lt;List&gt;&lt;Username last_user="0"&gt;other&lt;/Username&gt;&lt;Username last_user="1"&gt;{USER}&lt;/Username&gt;&lt;/List&gt;</NewX_AVM-DE_UserList>"#
+                ),
+            );
         }
         if !check_digest(&h, &method, &uri) {
             if h.contains_key("authorization") {
                 s.auth_fails += 1;
             }
-            return (StatusCode::UNAUTHORIZED, [("www-authenticate", r#"Digest realm="F!Box SOAP-Auth", nonce="n0nce", algorithm=MD5, qop="auth""#)]).into_response();
+            return (StatusCode::UNAUTHORIZED, [("www-authenticate", r#"Digest realm="F!Box SOAP-Auth", nonce="n0nce", algorithm=MD5, qop="auth""#)])
+                .into_response();
         }
-        let item = |i: usize, (mac, name, active, iface): &(String, String, bool, &str)| format!("<Item><Index>{i}</Index><IPAddress>192.168.178.{}</IPAddress><MACAddress>{}</MACAddress><Active>{}</Active><HostName>{}</HostName><InterfaceType>{iface}</InterfaceType><X_AVM-DE_Guest>0</X_AVM-DE_Guest></Item>", 20 + i, mac.to_uppercase(), *active as u8, name);
+        let item = |i: usize, (mac, name, active, iface): &(String, String, bool, &str)| {
+            format!("<Item><Index>{i}</Index><IPAddress>192.168.178.{}</IPAddress><MACAddress>{}</MACAddress><Active>{}</Active><HostName>{}</HostName><InterfaceType>{iface}</InterfaceType><X_AVM-DE_Guest>0</X_AVM-DE_Guest></Item>", 20 + i, mac.to_uppercase(), *active as u8, name)
+        };
         match (path.as_str(), action.as_str()) {
-            ("/upnp/control/hosts", "X_AVM-DE_GetHostListPath") if s.rights => soap_reply(&action, "<NewX_AVM-DE_HostListPath>/devicehostlist.lua?sid=abc</NewX_AVM-DE_HostListPath>"),
+            ("/upnp/control/hosts", "X_AVM-DE_GetHostListPath") if s.rights => {
+                soap_reply(&action, "<NewX_AVM-DE_HostListPath>/devicehostlist.lua?sid=abc</NewX_AVM-DE_HostListPath>")
+            }
             ("/upnp/control/hosts", "X_AVM-DE_GetHostListPath") => fault(606),
             ("/devicehostlist.lua", _) if s.list_glitches > 0 => {
                 s.list_glitches -= 1;
                 (StatusCode::INTERNAL_SERVER_ERROR, "busy").into_response()
             }
             ("/devicehostlist.lua", _) => format!("<List>{}</List>", s.hosts.iter().enumerate().map(|(i, x)| item(i, x)).collect::<String>()).into_response(),
-            ("/upnp/control/hosts", "GetHostNumberOfEntries") => soap_reply(&action, &format!("<NewHostNumberOfEntries>{}</NewHostNumberOfEntries>", s.hosts.len())),
+            ("/upnp/control/hosts", "GetHostNumberOfEntries") => {
+                soap_reply(&action, &format!("<NewHostNumberOfEntries>{}</NewHostNumberOfEntries>", s.hosts.len()))
+            }
             ("/upnp/control/hosts", "GetGenericHostEntry") => {
                 let i: usize = tag(&body, "NewIndex").and_then(|v| v.parse().ok()).unwrap_or(0);
                 match s.hosts.get(i) {
@@ -486,7 +537,9 @@ mod tests {
                     None => fault(713),
                 }
             }
-            ("/upnp/control/deviceinfo", "GetInfo") => soap_reply(&action, "<NewModelName>FRITZ!Box 7590</NewModelName><NewSoftwareVersion>154.07.57</NewSoftwareVersion>"),
+            ("/upnp/control/deviceinfo", "GetInfo") => {
+                soap_reply(&action, "<NewModelName>FRITZ!Box 7590</NewModelName><NewSoftwareVersion>154.07.57</NewSoftwareVersion>")
+            }
             ("/upnp/control/wancommonifconfig1", "GetCommonLinkProperties") => soap_reply(&action, "<NewPhysicalLinkStatus>Up</NewPhysicalLinkStatus>"),
             _ => fault(401),
         }
@@ -509,7 +562,9 @@ mod tests {
         assert_eq!(pick_user(r#"&lt;List&gt;&lt;Username last_user="1"&gt;fritz9&lt;/Username&gt;&lt;/List&gt;"#).as_deref(), Some("fritz9"));
         let reply = r#"<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><u:X_AVM-DE_GetUserListResponse xmlns:u="x"><NewX_AVM-DE_UserList>&lt;List&gt;&lt;Username last_user="1"&gt;fritz1234&lt;/Username&gt;&lt;/List&gt;</NewX_AVM-DE_UserList></u:X_AVM-DE_GetUserListResponse></s:Body></s:Envelope>"#;
         assert_eq!(tag(reply, "NewX_AVM-DE_UserList").and_then(pick_user).as_deref(), Some("fritz1234"));
-        assert!(envelope("urn:x", "GetGenericHostEntry", &[("NewIndex", "3".into())]).contains("<u:GetGenericHostEntry xmlns:u=\"urn:x\"><NewIndex>3</NewIndex>"));
+        assert!(
+            envelope("urn:x", "GetGenericHostEntry", &[("NewIndex", "3".into())]).contains("<u:GetGenericHostEntry xmlns:u=\"urn:x\"><NewIndex>3</NewIndex>")
+        );
     }
 
     #[test]

@@ -155,18 +155,39 @@ impl House {
         let sources: Vec<SourceP> = cfg
             .sources
             .iter()
-            .map(|s| SourceP { id: s.id.clone(), name: if s.name.is_empty() { s.id.replace('_', " ") } else { s.name.clone() }, power_kw: learned.source_power(&s.id).unwrap_or(s.power_kw), stages: s.n_stages(), input_factor: s.input_factor(), electric: s.kind != SourceKind::GasBoiler })
+            .map(|s| SourceP {
+                id: s.id.clone(),
+                name: if s.name.is_empty() { s.id.replace('_', " ") } else { s.name.clone() },
+                power_kw: learned.source_power(&s.id).unwrap_or(s.power_kw),
+                stages: s.n_stages(),
+                input_factor: s.input_factor(),
+                electric: s.kind != SourceKind::GasBoiler,
+            })
             .collect();
         let circuits: Vec<CircuitP> = cfg
             .circuits
             .iter()
-            .map(|c| CircuitP { id: c.id.clone(), name: if c.name.is_empty() { c.id.replace('_', " ") } else { c.name.clone() }, source: cfg.sources.iter().position(|s| s.id == c.source).unwrap_or(0), underfloor: c.kind == super::config::CircuitKind::Underfloor })
+            .map(|c| CircuitP {
+                id: c.id.clone(),
+                name: if c.name.is_empty() { c.id.replace('_', " ") } else { c.name.clone() },
+                source: cfg.sources.iter().position(|s| s.id == c.source).unwrap_or(0),
+                underfloor: c.kind == super::config::CircuitKind::Underfloor,
+            })
             .collect();
         let mut zones = vec![];
         let mut emitters = vec![];
         for (zi, z) in cfg.zones.iter().enumerate() {
             let lz = learned.zone(&z.id);
-            let mut coupling: Vec<(usize, f64)> = z.coupling.iter().filter_map(|c| cfg.zones.iter().position(|o| o.id == c.zone).map(|i| (i, c.ua.or_else(|| lz.and_then(|l| l.coupling.get(&c.zone).copied())).unwrap_or(0.0)))).collect();
+            let mut coupling: Vec<(usize, f64)> = z
+                .coupling
+                .iter()
+                .filter_map(|c| {
+                    cfg.zones
+                        .iter()
+                        .position(|o| o.id == c.zone)
+                        .map(|i| (i, c.ua.or_else(|| lz.and_then(|l| l.coupling.get(&c.zone).copied())).unwrap_or(0.0)))
+                })
+                .collect();
             // Sub-zones exchange heat with their parent (and vice versa).
             if let Some(p) = &z.parent {
                 if let Some(pi) = cfg.zones.iter().position(|o| &o.id == p) {
@@ -244,7 +265,12 @@ impl House {
     }
 
     pub fn floor_surface(&self, st: &HState, z: usize) -> Option<f64> {
-        self.emitters.iter().enumerate().filter(|(_, e)| e.zone == z && e.surf_rise > 0.0).map(|(i, e)| st.air[z] + e.surf_rise * st.x[i]).fold(None, |a: Option<f64>, v| Some(a.map_or(v, |a| a.max(v))))
+        self.emitters
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| e.zone == z && e.surf_rise > 0.0)
+            .map(|(i, e)| st.air[z] + e.surf_rise * st.x[i])
+            .fold(None, |a: Option<f64>, v| Some(a.map_or(v, |a| a.max(v))))
     }
 
     pub fn radiant(&self, st: &HState, z: usize) -> f64 {
@@ -298,7 +324,8 @@ impl House {
         }
         let direct_kw = direct * ds;
         remaining -= direct_kw;
-        let mut flow = Flow { source_kw: vec![0.0; self.sources.len()], source_stages: vec![0; self.sources.len()], direct_kw, emitter_kw: vec![0.0; n], buffer_kw: 0.0 };
+        let mut flow =
+            Flow { source_kw: vec![0.0; self.sources.len()], source_stages: vec![0; self.sources.len()], direct_kw, emitter_kw: vec![0.0; n], buffer_kw: 0.0 };
         let fed = |i: usize, si: usize| self.emitters[i].circuit.is_some_and(|c| self.circuits[c].source == si) && !self.on_buffer(i);
         for (si, s) in self.sources.iter().enumerate() {
             if busy(si) {

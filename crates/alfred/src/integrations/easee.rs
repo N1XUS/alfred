@@ -33,13 +33,18 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 const API: &str = "https://api.easee.com";
-const STATUSES: [&str; 10] = ["unknown", "offline", "idle", "awaiting_start", "charging", "complete", "error", "waiting_for_car", "awaiting_authorization", "deauthenticating"];
+const STATUSES: [&str; 10] =
+    ["unknown", "offline", "idle", "awaiting_start", "charging", "complete", "error", "waiting_for_car", "awaiting_authorization", "deauthenticating"];
 /// Easee's chargers deliver at most 32 A.
 const MAX_AMPS: f64 = 32.0;
 
 pub struct Easee;
 
-const META: Meta = Meta::new("easee", "Easee Charger", "Easee EV chargers via the Easee cloud (account email + password): status, power, energy, pause/resume charging and charging current");
+const META: Meta = Meta::new(
+    "easee",
+    "Easee Charger",
+    "Easee EV chargers via the Easee cloud (account email + password): status, power, energy, pause/resume charging and charging current",
+);
 
 #[async_trait]
 impl Integration for Easee {
@@ -68,7 +73,8 @@ impl Integration for Easee {
             password,
             tokens: tokio::sync::Mutex::new(None),
         });
-        let list: Value = serde_json::from_str(&api.request(Method::GET, "/api/chargers", None).await?).map_err(|e| anyhow!("unexpected Easee charger list: {e}"))?;
+        let list: Value =
+            serde_json::from_str(&api.request(Method::GET, "/api/chargers", None).await?).map_err(|e| anyhow!("unexpected Easee charger list: {e}"))?;
         let list = list.as_array().cloned().unwrap_or_default();
         if list.is_empty() {
             bail!("this Easee account has no chargers");
@@ -208,7 +214,14 @@ impl Api {
 
     async fn login(&self) -> Result<Tokens> {
         // The body carries the password: never format the request or this response into errors / logs.
-        let r = self.http.post(format!("{}/api/accounts/login", self.base)).timeout(Duration::from_secs(20)).json(&json!({ "userName": self.email, "password": self.password })).send().await.map_err(|e| anyhow!("Easee unreachable: {}", e.without_url()))?;
+        let r = self
+            .http
+            .post(format!("{}/api/accounts/login", self.base))
+            .timeout(Duration::from_secs(20))
+            .json(&json!({ "userName": self.email, "password": self.password }))
+            .send()
+            .await
+            .map_err(|e| anyhow!("Easee unreachable: {}", e.without_url()))?;
         let st = r.status();
         if matches!(st, StatusCode::BAD_REQUEST | StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN) {
             bail!("Easee rejected the email or password (HTTP {})", st.as_u16());
@@ -224,7 +237,14 @@ impl Api {
 
     async fn refresh(&self, t: &Tokens) -> Result<Tokens> {
         let refresh = t.refresh.as_deref().ok_or_else(|| anyhow!("no refresh token"))?;
-        let r = self.http.post(format!("{}/api/accounts/refresh_token", self.base)).timeout(Duration::from_secs(20)).json(&json!({ "accessToken": t.access, "refreshToken": refresh })).send().await.map_err(|e| anyhow!("Easee unreachable: {}", e.without_url()))?;
+        let r = self
+            .http
+            .post(format!("{}/api/accounts/refresh_token", self.base))
+            .timeout(Duration::from_secs(20))
+            .json(&json!({ "accessToken": t.access, "refreshToken": refresh }))
+            .send()
+            .await
+            .map_err(|e| anyhow!("Easee unreachable: {}", e.without_url()))?;
         if !r.status().is_success() {
             bail!("token refresh answered {}", r.status());
         }
@@ -287,7 +307,8 @@ impl Api {
     }
 
     async fn state(&self, id: &str) -> Result<Value> {
-        let v: Value = serde_json::from_str(&self.request(Method::GET, &format!("/api/chargers/{id}/state"), None).await?).map_err(|e| anyhow!("unexpected Easee state answer: {e}"))?;
+        let v: Value = serde_json::from_str(&self.request(Method::GET, &format!("/api/chargers/{id}/state"), None).await?)
+            .map_err(|e| anyhow!("unexpected Easee state answer: {e}"))?;
         if !v.is_object() {
             bail!("unexpected Easee state answer");
         }
@@ -320,7 +341,9 @@ impl Charger {
         let kwh = |v: &Value| v.as_f64().map(|k| (k * 100.0).round() / 100.0);
         Reading {
             status: status(s),
-            status_attrs: attrs(json!({"op_mode": s["chargerOpMode"], "reason_for_no_current": s["reasonForNoCurrent"], "error_code": s["errorCode"], "online": s["isOnline"]})),
+            status_attrs: attrs(
+                json!({"op_mode": s["chargerOpMode"], "reason_for_no_current": s["reasonForNoCurrent"], "error_code": s["errorCode"], "online": s["isOnline"]}),
+            ),
             power_w: s["totalPower"].as_f64().map(|kw| (kw * 1000.0).round()),
             session_kwh: kwh(&s["sessionEnergy"]),
             total_kwh: kwh(&s["lifetimeEnergy"]),
@@ -428,50 +451,68 @@ mod tests {
         }));
         let (c1, c2, c3, c4, c5, c6) = (c.clone(), c.clone(), c.clone(), c.clone(), c.clone(), c.clone());
         let app = axum::Router::new()
-            .route("/api/accounts/login", post(move |axum::Json(b): axum::Json<Value>| async move {
-                let mut c = c1.lock();
-                if b["userName"] != json!("me@example.com") || b["password"] != json!("secret") {
-                    return (Http::BAD_REQUEST, axum::Json(json!({"errorCode": 100, "title": "Invalid credentials"}))).into_response();
-                }
-                c.logins += 1;
-                axum::Json(issue(&mut c)).into_response()
-            }))
-            .route("/api/accounts/refresh_token", post(move |axum::Json(b): axum::Json<Value>| async move {
-                let mut c = c2.lock();
-                if !c.refresh_works || b["refreshToken"] != json!(c.refresh) {
-                    return Http::UNAUTHORIZED.into_response();
-                }
-                c.refreshes += 1;
-                axum::Json(issue(&mut c)).into_response()
-            }))
-            .route("/api/chargers", get(move |h: HeaderMap| async move {
-                if !authed(&c3, &h) {
-                    return Http::UNAUTHORIZED.into_response();
-                }
-                axum::Json(json!([{"id": "EH123456", "name": "Garage", "productCode": 1, "color": 1, "levelOfAccess": 1}])).into_response()
-            }))
-            .route("/api/chargers/{id}/config", get(move |h: HeaderMap| async move {
-                if !authed(&c4, &h) {
-                    return Http::UNAUTHORIZED.into_response();
-                }
-                axum::Json(json!({"maxChargerCurrent": 20.0, "isEnabled": true})).into_response()
-            }))
-            .route("/api/chargers/{id}/state", get(move |h: HeaderMap, Path(id): Path<String>| async move {
-                if !authed(&c5, &h) {
-                    return Http::UNAUTHORIZED.into_response();
-                }
-                assert_eq!(id, "EH123456");
-                axum::Json(c5.lock().state.clone()).into_response()
-            }))
-            .route("/api/chargers/{id}/commands/{cmd}", post(move |h: HeaderMap, Path((_id, cmd)): Path<(String, String)>, body: String| async move {
-                if !authed(&c6, &h) {
-                    return Http::UNAUTHORIZED.into_response();
-                }
-                let body: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
-                c6.lock().commands.push((cmd, body));
-                let r: Response = (Http::ACCEPTED, axum::Json(json!({"device": "EH123456", "commandId": 48, "ticks": 1}))).into_response();
-                r
-            }));
+            .route(
+                "/api/accounts/login",
+                post(move |axum::Json(b): axum::Json<Value>| async move {
+                    let mut c = c1.lock();
+                    if b["userName"] != json!("me@example.com") || b["password"] != json!("secret") {
+                        return (Http::BAD_REQUEST, axum::Json(json!({"errorCode": 100, "title": "Invalid credentials"}))).into_response();
+                    }
+                    c.logins += 1;
+                    axum::Json(issue(&mut c)).into_response()
+                }),
+            )
+            .route(
+                "/api/accounts/refresh_token",
+                post(move |axum::Json(b): axum::Json<Value>| async move {
+                    let mut c = c2.lock();
+                    if !c.refresh_works || b["refreshToken"] != json!(c.refresh) {
+                        return Http::UNAUTHORIZED.into_response();
+                    }
+                    c.refreshes += 1;
+                    axum::Json(issue(&mut c)).into_response()
+                }),
+            )
+            .route(
+                "/api/chargers",
+                get(move |h: HeaderMap| async move {
+                    if !authed(&c3, &h) {
+                        return Http::UNAUTHORIZED.into_response();
+                    }
+                    axum::Json(json!([{"id": "EH123456", "name": "Garage", "productCode": 1, "color": 1, "levelOfAccess": 1}])).into_response()
+                }),
+            )
+            .route(
+                "/api/chargers/{id}/config",
+                get(move |h: HeaderMap| async move {
+                    if !authed(&c4, &h) {
+                        return Http::UNAUTHORIZED.into_response();
+                    }
+                    axum::Json(json!({"maxChargerCurrent": 20.0, "isEnabled": true})).into_response()
+                }),
+            )
+            .route(
+                "/api/chargers/{id}/state",
+                get(move |h: HeaderMap, Path(id): Path<String>| async move {
+                    if !authed(&c5, &h) {
+                        return Http::UNAUTHORIZED.into_response();
+                    }
+                    assert_eq!(id, "EH123456");
+                    axum::Json(c5.lock().state.clone()).into_response()
+                }),
+            )
+            .route(
+                "/api/chargers/{id}/commands/{cmd}",
+                post(move |h: HeaderMap, Path((_id, cmd)): Path<(String, String)>, body: String| async move {
+                    if !authed(&c6, &h) {
+                        return Http::UNAUTHORIZED.into_response();
+                    }
+                    let body: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
+                    c6.lock().commands.push((cmd, body));
+                    let r: Response = (Http::ACCEPTED, axum::Json(json!({"device": "EH123456", "commandId": 48, "ticks": 1}))).into_response();
+                    r
+                }),
+            );
         let base = crate::testkit::serve_url(app).await;
         (base, c)
     }
@@ -490,7 +531,10 @@ mod tests {
     fn op_mode_mapping() {
         let s = |m: i64, dyn_a: f64| json!({"chargerOpMode": m, "isOnline": true, "dynamicChargerCurrent": dyn_a});
         let names: Vec<&str> = (0..=9).map(|m| status(&s(m, 16.0))).collect();
-        assert_eq!(names, ["offline", "idle", "awaiting_start", "charging", "complete", "error", "waiting_for_car", "awaiting_authorization", "deauthenticating", "unknown"]);
+        assert_eq!(
+            names,
+            ["offline", "idle", "awaiting_start", "charging", "complete", "error", "waiting_for_car", "awaiting_authorization", "deauthenticating", "unknown"]
+        );
         assert!(names.iter().all(|n| STATUSES.contains(n)));
         assert_eq!(status(&json!({"chargerOpMode": 3, "isOnline": false})), "offline");
         assert_eq!(charging_on(&s(3, 16.0)), Some(true));
@@ -521,11 +565,27 @@ mod tests {
             attrs("sensor.garage_status"),
             json!({"friendly_name": "Garage Status", "device_class": "enum", "options": STATUSES, "op_mode": 3, "reason_for_no_current": 0, "error_code": 0, "online": true, "icon": "mdi:ev-station"})
         );
-        assert_eq!(attrs("sensor.garage_power"), json!({"friendly_name": "Garage Power", "unit_of_measurement": "W", "device_class": "power", "state_class": "measurement"}));
-        assert_eq!(attrs("sensor.garage_session_energy"), json!({"friendly_name": "Garage Session energy", "unit_of_measurement": "kWh", "device_class": "energy", "state_class": "total_increasing"}));
+        assert_eq!(
+            attrs("sensor.garage_power"),
+            json!({"friendly_name": "Garage Power", "unit_of_measurement": "W", "device_class": "power", "state_class": "measurement"})
+        );
+        assert_eq!(
+            attrs("sensor.garage_session_energy"),
+            json!({"friendly_name": "Garage Session energy", "unit_of_measurement": "kWh", "device_class": "energy", "state_class": "total_increasing"})
+        );
         assert_eq!(attrs("switch.garage_charging"), json!({"friendly_name": "Garage Charging", "icon": "mdi:ev-plug-type2"}));
-        assert_eq!(attrs("number.garage_charging_current"), json!({"friendly_name": "Garage Charging current", "min": 0, "max": 20.0, "step": 1, "mode": "slider", "unit_of_measurement": "A", "icon": "mdi:current-ac", "output_current": 16.0}));
-        for (uid, id) in [("status", "sensor.garage_status"), ("power", "sensor.garage_power"), ("session_energy", "sensor.garage_session_energy"), ("total_energy", "sensor.garage_total_energy"), ("charging", "switch.garage_charging"), ("current", "number.garage_charging_current")] {
+        assert_eq!(
+            attrs("number.garage_charging_current"),
+            json!({"friendly_name": "Garage Charging current", "min": 0, "max": 20.0, "step": 1, "mode": "slider", "unit_of_measurement": "A", "icon": "mdi:current-ac", "output_current": 16.0})
+        );
+        for (uid, id) in [
+            ("status", "sensor.garage_status"),
+            ("power", "sensor.garage_power"),
+            ("session_energy", "sensor.garage_session_energy"),
+            ("total_energy", "sensor.garage_total_energy"),
+            ("charging", "switch.garage_charging"),
+            ("current", "number.garage_charging_current"),
+        ] {
             assert_eq!(h.registry.entity_by_unique_id("easee", &format!("e1:EH123456_{uid}")).map(|e| e.entity_id).as_deref(), Some(id));
         }
         assert!(h.states.get("select.garage_phase_mode").is_none());

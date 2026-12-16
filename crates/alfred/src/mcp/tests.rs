@@ -102,10 +102,13 @@ async fn tokens_are_capped_by_the_users_role_and_scope_at_use_time() {
     let r = tool(&t, &tok, "get_state", json!({ "entity_id": "lock.front" })).await;
     assert_eq!(r["result"]["isError"], true, "lock hidden now: {r}");
     let r = tool(&t, &tok, "get_entities", json!({})).await;
-    let ids: Vec<String> = r["result"]["structuredContent"]["entities"].as_array().unwrap().iter().map(|e| e["entity_id"].as_str().unwrap().to_owned()).collect();
+    let ids: Vec<String> =
+        r["result"]["structuredContent"]["entities"].as_array().unwrap().iter().map(|e| e["entity_id"].as_str().unwrap().to_owned()).collect();
     assert_eq!(ids, vec!["light.kitchen"], "{r}");
     // Restricted users cannot mint tokens.
-    let r = send(&t, "POST", "/api/mcp/tokens", Some(&t.user), &[("content-type", "application/json")], Some(json!({ "name": "x", "scope": "read" }).to_string())).await;
+    let r =
+        send(&t, "POST", "/api/mcp/tokens", Some(&t.user), &[("content-type", "application/json")], Some(json!({ "name": "x", "scope": "read" }).to_string()))
+            .await;
     assert_eq!(r.status, StatusCode::FORBIDDEN);
 }
 
@@ -145,7 +148,15 @@ fn modern_meta(caps: Value) -> Value {
 async fn modern(t: &T, token: &str, method: &str, mut params: Value, caps: Value) -> Resp {
     params["_meta"] = modern_meta(caps);
     let body = json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params }).to_string();
-    send(t, "POST", "/api/mcp", Some(token), &[("content-type", "application/json"), ("accept", "application/json"), ("mcp-protocol-version", MODERN), ("mcp-method", method)], Some(body)).await
+    send(
+        t,
+        "POST",
+        "/api/mcp",
+        Some(token),
+        &[("content-type", "application/json"), ("accept", "application/json"), ("mcp-protocol-version", MODERN), ("mcp-method", method)],
+        Some(body),
+    )
+    .await
 }
 
 async fn tool(t: &T, token: &str, name: &str, args: Value) -> Value {
@@ -154,7 +165,8 @@ async fn tool(t: &T, token: &str, name: &str, args: Value) -> Value {
 
 async fn initialize(t: &T, token: &str, version: &str, caps: Value) -> (String, Value) {
     let body = json!({ "jsonrpc": "2.0", "id": 0, "method": "initialize", "params": { "protocolVersion": version, "capabilities": caps, "clientInfo": { "name": "legacy-client", "version": "1" } } }).to_string();
-    let r = send(t, "POST", "/api/mcp", Some(token), &[("content-type", "application/json"), ("accept", "application/json, text/event-stream")], Some(body)).await;
+    let r =
+        send(t, "POST", "/api/mcp", Some(token), &[("content-type", "application/json"), ("accept", "application/json, text/event-stream")], Some(body)).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     let sid = r.headers.get("mcp-session-id").unwrap().to_str().unwrap().to_owned();
     (sid, r.json())
@@ -162,7 +174,15 @@ async fn initialize(t: &T, token: &str, version: &str, caps: Value) -> (String, 
 
 async fn legacy(t: &T, token: &str, sid: &str, id: i64, method: &str, params: Value, accept: &str) -> Resp {
     let body = json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }).to_string();
-    send(t, "POST", "/api/mcp", Some(token), &[("content-type", "application/json"), ("accept", accept), ("mcp-session-id", sid), ("mcp-protocol-version", "2025-06-18")], Some(body)).await
+    send(
+        t,
+        "POST",
+        "/api/mcp",
+        Some(token),
+        &[("content-type", "application/json"), ("accept", accept), ("mcp-session-id", sid), ("mcp-protocol-version", "2025-06-18")],
+        Some(body),
+    )
+    .await
 }
 
 // ------------------------------------------------------------------ conformance
@@ -177,7 +197,15 @@ async fn legacy_initialize_negotiates_version_and_session() {
     let (_, r) = initialize(&t, &t.admin, "1999-01-01", json!({})).await;
     assert_eq!(r["result"]["protocolVersion"], LEGACY[0], "unknown version → latest supported legacy");
     // Session works; initialized notification is accepted.
-    let n = send(&t, "POST", "/api/mcp", Some(&t.admin), &[("content-type", "application/json"), ("mcp-session-id", &sid)], Some(json!({"jsonrpc":"2.0","method":"notifications/initialized"}).to_string())).await;
+    let n = send(
+        &t,
+        "POST",
+        "/api/mcp",
+        Some(&t.admin),
+        &[("content-type", "application/json"), ("mcp-session-id", &sid)],
+        Some(json!({"jsonrpc":"2.0","method":"notifications/initialized"}).to_string()),
+    )
+    .await;
     assert_eq!(n.status, StatusCode::ACCEPTED);
     let r = legacy(&t, &t.admin, &sid, 1, "ping", json!({}), "application/json").await;
     assert_eq!(r.json()["result"], json!({}));
@@ -185,7 +213,15 @@ async fn legacy_initialize_negotiates_version_and_session() {
     // Unknown session → 404; no session and no _meta → 400.
     let r = legacy(&t, &t.admin, "nope", 2, "ping", json!({}), "application/json").await;
     assert_eq!(r.status, StatusCode::NOT_FOUND);
-    let r = send(&t, "POST", "/api/mcp", Some(&t.admin), &[("content-type", "application/json")], Some(json!({"jsonrpc":"2.0","id":3,"method":"tools/list"}).to_string())).await;
+    let r = send(
+        &t,
+        "POST",
+        "/api/mcp",
+        Some(&t.admin),
+        &[("content-type", "application/json")],
+        Some(json!({"jsonrpc":"2.0","id":3,"method":"tools/list"}).to_string()),
+    )
+    .await;
     assert_eq!(r.status, StatusCode::BAD_REQUEST);
     // Another token cannot use the session.
     let r = legacy(&t, &t.user, &sid, 4, "ping", json!({}), "application/json").await;
@@ -218,11 +254,14 @@ async fn modern_protocol_rules() {
     assert_eq!((r.status, r.json()["error"]["code"].as_i64()), (StatusCode::BAD_REQUEST, Some(INVALID_PARAMS)));
     // Header mismatch.
     let body = json!({ "jsonrpc": "2.0", "id": 1, "method": "ping", "params": { "_meta": modern_meta(json!({})) } }).to_string();
-    let r = send(&t, "POST", "/api/mcp", Some(&t.admin), &[("content-type", "application/json"), ("mcp-protocol-version", "2025-06-18")], Some(body.clone())).await;
+    let r =
+        send(&t, "POST", "/api/mcp", Some(&t.admin), &[("content-type", "application/json"), ("mcp-protocol-version", "2025-06-18")], Some(body.clone())).await;
     assert_eq!(r.json()["error"]["code"], HEADER_MISMATCH);
     let r = send(&t, "POST", "/api/mcp", Some(&t.admin), &[("content-type", "application/json"), ("mcp-method", "tools/list")], Some(body)).await;
     assert_eq!(r.json()["error"]["code"], HEADER_MISMATCH);
-    let body = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": "get_entities", "arguments": {}, "_meta": modern_meta(json!({})) } }).to_string();
+    let body =
+        json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": "get_entities", "arguments": {}, "_meta": modern_meta(json!({})) } })
+            .to_string();
     let r = send(&t, "POST", "/api/mcp", Some(&t.admin), &[("content-type", "application/json"), ("mcp-name", "=?base64?Z2V0X3N0YXRl?=")], Some(body)).await;
     assert_eq!(r.json()["error"]["code"], HEADER_MISMATCH, "base64 Mcp-Name decodes to get_state");
     // Unknown method → 404 + -32601.
@@ -302,7 +341,8 @@ async fn read_scope_cannot_control() {
     let r = tool(&t, &only_light, "call_service", json!({ "domain": "lock", "service": "unlock", "entity_id": "lock.front" })).await;
     assert_eq!(r["result"]["isError"], true);
     let r = tool(&t, &only_light, "get_entities", json!({})).await;
-    let ids: Vec<&str> = r["result"]["structuredContent"]["entities"].as_array().map(|a| a.iter().filter_map(|e| e["entity_id"].as_str()).collect()).unwrap_or_default();
+    let ids: Vec<&str> =
+        r["result"]["structuredContent"]["entities"].as_array().map(|a| a.iter().filter_map(|e| e["entity_id"].as_str()).collect()).unwrap_or_default();
     assert!(ids.contains(&"light.kitchen") && !ids.contains(&"lock.front"), "{r}");
 }
 
@@ -399,7 +439,15 @@ async fn modern_elicitation_via_input_required() {
     let args = json!({ "domain": "lock", "service": "lock", "entity_id": "lock.front" });
     let r = modern(&t, &tok, "tools/call", json!({ "name": "call_service", "arguments": args }), caps.clone()).await.json();
     let state = r["result"]["requestState"].as_str().unwrap().to_owned();
-    let r = modern(&t, &tok, "tools/call", json!({ "name": "call_service", "arguments": args, "requestState": state, "inputResponses": { "confirm": { "action": "decline" } } }), caps).await.json();
+    let r = modern(
+        &t,
+        &tok,
+        "tools/call",
+        json!({ "name": "call_service", "arguments": args, "requestState": state, "inputResponses": { "confirm": { "action": "decline" } } }),
+        caps,
+    )
+    .await
+    .json();
     assert_eq!(r["result"]["isError"], true);
     assert_eq!(t.state.hub.states.get("lock.front").unwrap().state, "unlocked");
 }
@@ -429,7 +477,12 @@ async fn legacy_elicitation_on_sse_stream() {
         if let Ok(d) = frame.into_data() {
             text.push_str(&String::from_utf8_lossy(&d));
         }
-        if let Some(v) = text.lines().filter_map(|l| l.strip_prefix("data:")).filter_map(|d| serde_json::from_str::<Value>(d.trim()).ok()).find(|v| v["method"] == "elicitation/create") {
+        if let Some(v) = text
+            .lines()
+            .filter_map(|l| l.strip_prefix("data:"))
+            .filter_map(|d| serde_json::from_str::<Value>(d.trim()).ok())
+            .find(|v| v["method"] == "elicitation/create")
+        {
             break v;
         }
     };
@@ -480,7 +533,9 @@ async fn resources_prompts_and_subscriptions() {
     for n in ["set_up_device", "create_automation", "heating_setup", "energy_report", "troubleshoot_device"] {
         assert!(names.contains(&n), "{n}");
     }
-    let r = modern(&t, &tok, "prompts/get", json!({ "name": "create_automation", "arguments": { "description": "porch light at sunset" } }), json!({})).await.json();
+    let r = modern(&t, &tok, "prompts/get", json!({ "name": "create_automation", "arguments": { "description": "porch light at sunset" } }), json!({}))
+        .await
+        .json();
     assert!(r["result"]["messages"][0]["content"]["text"].as_str().unwrap().contains("porch light"));
     let r = modern(&t, &tok, "prompts/get", json!({ "name": "create_automation" }), json!({})).await.json();
     assert_eq!(r["error"]["code"], INVALID_PARAMS);
@@ -489,7 +544,14 @@ async fn resources_prompts_and_subscriptions() {
     let (sid, _) = initialize(&t, &tok, "2025-11-25", json!({})).await;
     let r = legacy(&t, &tok, &sid, 1, "resources/subscribe", json!({ "uri": "alfred://entity/light.kitchen" }), "application/json").await;
     assert_eq!(r.json()["result"], json!({}), "{}", r.body);
-    let req = HttpRequest::builder().method("GET").uri("/api/mcp").header("authorization", format!("Bearer {tok}")).header("accept", "text/event-stream").header("mcp-session-id", &sid).body(Body::empty()).unwrap();
+    let req = HttpRequest::builder()
+        .method("GET")
+        .uri("/api/mcp")
+        .header("authorization", format!("Bearer {tok}"))
+        .header("accept", "text/event-stream")
+        .header("mcp-session-id", &sid)
+        .body(Body::empty())
+        .unwrap();
     let res = t.app.clone().oneshot(req).await.unwrap();
     assert_eq!(res.status(), StatusCode::OK);
     let mut body = res.into_body();
@@ -563,7 +625,18 @@ async fn registry_parity_assistant_vs_mcp() {
         }
     }
     assert_eq!(assistant, mcp);
-    for n in ["get_entities", "call_service", "create_automation", "add_integration", "create_helper", "manage_area", "undo_change", "explain_automation", "why", "suggest_automations"] {
+    for n in [
+        "get_entities",
+        "call_service",
+        "create_automation",
+        "add_integration",
+        "create_helper",
+        "manage_area",
+        "undo_change",
+        "explain_automation",
+        "why",
+        "suggest_automations",
+    ] {
         assert!(mcp.contains(&n.to_owned()), "{n}");
     }
 }
@@ -592,9 +665,20 @@ async fn create_automation_and_undo() {
 #[tokio::test]
 async fn mcp_token_rest_endpoints() {
     let t = setup();
-    let r = send(&t, "POST", "/api/mcp/tokens", Some(&t.user), &[("content-type", "application/json")], Some(json!({ "name": "x", "scope": "admin" }).to_string())).await;
+    let r =
+        send(&t, "POST", "/api/mcp/tokens", Some(&t.user), &[("content-type", "application/json")], Some(json!({ "name": "x", "scope": "admin" }).to_string()))
+            .await;
     assert_eq!(r.status, StatusCode::FORBIDDEN);
-    let r = send(&t, "POST", "/api/mcp/tokens", Some(&t.user), &[("content-type", "application/json")], Some(json!({ "name": "Claude", "scope": "control", "entities": ["light.*"] }).to_string())).await.json();
+    let r = send(
+        &t,
+        "POST",
+        "/api/mcp/tokens",
+        Some(&t.user),
+        &[("content-type", "application/json")],
+        Some(json!({ "name": "Claude", "scope": "control", "entities": ["light.*"] }).to_string()),
+    )
+    .await
+    .json();
     let tok = r["token"].as_str().unwrap().to_owned();
     let list = send(&t, "GET", "/api/mcp/tokens", Some(&t.user), &[], None).await.json();
     assert_eq!(list.as_array().unwrap().len(), 1);
@@ -631,16 +715,49 @@ async fn oauth_dcr_pkce_happy_path_and_bad_verifier() {
     assert_eq!(asm["issuer"], "http://hub.test:8123");
     assert_eq!(asm["code_challenge_methods_supported"], json!(["S256"]));
     // Registration rules.
-    let bad = send(&t, "POST", "/oauth/register", None, &[("content-type", "application/json")], Some(json!({ "redirect_uris": ["http://evil.example/cb"] }).to_string())).await;
+    let bad = send(
+        &t,
+        "POST",
+        "/oauth/register",
+        None,
+        &[("content-type", "application/json")],
+        Some(json!({ "redirect_uris": ["http://evil.example/cb"] }).to_string()),
+    )
+    .await;
     assert_eq!(bad.status, StatusCode::BAD_REQUEST);
-    let bad = send(&t, "POST", "/oauth/register", None, &[("content-type", "application/json")], Some(json!({ "redirect_uris": ["javascript:alert(1)"] }).to_string())).await;
+    let bad = send(
+        &t,
+        "POST",
+        "/oauth/register",
+        None,
+        &[("content-type", "application/json")],
+        Some(json!({ "redirect_uris": ["javascript:alert(1)"] }).to_string()),
+    )
+    .await;
     assert_eq!(bad.status, StatusCode::BAD_REQUEST);
-    let reg = send(&t, "POST", "/oauth/register", None, &[("content-type", "application/json")], Some(json!({ "client_name": "Claude", "redirect_uris": ["https://claude.ai/api/mcp/auth_callback", "http://localhost/cb"] }).to_string())).await;
+    let reg = send(
+        &t,
+        "POST",
+        "/oauth/register",
+        None,
+        &[("content-type", "application/json")],
+        Some(json!({ "client_name": "Claude", "redirect_uris": ["https://claude.ai/api/mcp/auth_callback", "http://localhost/cb"] }).to_string()),
+    )
+    .await;
     assert_eq!(reg.status, StatusCode::CREATED, "{}", reg.body);
     let client_id = reg.json()["client_id"].as_str().unwrap().to_owned();
 
     async fn get_code(t: &T, client_id: &str, challenge: &str, redirect: &str, approve: bool, scope: &str) -> Value {
-        let q = form(&[("response_type", "code"), ("client_id", client_id), ("redirect_uri", redirect), ("code_challenge", challenge), ("code_challenge_method", "S256"), ("state", "xyz"), ("scope", "mcp:control"), ("resource", "http://hub.test:8123/api/mcp")]);
+        let q = form(&[
+            ("response_type", "code"),
+            ("client_id", client_id),
+            ("redirect_uri", redirect),
+            ("code_challenge", challenge),
+            ("code_challenge_method", "S256"),
+            ("state", "xyz"),
+            ("scope", "mcp:control"),
+            ("resource", "http://hub.test:8123/api/mcp"),
+        ]);
         let r = send(t, "GET", &format!("/oauth/authorize?{q}"), None, &[("host", "hub.test:8123")], None).await;
         assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.body);
         let loc = r.headers.get("location").unwrap().to_str().unwrap().to_owned();
@@ -649,7 +766,16 @@ async fn oauth_dcr_pkce_happy_path_and_bad_verifier() {
         let info = send(t, "GET", &format!("/api/oauth/requests/{rid}"), Some(&t.admin), &[], None).await.json();
         assert_eq!(info["client_name"], "Claude");
         assert_eq!(info["max_scope"], "admin");
-        let d = send(t, "POST", &format!("/api/oauth/requests/{rid}"), Some(&t.admin), &[("content-type", "application/json")], Some(json!({ "approve": approve, "scope": scope }).to_string())).await.json();
+        let d = send(
+            t,
+            "POST",
+            &format!("/api/oauth/requests/{rid}"),
+            Some(&t.admin),
+            &[("content-type", "application/json")],
+            Some(json!({ "approve": approve, "scope": scope }).to_string()),
+        )
+        .await
+        .json();
         let to = url::Url::parse(d["redirect_to"].as_str().unwrap()).unwrap();
         let q: HashMap<String, String> = to.query_pairs().into_owned().collect();
         assert_eq!(q["state"], "xyz");
@@ -665,7 +791,21 @@ async fn oauth_dcr_pkce_happy_path_and_bad_verifier() {
     // Bad verifier.
     let (_, challenge) = pkce();
     let q = get_code(&t, &client_id, &challenge, "https://claude.ai/api/mcp/auth_callback", true, "control").await;
-    let r = send(&t, "POST", "/oauth/token", None, &[("content-type", "application/x-www-form-urlencoded")], Some(form(&[("grant_type", "authorization_code"), ("code", q["code"].as_str().unwrap()), ("client_id", &client_id), ("redirect_uri", "https://claude.ai/api/mcp/auth_callback"), ("code_verifier", &"b".repeat(50))]))).await;
+    let r = send(
+        &t,
+        "POST",
+        "/oauth/token",
+        None,
+        &[("content-type", "application/x-www-form-urlencoded")],
+        Some(form(&[
+            ("grant_type", "authorization_code"),
+            ("code", q["code"].as_str().unwrap()),
+            ("client_id", &client_id),
+            ("redirect_uri", "https://claude.ai/api/mcp/auth_callback"),
+            ("code_verifier", &"b".repeat(50)),
+        ])),
+    )
+    .await;
     assert_eq!(r.status, StatusCode::BAD_REQUEST);
     assert_eq!(r.json()["error"], "invalid_grant");
 
@@ -673,14 +813,36 @@ async fn oauth_dcr_pkce_happy_path_and_bad_verifier() {
     let (verifier, challenge) = pkce();
     let q = get_code(&t, &client_id, &challenge, "http://localhost:54321/cb", true, "control").await;
     let code = q["code"].as_str().unwrap().to_owned();
-    let tok = send(&t, "POST", "/oauth/token", None, &[("content-type", "application/x-www-form-urlencoded")], Some(form(&[("grant_type", "authorization_code"), ("code", &code), ("client_id", &client_id), ("redirect_uri", "http://localhost:54321/cb"), ("code_verifier", &verifier)]))).await;
+    let tok = send(
+        &t,
+        "POST",
+        "/oauth/token",
+        None,
+        &[("content-type", "application/x-www-form-urlencoded")],
+        Some(form(&[
+            ("grant_type", "authorization_code"),
+            ("code", &code),
+            ("client_id", &client_id),
+            ("redirect_uri", "http://localhost:54321/cb"),
+            ("code_verifier", &verifier),
+        ])),
+    )
+    .await;
     assert_eq!(tok.status, StatusCode::OK, "{}", tok.body);
     let tv = tok.json();
     assert_eq!(tv["scope"], "mcp:control");
     let access = tv["access_token"].as_str().unwrap().to_owned();
     let refresh = tv["refresh_token"].as_str().unwrap().to_owned();
     // Code is single-use.
-    let again = send(&t, "POST", "/oauth/token", None, &[("content-type", "application/x-www-form-urlencoded")], Some(form(&[("grant_type", "authorization_code"), ("code", &code), ("client_id", &client_id), ("code_verifier", &verifier)]))).await;
+    let again = send(
+        &t,
+        "POST",
+        "/oauth/token",
+        None,
+        &[("content-type", "application/x-www-form-urlencoded")],
+        Some(form(&[("grant_type", "authorization_code"), ("code", &code), ("client_id", &client_id), ("code_verifier", &verifier)])),
+    )
+    .await;
     assert_eq!(again.json()["error"], "invalid_grant");
     // Access token: MCP yes (control, no admin tools), REST no.
     let r = modern(&t, &access, "tools/list", json!({}), json!({})).await;
@@ -688,12 +850,28 @@ async fn oauth_dcr_pkce_happy_path_and_bad_verifier() {
     assert!(!r.body.contains("\"create_automation\""));
     assert_eq!(send(&t, "GET", "/api/states", Some(&access), &[], None).await.status, StatusCode::UNAUTHORIZED);
     // Refresh rotates: old refresh and old access die.
-    let r = send(&t, "POST", "/oauth/token", None, &[("content-type", "application/x-www-form-urlencoded")], Some(form(&[("grant_type", "refresh_token"), ("refresh_token", &refresh), ("client_id", &client_id)]))).await;
+    let r = send(
+        &t,
+        "POST",
+        "/oauth/token",
+        None,
+        &[("content-type", "application/x-www-form-urlencoded")],
+        Some(form(&[("grant_type", "refresh_token"), ("refresh_token", &refresh), ("client_id", &client_id)])),
+    )
+    .await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     let new_access = r.json()["access_token"].as_str().unwrap().to_owned();
     assert_eq!(modern(&t, &access, "ping", json!({}), json!({})).await.status, StatusCode::UNAUTHORIZED);
     assert_eq!(modern(&t, &new_access, "ping", json!({}), json!({})).await.status, StatusCode::OK);
-    let r = send(&t, "POST", "/oauth/token", None, &[("content-type", "application/x-www-form-urlencoded")], Some(form(&[("grant_type", "refresh_token"), ("refresh_token", &refresh), ("client_id", &client_id)]))).await;
+    let r = send(
+        &t,
+        "POST",
+        "/oauth/token",
+        None,
+        &[("content-type", "application/x-www-form-urlencoded")],
+        Some(form(&[("grant_type", "refresh_token"), ("refresh_token", &refresh), ("client_id", &client_id)])),
+    )
+    .await;
     assert_eq!(r.json()["error"], "invalid_grant");
     // OAuth grants show up in the token list and can be revoked.
     let list = send(&t, "GET", "/api/mcp/tokens", Some(&t.admin), &[], None).await.json();
@@ -703,7 +881,13 @@ async fn oauth_dcr_pkce_happy_path_and_bad_verifier() {
     assert_eq!(modern(&t, &new_access, "ping", json!({}), json!({})).await.status, StatusCode::UNAUTHORIZED);
     // Unregistered redirect URI never redirects.
     let (_, challenge) = pkce();
-    let q = form(&[("response_type", "code"), ("client_id", &client_id), ("redirect_uri", "https://evil.example/cb"), ("code_challenge", &challenge), ("code_challenge_method", "S256")]);
+    let q = form(&[
+        ("response_type", "code"),
+        ("client_id", &client_id),
+        ("redirect_uri", "https://evil.example/cb"),
+        ("code_challenge", &challenge),
+        ("code_challenge_method", "S256"),
+    ]);
     let r = send(&t, "GET", &format!("/oauth/authorize?{q}"), None, &host, None).await;
     assert_eq!(r.status, StatusCode::BAD_REQUEST);
 }
@@ -714,9 +898,25 @@ async fn oauth_dcr_pkce_happy_path_and_bad_verifier() {
 async fn oauth_registration_never_evicts_approved_clients() {
     let t = setup();
     let storage = t.state.hub.storage.clone();
-    let reg = || send(&t, "POST", "/oauth/register", None, &[("content-type", "application/json")], Some(json!({ "client_name": "X", "redirect_uris": ["http://localhost/cb"] }).to_string()));
+    let reg = || {
+        send(
+            &t,
+            "POST",
+            "/oauth/register",
+            None,
+            &[("content-type", "application/json")],
+            Some(json!({ "client_name": "X", "redirect_uris": ["http://localhost/cb"] }).to_string()),
+        )
+    };
     let put = |id: &str, age_h: i64, ip: Option<&str>| {
-        let c = oauth::Client { client_id: id.into(), client_name: id.into(), redirect_uris: vec!["http://localhost/cb".into()], secret_hash: None, created_at: chrono::Utc::now() - chrono::Duration::hours(age_h), reg_ip: ip.map(str::to_owned) };
+        let c = oauth::Client {
+            client_id: id.into(),
+            client_name: id.into(),
+            redirect_uris: vec!["http://localhost/cb".into()],
+            secret_hash: None,
+            created_at: chrono::Utc::now() - chrono::Duration::hours(age_h),
+            reg_ip: ip.map(str::to_owned),
+        };
         storage.set(&format!("oauth/clients/{id}"), &c).unwrap();
     };
     // Per-IP cap on pending registrations (tests run without a peer address: "unknown").
@@ -801,7 +1001,10 @@ async fn stdio_bridge_round_trip() {
     assert_eq!(r["result"]["isError"], false, "{r}");
     assert_eq!(t.state.hub.states.get("light.kitchen").unwrap().state, "on");
     // Modern request through the same bridge.
-    client_w.write_all((json!({ "jsonrpc": "2.0", "id": 3, "method": "tools/list", "params": { "_meta": modern_meta(json!({})) } }).to_string() + "\n").as_bytes()).await.unwrap();
+    client_w
+        .write_all((json!({ "jsonrpc": "2.0", "id": 3, "method": "tools/list", "params": { "_meta": modern_meta(json!({})) } }).to_string() + "\n").as_bytes())
+        .await
+        .unwrap();
     let r: Value = serde_json::from_str(&tokio::time::timeout(Duration::from_secs(10), lines.next_line()).await.unwrap().unwrap().unwrap()).unwrap();
     assert_eq!(r["id"], 3);
     assert_eq!(r["result"]["resultType"], "complete");
@@ -818,7 +1021,24 @@ fn docs_list_every_tool() {
     for (name, _, _, _) in Toolbox::catalog() {
         assert!(doc.contains(&format!("`{name}`")), "docs/mcp.md misses tool {name}; regenerate with `alfred mcp --list-tools`");
     }
-    for kind in ["entities_changed", "automation_saved", "config_changed", "confirmation_required", "undone", "house_plan", "entities", "chart", "camera", "agenda", "weather", "firmware", "location", "prices", "media", "diagnostics"] {
+    for kind in [
+        "entities_changed",
+        "automation_saved",
+        "config_changed",
+        "confirmation_required",
+        "undone",
+        "house_plan",
+        "entities",
+        "chart",
+        "camera",
+        "agenda",
+        "weather",
+        "firmware",
+        "location",
+        "prices",
+        "media",
+        "diagnostics",
+    ] {
         assert!(doc.contains(kind), "ui_hint kind {kind} undocumented");
     }
 }

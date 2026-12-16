@@ -36,7 +36,18 @@ pub struct Params {
 
 impl Default for Params {
     fn default() -> Self {
-        Self { sensitivity: 4.0, min_delta: 0.03, hysteresis: 0.5, on_samples: 2, hold_s: 120.0, confirm_s: 4.0, stale_s: 180.0, occupied_on: 0.55, occupied_off: 0.3, adapt_tau_min: 30.0 }
+        Self {
+            sensitivity: 4.0,
+            min_delta: 0.03,
+            hysteresis: 0.5,
+            on_samples: 2,
+            hold_s: 120.0,
+            confirm_s: 4.0,
+            stale_s: 180.0,
+            occupied_on: 0.55,
+            occupied_off: 0.3,
+            adapt_tau_min: 30.0,
+        }
     }
 }
 
@@ -240,7 +251,16 @@ impl Node {
             let dur = self.active_since.map(secs).unwrap_or(0.0);
             let sustained = dur >= p.confirm_s;
             let w = if sustained { 0.65 } else { 0.35 } * trust;
-            best = Some(NodeEvidence { weight: w, text: format!("motion score {:.3} above threshold {:.3} for {:.0} s{}", self.last_score.unwrap_or(0.0), on, dur, if sustained { "" } else { " (not yet sustained)" }) });
+            best = Some(NodeEvidence {
+                weight: w,
+                text: format!(
+                    "motion score {:.3} above threshold {:.3} for {:.0} s{}",
+                    self.last_score.unwrap_or(0.0),
+                    on,
+                    dur,
+                    if sustained { "" } else { " (not yet sustained)" }
+                ),
+            });
         } else if let Some(t) = self.last_active {
             let age = secs(t);
             if age < p.hold_s {
@@ -264,7 +284,15 @@ impl Node {
 pub fn calibrate(p: &Params, samples: &[f64]) -> CalibrationResult {
     let n = samples.len();
     if n < 10 {
-        return CalibrationResult { ok: false, samples: n, mean: 0.0, std: 0.0, threshold: 0.0, busy_fraction: 0.0, message: format!("only {n} readings arrived from the node — is it online and close enough to the router?") };
+        return CalibrationResult {
+            ok: false,
+            samples: n,
+            mean: 0.0,
+            std: 0.0,
+            threshold: 0.0,
+            busy_fraction: 0.0,
+            message: format!("only {n} readings arrived from the node — is it online and close enough to the router?"),
+        };
     }
     let mut v = samples.to_vec();
     v.sort_by(|a, b| a.total_cmp(b));
@@ -285,7 +313,15 @@ pub fn calibrate(p: &Params, samples: &[f64]) -> CalibrationResult {
             message: format!("{:.0} % of the readings looked like movement — the room was not empty (people, pets, a fan or curtains moving). Keep the room empty and still, then calibrate again.", busy * 100.0),
         };
     }
-    CalibrationResult { ok: true, samples: n, mean: median, std, threshold, busy_fraction: busy, message: format!("Calibrated from {n} readings: empty-room level {median:.3}, motion threshold {threshold:.3}.") }
+    CalibrationResult {
+        ok: true,
+        samples: n,
+        mean: median,
+        std,
+        threshold,
+        busy_fraction: busy,
+        message: format!("Calibrated from {n} readings: empty-room level {median:.3}, motion threshold {threshold:.3}."),
+    }
 }
 
 // ---------------------------------------------------------------- fusion

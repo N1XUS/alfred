@@ -271,7 +271,10 @@ mod tests {
     async fn mean_over_samples_with_size_limit() {
         let (h, _d) = hub();
         h.states.set("sensor.hum", "40", json!({"unit_of_measurement": "%", "device_class": "humidity"}).as_object().cloned().unwrap(), false, Context::new());
-        let _c = setup(&h, &Statistics, "statistics", "s1", json!({"name": "Avg hum", "source": "sensor.hum", "state_characteristic": "mean", "sampling_size": 3})).await.unwrap();
+        let _c =
+            setup(&h, &Statistics, "statistics", "s1", json!({"name": "Avg hum", "source": "sensor.hum", "state_characteristic": "mean", "sampling_size": 3}))
+                .await
+                .unwrap();
         assert_eq!(state(&h, "sensor.avg_hum"), "40");
         assert_eq!(attr(&h, "sensor.avg_hum", "unit_of_measurement"), json!("%"));
         assert_eq!(attr(&h, "sensor.avg_hum", "device_class"), json!("humidity"));

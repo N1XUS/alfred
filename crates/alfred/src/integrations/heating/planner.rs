@@ -24,10 +24,10 @@
 //! buffer's source costs a penalty (gas: few long burns). Hot-water cylinders
 //! are planned first (`dhw.rs`) and enter as reserved power / busy boilers.
 
-use super::model::{Flow, House, HState, Inputs};
-use chrono::{DateTime, Duration, Utc};
+use super::model::{Flow, HState, House, Inputs};
 use super::said::Said;
 use crate::i18n::Msg;
+use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -106,7 +106,13 @@ pub fn on_buffer_circuit(h: &House, c: usize) -> bool {
 }
 
 pub fn decision_vars(h: &House) -> Vec<Var> {
-    let mut v: Vec<Var> = h.circuits.iter().enumerate().filter(|(i, c)| c.underfloor && !on_buffer_circuit(h, *i) && h.emitters.iter().any(|e| e.circuit == Some(*i))).map(|(i, _)| Var::Circuit(i)).collect();
+    let mut v: Vec<Var> = h
+        .circuits
+        .iter()
+        .enumerate()
+        .filter(|(i, c)| c.underfloor && !on_buffer_circuit(h, *i) && h.emitters.iter().any(|e| e.circuit == Some(*i)))
+        .map(|(i, _)| Var::Circuit(i))
+        .collect();
     v.extend(h.emitters.iter().enumerate().filter(|(_, e)| e.direct && !e.thermostatic).map(|(i, _)| Var::Emitter(i)));
     if h.buffer.is_some() {
         v.push(Var::Buffer);
@@ -208,7 +214,12 @@ pub fn request(h: &House, st: &mut HState, hz: &Horizon, k: usize, vars: &[Var],
         let zl = &hz.zones[z];
         if e.thermostatic {
             let sp = trv_setpoint(h, hz, z, k, policy);
-            let sensed = if matches!(e.kind, super::config::EmitterKind::IrPanel | super::config::EmitterKind::Convector | super::config::EmitterKind::AirConditioner) { h.operative(st, z) } else { st.air[z] };
+            let sensed =
+                if matches!(e.kind, super::config::EmitterKind::IrPanel | super::config::EmitterKind::Convector | super::config::EmitterKind::AirConditioner) {
+                    h.operative(st, z)
+                } else {
+                    st.air[z]
+                };
             if sensed < sp - HYST {
                 st.calling[i] = true;
             } else if sensed > sp + HYST {
@@ -319,11 +330,21 @@ pub fn run(h: &House, init: &HState, hz: &Horizon, vars: &[Var], slots: &[Vec<bo
             out.starts.push(st.clone());
         }
         let door: Vec<f64> = hz.zones.iter().map(|z| z.door[k]).collect();
-        let mut rec = StepRec { source_kw: vec![0.0; h.sources.len()], source_stages: vec![0; h.sources.len()], emitter_kw: vec![0.0; h.emitters.len()], emitter_u: vec![0.0; h.emitters.len()], ..Default::default() };
+        let mut rec = StepRec {
+            source_kw: vec![0.0; h.sources.len()],
+            source_stages: vec![0; h.sources.len()],
+            emitter_kw: vec![0.0; h.emitters.len()],
+            emitter_u: vec![0.0; h.emitters.len()],
+            ..Default::default()
+        };
         let busy = hz.source_busy.get(k).cloned().unwrap_or_default();
         for _ in 0..n_sub {
             let u = request(h, &mut st, hz, k, vars, slots, policy);
-            let inp = Inputs { buffer_charge: buffer_request(h, &mut st, k, vars, slots, policy), reserved_kw: hz.reserved_kw.get(k).copied().unwrap_or(0.0), source_busy: busy.clone() };
+            let inp = Inputs {
+                buffer_charge: buffer_request(h, &mut st, k, vars, slots, policy),
+                reserved_kw: hz.reserved_kw.get(k).copied().unwrap_or(0.0),
+                source_busy: busy.clone(),
+            };
             rec.charging |= inp.buffer_charge;
             let f = h.advance_with(&mut st, &u, &inp, hz.outdoor[k], &door, dt);
             let (c, kwh) = energy_cost(h, hz, k, &f, dt);
@@ -435,7 +456,8 @@ pub fn optimize(h: &House, init: &HState, hz: &Horizon, vars: &[Var], warm: Opti
                 if !slots[bi][k] {
                     continue;
                 }
-                let earlier = (0..k).filter(|j| !slots[bi][*j] && hz.price[*j] < hz.price[k] - 1e-9).min_by(|a, b| hz.price[*a].total_cmp(&hz.price[*b]).then(b.cmp(a)));
+                let earlier =
+                    (0..k).filter(|j| !slots[bi][*j] && hz.price[*j] < hz.price[k] - 1e-9).min_by(|a, b| hz.price[*a].total_cmp(&hz.price[*b]).then(b.cmp(a)));
                 let Some(j) = earlier else { continue };
                 flip(&mut slots, bi, k, Some(j));
                 let r = run(h, &starts[j], hz, vars, &slots, Policy::Planned, j, false);
@@ -658,7 +680,8 @@ fn describe(h: &House, hz: &Horizon, vars: Vec<Var>, slots: Vec<Vec<bool>>, r: R
     };
     let total_heat = |k: usize| -> f64 {
         let rec = &r.recs[k];
-        h.emitters.iter().enumerate().filter(|(_, e)| !e.circuit.is_some_and(|c| on_buffer_circuit(h, c))).map(|(i, _)| rec.emitter_kw[i]).sum::<f64>() + rec.buffer_kw
+        h.emitters.iter().enumerate().filter(|(_, e)| !e.circuit.is_some_and(|c| on_buffer_circuit(h, c))).map(|(i, _)| rec.emitter_kw[i]).sum::<f64>()
+            + rec.buffer_kw
     };
     let block_saved = |v: Var, s: usize, e: usize| -> f64 {
         let (mut cost, mut kwh) = (0.0, 0.0);
@@ -705,9 +728,30 @@ fn describe(h: &House, hz: &Horizon, vars: Vec<Var>, slots: Vec<Vec<bool>>, r: R
                     let peak = (s..e.min(k_n)).map(|x| r.recs[x].op[z]).fold(f64::NEG_INFINITY, f64::max);
                     let subject = h.circuits[*c].name.clone();
                     let text = if next_on > e && coast_min.is_finite() && e < k_n {
-                        price_said(Msg::new("heating.decision.slab").p("subject", subject.clone()).p("zone", h.zones[z].name.clone()).p("peak", r1(peak)).p("low", r1(coast_min)).p("until", iso(until)), cheap, None, avg_price, unit, &[("peak", json!(format!("{peak:.1}"))), ("low", json!(format!("{coast_min:.1}"))), ("until", json!(hm(until)))], &times)
+                        price_said(
+                            Msg::new("heating.decision.slab")
+                                .p("subject", subject.clone())
+                                .p("zone", h.zones[z].name.clone())
+                                .p("peak", r1(peak))
+                                .p("low", r1(coast_min))
+                                .p("until", iso(until)),
+                            cheap,
+                            None,
+                            avg_price,
+                            unit,
+                            &[("peak", json!(format!("{peak:.1}"))), ("low", json!(format!("{coast_min:.1}"))), ("until", json!(hm(until)))],
+                            &times,
+                        )
                     } else {
-                        price_said(Msg::new("heating.decision.keep_band").p("subject", subject.clone()).p("zone", h.zones[z].name.clone()), cheap, None, avg_price, unit, &[], &times)
+                        price_said(
+                            Msg::new("heating.decision.keep_band").p("subject", subject.clone()).p("zone", h.zones[z].name.clone()),
+                            cheap,
+                            None,
+                            avg_price,
+                            unit,
+                            &[],
+                            &times,
+                        )
                     };
                     decisions.push(decision(iso(from), iso(to), subject, text));
                 }
@@ -721,10 +765,34 @@ fn describe(h: &House, hz: &Horizon, vars: Vec<Var>, slots: Vec<Vec<bool>>, r: R
                     let text = match target {
                         Some((x, t)) => {
                             let reached = r.recs.get(x).and_then(|rec| rec.floor[z]).unwrap_or(t).min(t + 2.0);
-                            let m = Msg::new("heating.decision.floor").p("subject", subject.clone()).p("from", iso(from)).p("to", iso(to)).p("floor", reached.round()).p("at", iso(hz.times[x])).p("target", t.round()).p("cheap", yes(cheap));
-                            Said::with_en(m, &[("from", json!(hm(from))), ("to", json!(hm(to))), ("at", json!(hm(hz.times[x]))), ("floor", json!(format!("{reached:.0}"))), ("target", json!(format!("{t:.0}")))])
+                            let m = Msg::new("heating.decision.floor")
+                                .p("subject", subject.clone())
+                                .p("from", iso(from))
+                                .p("to", iso(to))
+                                .p("floor", reached.round())
+                                .p("at", iso(hz.times[x]))
+                                .p("target", t.round())
+                                .p("cheap", yes(cheap));
+                            Said::with_en(
+                                m,
+                                &[
+                                    ("from", json!(hm(from))),
+                                    ("to", json!(hm(to))),
+                                    ("at", json!(hm(hz.times[x]))),
+                                    ("floor", json!(format!("{reached:.0}"))),
+                                    ("target", json!(format!("{t:.0}"))),
+                                ],
+                            )
                         }
-                        None => price_said(Msg::new("heating.decision.keep_band").p("subject", subject.clone()).p("zone", h.zones[z].name.clone()), cheap, None, avg_price, unit, &[], &times),
+                        None => price_said(
+                            Msg::new("heating.decision.keep_band").p("subject", subject.clone()).p("zone", h.zones[z].name.clone()),
+                            cheap,
+                            None,
+                            avg_price,
+                            unit,
+                            &[],
+                            &times,
+                        ),
                     };
                     decisions.push(decision(iso(from), iso(to), subject, text));
                 }
@@ -734,7 +802,15 @@ fn describe(h: &House, hz: &Horizon, vars: Vec<Var>, slots: Vec<Vec<bool>>, r: R
                     let end = r.recs.get(e.saturating_sub(1)).map_or(0.0, |x| b.stored_kwh(x.buffer_t));
                     let src = &h.sources[b.source];
                     let m = Msg::new("heating.decision.buffer").p("kwh", kwh.round()).p("left", end.round());
-                    let text = price_said(m, cheap, Some(!src.electric), avg_price, unit, &[("kwh", json!(format!("{kwh:.0}"))), ("left", json!(format!("{end:.0}")))], &times);
+                    let text = price_said(
+                        m,
+                        cheap,
+                        Some(!src.electric),
+                        avg_price,
+                        unit,
+                        &[("kwh", json!(format!("{kwh:.0}"))), ("left", json!(format!("{end:.0}")))],
+                        &times,
+                    );
                     decisions.push(decision(iso(from), iso(to), "Buffer tank".into(), text));
                 }
             }
@@ -749,13 +825,19 @@ fn describe(h: &House, hz: &Horizon, vars: Vec<Var>, slots: Vec<Vec<bool>>, r: R
     for (si, s) in h.sources.iter().enumerate() {
         let trv_steps: Vec<usize> = (0..k_n)
             .filter(|k| {
-                r.recs[*k].source_kw[si] > 0.01 && !vars.iter().enumerate().any(|(vi, v)| matches!(v, Var::Circuit(c) if h.circuits[*c].source == si) && slots[vi][*k]) && !(h.buffer.as_ref().is_some_and(|b| b.source == si) && r.recs[*k].charging)
+                r.recs[*k].source_kw[si] > 0.01
+                    && !vars.iter().enumerate().any(|(vi, v)| matches!(v, Var::Circuit(c) if h.circuits[*c].source == si) && slots[vi][*k])
+                    && !(h.buffer.as_ref().is_some_and(|b| b.source == si) && r.recs[*k].charging)
             })
             .collect();
         if !trv_steps.is_empty() {
             let hours = trv_steps.len() as f64 * hz.step_h;
             let expensive = trv_steps.iter().filter(|k| hz.expensive(**k)).count() as f64 * hz.step_h;
-            let m = Msg::new("heating.decision.radiators").p("source", s.name.clone()).p("hours", r1(hours)).p("expensive", yes(expensive > 0.0)).p("expensive_h", r1(expensive));
+            let m = Msg::new("heating.decision.radiators")
+                .p("source", s.name.clone())
+                .p("hours", r1(hours))
+                .p("expensive", yes(expensive > 0.0))
+                .p("expensive_h", r1(expensive));
             let text = Said::with_en(m, &[("hours", json!(format!("{hours:.1}"))), ("expensive_h", json!(format!("{expensive:.1}")))]);
             decisions.push(decision(iso(hz.times[trv_steps[0]]), iso(hz.times[*trv_steps.last().unwrap_or(&0)] + step), s.name.clone(), text));
         }
@@ -788,7 +870,16 @@ fn describe(h: &House, hz: &Horizon, vars: Vec<Var>, slots: Vec<Vec<bool>>, r: R
         price: hz.price.clone(),
         outdoor: hz.outdoor.iter().map(|v| r2(*v)).collect(),
         heat_kw,
-        sources: h.sources.iter().enumerate().map(|(si, s)| SeriesSource { id: s.id.clone(), power_kw: r.recs.iter().map(|x| r2(x.source_kw[si])).collect(), stages: r.recs.iter().map(|x| x.source_stages[si]).collect() }).collect(),
+        sources: h
+            .sources
+            .iter()
+            .enumerate()
+            .map(|(si, s)| SeriesSource {
+                id: s.id.clone(),
+                power_kw: r.recs.iter().map(|x| r2(x.source_kw[si])).collect(),
+                stages: r.recs.iter().map(|x| x.source_stages[si]).collect(),
+            })
+            .collect(),
         circuits: h
             .circuits
             .iter()
@@ -804,7 +895,12 @@ fn describe(h: &House, hz: &Horizon, vars: Vec<Var>, slots: Vec<Vec<bool>>, r: R
                     .collect(),
             })
             .collect(),
-        emitters: h.emitters.iter().enumerate().map(|(i, e)| SeriesEmitter { id: e.id.clone(), zone: h.zones[e.zone].id.clone(), level: r.recs.iter().map(|x| r2(x.emitter_u[i])).collect() }).collect(),
+        emitters: h
+            .emitters
+            .iter()
+            .enumerate()
+            .map(|(i, e)| SeriesEmitter { id: e.id.clone(), zone: h.zones[e.zone].id.clone(), level: r.recs.iter().map(|x| r2(x.emitter_u[i])).collect() })
+            .collect(),
         zones: h
             .zones
             .iter()

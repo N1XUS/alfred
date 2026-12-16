@@ -69,7 +69,11 @@ async fn wait_for(what: &str, mut f: impl FnMut() -> bool) {
 
 fn alive(pid: &str) -> bool {
     // A zombie counts as gone.
-    std::process::Command::new("ps").args(["-o", "stat=", "-p", pid.trim()]).output().map(|o| o.status.success() && !String::from_utf8_lossy(&o.stdout).trim_start().starts_with('Z')).unwrap_or(false)
+    std::process::Command::new("ps")
+        .args(["-o", "stat=", "-p", pid.trim()])
+        .output()
+        .map(|o| o.status.success() && !String::from_utf8_lossy(&o.stdout).trim_start().starts_with('Z'))
+        .unwrap_or(false)
 }
 
 #[tokio::test]
@@ -192,10 +196,16 @@ fn config_validation() {
 
 #[test]
 fn parses_log_lines_and_metrics() {
-    assert_eq!(parse_line("2026-12-11T10:00:01Z INF Registered tunnel connection connIndex=2 connection=x event=0 ip=1.2.3.4 location=ams01 protocol=quic"), LineEvent::Registered(2));
+    assert_eq!(
+        parse_line("2026-12-11T10:00:01Z INF Registered tunnel connection connIndex=2 connection=x event=0 ip=1.2.3.4 location=ams01 protocol=quic"),
+        LineEvent::Registered(2)
+    );
     assert_eq!(parse_line("2026-12-11T10:00:01Z WRN Connection terminated error=\"timeout\" connIndex=3"), LineEvent::Unregistered(3));
     assert_eq!(parse_line("2026-12-11T10:00:01Z INF Unregistered tunnel connection connIndex=1 event=0"), LineEvent::Unregistered(1));
-    assert_eq!(parse_line("2026-12-11T10:00:01Z ERR Failed to dial a quic connection error=\"timeout\""), LineEvent::Error("Failed to dial a quic connection error=\"timeout\"".into()));
+    assert_eq!(
+        parse_line("2026-12-11T10:00:01Z ERR Failed to dial a quic connection error=\"timeout\""),
+        LineEvent::Error("Failed to dial a quic connection error=\"timeout\"".into())
+    );
     assert_eq!(parse_line("2026-12-11T10:00:00Z INF Version 2025.11.1 (Checksum x)"), LineEvent::Version("2025.11.1".into()));
     assert_eq!(parse_line("2026-12-11T10:00:00Z INF Starting metrics server on 127.0.0.1:1234/metrics"), LineEvent::Other);
     assert_eq!(parse_metrics("# HELP x\ncloudflared_tunnel_total_requests 9\ncloudflared_tunnel_ha_connections 3\n"), Some(3));

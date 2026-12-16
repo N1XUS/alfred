@@ -46,8 +46,16 @@ const MEDIA: &[Row] = &[
     ("idle", "is_idle", "idle", "goes idle", "is idle"),
     ("buffering", "is_buffering", "buffering", "starts buffering", "is buffering"),
 ];
-const VACUUM: &[Row] = &[("cleaning", "is_cleaning", "cleaning", "starts cleaning", "is cleaning"), ("docked", "is_docked", "docked", "docks", "is docked"), ("returning", "is_returning", "returning", "heads back to the dock", "is heading back")];
-const MOWER: &[Row] = &[("mowing", "is_mowing", "mowing", "starts mowing", "is mowing"), ("docked", "is_docked", "docked", "docks", "is docked"), ("error", "is_error", "error", "reports an error", "has an error")];
+const VACUUM: &[Row] = &[
+    ("cleaning", "is_cleaning", "cleaning", "starts cleaning", "is cleaning"),
+    ("docked", "is_docked", "docked", "docks", "is docked"),
+    ("returning", "is_returning", "returning", "heads back to the dock", "is heading back"),
+];
+const MOWER: &[Row] = &[
+    ("mowing", "is_mowing", "mowing", "starts mowing", "is mowing"),
+    ("docked", "is_docked", "docked", "docks", "is docked"),
+    ("error", "is_error", "error", "reports an error", "has an error"),
+];
 const ALARM: &[Row] = &[
     ("disarmed", "is_disarmed", "disarmed", "is disarmed", "is disarmed"),
     ("armed_home", "is_armed_home", "armed_home", "is armed (home)", "is armed (home)"),
@@ -228,13 +236,23 @@ fn entity_triggers(name: &str, domain: &str, st: Option<&State>) -> Vec<Entry> {
         },
         "climate" => {
             if let Some(s) = st {
-                out.push(entry(format!("{name} changes mode"), "hvac_mode_changed").fields(vec![f_select("to", "To mode", opts(s, "hvac_modes"), false), f_for()]));
+                out.push(
+                    entry(format!("{name} changes mode"), "hvac_mode_changed").fields(vec![f_select("to", "To mode", opts(s, "hvac_modes"), false), f_for()]),
+                );
                 let unit = json!("°");
                 if s.attributes.contains_key("current_temperature") {
-                    out.push(entry(format!("{name} room temperature changes"), "current_temperature_changed").fields(vec![f_num("above", "Above", Some(&unit)), f_num("below", "Below", Some(&unit)), f_for()]));
+                    out.push(entry(format!("{name} room temperature changes"), "current_temperature_changed").fields(vec![
+                        f_num("above", "Above", Some(&unit)),
+                        f_num("below", "Below", Some(&unit)),
+                        f_for(),
+                    ]));
                 }
                 if s.attributes.contains_key("current_humidity") {
-                    out.push(entry(format!("{name} room humidity changes"), "current_humidity_changed").fields(vec![f_num("above", "Above", Some(&json!("%"))), f_num("below", "Below", Some(&json!("%"))), f_for()]));
+                    out.push(entry(format!("{name} room humidity changes"), "current_humidity_changed").fields(vec![
+                        f_num("above", "Above", Some(&json!("%"))),
+                        f_num("below", "Below", Some(&json!("%"))),
+                        f_for(),
+                    ]));
                 }
             }
         }
@@ -280,7 +298,12 @@ fn entity_conditions(name: &str, domain: &str, st: Option<&State>) -> Vec<Entry>
             if let Some(s) = st {
                 out.push(entry(format!("{name} is in mode"), "is_hvac_mode").fields(vec![f_select("hvac_mode", "Mode", opts(s, "hvac_modes"), true)]));
                 if s.attributes.get("preset_modes").is_some() {
-                    out.push(entry(format!("{name} is on preset"), "is_preset_mode").fields(vec![f_select("preset_mode", "Preset", opts(s, "preset_modes"), true)]));
+                    out.push(entry(format!("{name} is on preset"), "is_preset_mode").fields(vec![f_select(
+                        "preset_mode",
+                        "Preset",
+                        opts(s, "preset_modes"),
+                        true,
+                    )]));
                 }
             }
         }
@@ -329,7 +352,11 @@ fn entity_actions(name: &str, domain: &str, st: Option<&State>) -> Vec<Entry> {
                 if s.attributes.get("preset_modes").is_some() {
                     add(format!("Set {name} preset"), "set_preset_mode", vec![f_select("preset_mode", "Preset", opts(s, "preset_modes"), true)]);
                 }
-                add(format!("Set {name} temperature"), "set_temperature", vec![json!({ "name": "temperature", "label": "Temperature", "kind": "number", "unit": "°", "required": true })]);
+                add(
+                    format!("Set {name} temperature"),
+                    "set_temperature",
+                    vec![json!({ "name": "temperature", "label": "Temperature", "kind": "number", "unit": "°", "required": true })],
+                );
             }
         }
         "media_player" => {
@@ -392,7 +419,10 @@ pub fn catalog(hub: &Hub, device_id: &str) -> Option<Value> {
                 cfg.insert("entity_id".into(), json!(e.entity_id));
                 cfg.insert("type".into(), json!(en.kind));
                 cfg.extend(en.extra);
-                out[key].as_array_mut().unwrap().push(json!({ "label": en.label, "option": tidy(&op.label), "entity_id": e.entity_id, "config": cfg, "fields": en.fields }));
+                out[key]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(json!({ "label": en.label, "option": tidy(&op.label), "entity_id": e.entity_id, "config": cfg, "fields": en.fields }));
             }
         }
     }
@@ -478,7 +508,9 @@ pub fn trigger(o: &Map<String, Value>) -> Result<Trigger> {
         ("climate", "current_temperature_changed") => numeric(Some("current_temperature".into()))?,
         ("climate", "current_humidity_changed") => numeric(Some("current_humidity".into()))?,
         ("button" | "input_button", "pressed") => state(None, None),
-        ("event", "event") => Trigger::EntityEvent { entity_id: eid.clone(), event_types: str_of(o, "subtype").map(|s| vec![s.to_owned()]).unwrap_or_default() },
+        ("event", "event") => {
+            Trigger::EntityEvent { entity_id: eid.clone(), event_types: str_of(o, "subtype").map(|s| vec![s.to_owned()]).unwrap_or_default() }
+        }
         ("device_tracker" | "person", k @ ("enters" | "leaves")) => Trigger::Zone {
             entity_ids: vec![eid.clone()],
             zone: str_of(o, "zone").unwrap_or("zone.home").to_owned(),
@@ -632,7 +664,16 @@ pub fn describe(hub: &Hub, o: &Map<String, Value>, what: &str) -> Option<String>
     let sub = str_of(o, "subtype");
     let e = list.into_iter().find(|e| e.kind == kind && e.extra.get("subtype").and_then(Value::as_str) == sub)?;
     let mut s = e.label;
-    for (k, word) in [("above", "above"), ("below", "below"), ("to", "to"), ("hvac_mode", ""), ("preset_mode", ""), ("brightness_pct", "at"), ("position", "to"), ("temperature", "to")] {
+    for (k, word) in [
+        ("above", "above"),
+        ("below", "below"),
+        ("to", "to"),
+        ("hvac_mode", ""),
+        ("preset_mode", ""),
+        ("brightness_pct", "at"),
+        ("position", "to"),
+        ("temperature", "to"),
+    ] {
         if let Some(v) = o.get(k).filter(|v| !v.is_null() && v.as_str() != Some("")) {
             let v = v.as_str().map(str::to_owned).unwrap_or_else(|| v.to_string());
             let unit = if matches!(k, "brightness_pct" | "position") { "%" } else { "" };
@@ -655,25 +696,41 @@ mod tests {
 
     #[test]
     fn expands_triggers_conditions_and_actions() {
-        let t = trigger(&o(json!({"platform": "device", "domain": "binary_sensor", "entity_id": "binary_sensor.hall", "type": "no_motion", "for": "00:05:00"}))).unwrap();
+        let t =
+            trigger(&o(json!({"platform": "device", "domain": "binary_sensor", "entity_id": "binary_sensor.hall", "type": "no_motion", "for": "00:05:00"})))
+                .unwrap();
         assert!(matches!(t, Trigger::State { ref to, r#for: Some(d), .. } if to.as_deref() == Some(&["off".to_owned()][..]) && d.as_secs() == 300));
         let t = trigger(&o(json!({"domain": "sensor", "entity_id": "sensor.t", "type": "temperature", "above": "21.5"}))).unwrap();
         assert!(matches!(t, Trigger::NumericState { above: Some(NumRef::Num(a)), below: None, .. } if a == 21.5));
         let t = trigger(&o(json!({"domain": "cover", "entity_id": "cover.c", "type": "opening"}))).unwrap();
         assert!(matches!(t, Trigger::State { ref to, .. } if to.as_deref() == Some(&["opening".to_owned()][..])));
-        assert!(matches!(trigger(&o(json!({"domain": "device_tracker", "entity_id": "device_tracker.p", "type": "leaves"}))).unwrap(), Trigger::Zone { ref event, ref zone, .. } if event == "leave" && zone == "zone.home"));
+        assert!(
+            matches!(trigger(&o(json!({"domain": "device_tracker", "entity_id": "device_tracker.p", "type": "leaves"}))).unwrap(), Trigger::Zone { ref event, ref zone, .. } if event == "leave" && zone == "zone.home")
+        );
         assert!(trigger(&o(json!({"domain": "light", "entity_id": "light.l", "type": "melts"}))).is_err());
 
-        assert_eq!(condition(&o(json!({"domain": "light", "entity_id": "light.l", "type": "is_off"}))).unwrap(), json!({"condition": "state", "entity_id": "light.l", "state": "off"}));
-        assert_eq!(condition(&o(json!({"domain": "binary_sensor", "entity_id": "binary_sensor.d", "type": "is_not_opened", "for": 60}))).unwrap()["state"], "off");
-        assert_eq!(condition(&o(json!({"domain": "sensor", "entity_id": "sensor.h", "type": "is_humidity", "below": 40}))).unwrap(), json!({"condition": "numeric_state", "entity_id": "sensor.h", "below": 40.0}));
+        assert_eq!(
+            condition(&o(json!({"domain": "light", "entity_id": "light.l", "type": "is_off"}))).unwrap(),
+            json!({"condition": "state", "entity_id": "light.l", "state": "off"})
+        );
+        assert_eq!(
+            condition(&o(json!({"domain": "binary_sensor", "entity_id": "binary_sensor.d", "type": "is_not_opened", "for": 60}))).unwrap()["state"],
+            "off"
+        );
+        assert_eq!(
+            condition(&o(json!({"domain": "sensor", "entity_id": "sensor.h", "type": "is_humidity", "below": 40}))).unwrap(),
+            json!({"condition": "numeric_state", "entity_id": "sensor.h", "below": 40.0})
+        );
         assert!(condition(&o(json!({"domain": "sensor", "entity_id": "sensor.h", "type": "is_humidity"}))).is_err());
 
         let (d, s, e, data) = action(&o(json!({"domain": "light", "entity_id": "light.l", "type": "turn_on", "brightness_pct": 40}))).unwrap();
         assert_eq!((d.as_str(), s.as_str(), e.as_str(), &data["brightness_pct"]), ("light", "turn_on", "light.l", &json!(40)));
         assert_eq!(action(&o(json!({"domain": "cover", "entity_id": "cover.c", "type": "set_position", "position": 30}))).unwrap().1, "set_cover_position");
         assert_eq!(action(&o(json!({"domain": "vacuum", "entity_id": "vacuum.v", "type": "dock"}))).unwrap().1, "return_to_base");
-        assert_eq!(action(&o(json!({"domain": "media_player", "entity_id": "media_player.tv", "type": "set_volume", "volume_pct": 25}))).unwrap().3["volume_level"], 0.25);
+        assert_eq!(
+            action(&o(json!({"domain": "media_player", "entity_id": "media_player.tv", "type": "set_volume", "volume_pct": 25}))).unwrap().3["volume_level"],
+            0.25
+        );
     }
 
     #[test]
@@ -694,12 +751,19 @@ mod tests {
         assert_eq!(labels("conditions"), ["Hall motion detects motion", "Hall motion detects no motion", "Hall temperature temperature is"]);
         assert!(labels("actions").is_empty());
         let opts: Vec<&str> = c["triggers"].as_array().unwrap().iter().map(|e| e["option"].as_str().unwrap()).collect();
-        assert_eq!(opts, ["Hall motion starts detecting motion", "Hall motion stops detecting motion", "Hall temperature temperature changes"], "entity names do not start with the device name");
+        assert_eq!(
+            opts,
+            ["Hall motion starts detecting motion", "Hall motion stops detecting motion", "Hall temperature temperature changes"],
+            "entity names do not start with the device name"
+        );
         assert_eq!((short_name("Bedroom Radiator", "Bedroom Radiator"), short_name("Hall sensor", "Hall sensor motion")), (String::new(), "motion".to_owned()));
         assert_eq!(tidy(&format!("{} room temperature changes", "")), "Room temperature changes");
         assert_eq!(tidy("Turn on "), "Turn on");
         let t = &c["triggers"][0];
-        assert_eq!(t["config"], json!({"platform": "device", "device_id": "dev1", "domain": "binary_sensor", "entity_id": "binary_sensor.hall_motion", "type": "motion"}));
+        assert_eq!(
+            t["config"],
+            json!({"platform": "device", "device_id": "dev1", "domain": "binary_sensor", "entity_id": "binary_sensor.hall_motion", "type": "motion"})
+        );
         assert_eq!(c["triggers"][2]["fields"][0]["unit"], "°C");
         // Every listed step expands.
         for k in ["triggers", "conditions"] {

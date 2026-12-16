@@ -63,11 +63,25 @@ pub struct BrowseMedia {
 impl BrowseMedia {
     /// An expandable directory.
     pub fn dir(title: impl Into<String>, id: impl Into<String>, content_type: impl Into<String>) -> Self {
-        Self { title: title.into(), media_class: "directory".into(), media_content_id: id.into(), media_content_type: content_type.into(), can_expand: true, ..Default::default() }
+        Self {
+            title: title.into(),
+            media_class: "directory".into(),
+            media_content_id: id.into(),
+            media_content_type: content_type.into(),
+            can_expand: true,
+            ..Default::default()
+        }
     }
     /// A playable leaf.
     pub fn item(title: impl Into<String>, id: impl Into<String>, content_type: impl Into<String>, class: impl Into<String>) -> Self {
-        Self { title: title.into(), media_class: class.into(), media_content_id: id.into(), media_content_type: content_type.into(), can_play: true, ..Default::default() }
+        Self {
+            title: title.into(),
+            media_class: class.into(),
+            media_content_id: id.into(),
+            media_content_type: content_type.into(),
+            can_play: true,
+            ..Default::default()
+        }
     }
     pub fn class(mut self, c: &str) -> Self {
         self.media_class = c.into();
@@ -266,7 +280,12 @@ pub async fn resolve(hub: &Arc<Hub>, id: &str, toward: Option<IpAddr>) -> Result
                 bail!("media file not found");
             }
             let mime = mime_guess::from_path(&path).first().map(|m| m.essence_str().to_owned());
-            return Ok(Resolved { url: format!("{}{}", base_url(hub, toward), file_url(&path)), mime_type: mime, title: path.file_stem().map(|s| s.to_string_lossy().into_owned()), thumbnail: None });
+            return Ok(Resolved {
+                url: format!("{}{}", base_url(hub, toward), file_url(&path)),
+                mime_type: mime,
+                title: path.file_stem().map(|s| s.to_string_lossy().into_owned()),
+                thumbnail: None,
+            });
         }
         if let Some(key) = rest.strip_prefix(&format!("{TTS}/")) {
             let v = crate::voice::Voice::get(hub);
@@ -274,7 +293,12 @@ pub async fn resolve(hub: &Arc<Hub>, id: &str, toward: Option<IpAddr>) -> Result
                 bail!("TTS audio not found in the cache");
             }
             let token = v.tts_cache.issue(key);
-            return Ok(Resolved { url: format!("{}/api/tts_proxy/{token}.wav", base_url(hub, toward)), mime_type: Some("audio/wav".into()), title: Some("Text-to-speech".into()), thumbnail: None });
+            return Ok(Resolved {
+                url: format!("{}/api/tts_proxy/{token}.wav", base_url(hub, toward)),
+                mime_type: Some("audio/wav".into()),
+                title: Some("Text-to-speech".into()),
+                thumbnail: None,
+            });
         }
         let ps = providers(hub);
         let ids: Vec<String> = ps.iter().map(|p| p.id()).collect();
@@ -317,7 +341,14 @@ pub fn mime_for(resolved: &Resolved, content_type: &str) -> String {
 // ---------------------------------------------------------------- local media
 
 fn options(hub: &Arc<Hub>) -> Map<String, Value> {
-    hub.storage.scan::<ConfigEntry>("config_entries/").unwrap_or_default().into_iter().map(|(_, e)| e).find(|e| e.domain == DOMAIN && e.enabled).map(|e| e.options).unwrap_or_default()
+    hub.storage
+        .scan::<ConfigEntry>("config_entries/")
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(_, e)| e)
+        .find(|e| e.domain == DOMAIN && e.enabled)
+        .map(|e| e.options)
+        .unwrap_or_default()
 }
 
 /// Safe relative folder name (no absolute paths, no `..`).
@@ -426,7 +457,8 @@ fn browse_tts(hub: &Arc<Hub>) -> BrowseMedia {
 
 /// The media-source root: built-ins + registered providers.
 fn sources_root(hub: &Arc<Hub>) -> BrowseMedia {
-    let mut c = vec![BrowseMedia::dir("Local media", source_id(LOCAL, ""), "directory"), BrowseMedia::dir("Text-to-speech cache", source_id(TTS, ""), "directory")];
+    let mut c =
+        vec![BrowseMedia::dir("Local media", source_id(LOCAL, ""), "directory"), BrowseMedia::dir("Text-to-speech cache", source_id(TTS, ""), "directory")];
     for p in providers(hub) {
         c.push(BrowseMedia::dir(p.title(), source_id(&p.id(), ""), "directory").thumb(p.thumbnail()));
     }
@@ -478,7 +510,14 @@ pub async fn browse(hub: &Arc<Hub>, entity_id: Option<&str>, id: Option<&str>, c
     }
     let own = match owner.filter(|_| features & crate::core::features::media_player::BROWSE_MEDIA != 0) {
         Some(o) => {
-            let call = ServiceCall { domain: "media_player".into(), service: "browse_media".into(), entity_ids: vec![entity_id.to_owned()], data, context: Context::new(), actor: None };
+            let call = ServiceCall {
+                domain: "media_player".into(),
+                service: "browse_media".into(),
+                entity_ids: vec![entity_id.to_owned()],
+                data,
+                context: Context::new(),
+                actor: None,
+            };
             let v = o.handle_service(hub.clone(), call).await?;
             let v = v.get(entity_id).filter(|x| x.is_object() && v.get("title").is_none()).cloned().unwrap_or(v);
             Some(serde_json::from_value::<BrowseMedia>(v).map_err(|e| anyhow!("bad browse response: {e}"))?)
@@ -520,7 +559,13 @@ pub fn browse_response(entity_id: &str, node: &BrowseMedia) -> Value {
 /// The local media source (auto-created): folder option + browse root.
 pub struct MediaSource;
 
-const META: Meta = Meta::new(DOMAIN, "Media sources", "Local media (a folder under the data directory) and the text-to-speech cache, browsable in the media browser and playable on media players.").single().auto_setup();
+const META: Meta = Meta::new(
+    DOMAIN,
+    "Media sources",
+    "Local media (a folder under the data directory) and the text-to-speech cache, browsable in the media browser and playable on media players.",
+)
+.single()
+.auto_setup();
 
 #[async_trait]
 impl Integration for MediaSource {

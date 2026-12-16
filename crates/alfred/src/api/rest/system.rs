@@ -8,7 +8,15 @@ pub(super) static WEBHOOK_GUARD: std::sync::LazyLock<crate::automation::webhook:
 /// Unauthenticated webhook trigger (see `automation::webhook`): POST / PUT fire the
 /// `webhook` event; GET / HEAD only when a trigger for this id allows them (else 405).
 /// Always 200 otherwise, whether or not a trigger listens (ids are not enumerable).
-pub(super) async fn webhook(State(s): State<AppState>, method: axum::http::Method, ip: ClientIp, headers: axum::http::HeaderMap, Path(id): Path<String>, Query(q): Query<HashMap<String, String>>, body: Bytes) -> StatusCode {
+pub(super) async fn webhook(
+    State(s): State<AppState>,
+    method: axum::http::Method,
+    ip: ClientIp,
+    headers: axum::http::HeaderMap,
+    Path(id): Path<String>,
+    Query(q): Query<HashMap<String, String>>,
+    body: Bytes,
+) -> StatusCode {
     if !WEBHOOK_GUARD.allow(&id, &ip.0) {
         return StatusCode::TOO_MANY_REQUESTS;
     }
@@ -20,7 +28,11 @@ pub(super) async fn webhook(State(s): State<AppState>, method: axum::http::Metho
     let local = !relay && (crate::automation::webhook::is_local_ip(&ip.0) || s.auth.is_trusted_network(&ip.0, relay));
     let text = String::from_utf8_lossy(&body).to_string();
     let json_body: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
-    s.hub.bus.fire(Event::new(EVENT_WEBHOOK, json!({ "webhook_id": id, "json": json_body, "data": text, "query": q, "method": method, "local": local }), Context::new()));
+    s.hub.bus.fire(Event::new(
+        EVENT_WEBHOOK,
+        json!({ "webhook_id": id, "json": json_body, "data": text, "query": q, "method": method, "local": local }),
+        Context::new(),
+    ));
     StatusCode::OK
 }
 
@@ -84,7 +96,12 @@ pub(super) async fn update_status(State(s): State<AppState>, _a: Admin) -> Json<
 /// binary) with its detached signature (`<file>.sig`) in `X-Alfred-Signature`, checked against the
 /// release key; unsigned only when the owner allowed unsigned builds. Streamed to disk (never whole
 /// in RAM, #52), then staged for the root update helper, which restarts the hub.
-pub(super) async fn update_upload(State(s): State<AppState>, Owner(o): Owner, headers: axum::http::HeaderMap, body: axum::body::Body) -> Result<Json<Value>, crate::api::MsgApiError> {
+pub(super) async fn update_upload(
+    State(s): State<AppState>,
+    Owner(o): Owner,
+    headers: axum::http::HeaderMap,
+    body: axum::body::Body,
+) -> Result<Json<Value>, crate::api::MsgApiError> {
     let max = crate::update::MAX_BYTES as u64;
     let too_large = crate::i18n::Msg::new("update.error.too_large").p("mb", max / 1024 / 1024);
     let up = crate::api::upload::to_file(body, &crate::update::upload_temp(&s.hub.config_dir), max, too_large).await?;
@@ -161,7 +178,10 @@ pub(super) async fn import_ha(State(s): State<AppState>, _a: Admin, Json(r): Jso
     }
     let mut files = vec![];
     for (k, yaml) in r.blueprints {
-        let (domain, path) = k.trim_start_matches("blueprints/").split_once('/').ok_or_else(|| ApiError(StatusCode::BAD_REQUEST, format!("blueprint key '{k}' must be <domain>/<path>")))?;
+        let (domain, path) = k
+            .trim_start_matches("blueprints/")
+            .split_once('/')
+            .ok_or_else(|| ApiError(StatusCode::BAD_REQUEST, format!("blueprint key '{k}' must be <domain>/<path>")))?;
         files.push(BlueprintFile { domain: domain.to_owned(), path: path.to_owned(), yaml });
     }
     files.sort_by(|a, b| (&a.domain, &a.path).cmp(&(&b.domain, &b.path)));
@@ -209,5 +229,6 @@ pub(super) async fn backup(State(s): State<AppState>, _o: crate::api::Owner) -> 
     .await
     .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))??;
     let fname = format!("alfred-backup-{}.tar.gz", Utc::now().format("%Y%m%d-%H%M"));
-    Ok(([(header::CONTENT_TYPE, "application/gzip".to_owned()), (header::CONTENT_DISPOSITION, format!("attachment; filename=\"{fname}\""))], bytes).into_response())
+    Ok(([(header::CONTENT_TYPE, "application/gzip".to_owned()), (header::CONTENT_DISPOSITION, format!("attachment; filename=\"{fname}\""))], bytes)
+        .into_response())
 }

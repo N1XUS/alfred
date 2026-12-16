@@ -9,7 +9,9 @@
 //! the link revokes its sessions. Redeem attempts are throttled like logins (per
 //! client address and per link).
 
-use super::{argon, ct_eq, forbidden, hash_token, random_token, Auth, NewUser, Role, Scope, TokenInfo, TokenKind, User, FREE_FAILURES_IP, FREE_FAILURES_PAIR, K_TOKEN};
+use super::{
+    argon, ct_eq, forbidden, hash_token, random_token, Auth, NewUser, Role, Scope, TokenInfo, TokenKind, User, FREE_FAILURES_IP, FREE_FAILURES_PAIR, K_TOKEN,
+};
 use anyhow::{anyhow, bail, Result};
 use argon2::password_hash::{rand_core::OsRng, PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
 use chrono::{DateTime, Duration, Utc};
@@ -385,7 +387,13 @@ mod tests {
     }
 
     fn req(days: i64) -> NewGuestLink {
-        NewGuestLink { name: "Babysitter".into(), expires_at: Some(Utc::now() + Duration::days(days)), single_use: true, scope: Some(Scope { areas: vec!["kids".into()], all: true, ..Default::default() }), ..Default::default() }
+        NewGuestLink {
+            name: "Babysitter".into(),
+            expires_at: Some(Utc::now() + Duration::days(days)),
+            single_use: true,
+            scope: Some(Scope { areas: vec!["kids".into()], all: true, ..Default::default() }),
+            ..Default::default()
+        }
     }
 
     #[test]
@@ -489,7 +497,18 @@ mod tests {
     #[test]
     fn link_for_existing_guest_must_not_outlive_it() {
         let (a, admin, _d) = auth();
-        let g = a.create_user_as(&admin, &NewUser { username: "nanny".into(), password: "password123".into(), role: Some(Role::Guest), expires_at: Some(Utc::now() + Duration::days(2)), ..Default::default() }).unwrap();
+        let g = a
+            .create_user_as(
+                &admin,
+                &NewUser {
+                    username: "nanny".into(),
+                    password: "password123".into(),
+                    role: Some(Role::Guest),
+                    expires_at: Some(Utc::now() + Duration::days(2)),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
         assert!(a.create_guest_link(&admin, &NewGuestLink { user_id: Some(g.id.clone()), ..req(5) }).is_err());
         let (_, l) = a.create_guest_link(&admin, &NewGuestLink { user_id: Some(g.id.clone()), ..req(1) }).unwrap();
         assert_eq!(l.user_id, g.id);

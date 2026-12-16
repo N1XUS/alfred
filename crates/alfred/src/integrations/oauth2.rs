@@ -210,7 +210,11 @@ async fn token_request(token_url: &str, cred: &AppCredential, form: &[(&str, &st
         return Err(TokenError {
             invalid_grant: code == "invalid_grant",
             code: code.clone(),
-            message: format!("token request refused ({status}{}{})", if code.is_empty() { String::new() } else { format!(", {code}") }, if desc.is_empty() { String::new() } else { format!(": {desc}") }),
+            message: format!(
+                "token request refused ({status}{}{})",
+                if code.is_empty() { String::new() } else { format!(", {code}") },
+                if desc.is_empty() { String::new() } else { format!(": {desc}") }
+            ),
         }
         .into());
     }
@@ -290,7 +294,15 @@ pub fn check_redirect_uri(s: &str) -> Result<String> {
 }
 
 /// The consent URL for a new authorization. Returns `(url, state)`.
-pub fn authorize(hub: &Hub, domain: &str, spec: &Spec, entry_id: Option<String>, title: String, options: Map<String, Value>, redirect_uri: &str) -> Result<(String, String)> {
+pub fn authorize(
+    hub: &Hub,
+    domain: &str,
+    spec: &Spec,
+    entry_id: Option<String>,
+    title: String,
+    options: Map<String, Value>,
+    redirect_uri: &str,
+) -> Result<(String, String)> {
     authorize_inner(hub, domain, spec, entry_id, title, options, redirect_uri, None)
 }
 
@@ -301,7 +313,16 @@ pub fn authorize_flow(hub: &Hub, domain: &str, spec: &Spec, flow_id: &str, redir
 }
 
 #[allow(clippy::too_many_arguments)]
-fn authorize_inner(hub: &Hub, domain: &str, spec: &Spec, entry_id: Option<String>, title: String, options: Map<String, Value>, redirect_uri: &str, flow_id: Option<String>) -> Result<(String, String)> {
+fn authorize_inner(
+    hub: &Hub,
+    domain: &str,
+    spec: &Spec,
+    entry_id: Option<String>,
+    title: String,
+    options: Map<String, Value>,
+    redirect_uri: &str,
+    flow_id: Option<String>,
+) -> Result<(String, String)> {
     if spec.authorize_url.is_empty() {
         bail!("{domain} signs in with a device code, not a redirect");
     }
@@ -319,7 +340,10 @@ fn authorize_inner(hub: &Hub, domain: &str, spec: &Spec, entry_id: Option<String
     let mut u = url::Url::parse(&spec.authorize_url).map_err(|_| anyhow!("bad authorize URL"))?;
     {
         let mut q = u.query_pairs_mut();
-        q.append_pair("response_type", "code").append_pair("client_id", &cred.client_id).append_pair("redirect_uri", &redirect_uri).append_pair("state", &state);
+        q.append_pair("response_type", "code")
+            .append_pair("client_id", &cred.client_id)
+            .append_pair("redirect_uri", &redirect_uri)
+            .append_pair("state", &state);
         if !spec.scopes.is_empty() {
             q.append_pair("scope", &spec.scopes.join(" "));
         }
@@ -419,7 +443,14 @@ pub async fn exchange_code(hub: &Hub, p: &Pending, spec: &Spec, code: &str) -> R
 }
 
 /// Store a fresh token and create (`entry_id: None`) or reload the entry.
-async fn link(integrations: &Arc<IntegrationManager>, domain: &str, entry_id: Option<&str>, title: &str, options: Map<String, Value>, t: Token) -> Result<ConfigEntry> {
+async fn link(
+    integrations: &Arc<IntegrationManager>,
+    domain: &str,
+    entry_id: Option<&str>,
+    title: &str,
+    options: Map<String, Value>,
+    t: Token,
+) -> Result<ConfigEntry> {
     let hub = integrations.hub().clone();
     let i = integrations.get(domain).ok_or_else(|| anyhow!("unknown integration {domain}"))?;
     if t.refresh_token.is_none() {
@@ -490,7 +521,9 @@ pub struct DeviceStart {
 #[derive(Debug)]
 pub enum DevicePoll {
     /// Not approved yet: poll again after `interval` seconds.
-    Pending { interval: i64 },
+    Pending {
+        interval: i64,
+    },
     Done(ConfigEntry),
 }
 
@@ -520,11 +553,21 @@ pub async fn device_start(hub: &Hub, domain: &str, spec: &Spec, entry_id: Option
     if !cred.client_secret.is_empty() {
         form.push(("client_secret", &cred.client_secret));
     }
-    let r = http().post(url).timeout(HTTP_TIMEOUT).header("Accept", "application/json").form(&form).send().await.context("device authorization endpoint unreachable")?;
+    let r = http()
+        .post(url)
+        .timeout(HTTP_TIMEOUT)
+        .header("Accept", "application/json")
+        .form(&form)
+        .send()
+        .await
+        .context("device authorization endpoint unreachable")?;
     let status = r.status();
     let v: Value = r.json().await.unwrap_or_default();
     if !status.is_success() {
-        bail!("device authorization refused ({status}{})", v["error"].as_str().map(|e| format!(", {}", e.chars().take(80).collect::<String>())).unwrap_or_default());
+        bail!(
+            "device authorization refused ({status}{})",
+            v["error"].as_str().map(|e| format!(", {}", e.chars().take(80).collect::<String>())).unwrap_or_default()
+        );
     }
     let (Some(device_code), Some(user_code), Some(verify)) = (v["device_code"].as_str(), v["user_code"].as_str(), v["verification_uri"].as_str()) else {
         bail!("device authorization returned an unexpected response");

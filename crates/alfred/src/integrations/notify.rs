@@ -106,7 +106,11 @@ fn message_from(call: &crate::core::ServiceCall) -> Result<Message> {
         Some(v) if !v.is_null() && !v.is_string() => v.to_string(),
         _ => bail!("message required"),
     };
-    Ok(Message { message, title: call.get_str("title").map(str::to_owned), data: call.data.get("data").and_then(Value::as_object).cloned().unwrap_or_default() })
+    Ok(Message {
+        message,
+        title: call.get_str("title").map(str::to_owned),
+        data: call.data.get("data").and_then(Value::as_object).cloned().unwrap_or_default(),
+    })
 }
 
 fn fields() -> Value {
@@ -293,7 +297,13 @@ pub fn target_from_options(o: &Map<String, Value>) -> Result<Target> {
     let need = |k: &str| s(k).ok_or_else(|| anyhow!("'{k}' is required"));
     Ok(match s("kind").as_deref() {
         Some("ntfy") => Target::Ntfy { url: s("url").unwrap_or_else(|| "https://ntfy.sh".into()), topic: need("topic")?, token: s("token") },
-        Some("telegram") => Target::Telegram { bot_token: need("bot_token")?, chat_id: o.get("chat_id").and_then(|v| v.as_str().map(str::to_owned).or_else(|| v.as_i64().map(|i| i.to_string()))).ok_or_else(|| anyhow!("'chat_id' is required"))? },
+        Some("telegram") => Target::Telegram {
+            bot_token: need("bot_token")?,
+            chat_id: o
+                .get("chat_id")
+                .and_then(|v| v.as_str().map(str::to_owned).or_else(|| v.as_i64().map(|i| i.to_string())))
+                .ok_or_else(|| anyhow!("'chat_id' is required"))?,
+        },
         Some("pushover") => Target::Pushover { user_key: need("user_key")?, api_token: need("api_token")? },
         Some("webhook") => {
             let url = need("url")?;
@@ -307,7 +317,12 @@ pub fn target_from_options(o: &Map<String, Value>) -> Result<Target> {
 
 pub struct Notify;
 
-const META: Meta = Meta::new("notify", "Notifications", "Send notifications via ntfy, Telegram, Pushover or a webhook. Each target becomes a notify.<name> service; notify.notify sends to all.").auto_setup();
+const META: Meta = Meta::new(
+    "notify",
+    "Notifications",
+    "Send notifications via ntfy, Telegram, Pushover or a webhook. Each target becomes a notify.<name> service; notify.notify sends to all.",
+)
+.auto_setup();
 
 #[async_trait]
 impl Integration for Notify {
@@ -412,8 +427,14 @@ mod tests {
     #[test]
     fn targets_from_options() {
         let o = |v: Value| v.as_object().cloned().unwrap();
-        assert_eq!(target_from_options(&o(json!({"kind": "ntfy", "topic": "t"}))).unwrap(), Target::Ntfy { url: "https://ntfy.sh".into(), topic: "t".into(), token: None });
-        assert_eq!(target_from_options(&o(json!({"kind": "telegram", "bot_token": "b", "chat_id": 5}))).unwrap(), Target::Telegram { bot_token: "b".into(), chat_id: "5".into() });
+        assert_eq!(
+            target_from_options(&o(json!({"kind": "ntfy", "topic": "t"}))).unwrap(),
+            Target::Ntfy { url: "https://ntfy.sh".into(), topic: "t".into(), token: None }
+        );
+        assert_eq!(
+            target_from_options(&o(json!({"kind": "telegram", "bot_token": "b", "chat_id": 5}))).unwrap(),
+            Target::Telegram { bot_token: "b".into(), chat_id: "5".into() }
+        );
         assert!(target_from_options(&o(json!({"kind": "pushover", "user_key": "u"}))).is_err());
         assert!(target_from_options(&o(json!({"kind": "webhook", "url": "not a url"}))).is_err());
     }
@@ -437,11 +458,16 @@ mod tests {
         use crate::integrations::helpers_ext::testutil::{call, hub, setup};
         let (hub, _d) = hub();
         let _ctx = setup(&hub, &Notify, "notify", "base", json!({})).await.unwrap();
-        call(&hub, "persistent_notification", "create", json!({"message": "Washer done", "title": "Laundry", "notification_id": "washer", "link": "#/energy"})).await.unwrap();
+        call(&hub, "persistent_notification", "create", json!({"message": "Washer done", "title": "Laundry", "notification_id": "washer", "link": "#/energy"}))
+            .await
+            .unwrap();
         call(&hub, "persistent_notification", "create", json!({"message": "Dryer done"})).await.unwrap();
         let l = hub.notifications.list();
         assert_eq!(l.len(), 2);
-        assert_eq!((l[1].notification_id.as_str(), l[1].title.as_str(), l[1].link.as_deref(), l[1].source.as_str()), ("washer", "Laundry", Some("#/energy"), "service"));
+        assert_eq!(
+            (l[1].notification_id.as_str(), l[1].title.as_str(), l[1].link.as_deref(), l[1].source.as_str()),
+            ("washer", "Laundry", Some("#/energy"), "service")
+        );
         assert_eq!(l[0].title, "Notification");
         // The default title is translatable; the user's own title and message are not.
         assert_eq!(l[0].i18n, Some(json!({ "title": "integrations.notify.default_title" })));

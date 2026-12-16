@@ -47,7 +47,8 @@ impl ZoneCfg {
         if self.name.is_empty() || self.name.chars().count() > 100 {
             bail!("zone name required (at most 100 characters)");
         }
-        if !self.latitude.is_finite() || !self.longitude.is_finite() || !(-90.0..=90.0).contains(&self.latitude) || !(-180.0..=180.0).contains(&self.longitude) {
+        if !self.latitude.is_finite() || !self.longitude.is_finite() || !(-90.0..=90.0).contains(&self.latitude) || !(-180.0..=180.0).contains(&self.longitude)
+        {
             bail!("latitude / longitude out of range");
         }
         if !(MIN_RADIUS..=MAX_RADIUS).contains(&self.radius) {
@@ -133,7 +134,14 @@ pub fn sync(hub: &Hub) {
     for z in list(hub).unwrap_or_default() {
         let entity_id = hub.register_entity("zone", Some(&z.id), "zone", &z.name, None, None, None);
         let attrs = zone_attrs(&z);
-        let probe = State { entity_id: entity_id.clone(), state: String::new(), attributes: attrs.clone(), last_changed: chrono::Utc::now(), last_updated: chrono::Utc::now(), context: Context::new() };
+        let probe = State {
+            entity_id: entity_id.clone(),
+            state: String::new(),
+            attributes: attrs.clone(),
+            last_changed: chrono::Utc::now(),
+            last_updated: chrono::Utc::now(),
+            context: Context::new(),
+        };
         let inside = persons.iter().filter(|p| in_zone(p, &probe)).count();
         let cur = hub.states.get(&entity_id);
         let state = inside.to_string();
@@ -176,7 +184,8 @@ pub fn zone_for(zones: &[State], lat: f64, lon: f64, accuracy: f64) -> String {
 /// (latitude/longitude, minus gps_accuracy) are checked against the zone's
 /// radius; without GPS the state names the zone (`home` for `zone.home`).
 pub fn in_zone(s: &State, zone: &State) -> bool {
-    if let (Some(lat), Some(lon), Some(zl), Some(zo)) = (s.attr_f64("latitude"), s.attr_f64("longitude"), zone.attr_f64("latitude"), zone.attr_f64("longitude")) {
+    if let (Some(lat), Some(lon), Some(zl), Some(zo)) = (s.attr_f64("latitude"), s.attr_f64("longitude"), zone.attr_f64("latitude"), zone.attr_f64("longitude"))
+    {
         let radius = zone.attr_f64("radius").unwrap_or(HOME_RADIUS);
         return distance_m(lat, lon, zl, zo) - s.attr_f64("gps_accuracy").unwrap_or(0.0).max(0.0) <= radius;
     }
@@ -219,7 +228,11 @@ async fn see(hub: Arc<Hub>, call: crate::core::ServiceCall) -> Result<Value> {
     let entity_id = hub.register_entity("device_tracker", Some(&dev_id), "device_tracker", &dev_id, None, None, None);
     let cur = hub.states.get(&entity_id);
     let mut a = cur.as_ref().map(|s| s.attributes.clone()).unwrap_or_default();
-    let name = call.get_str("host_name").map(str::to_owned).or_else(|| a.get("friendly_name").and_then(Value::as_str).map(str::to_owned)).unwrap_or_else(|| dev_id.replace('_', " "));
+    let name = call
+        .get_str("host_name")
+        .map(str::to_owned)
+        .or_else(|| a.get("friendly_name").and_then(Value::as_str).map(str::to_owned))
+        .unwrap_or_else(|| dev_id.replace('_', " "));
     a.insert("friendly_name".into(), json!(name));
     let gps = call.data.get("gps").and_then(parse_gps);
     if call.data.contains_key("gps") && gps.is_none() {
@@ -268,7 +281,8 @@ impl Integration for Zone {
         ctx.spawn(async move {
             while let Some(ev) = crate::core::bus::recv(&mut rx).await {
                 let relevant = ev.event_type == "core_config_updated"
-                    || (ev.event_type == crate::core::EVENT_STATE_CHANGED && ev.data.get("entity_id").and_then(Value::as_str).is_some_and(|e| e.starts_with("person.")));
+                    || (ev.event_type == crate::core::EVENT_STATE_CHANGED
+                        && ev.data.get("entity_id").and_then(Value::as_str).is_some_and(|e| e.starts_with("person.")));
                 if relevant {
                     update();
                 }
@@ -366,7 +380,9 @@ impl Integration for Person {
         let mut rx = hub.bus.subscribe();
         ctx.spawn(async move {
             while let Some(ev) = crate::core::bus::recv(&mut rx).await {
-                if ev.event_type == crate::core::EVENT_STATE_CHANGED && ev.data.get("entity_id").and_then(Value::as_str).is_some_and(|e| trackers.iter().any(|t| t == e)) {
+                if ev.event_type == crate::core::EVENT_STATE_CHANGED
+                    && ev.data.get("entity_id").and_then(Value::as_str).is_some_and(|e| trackers.iter().any(|t| t == e))
+                {
                     update();
                 }
             }
@@ -378,14 +394,20 @@ impl Integration for Person {
 #[cfg(test)]
 mod tests {
     use super::*;
-    
+
     use crate::integrations::ConfigEntry;
     use serde_json::Map;
 
     use crate::testkit::hub;
 
     fn entry(domain: &str, opts: Value) -> ConfigEntry {
-        ConfigEntry { entry_id: format!("{domain}1"), domain: domain.into(), title: domain.into(), options: opts.as_object().cloned().unwrap_or_default(), enabled: true }
+        ConfigEntry {
+            entry_id: format!("{domain}1"),
+            domain: domain.into(),
+            title: domain.into(),
+            options: opts.as_object().cloned().unwrap_or_default(),
+            enabled: true,
+        }
     }
 
     #[test]

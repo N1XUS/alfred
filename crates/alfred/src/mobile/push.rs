@@ -66,7 +66,11 @@ impl Note {
         let image = s("image");
         if let Some(i) = &image {
             // The app fetches it with its own token: a plain path under /api/ on this hub only.
-            let plain = i.chars().all(|c| c.is_ascii_graphic() && c != '\\') && !i.contains("..") && !i.to_ascii_lowercase().contains("%2e") && !i.to_ascii_lowercase().contains("%2f") && !i.to_ascii_lowercase().contains("%5c");
+            let plain = i.chars().all(|c| c.is_ascii_graphic() && c != '\\')
+                && !i.contains("..")
+                && !i.to_ascii_lowercase().contains("%2e")
+                && !i.to_ascii_lowercase().contains("%2f")
+                && !i.to_ascii_lowercase().contains("%5c");
             if !i.starts_with("/api/") || i.contains("://") || i.starts_with("//") || !plain {
                 bail!("data.image must be a hub path (/api/…); external images are not allowed");
             }
@@ -218,7 +222,8 @@ pub fn check_key(pem: &str) -> Result<()> {
 
 fn signing_key(pem: &str) -> Result<ring::signature::EcdsaKeyPair> {
     let der = pem_to_der(pem)?;
-    ring::signature::EcdsaKeyPair::from_pkcs8(&ring::signature::ECDSA_P256_SHA256_FIXED_SIGNING, &der, &ring::rand::SystemRandom::new()).map_err(|_| anyhow!("the .p8 key is not an ES256 (P-256) private key"))
+    ring::signature::EcdsaKeyPair::from_pkcs8(&ring::signature::ECDSA_P256_SHA256_FIXED_SIGNING, &der, &ring::rand::SystemRandom::new())
+        .map_err(|_| anyhow!("the .p8 key is not an ES256 (P-256) private key"))
 }
 
 /// ES256 provider token: header `{alg: ES256, kid}`, claims `{iss: team_id, iat}`.

@@ -103,7 +103,8 @@ async fn rate_limited_per_id_and_per_address() {
 #[tokio::test]
 async fn assistant_generates_long_local_only_ids() {
     let t = setup();
-    let a: crate::automation::Automation = serde_json::from_value(json!({ "id": "old", "alias": "old", "triggers": [{ "platform": "webhook", "webhook_id": "short" }], "actions": [] })).unwrap();
+    let a: crate::automation::Automation =
+        serde_json::from_value(json!({ "id": "old", "alias": "old", "triggers": [{ "platform": "webhook", "webhook_id": "short" }], "actions": [] })).unwrap();
     t.state.engine.save(a).unwrap();
     let mut a: crate::automation::Automation = serde_json::from_value(json!({ "alias": "x", "triggers": [
         { "platform": "webhook" },

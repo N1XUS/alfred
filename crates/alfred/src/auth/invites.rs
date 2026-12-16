@@ -257,7 +257,9 @@ mod tests {
     fn auth() -> (Auth, User, User, tempfile::TempDir) {
         let (storage, dir) = Storage::temp();
         let a = Auth::new(storage);
-        let owner = a.create_user_unlocked(&NewUser { username: "owner".into(), password: "password123".into(), role: Some(Role::Owner), ..Default::default() }).unwrap();
+        let owner = a
+            .create_user_unlocked(&NewUser { username: "owner".into(), password: "password123".into(), role: Some(Role::Owner), ..Default::default() })
+            .unwrap();
         let admin = a.create_user("admin", "password123", "Admin", true).unwrap();
         (a, owner, admin, dir)
     }

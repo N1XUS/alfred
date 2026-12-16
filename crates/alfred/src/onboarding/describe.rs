@@ -76,7 +76,12 @@ impl Described {
                 Some(x) => bail!("{key} must be one of {} or null, not {x}", allowed.join(", ")),
             }
         };
-        let mut d = Self { floors, rooms, heating: pick("heating", &["boiler", "heat_pump", "electric", "district"])?, emitters: pick("emitters", &["radiators", "underfloor", "mixed"])? };
+        let mut d = Self {
+            floors,
+            rooms,
+            heating: pick("heating", &["boiler", "heat_pump", "electric", "district"])?,
+            emitters: pick("emitters", &["radiators", "underfloor", "mixed"])?,
+        };
         d.settle();
         Ok(d)
     }
@@ -409,7 +414,8 @@ mod tests {
 
     #[test]
     fn ai_answers_are_checked() {
-        let d = Described::from_ai(&json!({"floors": 2, "rooms": [["Kitchen", "Living room"], ["Bedroom"]], "heating": "heat_pump", "emitters": null})).unwrap();
+        let d =
+            Described::from_ai(&json!({"floors": 2, "rooms": [["Kitchen", "Living room"], ["Bedroom"]], "heating": "heat_pump", "emitters": null})).unwrap();
         assert_eq!((d.floors, d.room_count(), d.heating.as_deref(), d.emitters), (Some(2), 3, Some("heat_pump"), None));
         // rooms on more floors than said → more floors; "unknown" = not said
         let d = Described::from_ai(&json!({"floors": 1, "rooms": [["Kitchen"], ["Bedroom"]], "heating": "unknown"})).unwrap();

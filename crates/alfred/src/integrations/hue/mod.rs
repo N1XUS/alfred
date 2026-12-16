@@ -24,10 +24,10 @@
 use super::light::color::{kelvin_to_mired, mired_to_kelvin, rgb_to_xy, xy_to_rgb};
 use super::light::LightCmd;
 use super::{Integration, Meta, SetupCtx};
-use crate::flows::{schema_with_defaults, FlowCtx, FlowResult};
 use crate::core::features::light as lf;
 use crate::core::registry::Device;
 use crate::core::{Attributes, Context, EntityOwner, Hub, ServiceCall, STATE_UNAVAILABLE, STATE_UNKNOWN};
+use crate::flows::{schema_with_defaults, FlowCtx, FlowResult};
 use anyhow::{anyhow, bail, Result};
 use async_trait::async_trait;
 use parking_lot::Mutex;
@@ -58,7 +58,8 @@ const EVENTSTREAM_MAX: Duration = Duration::from_secs(3600);
 
 pub struct Hue;
 
-const META: Meta = Meta::new("hue", "Philips Hue", "Philips Hue bridge (local API). Setup asks for the bridge address, then for a press of its round link button.");
+const META: Meta =
+    Meta::new("hue", "Philips Hue", "Philips Hue bridge (local API). Setup asks for the bridge address, then for a press of its round link button.");
 
 /// Why pairing with the bridge failed.
 #[derive(Debug)]
@@ -88,7 +89,9 @@ async fn register_user(host: &str) -> std::result::Result<String, LinkError> {
 /// Does the bridge at `host` (still) accept `user`? `Ok(false)` = it answers
 /// but refuses the key ("unauthorized user": pair again with the link button).
 async fn key_accepted(host: &str, user: &str) -> Result<bool> {
-    let (status, body) = super::rest::request("GET", &format!("http://{host}/api/{user}/lights"), &[], None, true, Some(TIMEOUT)).await.map_err(|e| anyhow!("no Hue bridge answers at {host}: {e:#}"))?;
+    let (status, body) = super::rest::request("GET", &format!("http://{host}/api/{user}/lights"), &[], None, true, Some(TIMEOUT))
+        .await
+        .map_err(|e| anyhow!("no Hue bridge answers at {host}: {e:#}"))?;
     if status != 200 {
         bail!("{host} answered HTTP {status}; is it a Hue bridge?");
     }
@@ -115,9 +118,7 @@ fn link_done(ctx: &FlowCtx, host: String, username: Option<String>) -> FlowResul
 }
 
 fn link_form() -> FlowResult {
-    FlowResult::form("link", json!({ "type": "object", "properties": {} }))
-        .last_step()
-        .with_msg(crate::i18n::Msg::new("flows.hue.link"))
+    FlowResult::form("link", json!({ "type": "object", "properties": {} })).last_step().with_msg(crate::i18n::Msg::new("flows.hue.link"))
 }
 
 #[async_trait]
@@ -134,7 +135,11 @@ impl Integration for Hue {
             title: Some("Philips Hue Bridge".into()),
             ..Default::default()
         };
-        crate::discovery::Matchers { mdns: vec![mdns("_hue._tcp").unique_id("{txt:bridgeid|name}").title("{name}").prefill("host", "{host}")], ssdp: vec![ssdp], ..Default::default() }
+        crate::discovery::Matchers {
+            mdns: vec![mdns("_hue._tcp").unique_id("{txt:bridgeid|name}").title("{name}").prefill("host", "{host}")],
+            ssdp: vec![ssdp],
+            ..Default::default()
+        }
     }
 
     /// Address, then link button, then entry (no curl for the API username).
@@ -185,10 +190,13 @@ impl Integration for Hue {
             "reconfigure" => {
                 let Some(input) = input else {
                     let cur = ctx.entry.as_ref().map(|e| e.options.clone()).unwrap_or_default();
-                    return Ok(FlowResult::form("reconfigure", schema_with_defaults(&host_schema, &cur)).last_step().with_msg(crate::i18n::Msg::new("flows.hue.reconfigure")));
+                    return Ok(FlowResult::form("reconfigure", schema_with_defaults(&host_schema, &cur))
+                        .last_step()
+                        .with_msg(crate::i18n::Msg::new("flows.hue.reconfigure")));
                 };
                 let host = input.get("host").and_then(Value::as_str).map(str::trim).unwrap_or_default().to_owned();
-                let form = |msg: crate::i18n::Msg| FlowResult::form("reconfigure", schema_with_defaults(&host_schema, &input)).last_step().with_error_msg("host", msg);
+                let form =
+                    |msg: crate::i18n::Msg| FlowResult::form("reconfigure", schema_with_defaults(&host_schema, &input)).last_step().with_error_msg("host", msg);
                 if host.is_empty() || host.contains('/') || host.contains(' ') {
                     return Ok(form(crate::i18n::Msg::new("flows.hue.host_invalid")));
                 }
@@ -212,7 +220,8 @@ impl Integration for Hue {
                 };
                 let host = input.get("host").and_then(Value::as_str).map(str::trim).unwrap_or_default().to_owned();
                 if host.is_empty() || host.contains('/') || host.contains(' ') {
-                    return Ok(FlowResult::form("user", schema_with_defaults(&host_schema, &input)).with_error_msg("host", crate::i18n::Msg::new("flows.hue.host_invalid")));
+                    return Ok(FlowResult::form("user", schema_with_defaults(&host_schema, &input))
+                        .with_error_msg("host", crate::i18n::Msg::new("flows.hue.host_invalid")));
                 }
                 if ctx.configured("host", &host) {
                     return Ok(FlowResult::abort("already_configured").with_msg(crate::i18n::Msg::new("flows.hue.already_configured").p("host", host.clone())));
@@ -228,7 +237,9 @@ impl Integration for Hue {
                 match register_user(&host).await {
                     Ok(username) => Ok(link_done(ctx, host, Some(username))),
                     Err(LinkError::NotPressed) => Ok(link_form().with_error_msg("base", crate::i18n::Msg::new("flows.hue.not_pressed"))),
-                    Err(LinkError::Other(e)) => Ok(link_form().with_error_msg("base", crate::i18n::Msg::new("flows.hue.pair_failed").p("host", host.clone()).p("error", e))),
+                    Err(LinkError::Other(e)) => {
+                        Ok(link_form().with_error_msg("base", crate::i18n::Msg::new("flows.hue.pair_failed").p("host", host.clone()).p("error", e)))
+                    }
                 }
             }
             other => bail!("unknown step '{other}'"),

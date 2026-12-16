@@ -27,7 +27,11 @@ async fn status(_u: CurrentUser) -> ApiResult<Json<Value>> {
 }
 
 async fn live(_u: CurrentUser) -> ApiResult<Json<Value>> {
-    Ok(Json(crate::integrations::heating::runtime().map(|r| r.live_view()).unwrap_or_else(|| json!({"zones": [], "sources": [], "power_w": 0, "updated": chrono::Utc::now().to_rfc3339()}))))
+    Ok(Json(
+        crate::integrations::heating::runtime()
+            .map(|r| r.live_view())
+            .unwrap_or_else(|| json!({"zones": [], "sources": [], "power_w": 0, "updated": chrono::Utc::now().to_rfc3339()})),
+    ))
 }
 
 async fn automations(_u: CurrentUser) -> ApiResult<Json<Value>> {

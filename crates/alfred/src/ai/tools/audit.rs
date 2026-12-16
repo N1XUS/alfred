@@ -46,7 +46,11 @@ pub fn redact(v: &Value) -> Value {
         Value::Object(o) => Value::Object(
             o.iter()
                 .map(|(k, v)| {
-                    let v = if (crate::api::is_secret_key(k) || matches!(k.to_ascii_lowercase().as_str(), "code" | "pin" | "passcode")) && !v.is_null() { Value::String(crate::api::REDACTED.into()) } else { redact(v) };
+                    let v = if (crate::api::is_secret_key(k) || matches!(k.to_ascii_lowercase().as_str(), "code" | "pin" | "passcode")) && !v.is_null() {
+                        Value::String(crate::api::REDACTED.into())
+                    } else {
+                        redact(v)
+                    };
                     (k.clone(), v)
                 })
                 .collect::<Map<_, _>>(),

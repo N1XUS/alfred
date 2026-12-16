@@ -166,16 +166,25 @@ async fn proxy_stream(State(s): State<AppState>, req: ReqCtx, Path(entity_id): P
     };
     // The viewer guard lives as long as the body (state `streaming`).
     let guard = cam.viewer();
-    let body = up.body.map(move |chunk| {
-        let _ = &guard;
-        chunk
-    })
-    // Endless: end it when the hub stops so graceful shutdown is not held open.
-    .take_until(s.hub.shutdown_wait());
+    let body = up
+        .body
+        .map(move |chunk| {
+            let _ = &guard;
+            chunk
+        })
+        // Endless: end it when the hub stops so graceful shutdown is not held open.
+        .take_until(s.hub.shutdown_wait());
     Ok((media_headers(&ct), Body::from_stream(body)).into_response())
 }
 
-async fn webrtc(State(s): State<AppState>, req: ReqCtx, Path(entity_id): Path<String>, headers: HeaderMap, uri: Uri, ws: WebSocketUpgrade) -> ApiResult<Response> {
+async fn webrtc(
+    State(s): State<AppState>,
+    req: ReqCtx,
+    Path(entity_id): Path<String>,
+    headers: HeaderMap,
+    uri: Uri,
+    ws: WebSocketUpgrade,
+) -> ApiResult<Response> {
     let cam = authorized_camera(&s, &headers, &uri, &req, &entity_id, "live view")?;
     if !cam.is_on() {
         return Err(unavailable(anyhow::anyhow!("camera is off")));

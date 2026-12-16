@@ -107,7 +107,12 @@ async fn google_calendar_two_way() {
     oauth2::set_credential(&h, "google_calendar", &oauth2::AppCredential { client_id: "cid".into(), client_secret: "sec".into() }).unwrap();
     // `t1` is stale (expiry unknown) → the API's 401 triggers one refresh. The
     // test token URL comes from the spec, so point it at the mock.
-    oauth2::store_token(&h, "g1", &oauth2::Token { access_token: "t1".into(), refresh_token: Some("r1".into()), expires_at: 0, scope: None, reauth: false, client_id: None }).unwrap();
+    oauth2::store_token(
+        &h,
+        "g1",
+        &oauth2::Token { access_token: "t1".into(), refresh_token: Some("r1".into()), expires_at: 0, scope: None, reauth: false, client_id: None },
+    )
+    .unwrap();
     // Default title → the calendar's own name ("Family").
     let mut e = entry("google_calendar", "g1", json!({"x_base_url": base}));
     e.title = "Google Calendar".into();
@@ -118,7 +123,9 @@ async fn google_calendar_two_way() {
     assert_eq!(attr(&h, "calendar.family", "message"), json!("Swim"));
     assert_eq!(attr(&h, "calendar.family", "supported_features"), json!(7));
 
-    let r = call(&h, "calendar", "get_events", json!({"entity_id": "calendar.family", "start_date_time": now.to_rfc3339(), "duration": {"days": 30}})).await.unwrap();
+    let r = call(&h, "calendar", "get_events", json!({"entity_id": "calendar.family", "start_date_time": now.to_rfc3339(), "duration": {"days": 30}}))
+        .await
+        .unwrap();
     let evs = r.response["calendar.family"]["events"].as_array().unwrap().clone();
     let names: Vec<&str> = evs.iter().map(|e| e["summary"].as_str().unwrap()).collect();
     // Current Swim, Holiday, moved Swim (late) instead of week 3, week 4 cancelled, weeks 5–6 regular.

@@ -22,22 +22,13 @@ async fn main() -> anyhow::Result<()> {
             let p = p.clone();
             async move {
                 for id in &call.entity_ids {
-                    let cur = p
-                        .get_state(id)
-                        .await?
-                        .and_then(|s| s["state"].as_str().map(str::to_string));
+                    let cur = p.get_state(id).await?.and_then(|s| s["state"].as_str().map(str::to_string));
                     let new = match call.service.as_str() {
                         "turn_on" => "on",
                         "turn_off" => "off",
                         "toggle" if cur.as_deref() == Some("on") => "off",
                         "toggle" => "on",
-                        other => {
-                            return Err(RpcError::new(
-                                INVALID_PARAMS,
-                                format!("unsupported: switch.{other}"),
-                            )
-                            .into())
-                        }
+                        other => return Err(RpcError::new(INVALID_PARAMS, format!("unsupported: switch.{other}")).into()),
                     };
                     p.set_state(id, new, json!({})).await?;
                 }
@@ -70,24 +61,11 @@ async fn main() -> anyhow::Result<()> {
 
     plugin
         .run(|p, config| async move {
-            let device = Device {
-                id: "hello".into(),
-                name: "Hello device".into(),
-                manufacturer: Some("Alfred".into()),
-                ..Default::default()
-            };
-            p.register_entity(
-                EntityConfig::new("switch", "rust_switch", "Rust switch")
-                    .device(device.clone())
-                    .state("off"),
-            )
-            .await?;
+            let device = Device { id: "hello".into(), name: "Hello device".into(), manufacturer: Some("Alfred".into()), ..Default::default() };
+            p.register_entity(EntityConfig::new("switch", "rust_switch", "Rust switch").device(device.clone()).state("off")).await?;
             let uptime = p
                 .register_entity(
-                    EntityConfig::new("sensor", "uptime", "Hello uptime")
-                        .device(device)
-                        .attr("unit_of_measurement", "s")
-                        .attr("device_class", "duration"),
+                    EntityConfig::new("sensor", "uptime", "Hello uptime").device(device).attr("unit_of_measurement", "s").attr("device_class", "duration"),
                 )
                 .await?;
 

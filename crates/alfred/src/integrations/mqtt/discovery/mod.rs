@@ -18,7 +18,29 @@ mod misc;
 /// `device_trigger`. `camera`, `alarm_control_panel`, `tag` and `notify`
 /// are not handled (Zigbee2MQTT publishes none of them).
 pub const COMPONENTS: &[&str] = &[
-    "light", "switch", "sensor", "binary_sensor", "cover", "fan", "climate", "lock", "button", "number", "select", "text", "event", "update", "siren", "valve", "vacuum", "humidifier", "water_heater", "lawn_mower", "image", "scene", "device_trigger",
+    "light",
+    "switch",
+    "sensor",
+    "binary_sensor",
+    "cover",
+    "fan",
+    "climate",
+    "lock",
+    "button",
+    "number",
+    "select",
+    "text",
+    "event",
+    "update",
+    "siren",
+    "valve",
+    "vacuum",
+    "humidifier",
+    "water_heater",
+    "lawn_mower",
+    "image",
+    "scene",
+    "device_trigger",
 ];
 
 /// HA vacuum activities (`state` in the MQTT vacuum state JSON).
@@ -295,7 +317,8 @@ static DEVICE_ABBREVIATIONS: &[(&str, &str)] = &[
     ("via_device", "via_device"),
 ];
 
-static AVAILABILITY_ABBREVIATIONS: &[(&str, &str)] = &[("t", "topic"), ("pl_avail", "payload_available"), ("pl_not_avail", "payload_not_available"), ("val_tpl", "value_template")];
+static AVAILABILITY_ABBREVIATIONS: &[(&str, &str)] =
+    &[("t", "topic"), ("pl_avail", "payload_available"), ("pl_not_avail", "payload_not_available"), ("val_tpl", "value_template")];
 
 fn lookup(table: &[(&'static str, &'static str)], k: &str) -> Option<&'static str> {
     table.iter().find(|(a, _)| *a == k).map(|(_, f)| *f)
@@ -329,7 +352,8 @@ pub fn expand_config(raw: &Map<String, Value>) -> Map<String, Value> {
         cfg.insert("origin".into(), Value::Object(o));
     }
     if let Some(Value::Array(items)) = cfg.get("availability") {
-        let items: Vec<Value> = items.iter().map(|i| i.as_object().map(|o| Value::Object(expand_keys(o, AVAILABILITY_ABBREVIATIONS))).unwrap_or_else(|| i.clone())).collect();
+        let items: Vec<Value> =
+            items.iter().map(|i| i.as_object().map(|o| Value::Object(expand_keys(o, AVAILABILITY_ABBREVIATIONS))).unwrap_or_else(|| i.clone())).collect();
         cfg.insert("availability".into(), Value::Array(items));
     }
     if let Some(base) = cfg.remove("~").and_then(|b| b.as_str().map(str::to_owned)) {
@@ -449,7 +473,10 @@ impl Disc {
             if d.s("image_topic").is_none() && d.s("url_topic").is_none() {
                 bail!("image without image_topic/url_topic");
             }
-        } else if !matches!(d.component.as_str(), "button" | "climate" | "water_heater" | "lawn_mower") && d.s("state_topic").is_none() && d.s("command_topic").is_none() {
+        } else if !matches!(d.component.as_str(), "button" | "climate" | "water_heater" | "lawn_mower")
+            && d.s("state_topic").is_none()
+            && d.s("command_topic").is_none()
+        {
             bail!("{} without state_topic/command_topic", d.component);
         }
         Ok(d)
@@ -553,7 +580,12 @@ impl Disc {
                 let Some(o) = i.as_object() else { continue };
                 let Some(t) = o.get("topic").and_then(val_str) else { continue };
                 let g = |k: &str, d: &str| o.get(k).and_then(val_str).unwrap_or_else(|| d.to_owned());
-                out.push(Avail { topic: t, on: g("payload_available", "online"), off: g("payload_not_available", "offline"), template: o.get("value_template").and_then(val_str) });
+                out.push(Avail {
+                    topic: t,
+                    on: g("payload_available", "online"),
+                    off: g("payload_not_available", "offline"),
+                    template: o.get("value_template").and_then(val_str),
+                });
             }
         }
         out
@@ -563,9 +595,25 @@ impl Disc {
     pub fn state_topics(&self) -> Vec<(&'static str, String)> {
         let keys: &[&'static str] = match self.component.as_str() {
             "device_trigger" => &["topic"],
-            "light" => &["state_topic", "json_attributes_topic", "brightness_state_topic", "color_temp_state_topic", "rgb_state_topic", "xy_state_topic", "hs_state_topic", "effect_state_topic"],
+            "light" => &[
+                "state_topic",
+                "json_attributes_topic",
+                "brightness_state_topic",
+                "color_temp_state_topic",
+                "rgb_state_topic",
+                "xy_state_topic",
+                "hs_state_topic",
+                "effect_state_topic",
+            ],
             "cover" => &["state_topic", "json_attributes_topic", "position_topic", "tilt_status_topic"],
-            "fan" => &["state_topic", "json_attributes_topic", "percentage_state_topic", "preset_mode_state_topic", "oscillation_state_topic", "direction_state_topic"],
+            "fan" => &[
+                "state_topic",
+                "json_attributes_topic",
+                "percentage_state_topic",
+                "preset_mode_state_topic",
+                "oscillation_state_topic",
+                "direction_state_topic",
+            ],
             "climate" => &[
                 "json_attributes_topic",
                 "mode_state_topic",
@@ -582,7 +630,9 @@ impl Disc {
                 "action_topic",
             ],
             "update" => &["state_topic", "json_attributes_topic", "latest_version_topic"],
-            "humidifier" => &["state_topic", "json_attributes_topic", "target_humidity_state_topic", "mode_state_topic", "current_humidity_topic", "action_topic"],
+            "humidifier" => {
+                &["state_topic", "json_attributes_topic", "target_humidity_state_topic", "mode_state_topic", "current_humidity_topic", "action_topic"]
+            }
             "water_heater" => &["json_attributes_topic", "mode_state_topic", "temperature_state_topic", "current_temperature_topic"],
             "lawn_mower" => &["activity_state_topic", "json_attributes_topic"],
             "image" => &["image_topic", "url_topic", "json_attributes_topic"],
@@ -608,7 +658,11 @@ impl Disc {
                 if self.json_schema() {
                     return None;
                 }
-                if self.cfg.contains_key("state_value_template") { "state_value_template" } else { "value_template" }
+                if self.cfg.contains_key("state_value_template") {
+                    "state_value_template"
+                } else {
+                    "value_template"
+                }
             }
             ("humidifier", "state_topic") => "state_value_template",
             (_, "state_topic") => "value_template",
@@ -875,7 +929,6 @@ impl Disc {
     fn topic(&self, k: &str) -> Result<String> {
         self.s(k).ok_or_else(|| anyhow!("{} has no {k}", self.component))
     }
-
 }
 
 /// One `build_commands` call: its inputs and what the component builders

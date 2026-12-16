@@ -155,7 +155,8 @@ impl Grant {
             return true;
         }
         let dom = split_entity_id(entity_id).map(|d| d.0).unwrap_or("");
-        self.entities.iter().any(|p| p == entity_id || p.strip_suffix(".*").is_some_and(|d| d == dom)) || hub.registry.entity_area(entity_id).is_some_and(|a| self.areas.contains(&a))
+        self.entities.iter().any(|p| p == entity_id || p.strip_suffix(".*").is_some_and(|d| d == dom))
+            || hub.registry.entity_area(entity_id).is_some_and(|a| self.areas.contains(&a))
     }
 
     /// May run `service` on the entity: allowlist and the user's own control permission.
@@ -576,7 +577,10 @@ impl Toolbox {
         };
         if level > grant.level {
             let msg = match (grant.level, level) {
-                (Level::Read, _) => format!("{name}: control is disabled for this {} (read-only)", if matches!(grant.source, Source::Assistant) { "assistant" } else { "token" }),
+                (Level::Read, _) => format!(
+                    "{name}: control is disabled for this {} (read-only)",
+                    if matches!(grant.source, Source::Assistant) { "assistant" } else { "token" }
+                ),
                 _ => format!("{name} requires an admin"),
             };
             return Outcome::Failed(Status::Denied, msg);
@@ -671,7 +675,10 @@ impl Toolbox {
             grant
         };
         self.contexts.record_tool(&ctx, grant, name);
-        if Self::spec_level(name).is_none_or(|l| l > Level::Read) && !matches!(grant.source, Source::Ui) && !matches!(args.get("domain").and_then(Value::as_str), Some("brief" | "ai" | "moves" | "savings")) {
+        if Self::spec_level(name).is_none_or(|l| l > Level::Read)
+            && !matches!(grant.source, Source::Ui)
+            && !matches!(args.get("domain").and_then(Value::as_str), Some("brief" | "ai" | "moves" | "savings"))
+        {
             crate::brief::announce(&self.hub, &ctx, grant.source.name(), &grant.who(), grant.request.as_deref());
         }
         let r = match name {
@@ -759,7 +766,14 @@ impl Toolbox {
                     // Starting a script (script.turn_on / script.<id> / homeassistant.turn_on on
                     // script.x) runs its steps: same rule as run_script.
                     called_scripts(&domain, &service, &resolved).into_iter().find_map(|sid| {
-                        let seq = self.engine.scripts().into_iter().find(|x| x.id == sid).and_then(|x| self.engine.resolve_script(&x).ok()).map(|x| x.sequence).unwrap_or_default();
+                        let seq = self
+                            .engine
+                            .scripts()
+                            .into_iter()
+                            .find(|x| x.id == sid)
+                            .and_then(|x| self.engine.resolve_script(&x).ok())
+                            .map(|x| x.sequence)
+                            .unwrap_or_default();
                         sensitive_step(&self.engine, &seq).map(|step| format!("{}: run script {sid} (runs {step})", grant.who()))
                     })
                 }
@@ -784,7 +798,14 @@ impl Toolbox {
                     p.check_call(&self.hub, "script", "turn_on", &crate::core::Target::entities([eid.clone()]), &vars)?;
                 }
                 let sid = eid.trim_start_matches("script.");
-                let seq = self.engine.scripts().into_iter().find(|x| x.id == sid).and_then(|x| self.engine.resolve_script(&x).ok()).map(|x| x.sequence).unwrap_or_default();
+                let seq = self
+                    .engine
+                    .scripts()
+                    .into_iter()
+                    .find(|x| x.id == sid)
+                    .and_then(|x| self.engine.resolve_script(&x).ok())
+                    .map(|x| x.sequence)
+                    .unwrap_or_default();
                 sensitive_step(&self.engine, &seq).map(|step| format!("{}: run script {sid} (runs {step})", grant.who()))
             }
             // Disabling is always fine; switching on an automation whose steps are
@@ -811,12 +832,23 @@ impl Toolbox {
                     "save_script" => "save script",
                     _ => "save from blueprint",
                 };
-                let label = args.get(if name == "save_script" { "script" } else { "automation" }).and_then(|d| d.get("alias")).and_then(Value::as_str).map(str::to_owned).unwrap_or_else(|| s("alias"));
+                let label = args
+                    .get(if name == "save_script" { "script" } else { "automation" })
+                    .and_then(|d| d.get("alias"))
+                    .and_then(Value::as_str)
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| s("alias"));
                 sensitive_step(&self.engine, &actions).map(|step| format!("{}: {what} \"{label}\" that runs {step}", grant.who()))
             }
             // Overwriting a blueprint changes every automation / script using it.
-            "import_blueprint" if args.get("overwrite").and_then(Value::as_bool) == Some(true) && args.get("dry_run").and_then(Value::as_bool) != Some(true) => {
-                Some(format!("{}: replace blueprint {} (changes the automations using it)", grant.who(), if s("path").is_empty() { s("url") } else { s("path") }))
+            "import_blueprint"
+                if args.get("overwrite").and_then(Value::as_bool) == Some(true) && args.get("dry_run").and_then(Value::as_bool) != Some(true) =>
+            {
+                Some(format!(
+                    "{}: replace blueprint {} (changes the automations using it)",
+                    grant.who(),
+                    if s("path").is_empty() { s("url") } else { s("path") }
+                ))
             }
             "activate_scene" => {
                 let id = s("id");
@@ -899,7 +931,8 @@ fn step_sensitive(engine: &Engine, step: &Value, seen: &mut std::collections::Ha
             }
             for id in called {
                 if seen.insert(id.clone()) {
-                    let seq = engine.scripts().into_iter().find(|x| x.id == id).and_then(|x| engine.resolve_script(&x).ok()).map(|x| x.sequence).unwrap_or_default();
+                    let seq =
+                        engine.scripts().into_iter().find(|x| x.id == id).and_then(|x| engine.resolve_script(&x).ok()).map(|x| x.sequence).unwrap_or_default();
                     if let Some(r) = seq.iter().find_map(|s| step_sensitive(engine, s, seen)) {
                         return Some(r);
                     }

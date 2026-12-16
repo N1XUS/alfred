@@ -58,7 +58,9 @@ impl Integration for FilterHelper {
         let name = ctx.opt_str("name").unwrap_or_else(|| ctx.entry.title.clone());
         let source = ctx.opt_str("source").or_else(|| ctx.opt_str("entity_id")).ok_or_else(|| anyhow!("source is required"))?;
         let chain: Vec<Filter> = match ctx.entry.options.get("filters").and_then(Value::as_array) {
-            Some(list) if !list.is_empty() => list.iter().map(|f| f.as_object().ok_or_else(|| anyhow!("each filter must be an object")).and_then(Filter::parse)).collect::<Result<_>>()?,
+            Some(list) if !list.is_empty() => {
+                list.iter().map(|f| f.as_object().ok_or_else(|| anyhow!("each filter must be an object")).and_then(Filter::parse)).collect::<Result<_>>()?
+            }
             _ => {
                 // Form shape: one filter with its parameters at the top level.
                 let mut o = ctx.entry.options.clone();
@@ -134,7 +136,9 @@ impl Filter {
             }
             "throttle" => Filter::Throttle { every: size(1.0), seen: 0 },
             "time_throttle" => Filter::TimeThrottle { window: dur(o, "window_size", Duration::zero())?.max(Duration::zero()), last: None },
-            "time_simple_moving_average" => Filter::TimeSma { window: dur(o, "window_size", Duration::minutes(5))?.max(Duration::seconds(1)), samples: VecDeque::new() },
+            "time_simple_moving_average" => {
+                Filter::TimeSma { window: dur(o, "window_size", Duration::minutes(5))?.max(Duration::seconds(1)), samples: VecDeque::new() }
+            }
             other => bail!("unknown filter {other:?}: use one of {}", FILTERS.join(", ")),
         })
     }
@@ -288,7 +292,8 @@ mod tests {
     async fn chained_filters_from_ha_list() {
         let (h, _d) = hub();
         h.states.set("sensor.t", "20", json!({"unit_of_measurement": "°C"}).as_object().cloned().unwrap(), false, Context::new());
-        let opts = json!({"name": "Clean temp", "source": "sensor.t", "filters": [{"filter": "range", "upper_bound": 30}, {"filter": "lowpass", "time_constant": 2}]});
+        let opts =
+            json!({"name": "Clean temp", "source": "sensor.t", "filters": [{"filter": "range", "upper_bound": 30}, {"filter": "lowpass", "time_constant": 2}]});
         let _c = setup(&h, &FilterHelper, "filter", "f1", opts).await.unwrap();
         assert_eq!(state(&h, "sensor.clean_temp"), "20");
         assert_eq!(attr(&h, "sensor.clean_temp", "unit_of_measurement"), json!("°C"));
@@ -302,7 +307,10 @@ mod tests {
     async fn form_shape_time_window() {
         let (h, _d) = hub();
         set(&h, "sensor.p", "100");
-        let _c = setup(&h, &FilterHelper, "filter", "f2", json!({"name": "Slow power", "source": "sensor.p", "filter": "time_throttle", "time_window": "01:00:00"})).await.unwrap();
+        let _c =
+            setup(&h, &FilterHelper, "filter", "f2", json!({"name": "Slow power", "source": "sensor.p", "filter": "time_throttle", "time_window": "01:00:00"}))
+                .await
+                .unwrap();
         assert_eq!(state(&h, "sensor.slow_power"), "100");
         tokio::time::sleep(std::time::Duration::from_millis(5)).await;
         set(&h, "sensor.p", "200");

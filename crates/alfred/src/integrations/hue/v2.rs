@@ -108,7 +108,8 @@ pub(super) fn safe_id(s: &str) -> bool {
 
 /// Parse `GET /clip/v2/resource/light` into v1 light id → [`V2Light`].
 pub fn parse_v2_lights(v: &Value) -> HashMap<String, V2Light> {
-    let strs = |p: &Value| -> Vec<String> { p.as_array().into_iter().flatten().filter_map(Value::as_str).filter(|s| *s != "no_effect").map(str::to_owned).collect() };
+    let strs =
+        |p: &Value| -> Vec<String> { p.as_array().into_iter().flatten().filter_map(Value::as_str).filter(|s| *s != "no_effect").map(str::to_owned).collect() };
     let active = |p: &Value| p.as_str().filter(|s| *s != "no_effect").map(str::to_owned);
     let mut out = HashMap::new();
     for l in v["data"].as_array().into_iter().flatten() {

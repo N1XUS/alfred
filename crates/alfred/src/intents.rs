@@ -118,7 +118,13 @@ fn visible(hub: &Arc<Hub>, s: &State) -> bool {
 }
 
 fn entities_in_area(hub: &Arc<Hub>, area_id: &str, domains: &[&str]) -> Vec<String> {
-    let mut v: Vec<String> = hub.registry.entities_in_area(area_id).into_iter().filter(|id| domains.iter().any(|d| id.starts_with(&format!("{d}.")))).filter(|id| hub.states.get(id).is_some_and(|s| visible(hub, &s))).collect();
+    let mut v: Vec<String> = hub
+        .registry
+        .entities_in_area(area_id)
+        .into_iter()
+        .filter(|id| domains.iter().any(|d| id.starts_with(&format!("{d}."))))
+        .filter(|id| hub.states.get(id).is_some_and(|s| visible(hub, &s)))
+        .collect();
     v.sort();
     v
 }
@@ -169,14 +175,19 @@ fn resolve(hub: &Arc<Hub>, phrase: &str, domains: &[&str]) -> Resolved {
     // An exact entity name beats group phrases ("Christmas Lights").
     if let Some(best) = scored.first().filter(|b| b.0 >= 0.98) {
         let ties: Vec<&(f64, String, String)> = scored.iter().filter(|c| c.0 >= 0.98 && (best.0 - c.0) < 0.0015).collect();
-        return if ties.len() == 1 { Resolved::Found(vec![best.1.clone()], best.2.clone()) } else { Resolved::Ambiguous(ties.iter().map(|c| c.1.clone()).collect()) };
+        return if ties.len() == 1 {
+            Resolved::Found(vec![best.1.clone()], best.2.clone())
+        } else {
+            Resolved::Ambiguous(ties.iter().map(|c| c.1.clone()).collect())
+        };
     }
 
     if domains.contains(&"light") {
         if let Some(c) = ALL_LIGHTS.captures(phrase) {
             return match c.get(1) {
                 None => {
-                    let ids: Vec<String> = hub.states.domain("light").iter().filter(|s| visible(hub, s) && s.state != "unavailable").map(|s| s.entity_id.clone()).collect();
+                    let ids: Vec<String> =
+                        hub.states.domain("light").iter().filter(|s| visible(hub, s) && s.state != "unavailable").map(|s| s.entity_id.clone()).collect();
                     if ids.is_empty() {
                         Resolved::NotFound
                     } else {
@@ -321,14 +332,26 @@ async fn call(hub: &Arc<Hub>, domain: &str, service: &str, ids: &[String], data:
     }
     let actor = ACTOR.try_with(|a| a.clone()).ok().flatten();
     let before = snapshot(hub, ids);
-    hub.call_service_by(actor.as_ref(), domain, service, Target::entities(ids.iter().cloned()), data.as_object().cloned().unwrap_or_default(), ctx.clone()).await.map_err(|e| Refusal::from(format!("{e:#}")))?;
+    hub.call_service_by(actor.as_ref(), domain, service, Target::entities(ids.iter().cloned()), data.as_object().cloned().unwrap_or_default(), ctx.clone())
+        .await
+        .map_err(|e| Refusal::from(format!("{e:#}")))?;
     let after = snapshot(hub, ids);
     Ok(ids.iter().zip(before.iter().zip(after.iter())).filter(|(_, (b, a))| b != a).map(|(id, _)| id.clone()).collect())
 }
 
 /// Run a service and build the reply.
 #[allow(clippy::too_many_arguments)]
-async fn act(hub: &Arc<Hub>, intent: &str, domain: &str, service: &str, ids: Vec<String>, data: Value, ctx: &Context, done: impl FnOnce(&str) -> String, label: String) -> Option<IntentResult> {
+async fn act(
+    hub: &Arc<Hub>,
+    intent: &str,
+    domain: &str,
+    service: &str,
+    ids: Vec<String>,
+    data: Value,
+    ctx: &Context,
+    done: impl FnOnce(&str) -> String,
+    label: String,
+) -> Option<IntentResult> {
     let what = if ids.len() == 1 { friendly(hub, &ids[0]) } else { label };
     match call(hub, domain, service, &ids, data, ctx).await {
         Ok(changed) => result(intent, done(&what), ids, changed),
@@ -344,17 +367,26 @@ fn domain_of(id: &str) -> &str {
 static RE_ON_OFF: Lazy<Regex> = Lazy::new(|| Regex::new(r"^(?:turn|switch|put) (on|off) (?:the )?(.+)$").expect("regex"));
 static RE_ON_OFF_SUFFIX: Lazy<Regex> = Lazy::new(|| Regex::new(r"^(?:turn|switch|put) (?:the )?(.+) (on|off)$").expect("regex"));
 static RE_TOGGLE: Lazy<Regex> = Lazy::new(|| Regex::new(r"^toggle (?:the )?(.+)$").expect("regex"));
-static RE_BRIGHTNESS_OF: Lazy<Regex> = Lazy::new(|| Regex::new(r"^(?:set|change|put) (?:the )?brightness (?:of|for) (?:the )?(.+?) to (\d+(?:\.\d+)?)(?: ?%| percent)?$").expect("regex"));
-static RE_BRIGHTNESS: Lazy<Regex> = Lazy::new(|| Regex::new(r"^(?:set|dim|brighten|change|put) (?:the )?(.+?)(?: brightness)? to (\d+(?:\.\d+)?)(?: ?%| percent)$").expect("regex"));
-static RE_DEGREES: Lazy<Regex> = Lazy::new(|| Regex::new(r"^(?:set|change|put|turn) (?:the )?(.+?) to (\d+(?:\.\d+)?) ?(?:degrees?|deg)(?: celsius| fahrenheit| c| f)?$").expect("regex"));
+static RE_BRIGHTNESS_OF: Lazy<Regex> =
+    Lazy::new(|| Regex::new(r"^(?:set|change|put) (?:the )?brightness (?:of|for) (?:the )?(.+?) to (\d+(?:\.\d+)?)(?: ?%| percent)?$").expect("regex"));
+static RE_BRIGHTNESS: Lazy<Regex> =
+    Lazy::new(|| Regex::new(r"^(?:set|dim|brighten|change|put) (?:the )?(.+?)(?: brightness)? to (\d+(?:\.\d+)?)(?: ?%| percent)$").expect("regex"));
+static RE_DEGREES: Lazy<Regex> =
+    Lazy::new(|| Regex::new(r"^(?:set|change|put|turn) (?:the )?(.+?) to (\d+(?:\.\d+)?) ?(?:degrees?|deg)(?: celsius| fahrenheit| c| f)?$").expect("regex"));
 static RE_SET_PLAIN: Lazy<Regex> = Lazy::new(|| Regex::new(r"^(?:set|change|put) (?:the )?(.+?) to (\d+(?:\.\d+)?)$").expect("regex"));
 static RE_OPEN_CLOSE: Lazy<Regex> = Lazy::new(|| Regex::new(r"^(open|close|shut) (?:the )?(.+)$").expect("regex"));
 static RE_LOCK: Lazy<Regex> = Lazy::new(|| Regex::new(r"^(lock|unlock) (?:the )?(.+)$").expect("regex"));
 static RE_ACTIVATE: Lazy<Regex> = Lazy::new(|| Regex::new(r"^(?:activate|run|start|trigger|execute) (?:the )?(.+?)(?: (scene|script))?$").expect("regex"));
-static RE_TEMP_IN: Lazy<Regex> = Lazy::new(|| Regex::new(r"^(?:what is|whats|what s|how warm is it|how cold is it|hows) (?:the )?(?:temperature|temp) (?:in|of) (?:the )?(.+)$|^how (?:warm|cold) is (?:it in )?(?:the )?(.+)$").expect("regex"));
-static RE_LIGHTS_ON: Lazy<Regex> = Lazy::new(|| Regex::new(r"^(?:which|what) lights are (?:on|turned on|still on)$|^are (?:there )?any lights (?:on|still on)$").expect("regex"));
+static RE_TEMP_IN: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r"^(?:what is|whats|what s|how warm is it|how cold is it|hows) (?:the )?(?:temperature|temp) (?:in|of) (?:the )?(.+)$|^how (?:warm|cold) is (?:it in )?(?:the )?(.+)$").expect("regex")
+});
+static RE_LIGHTS_ON: Lazy<Regex> =
+    Lazy::new(|| Regex::new(r"^(?:which|what) lights are (?:on|turned on|still on)$|^are (?:there )?any lights (?:on|still on)$").expect("regex"));
 static RE_IS: Lazy<Regex> = Lazy::new(|| Regex::new(r"^(?:is|are) (?:the )?(.+?) (on|off|open|closed|locked|unlocked|home|away)$").expect("regex"));
-static RE_WHAT: Lazy<Regex> = Lazy::new(|| Regex::new(r"^(?:what is|whats|what s|what are|how is|hows|tell me) (?:the )?(?:state of (?:the )?|status of (?:the )?|value of (?:the )?)?(.+)$").expect("regex"));
+static RE_WHAT: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r"^(?:what is|whats|what s|what are|how is|hows|tell me) (?:the )?(?:state of (?:the )?|status of (?:the )?|value of (?:the )?)?(.+)$")
+        .expect("regex")
+});
 
 /// Understand and execute `text`. `None`: not understood (or names nothing
 /// known) — fall back to the AI assistant.
@@ -386,7 +418,9 @@ pub async fn handle(hub: &Arc<Hub>, text: &str, ctx: Context) -> Option<IntentRe
             .filter_map(|s| {
                 let unit = s.attributes.get("unit_of_measurement").and_then(Value::as_str).unwrap_or("°C").to_owned();
                 match s.domain() {
-                    "sensor" if s.attributes.get("device_class").and_then(Value::as_str) == Some("temperature") => s.as_f64().map(|v| (s.entity_id.clone(), v, unit)),
+                    "sensor" if s.attributes.get("device_class").and_then(Value::as_str) == Some("temperature") => {
+                        s.as_f64().map(|v| (s.entity_id.clone(), v, unit))
+                    }
                     "climate" => s.attr_f64("current_temperature").map(|v| (s.entity_id.clone(), v, unit)),
                     _ => None,
                 }
@@ -400,10 +434,18 @@ pub async fn handle(hub: &Arc<Hub>, text: &str, ctx: Context) -> Option<IntentRe
         }
         let avg = use_.iter().map(|x| x.1).sum::<f64>() / use_.len() as f64;
         let avg = (avg * 10.0).round() / 10.0;
-        return result("get_temperature", format!("The temperature in {} is {} {}.", area.name, crate::integrations::demo::fmt_num(avg), use_[0].2), use_.iter().map(|x| x.0.clone()).collect(), vec![]);
+        return result(
+            "get_temperature",
+            format!("The temperature in {} is {} {}.", area.name, crate::integrations::demo::fmt_num(avg), use_[0].2),
+            use_.iter().map(|x| x.0.clone()).collect(),
+            vec![],
+        );
     }
 
-    let on_off = RE_ON_OFF.captures(&t).map(|c| (c[1].to_owned(), c[2].to_owned())).or_else(|| RE_ON_OFF_SUFFIX.captures(&t).map(|c| (c[2].to_owned(), c[1].to_owned())));
+    let on_off = RE_ON_OFF
+        .captures(&t)
+        .map(|c| (c[1].to_owned(), c[2].to_owned()))
+        .or_else(|| RE_ON_OFF_SUFFIX.captures(&t).map(|c| (c[2].to_owned(), c[1].to_owned())));
     if let Some((which, target)) = on_off {
         let service = if which == "on" { "turn_on" } else { "turn_off" };
         return match resolve(hub, &target, ON_OFF_DOMAINS) {
@@ -434,10 +476,14 @@ pub async fn handle(hub: &Arc<Hub>, text: &str, ctx: Context) -> Option<IntentRe
         };
     }
 
-    let degrees = RE_DEGREES.captures(&t).map(|c| (c[1].to_owned(), c[2].to_owned(), true)).or_else(|| RE_SET_PLAIN.captures(&t).map(|c| (c[1].to_owned(), c[2].to_owned(), false)));
+    let degrees = RE_DEGREES
+        .captures(&t)
+        .map(|c| (c[1].to_owned(), c[2].to_owned(), true))
+        .or_else(|| RE_SET_PLAIN.captures(&t).map(|c| (c[1].to_owned(), c[2].to_owned(), false)));
     if let Some((target, value, explicit_degrees)) = degrees {
         let v: f64 = value.parse().ok()?;
-        let domains: &[&str] = if explicit_degrees { &["climate", "water_heater"] } else { &["climate", "water_heater", "light", "cover", "fan", "number", "input_number"] };
+        let domains: &[&str] =
+            if explicit_degrees { &["climate", "water_heater"] } else { &["climate", "water_heater", "light", "cover", "fan", "number", "input_number"] };
         let (ids, label) = match resolve(hub, &target, domains) {
             Resolved::Found(ids, label) => (ids, label),
             Resolved::Ambiguous(ids) => return clarify(hub, ids),
@@ -448,12 +494,55 @@ pub async fn handle(hub: &Arc<Hub>, text: &str, ctx: Context) -> Option<IntentRe
         let ids: Vec<String> = ids.into_iter().filter(|i| domain_of(i) == dom).collect();
         return match dom.as_str() {
             "climate" | "water_heater" => {
-                let unit = hub.states.get(&ids[0]).and_then(|s| s.attributes.get("unit_of_measurement").and_then(Value::as_str).map(str::to_owned)).unwrap_or_else(|| "degrees".into());
+                let unit = hub
+                    .states
+                    .get(&ids[0])
+                    .and_then(|s| s.attributes.get("unit_of_measurement").and_then(Value::as_str).map(str::to_owned))
+                    .unwrap_or_else(|| "degrees".into());
                 act(hub, "set_temperature", &dom, "set_temperature", ids, json!({ "temperature": v }), &ctx, |w| format!("Set {w} to {n} {unit}."), label).await
             }
-            "light" => act(hub, "set_brightness", "light", "turn_on", ids, json!({ "brightness_pct": v.clamp(0.0, 100.0) }), &ctx, |w| format!("Set {w} to {n}%."), label).await,
-            "cover" => act(hub, "set_position", "cover", "set_cover_position", ids, json!({ "position": v.clamp(0.0, 100.0) }), &ctx, |w| format!("Set {w} to {n}%."), label).await,
-            "fan" => act(hub, "set_percentage", "fan", "set_percentage", ids, json!({ "percentage": v.clamp(0.0, 100.0) }), &ctx, |w| format!("Set {w} to {n}%."), label).await,
+            "light" => {
+                act(
+                    hub,
+                    "set_brightness",
+                    "light",
+                    "turn_on",
+                    ids,
+                    json!({ "brightness_pct": v.clamp(0.0, 100.0) }),
+                    &ctx,
+                    |w| format!("Set {w} to {n}%."),
+                    label,
+                )
+                .await
+            }
+            "cover" => {
+                act(
+                    hub,
+                    "set_position",
+                    "cover",
+                    "set_cover_position",
+                    ids,
+                    json!({ "position": v.clamp(0.0, 100.0) }),
+                    &ctx,
+                    |w| format!("Set {w} to {n}%."),
+                    label,
+                )
+                .await
+            }
+            "fan" => {
+                act(
+                    hub,
+                    "set_percentage",
+                    "fan",
+                    "set_percentage",
+                    ids,
+                    json!({ "percentage": v.clamp(0.0, 100.0) }),
+                    &ctx,
+                    |w| format!("Set {w} to {n}%."),
+                    label,
+                )
+                .await
+            }
             _ => act(hub, "set_value", &dom, "set_value", ids, json!({ "value": v }), &ctx, |w| format!("Set {w} to {n}."), label).await,
         };
     }
@@ -592,8 +681,43 @@ fn all_domains(hub: &Arc<Hub>) -> Vec<&'static str> {
     // Static list keeps lifetimes simple; covers everything with a state.
     let _ = hub;
     vec![
-        "light", "switch", "fan", "cover", "climate", "lock", "media_player", "sensor", "binary_sensor", "button", "number", "select", "input_boolean", "input_number", "input_select", "input_text",
-        "counter", "person", "device_tracker", "sun", "weather", "zone", "scene", "script", "automation", "valve", "vacuum", "siren", "humidifier", "water_heater", "alarm_control_panel", "camera", "lawn_mower", "event", "image", "calendar", "notify",
+        "light",
+        "switch",
+        "fan",
+        "cover",
+        "climate",
+        "lock",
+        "media_player",
+        "sensor",
+        "binary_sensor",
+        "button",
+        "number",
+        "select",
+        "input_boolean",
+        "input_number",
+        "input_select",
+        "input_text",
+        "counter",
+        "person",
+        "device_tracker",
+        "sun",
+        "weather",
+        "zone",
+        "scene",
+        "script",
+        "automation",
+        "valve",
+        "vacuum",
+        "siren",
+        "humidifier",
+        "water_heater",
+        "alarm_control_panel",
+        "camera",
+        "lawn_mower",
+        "event",
+        "image",
+        "calendar",
+        "notify",
     ]
 }
 
@@ -636,7 +760,10 @@ mod tests {
     async fn on_off_by_name_area_and_all() {
         let (h, _d) = demo_hub().await;
         let r = ask(&h, "Turn on the floor lamp!").await;
-        assert_eq!((r.intent.as_str(), r.entities.clone(), r.changed.clone()), ("turn_on", vec!["light.floor_lamp".to_owned()], vec!["light.floor_lamp".to_owned()]));
+        assert_eq!(
+            (r.intent.as_str(), r.entities.clone(), r.changed.clone()),
+            ("turn_on", vec!["light.floor_lamp".to_owned()], vec!["light.floor_lamp".to_owned()])
+        );
         assert_eq!(r.reply, "Turned on Floor Lamp.");
         assert_eq!(h.states.get("light.floor_lamp").unwrap().state, "on");
 

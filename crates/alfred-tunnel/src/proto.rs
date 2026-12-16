@@ -44,7 +44,9 @@ pub enum Frame {
         headers: Headers,
     },
     /// Abort an in-flight request / response stream (client went away).
-    Cancel { id: u64 },
+    Cancel {
+        id: u64,
+    },
     Ping,
 
     // ---- hub -> relay ----
@@ -62,8 +64,13 @@ pub enum Frame {
         #[serde(default)]
         headers: Headers,
     },
-    ResChunk { id: u64, body: String },
-    ResEnd { id: u64 },
+    ResChunk {
+        id: u64,
+        body: String,
+    },
+    ResEnd {
+        id: u64,
+    },
     Pong,
 
     // ---- both directions ----
@@ -74,7 +81,9 @@ pub enum Frame {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         bin: Option<String>,
     },
-    WsClose { id: u64 },
+    WsClose {
+        id: u64,
+    },
 }
 
 impl Frame {
@@ -103,25 +112,12 @@ pub const VIA_RELAY: &str = "relay";
 
 /// Hop-by-hop headers that must never cross the tunnel (either direction).
 pub fn is_hop_by_hop(name: &str) -> bool {
-    matches!(
-        name.to_ascii_lowercase().as_str(),
-        "connection"
-            | "upgrade"
-            | "keep-alive"
-            | "transfer-encoding"
-            | "host"
-            | "proxy-connection"
-            | "te"
-            | "trailer"
-    )
+    matches!(name.to_ascii_lowercase().as_str(), "connection" | "upgrade" | "keep-alive" | "transfer-encoding" | "host" | "proxy-connection" | "te" | "trailer")
 }
 
 /// Headers owned by the WebSocket handshake on each hop; regenerated locally.
 pub fn is_ws_handshake(name: &str) -> bool {
-    matches!(
-        name.to_ascii_lowercase().as_str(),
-        "sec-websocket-key" | "sec-websocket-version" | "sec-websocket-extensions" | "sec-websocket-accept"
-    )
+    matches!(name.to_ascii_lowercase().as_str(), "sec-websocket-key" | "sec-websocket-version" | "sec-websocket-extensions" | "sec-websocket-accept")
 }
 
 #[cfg(test)]
@@ -145,9 +141,6 @@ mod tests {
         assert_eq!(Frame::from_json(&f.to_json()).unwrap(), f);
         assert_eq!(Frame::Ping.to_json(), r#"{"t":"ping"}"#);
         assert_eq!(Frame::ResEnd { id: 3 }.to_json(), r#"{"t":"res_end","id":3}"#);
-        assert_eq!(
-            Frame::WsMsg { id: 18, text: Some("x".into()), bin: None }.to_json(),
-            r#"{"t":"ws_msg","id":18,"text":"x"}"#
-        );
+        assert_eq!(Frame::WsMsg { id: 18, text: Some("x".into()), bin: None }.to_json(), r#"{"t":"ws_msg","id":18,"text":"x"}"#);
     }
 }

@@ -185,7 +185,13 @@ async fn sessions_control_browse_and_library_against_fake_server() {
     call(&hub, "volume_set", json!({"entity_id": web, "volume_level": 0.5})).await.unwrap();
     call(&hub, "volume_mute", json!({"entity_id": web, "is_volume_muted": true})).await.unwrap();
     call(&hub, "play_media", json!({"entity_id": web, "media_content_id": "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1", "media_content_type": "movie"})).await.unwrap();
-    call(&hub, "play_media", json!({"entity_id": web, "media_content_id": "media-source://jellyfin/media_box/c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2", "enqueue": "add"})).await.unwrap();
+    call(
+        &hub,
+        "play_media",
+        json!({"entity_id": web, "media_content_id": "media-source://jellyfin/media_box/c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2", "enqueue": "add"}),
+    )
+    .await
+    .unwrap();
     let err = call(&hub, "play_media", json!({"entity_id": web, "media_content_id": "http://example.invalid/a.mp3"})).await.unwrap_err();
     assert!(err.to_string().contains("library"), "{err}");
     let p = posted(&fake);
@@ -218,7 +224,11 @@ async fn sessions_control_browse_and_library_against_fake_server() {
     assert_eq!(m.len(), 3);
     assert!(m[0].can_play && !m[0].can_expand && m[0].media_class == "movie");
     assert!(m[2].can_expand && !m[2].can_play);
-    assert!(fake.log.lock().iter().any(|v| v["path"].as_str().unwrap().starts_with("/Users/bbbb1111bbbb1111bbbb1111bbbb1111/Items?ParentId=f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1&SortBy=")));
+    assert!(fake
+        .log
+        .lock()
+        .iter()
+        .any(|v| v["path"].as_str().unwrap().starts_with("/Users/bbbb1111bbbb1111bbbb1111bbbb1111/Items?ParentId=f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1&SortBy=")));
 
     // Media source provider: browse + resolve.
     let src = media_source::browse_source(&hub, None).await.unwrap();
@@ -260,7 +270,11 @@ async fn setup_errors_are_clear() {
     assert!(err.contains("rejected the API key"), "{err}");
     assert!(!err.contains("WRONG"));
     let port = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap().local_addr().unwrap().port();
-    let err = Jellyfin.setup(&mut SetupCtx::new(hub.clone(), entry(json!({"url": format!("http://127.0.0.1:{port}"), "api_key": "KEY"})))).await.unwrap_err().to_string();
+    let err = Jellyfin
+        .setup(&mut SetupCtx::new(hub.clone(), entry(json!({"url": format!("http://127.0.0.1:{port}"), "api_key": "KEY"}))))
+        .await
+        .unwrap_err()
+        .to_string();
     assert!(err.contains("cannot connect"), "{err}");
     let err = Jellyfin.setup(&mut SetupCtx::new(hub.clone(), entry(json!({"url": url, "api_key": "KEY", "user": "ghost"})))).await.unwrap_err().to_string();
     assert!(err.contains("ghost"), "{err}");
@@ -316,7 +330,10 @@ async fn setup_flow_checks_the_key_then_picks_a_user() {
     fm.step(&v.flow_id, step(json!({"url": url, "api_key": "KEY", "name": "Media Box"}))).await.unwrap();
     let done = fm.step(&v.flow_id, step(json!({"user": "aaaa0000aaaa0000aaaa0000aaaa0000"}))).await.unwrap();
     let e = done.entry.expect("entry").entry;
-    assert_eq!((e.title.as_str(), e.options["user"].as_str(), e.options["url"].as_str()), ("Media Box", Some("aaaa0000aaaa0000aaaa0000aaaa0000"), Some(url.as_str())));
+    assert_eq!(
+        (e.title.as_str(), e.options["user"].as_str(), e.options["url"].as_str()),
+        ("Media Box", Some("aaaa0000aaaa0000aaaa0000aaaa0000"), Some(url.as_str()))
+    );
     assert_eq!(im.entry_status(&im.entry(&e.entry_id).unwrap()).state, "loaded");
 
     // The same server again: aborted before contacting it.

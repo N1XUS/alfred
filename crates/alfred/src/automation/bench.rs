@@ -40,7 +40,10 @@ async fn bench_state_changes() {
             }
         }
     });
-    let attrs = json!({"unit_of_measurement": "W", "friendly_name": "Bench sensor", "device_class": "power", "state_class": "measurement"}).as_object().cloned().unwrap();
+    let attrs = json!({"unit_of_measurement": "W", "friendly_name": "Bench sensor", "device_class": "power", "state_class": "measurement"})
+        .as_object()
+        .cloned()
+        .unwrap();
     let start = Instant::now();
     let mut set_time = Duration::ZERO;
     for chunk in 0..CHANGES / CHUNK {

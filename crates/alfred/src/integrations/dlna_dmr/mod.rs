@@ -123,8 +123,15 @@ impl Player {
         let mut failures = 0u32;
         let res = loop {
             let playing = self.state.lock().is_playing();
-            let poll_every = if !evented { Duration::from_secs(10) } else if playing { Duration::from_secs(15) } else { Duration::from_secs(60) };
-            let next_renew = subs.iter().map(|s| s.due()).min().map(|d| d.saturating_duration_since(std::time::Instant::now())).unwrap_or(Duration::from_secs(3600));
+            let poll_every = if !evented {
+                Duration::from_secs(10)
+            } else if playing {
+                Duration::from_secs(15)
+            } else {
+                Duration::from_secs(60)
+            };
+            let next_renew =
+                subs.iter().map(|s| s.due()).min().map(|d| d.saturating_duration_since(std::time::Instant::now())).unwrap_or(Duration::from_secs(3600));
             tokio::select! {
                 ev = rx.recv() => {
                     let Some(ev) = ev else { break Ok(()) };
@@ -189,7 +196,8 @@ impl Player {
         let host: Option<std::net::IpAddr> = url::Url::parse(&self.location).ok().and_then(|u| u.host_str()?.parse().ok());
         let res = super::media_source::resolve(&self.hub, id, host).await?;
         let mime = super::media_source::mime_for(&res, ctype);
-        let title = data.get("extra").and_then(|e| e.get("title")).and_then(Value::as_str).map(str::to_owned).or(res.title.clone()).unwrap_or_else(|| "Alfred".into());
+        let title =
+            data.get("extra").and_then(|e| e.get("title")).and_then(Value::as_str).map(str::to_owned).or(res.title.clone()).unwrap_or_else(|| "Alfred".into());
         let meta = didl::metadata(&title, &res.url, &mime, None, res.thumbnail.as_deref());
         // Some renderers refuse a new URI while playing.
         if self.state.lock().is_playing() {
@@ -266,7 +274,11 @@ pub fn clean_location(l: &str) -> Result<String> {
     Ok(u.to_string())
 }
 
-const META: Meta = Meta::new(DOMAIN, "DLNA Digital Media Renderer", "UPnP / DLNA media renderers (TVs, receivers, streamers) as media players: playback control, volume, play URLs and media sources, text-to-speech.");
+const META: Meta = Meta::new(
+    DOMAIN,
+    "DLNA Digital Media Renderer",
+    "UPnP / DLNA media renderers (TVs, receivers, streamers) as media players: playback control, volume, play URLs and media sources, text-to-speech.",
+);
 
 #[async_trait]
 impl Integration for DlnaDmr {
@@ -277,7 +289,13 @@ impl Integration for DlnaDmr {
         use crate::discovery::SsdpMatcher;
         let mut p = std::collections::BTreeMap::new();
         p.insert("location".to_owned(), "{header:location}".to_owned());
-        let ssdp = vec![SsdpMatcher { st: Some("urn:schemas-upnp-org:device:MediaRenderer:1".into()), unique_id: Some("{uuid}".into()), title: Some("{friendly_name|header:server}".into()), prefill: p, ..Default::default() }];
+        let ssdp = vec![SsdpMatcher {
+            st: Some("urn:schemas-upnp-org:device:MediaRenderer:1".into()),
+            unique_id: Some("{uuid}".into()),
+            title: Some("{friendly_name|header:server}".into()),
+            prefill: p,
+            ..Default::default()
+        }];
         crate::discovery::Matchers { ssdp, ..Default::default() }
     }
     fn config_schema(&self) -> Value {
@@ -313,12 +331,24 @@ impl Integration for DlnaDmr {
                 (d.udn, d.friendly_name, d.model_name, d.manufacturer)
             }
             Err(e) => match ctx.opt_str("udn") {
-                Some(u) => (u, ctx.opt_str("device_name").unwrap_or_default(), ctx.opt_str("model").unwrap_or_default(), ctx.opt_str("manufacturer").unwrap_or_default()),
+                Some(u) => (
+                    u,
+                    ctx.opt_str("device_name").unwrap_or_default(),
+                    ctx.opt_str("model").unwrap_or_default(),
+                    ctx.opt_str("manufacturer").unwrap_or_default(),
+                ),
                 None => bail!("cannot reach the renderer at {location}: {e:#}"),
             },
         };
-        let name = ctx.opt_str("name").filter(|n| !n.is_empty()).or_else(|| Some(dev_name).filter(|n| !n.is_empty())).unwrap_or_else(|| ctx.entry.title.clone());
-        let device = super::webostv::device_for(DOMAIN, &name, if manufacturer.is_empty() { "DLNA" } else { &manufacturer }, Some(model).filter(|m| !m.is_empty()), &udn);
+        let name =
+            ctx.opt_str("name").filter(|n| !n.is_empty()).or_else(|| Some(dev_name).filter(|n| !n.is_empty())).unwrap_or_else(|| ctx.entry.title.clone());
+        let device = super::webostv::device_for(
+            DOMAIN,
+            &name,
+            if manufacturer.is_empty() { "DLNA" } else { &manufacturer },
+            Some(model).filter(|m| !m.is_empty()),
+            &udn,
+        );
         let entity_id = ctx.add_entity("media_player", "media_player", &name, Some(device), None, None);
         let p = Arc::new(Player {
             hub: ctx.hub.clone(),

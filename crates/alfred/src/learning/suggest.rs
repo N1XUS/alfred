@@ -184,7 +184,17 @@ fn period_word(from: usize, len: usize) -> String {
 fn trigger_phrase(topo: &Topology, ent: &str, state: &str, persons: usize) -> String {
     let name = topo.name(ent);
     match (topo.info(ent).map(|i| i.role), state) {
-        (_, _) if ent == "learning.house" => if state == "empty" { if persons > 1 { "the last person left home".into() } else { "you left home".into() } } else { "someone came home".into() },
+        (_, _) if ent == "learning.house" => {
+            if state == "empty" {
+                if persons > 1 {
+                    "the last person left home".into()
+                } else {
+                    "you left home".into()
+                }
+            } else {
+                "someone came home".into()
+            }
+        }
         (Some(Role::Door | Role::Window), "on" | "open") => format!("{name} opened"),
         (Some(Role::Door | Role::Window), _) => format!("{name} closed"),
         (Some(Role::Motion), _) => format!("{name} detected motion"),
@@ -432,7 +442,9 @@ pub fn mine(topo: &Topology, dicts: &Dicts, mut next: impl FnMut(&mut Vec<Ev>) -
             continue;
         }
         let trig_entities: Vec<String> = if tk.0 == HOUSE { persons_ids.clone() } else { vec![tent.clone()] };
-        if cfg.feedback.suppressed("pattern", &trig_entities, std::slice::from_ref(&aent)) || already_automated(cfg.existing, &trig_entities, std::slice::from_ref(&aent)) {
+        if cfg.feedback.suppressed("pattern", &trig_entities, std::slice::from_ref(&aent))
+            || already_automated(cfg.existing, &trig_entities, std::slice::from_ref(&aent))
+        {
             continue;
         }
         let mut delays = ps.delays.clone();
@@ -512,7 +524,9 @@ pub fn mine(topo: &Topology, dicts: &Dicts, mut next: impl FnMut(&mut Vec<Ev>) -
         let dup = kept.iter().any(|k| {
             k.kind == c.kind
                 && k.expect == c.expect
-                && (k.triggers == c.triggers || (k.triggers.len() > 1 && c.triggers.len() == 1 && k.triggers.contains(&c.triggers[0])) || (c.triggers.len() > 1 && k.triggers.len() == 1 && c.triggers.contains(&k.triggers[0])))
+                && (k.triggers == c.triggers
+                    || (k.triggers.len() > 1 && c.triggers.len() == 1 && k.triggers.contains(&c.triggers[0]))
+                    || (c.triggers.len() > 1 && k.triggers.len() == 1 && c.triggers.contains(&k.triggers[0])))
         });
         if !dup {
             kept.push(c);

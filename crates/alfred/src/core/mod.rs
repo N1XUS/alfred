@@ -1,5 +1,5 @@
-pub mod bus;
 pub mod backups;
+pub mod bus;
 pub mod climate_schedule;
 pub mod dashboards;
 pub mod features;
@@ -11,8 +11,8 @@ pub mod recorder;
 pub mod registry;
 pub mod reset;
 pub mod services;
-pub mod statistics;
 pub mod states;
+pub mod statistics;
 pub mod storage;
 pub mod types;
 

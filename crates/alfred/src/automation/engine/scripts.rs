@@ -1,7 +1,6 @@
 use super::*;
 
 impl Engine {
-
     pub fn scripts(&self) -> Vec<Script> {
         let mut v: Vec<Script> = self.scripts.lock().values().map(|r| r.def.clone()).collect();
         v.sort_by(|a, b| a.alias.cmp(&b.alias));
@@ -51,7 +50,14 @@ impl Engine {
         self.hub.services.register(
             // Scripts are member-callable (their steps' targets are checked); one named
             // `reload` keeps that name's configure level.
-            crate::core::ServiceDesc { domain: "script".into(), service: s.id.clone(), name: s.alias.clone(), description: s.description.clone(), fields: s.fields.clone(), access: crate::core::services::unregistered_access("script", &s.id) },
+            crate::core::ServiceDesc {
+                domain: "script".into(),
+                service: s.id.clone(),
+                name: s.alias.clone(),
+                description: s.description.clone(),
+                fields: s.fields.clone(),
+                access: crate::core::services::unregistered_access("script", &s.id),
+            },
             Arc::new(move |_hub, call: ServiceCall| {
                 let me = me.clone();
                 let sid = sid.clone();
@@ -80,7 +86,14 @@ impl Engine {
     /// `actor` (nested scripts and scenes too); a refused step stops the run with its
     /// error. From away without a fresh step-up, a script that unlocks / disarms / opens
     /// an entry is refused before it starts.
-    pub async fn run_script_by(&self, id: &str, vars_in: Map<String, Value>, ctx: Context, wait: bool, actor: Option<Arc<crate::auth::Actor>>) -> Result<Value> {
+    pub async fn run_script_by(
+        &self,
+        id: &str,
+        vars_in: Map<String, Value>,
+        ctx: Context,
+        wait: bool,
+        actor: Option<Arc<crate::auth::Actor>>,
+    ) -> Result<Value> {
         if let Some(a) = actor.as_ref().filter(|a| a.step_up.is_some()) {
             let seq = self.scripts.lock().get(id).map(|r| r.def.clone()).and_then(|d| self.resolve_script(&d).ok()).map(|d| d.sequence).unwrap_or_default();
             if let Some(action) = self.first_step_up(&seq) {
@@ -129,7 +142,15 @@ impl Engine {
     }
 
     /// One script run (past its queue turn).
-    pub(super) async fn execute_script(&self, id: &str, s: Script, vars_in: Map<String, Value>, ctx: Context, active: Arc<AtomicUsize>, actor: Option<Arc<crate::auth::Actor>>) -> Result<Value> {
+    pub(super) async fn execute_script(
+        &self,
+        id: &str,
+        s: Script,
+        vars_in: Map<String, Value>,
+        ctx: Context,
+        active: Arc<AtomicUsize>,
+        actor: Option<Arc<crate::auth::Actor>>,
+    ) -> Result<Value> {
         let hub = self.hub.clone();
         let entity_id = format!("script.{id}");
         let _running = ScriptRunning::start(hub.clone(), entity_id.clone(), ctx.clone(), active);
@@ -150,7 +171,6 @@ impl Engine {
         r.map(|_| vars.get("response").cloned().unwrap_or(Value::Null))
     }
 }
-
 
 impl ScriptRuntime {
     /// Stop every run (running or queued).

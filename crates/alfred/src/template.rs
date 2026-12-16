@@ -6,8 +6,8 @@
 //! `bool`, plus all minijinja builtins.
 
 use crate::auth::Principal;
-use crate::i18n::Msg;
 use crate::core::{Hub, State as EntityState};
+use crate::i18n::Msg;
 use anyhow::{anyhow, Result};
 use chrono::{DateTime, Datelike, Timelike, Utc};
 use minijinja::value::{Kwargs, Object, ObjectRepr, Rest};
@@ -57,7 +57,8 @@ pub fn render_limited(hub: &Arc<Hub>, template: &str, vars: &Map<String, serde_j
         return Ok(template.to_owned());
     }
     // `alfred:` names are the limit hooks; a variable may not shadow them.
-    let mut ctx: std::collections::BTreeMap<String, Value> = vars.iter().filter(|(k, _)| !k.starts_with(limits::RESERVED)).map(|(k, v)| (k.clone(), Value::from_serialize(v))).collect();
+    let mut ctx: std::collections::BTreeMap<String, Value> =
+        vars.iter().filter(|(k, _)| !k.starts_with(limits::RESERVED)).map(|(k, v)| (k.clone(), Value::from_serialize(v))).collect();
     ctx.insert("states".into(), Value::from_object(StatesObj(hub.clone(), viewer)));
     let compiled = match cache::get(template, &lim) {
         Some(c) => c,
@@ -81,7 +82,13 @@ pub fn render_limited(hub: &Arc<Hub>, template: &str, vars: &Map<String, serde_j
     };
     let guard = limits::Guard::new(lim);
     let mut out = String::new();
-    let r = Vm::new(&ENV).eval(compiled.code(), Value::from(ctx), compiled.blocks(), &mut minijinja::machinery::make_string_output(&mut out), minijinja::AutoEscape::None);
+    let r = Vm::new(&ENV).eval(
+        compiled.code(),
+        Value::from(ctx),
+        compiled.blocks(),
+        &mut minijinja::machinery::make_string_output(&mut out),
+        minijinja::AutoEscape::None,
+    );
     let hit = guard.hit();
     drop(guard);
     match r {
@@ -225,7 +232,12 @@ impl TemplateError {
 
     /// A limit error (`template.limit.*`), at `e`'s position when known.
     pub fn limit(msg: Msg, e: Option<&Error>) -> anyhow::Error {
-        anyhow::Error::new(TemplateError { message: msg.en(), line: e.and_then(Error::line), range: e.and_then(Error::range).map(|r| (r.start, r.end)), msg: Some(msg) })
+        anyhow::Error::new(TemplateError {
+            message: msg.en(),
+            line: e.and_then(Error::line),
+            range: e.and_then(Error::range).map(|r| (r.start, r.end)),
+            msg: Some(msg),
+        })
     }
 
     /// The `i18n` object for API error bodies (limit errors only).
@@ -266,7 +278,10 @@ pub async fn render_untrusted(hub: &Arc<Hub>, template: String, vars: Map<String
     // Admins too: they see every entity, but not the coordinates of someone who chose "only me".
     let viewer = viewer.map(Arc::new);
     let deadline = tokio::time::Instant::now() + UNTRUSTED_TIMEOUT;
-    let slot = tokio::time::timeout_at(deadline, UNTRUSTED_SLOTS.clone().acquire_owned()).await.map_err(|_| TemplateError::limit(Msg::new("template.limit.busy"), None))?.map_err(|e| anyhow!("template: {e}"))?;
+    let slot = tokio::time::timeout_at(deadline, UNTRUSTED_SLOTS.clone().acquire_owned())
+        .await
+        .map_err(|_| TemplateError::limit(Msg::new("template.limit.busy"), None))?
+        .map_err(|e| anyhow!("template: {e}"))?;
     let task = tokio::task::spawn_blocking(move || {
         let _slot = slot;
         render_limited(&hub, &template, &vars, viewer, limits::UNTRUSTED)
@@ -304,9 +319,7 @@ pub fn render_json(hub: &Arc<Hub>, v: &serde_json::Value, vars: &Map<String, ser
             }
         }
         serde_json::Value::Array(a) => serde_json::Value::Array(a.iter().map(|x| render_json(hub, x, vars)).collect::<Result<_>>()?),
-        serde_json::Value::Object(o) => {
-            serde_json::Value::Object(o.iter().map(|(k, x)| Ok((k.clone(), render_json(hub, x, vars)?))).collect::<Result<_>>()?)
-        }
+        serde_json::Value::Object(o) => serde_json::Value::Object(o.iter().map(|(k, x)| Ok((k.clone(), render_json(hub, x, vars)?))).collect::<Result<_>>()?),
         other => other.clone(),
     })
 }
@@ -471,9 +484,7 @@ fn build_env() -> Environment<'static> {
         let cur = get_state(state, &id)?.and_then(|s| s.attributes.get(&attr).cloned());
         Ok(cur.map(|c| Value::from_serialize(&c) == val).unwrap_or(false))
     });
-    env.add_function("has_value", |state: &State, id: String| -> Result<bool, Error> {
-        Ok(get_state(state, &id)?.is_some_and(|s| !s.is_unavailable()))
-    });
+    env.add_function("has_value", |state: &State, id: String| -> Result<bool, Error> { Ok(get_state(state, &id)?.is_some_and(|s| !s.is_unavailable())) });
     env.add_function("now", |state: &State| -> Result<Value, Error> {
         let hub = hub_of(state)?;
         Ok(Value::from_object(DateTimeObj(hub.now_local().fixed_offset())))
@@ -483,10 +494,7 @@ fn build_env() -> Environment<'static> {
         if let Some(o) = v.downcast_object_ref::<DateTimeObj>() {
             return Value::from(o.0.timestamp() as f64);
         }
-        v.as_str()
-            .and_then(|s| DateTime::parse_from_rfc3339(s).ok())
-            .map(|d| Value::from(d.timestamp() as f64))
-            .unwrap_or(Value::from(()))
+        v.as_str().and_then(|s| DateTime::parse_from_rfc3339(s).ok()).map(|d| Value::from(d.timestamp() as f64)).unwrap_or(Value::from(()))
     });
     env.add_function("as_datetime", |v: String| -> Value {
         DateTime::parse_from_rfc3339(&v).map(|d| Value::from_object(DateTimeObj(d))).unwrap_or(Value::from(()))
@@ -629,7 +637,8 @@ mod tests {
         let (h, _d) = hub();
         let v = Map::new();
         // CPU: nested loops run out of fuel instead of spinning.
-        let e = render_untrusted(&h, "{% for i in range(10000) %}{% for j in range(10000) %}{% endfor %}{% endfor %}".into(), v.clone(), None).await.unwrap_err();
+        let e =
+            render_untrusted(&h, "{% for i in range(10000) %}{% for j in range(10000) %}{% endfor %}{% endfor %}".into(), v.clone(), None).await.unwrap_err();
         assert!(e.to_string().contains("too much work"), "{e}");
         // Memory: output is capped.
         let e = render(&h, "{% for i in range(2000) %}{{ 'x' * 1000 }}{% endfor %}", &v).unwrap_err();
@@ -698,7 +707,12 @@ mod tests {
         let v = Map::new();
         let ok = |t: &str| render_untrusted(&h, t.to_owned(), v.clone(), None);
         assert_eq!(ok("{{ states.light | selectattr('state', 'eq', 'on') | list | length }}").await.unwrap(), "100");
-        assert_eq!(ok("{% set ns = namespace(out='') %}{% for s in states.light %}{% set ns.out = ns.out ~ s.entity_id ~ ',' %}{% endfor %}{{ ns.out | length }}").await.unwrap(), "3190");
+        assert_eq!(
+            ok("{% set ns = namespace(out='') %}{% for s in states.light %}{% set ns.out = ns.out ~ s.entity_id ~ ',' %}{% endfor %}{{ ns.out | length }}")
+                .await
+                .unwrap(),
+            "3190"
+        );
         assert_eq!(ok("{{ range(1000) | map('string') | join(',') | length }}").await.unwrap(), "3889");
         assert_eq!(ok("{{ ((range(10) | list) * 3) | length }}").await.unwrap(), "30");
         assert_eq!(ok("{{ [1, 2] + [3] }}|{{ 'a' ~ 1 }}|{{ 'ab' * 3 }}|{{ 2 * 3 }}|{{ 1.5 + 2 }}|{{ 7 // 2 }}").await.unwrap(), "[1, 2, 3]|a1|ababab|6|3.5|3");

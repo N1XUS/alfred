@@ -43,8 +43,19 @@ pub struct Dev {
 
 impl Dev {
     fn new(host: &str) -> Self {
-        let client = crate::integrations::http_client(reqwest::Client::builder().timeout(Duration::from_secs(8)).connect_timeout(Duration::from_secs(5)), Some(Duration::from_secs(8)));
-        Self { host: host.into(), name: String::new(), client, data: Mutex::new(Data::default()), by_id: Default::default(), by_key: Default::default(), avail: Availability::new(format!("wled {host}")) }
+        let client = crate::integrations::http_client(
+            reqwest::Client::builder().timeout(Duration::from_secs(8)).connect_timeout(Duration::from_secs(5)),
+            Some(Duration::from_secs(8)),
+        );
+        Self {
+            host: host.into(),
+            name: String::new(),
+            client,
+            data: Mutex::new(Data::default()),
+            by_id: Default::default(),
+            by_key: Default::default(),
+            avail: Availability::new(format!("wled {host}")),
+        }
     }
 
     async fn get(&self, path: &str) -> Result<Value> {
@@ -68,7 +79,8 @@ impl Dev {
     }
 
     async fn post_state(&self, body: &Value) -> Result<Value> {
-        let r = self.client.post(format!("http://{}/json/state", self.host)).json(body).send().await.map_err(|e| anyhow!("{}: {}", self.host, e.without_url()))?;
+        let r =
+            self.client.post(format!("http://{}/json/state", self.host)).json(body).send().await.map_err(|e| anyhow!("{}: {}", self.host, e.without_url()))?;
         if !r.status().is_success() {
             bail!("WLED rejected the command: HTTP {}", r.status());
         }
@@ -179,7 +191,13 @@ impl Integration for Wled {
             id: format!("wled_{}", crate::core::slugify(&mac)),
             name: dev.name.clone(),
             manufacturer: Some(d.info["brand"].as_str().unwrap_or("WLED").into()),
-            model: Some(d.info["product"].as_str().filter(|p| !p.is_empty() && *p != "FOSS").map(str::to_owned).unwrap_or_else(|| format!("DIY light ({})", d.info["arch"].as_str().unwrap_or("esp")))),
+            model: Some(
+                d.info["product"]
+                    .as_str()
+                    .filter(|p| !p.is_empty() && *p != "FOSS")
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| format!("DIY light ({})", d.info["arch"].as_str().unwrap_or("esp"))),
+            ),
             sw_version: Some(d.version()),
             identifiers: vec![mac.clone()],
             ..Default::default()
@@ -188,7 +206,14 @@ impl Integration for Wled {
         let owner: Arc<dyn EntityOwner> = Arc::new(Owner(dev.clone()));
         for key in d.keys() {
             let controllable = !matches!(key, Key::Update | Key::Current | Key::Signal);
-            let id = ctx.add_entity(&format!("{mac}-{}", key.uid()), key.domain(), &format!("{}{}", dev.name, key.suffix()), Some(device.clone()), None, controllable.then(|| owner.clone()));
+            let id = ctx.add_entity(
+                &format!("{mac}-{}", key.uid()),
+                key.domain(),
+                &format!("{}{}", dev.name, key.suffix()),
+                Some(device.clone()),
+                None,
+                controllable.then(|| owner.clone()),
+            );
             dev.by_id.lock().insert(id.clone(), key);
             dev.by_key.lock().insert(key, id);
         }

@@ -95,7 +95,8 @@ pub fn match_mqtt(owners: &[(Owner, Matchers)], topic: &str, payload: &str) -> V
         let Some(m) = ms.mqtt.iter().find(|m| crate::integrations::mqtt::topic_matches(&m.topic, topic)) else { continue };
         let uid = m.unique_id.as_deref().map(|t| render(t, &var)).filter(|s| !s.is_empty()).unwrap_or_else(|| topic.to_owned());
         let title = m.title.as_deref().map(|t| render(t, &var)).filter(|s| !s.trim().is_empty()).unwrap_or_else(|| owner.name.clone());
-        let mut properties: BTreeMap<String, String> = m.properties.iter().map(|(k, t)| (k.clone(), render(t, &var))).filter(|(_, v)| !v.is_empty() && v.len() <= 128).collect();
+        let mut properties: BTreeMap<String, String> =
+            m.properties.iter().map(|(k, t)| (k.clone(), render(t, &var))).filter(|(_, v)| !v.is_empty() && v.len() <= 128).collect();
         properties.insert("topic".into(), topic.to_owned());
         out.push(Found {
             domain: owner.domain.clone(),

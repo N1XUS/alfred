@@ -227,7 +227,13 @@ impl EquipmentKind {
 /// Hot-water tank (diameter, height) in metres from its capacity in litres (default 200 l).
 pub fn tank_dims(capacity_l: Option<f64>) -> (f64, f64) {
     let v = capacity_l.unwrap_or(200.0).clamp(30.0, 2000.0);
-    let d = if v <= 250.0 { 0.55 } else if v <= 400.0 { 0.65 } else { 0.8 };
+    let d = if v <= 250.0 {
+        0.55
+    } else if v <= 400.0 {
+        0.65
+    } else {
+        0.8
+    };
     let r = d / 2.0;
     let h = (v / 1000.0 / (std::f64::consts::PI * r * r) * 1.15 + 0.15).clamp(0.6, 2.2);
     (d, h)

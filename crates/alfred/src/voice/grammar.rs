@@ -129,7 +129,8 @@ pub fn generate(hub: &Arc<Hub>, language: &str) -> (Value, usize) {
             count += n;
         }
     };
-    let (on, li, cl, co, lo, sc, se, ar) = (v.onoff.len(), v.lights.len(), v.climate.len(), v.covers.len(), v.locks.len(), v.scenes.len(), v.sensors.len(), v.areas.len());
+    let (on, li, cl, co, lo, sc, se, ar) =
+        (v.onoff.len(), v.lights.len(), v.climate.len(), v.covers.len(), v.locks.len(), v.scenes.len(), v.sensors.len(), v.areas.len());
     // These mirror the RE_* patterns in intents.rs (see the test below).
     add("(turn|switch) (on|off) [the] {onoff}", on * 8);
     add("turn [the] {onoff} (on|off)", on * 4);
@@ -159,7 +160,8 @@ pub fn generate(hub: &Arc<Hub>, language: &str) -> (Value, usize) {
     lists.insert("percent".into(), json!({ "range": { "from": 0, "to": 100, "step": 10 } }));
     lists.insert("temperature".into(), json!({ "range": { "from": 10, "to": 30, "step": 1 } }));
     // hassil rejects references to empty lists: drop them with their sentences.
-    let empty: Vec<String> = lists.iter().filter(|(_, l)| l.get("values").and_then(Value::as_array).is_some_and(|a| a.is_empty())).map(|(k, _)| k.clone()).collect();
+    let empty: Vec<String> =
+        lists.iter().filter(|(_, l)| l.get("values").and_then(Value::as_array).is_some_and(|a| a.is_empty())).map(|(k, _)| k.clone()).collect();
     sentences.retain(|s| !empty.iter().any(|e| s.as_str().unwrap_or("").contains(&format!("{{{e}}}"))));
     for e in &empty {
         lists.remove(e);
@@ -243,7 +245,13 @@ impl Grammar {
             tracing::info!("voice: wrote {} ({count} sentences)", path.display());
         }
         let updated = std::fs::metadata(&path).and_then(|m| m.modified()).ok().map(DateTime::<Utc>::from);
-        let st = GrammarStatus { language: lang, path: path.display().to_string(), sentences: count, updated_at: updated, preview: text.lines().take(60).collect::<Vec<_>>().join("\n") };
+        let st = GrammarStatus {
+            language: lang,
+            path: path.display().to_string(),
+            sentences: count,
+            updated_at: updated,
+            preview: text.lines().take(60).collect::<Vec<_>>().join("\n"),
+        };
         *self.status.lock() = st.clone();
         Ok(st)
     }
@@ -251,7 +259,12 @@ impl Grammar {
 
 /// Languages to generate: those of the pipelines (with templates).
 fn languages(hub: &Arc<Hub>) -> Vec<String> {
-    let mut l: Vec<String> = super::Voice::get(hub).pipelines().into_iter().map(|p| p.language.split(['-', '_']).next().unwrap_or("en").to_ascii_lowercase()).filter(|l| LANGUAGES.contains(&l.as_str())).collect();
+    let mut l: Vec<String> = super::Voice::get(hub)
+        .pipelines()
+        .into_iter()
+        .map(|p| p.language.split(['-', '_']).next().unwrap_or("en").to_ascii_lowercase())
+        .filter(|l| LANGUAGES.contains(&l.as_str()))
+        .collect();
     if l.is_empty() {
         l.push("en".into());
     }
@@ -272,7 +285,9 @@ pub fn regenerate(hub: &Arc<Hub>) -> Result<GrammarStatus> {
 fn relevant(ev: &crate::core::Event) -> bool {
     match ev.event_type.as_str() {
         EVENT_STATE_CHANGED => ev.state_change().is_some_and(|c| match (&c.old_state, &c.new_state) {
-            (Some(o), Some(n)) => o.attributes.get("friendly_name") != n.attributes.get("friendly_name") || o.attributes.get("aliases") != n.attributes.get("aliases"),
+            (Some(o), Some(n)) => {
+                o.attributes.get("friendly_name") != n.attributes.get("friendly_name") || o.attributes.get("aliases") != n.attributes.get("aliases")
+            }
             _ => true,
         }),
         t => t.contains("registry_updated") || t == "core_config_updated",

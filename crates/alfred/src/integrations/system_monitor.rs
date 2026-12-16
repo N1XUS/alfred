@@ -155,7 +155,8 @@ const METRICS: &[Metric] = &[
     Metric { key: "alfred_memory", name: "Alfred memory", unit: "MiB", icon: "memory", device_class: Some("data_size") },
 ];
 
-const META: Meta = Meta::new("system_monitor", "System Monitor", "CPU, memory, disk, load, uptime and temperature of the machine running Alfred").single().auto_setup();
+const META: Meta =
+    Meta::new("system_monitor", "System Monitor", "CPU, memory, disk, load, uptime and temperature of the machine running Alfred").single().auto_setup();
 
 #[async_trait]
 impl Integration for SystemMonitor {
@@ -170,7 +171,13 @@ impl Integration for SystemMonitor {
             let d = dir.clone();
             tokio::task::spawn_blocking(move || sample(&d)).await.unwrap_or_default()
         };
-        let device = Device { id: "system_monitor_host".into(), name: "Alfred host".into(), manufacturer: Some(std::env::consts::OS.into()), model: Some(std::env::consts::ARCH.into()), ..Default::default() };
+        let device = Device {
+            id: "system_monitor_host".into(),
+            name: "Alfred host".into(),
+            manufacturer: Some(std::env::consts::OS.into()),
+            model: Some(std::env::consts::ARCH.into()),
+            ..Default::default()
+        };
         let mut ids: Vec<(&'static Metric, String)> = vec![];
         for m in METRICS {
             // Only offer the temperature sensor where the hardware reports one.

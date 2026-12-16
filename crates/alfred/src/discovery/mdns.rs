@@ -41,7 +41,8 @@ pub async fn run(d: Arc<Discovery>) {
     let _stop = Stop(daemon.clone());
     loop {
         // Plugins can add service types at runtime: pick them up on each pass.
-        let types: BTreeSet<String> = d.owners().iter().flat_map(|(_, m)| m.mdns.iter().map(|x| norm_type(&x.service_type))).filter(|t| t.starts_with('_')).collect();
+        let types: BTreeSet<String> =
+            d.owners().iter().flat_map(|(_, m)| m.mdns.iter().map(|x| norm_type(&x.service_type))).filter(|t| t.starts_with('_')).collect();
         for t in types.difference(&browsing.clone()) {
             match daemon.browse(&format!("{t}.local.")) {
                 Ok(rx) => {
@@ -97,7 +98,14 @@ fn record(info: &ServiceInfo) -> MdnsRecord {
     // Prefer private LAN addresses (link-local last).
     addrs.sort_by_key(|a| (!a.is_private(), a.is_link_local(), *a));
     let txt: BTreeMap<String, String> = info.get_properties().iter().map(|p| (p.key().to_ascii_lowercase(), p.val_str().to_owned())).collect();
-    MdnsRecord { service_type: ty.to_owned(), instance, hostname: info.get_hostname().to_owned(), host: addrs.first().map(|a| a.to_string()).unwrap_or_default(), port: info.get_port(), txt }
+    MdnsRecord {
+        service_type: ty.to_owned(),
+        instance,
+        hostname: info.get_hostname().to_owned(),
+        host: addrs.first().map(|a| a.to_string()).unwrap_or_default(),
+        port: info.get_port(),
+        txt,
+    }
 }
 
 struct Stop(ServiceDaemon);

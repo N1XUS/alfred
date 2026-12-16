@@ -102,11 +102,7 @@ pub const ENTITY_V2_FIELDS: &[&str] = &[
 
 impl EntityConfig {
     /// New entity config.
-    pub fn new(
-        domain: impl Into<String>,
-        unique_id: impl Into<String>,
-        name: impl Into<String>,
-    ) -> Self {
+    pub fn new(domain: impl Into<String>, unique_id: impl Into<String>, name: impl Into<String>) -> Self {
         Self {
             domain: domain.into(),
             unique_id: unique_id.into(),
@@ -221,25 +217,19 @@ pub struct Entity {
 
 impl fmt::Debug for Entity {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Entity")
-            .field("entity_id", &self.entity_id)
-            .finish()
+        f.debug_struct("Entity").field("entity_id", &self.entity_id).finish()
     }
 }
 
 impl Entity {
     /// Publish a state; `attributes` (a JSON object or `Value::Null`) are merged.
     pub async fn set(&self, state: impl ToString, attributes: Value) -> anyhow::Result<Value> {
-        self.plugin
-            .set_state(&self.entity_id, state, attributes)
-            .await
+        self.plugin.set_state(&self.entity_id, state, attributes).await
     }
 
     /// Remove the entity from the hub.
     pub async fn remove(&self) -> anyhow::Result<()> {
-        self.plugin
-            .request("remove_entity", json!({ "entity_id": self.entity_id }))
-            .await?;
+        self.plugin.request("remove_entity", json!({ "entity_id": self.entity_id })).await?;
         Ok(())
     }
 }

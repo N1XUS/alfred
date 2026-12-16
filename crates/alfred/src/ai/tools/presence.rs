@@ -34,7 +34,8 @@ fn tracker_json(s: &State) -> Value {
 /// Plain-language reason for a person's state from its trackers.
 pub fn person_why(person: &State, trackers: &[State]) -> String {
     let src = person.attributes.get("source").and_then(Value::as_str);
-    let line = |s: &State| format!("{} is {}{}", s.name(), s.state, s.attributes.get("reason").and_then(Value::as_str).map(|r| format!(" ({r})")).unwrap_or_default());
+    let line =
+        |s: &State| format!("{} is {}{}", s.name(), s.state, s.attributes.get("reason").and_then(Value::as_str).map(|r| format!(" ({r})")).unwrap_or_default());
     match person.state.as_str() {
         _ if trackers.is_empty() => "no device trackers linked: use assign_tracker".into(),
         "home" => src.and_then(|e| trackers.iter().find(|t| t.entity_id == e)).map(|t| format!("home because {}", line(t))).unwrap_or_else(|| "home".into()),
@@ -51,7 +52,9 @@ fn status(t: &Toolbox, grant: &Grant, args: &Value) -> Value {
     for p in hub.states.domain("person") {
         let ids: Vec<String> = p.attributes.get("device_trackers").map(value_to_list).unwrap_or_default();
         linked.extend(ids.iter().cloned());
-        if !grant.allows(hub, &p.entity_id) || want.as_ref().is_some_and(|w| *w != slugify(&p.name()) && *w != p.entity_id.trim_start_matches("person.") && *w != p.name().to_lowercase()) {
+        if !grant.allows(hub, &p.entity_id)
+            || want.as_ref().is_some_and(|w| *w != slugify(&p.name()) && *w != p.entity_id.trim_start_matches("person.") && *w != p.name().to_lowercase())
+        {
             continue;
         }
         let trackers: Vec<State> = ids.iter().filter(|i| grant.allows(hub, i)).filter_map(|i| hub.states.get(i)).collect();
@@ -61,7 +64,8 @@ fn status(t: &Toolbox, grant: &Grant, args: &Value) -> Value {
             "trackers": trackers.iter().map(tracker_json).collect::<Vec<_>>(),
         }));
     }
-    let unassigned: Vec<Value> = hub.states.domain("device_tracker").iter().filter(|s| !linked.contains(&s.entity_id) && grant.allows(hub, &s.entity_id)).map(tracker_json).collect();
+    let unassigned: Vec<Value> =
+        hub.states.domain("device_tracker").iter().filter(|s| !linked.contains(&s.entity_id) && grant.allows(hub, &s.entity_id)).map(tracker_json).collect();
     let home = hub.states.get("zone.home").filter(|z| grant.allows(hub, &z.entity_id)).map(|z| z.state);
     json!({
         "people_home": home,
@@ -88,7 +92,12 @@ async fn assign(t: &Arc<Toolbox>, grant: &Grant, args: &Value, ctx: &Context, op
     let key = slugify(person.trim_start_matches("person."));
     let entry = im.entries().into_iter().filter(|e| e.domain == "person").find(|e| {
         let uid = format!("{}:person", e.entry_id);
-        let by_registry = t.hub.registry.entities().into_iter().any(|r| r.platform == "person" && r.unique_id.as_deref() == Some(uid.as_str()) && r.entity_id == format!("person.{key}"));
+        let by_registry = t
+            .hub
+            .registry
+            .entities()
+            .into_iter()
+            .any(|r| r.platform == "person" && r.unique_id.as_deref() == Some(uid.as_str()) && r.entity_id == format!("person.{key}"));
         by_registry || slugify(e.options.get("name").and_then(Value::as_str).unwrap_or(&e.title)) == key
     });
     match entry {
@@ -121,7 +130,14 @@ mod tests {
     use chrono::Utc;
 
     fn st(id: &str, s: &str, attrs: Value) -> State {
-        State { entity_id: id.into(), state: s.into(), attributes: attrs.as_object().cloned().unwrap_or_default(), last_changed: Utc::now(), last_updated: Utc::now(), context: Context::new() }
+        State {
+            entity_id: id.into(),
+            state: s.into(),
+            attributes: attrs.as_object().cloned().unwrap_or_default(),
+            last_changed: Utc::now(),
+            last_updated: Utc::now(),
+            context: Context::new(),
+        }
     }
 
     #[test]

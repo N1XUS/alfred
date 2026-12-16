@@ -10,19 +10,10 @@ impl Plugin {
         self.request_with_hook(method, params, None).await
     }
 
-    pub(crate) async fn request_with_hook(
-        &self,
-        method: &str,
-        params: Value,
-        on_result: Option<ResultHook>,
-    ) -> anyhow::Result<Value> {
+    pub(crate) async fn request_with_hook(&self, method: &str, params: Value, on_result: Option<ResultHook>) -> anyhow::Result<Value> {
         let id = self.inner.next_id.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = oneshot::channel();
-        self.inner
-            .pending
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert(id, Pending { tx, on_result });
+        self.inner.pending.lock().unwrap_or_else(PoisonError::into_inner).insert(id, Pending { tx, on_result });
         self.send(json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }));
         let timeout = *self.inner.request_timeout.read().unwrap_or_else(PoisonError::into_inner);
         let res = tokio::time::timeout(timeout, rx).await;
@@ -79,13 +70,7 @@ impl Plugin {
         F: FnOnce(Plugin, Value) -> Fut + Send + 'static,
         Fut: Future<Output = anyhow::Result<()>> + Send + 'static,
     {
-        let mut out_rx = self
-            .inner
-            .out_rx
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take()
-            .ok_or_else(|| anyhow::anyhow!("Plugin::run called twice"))?;
+        let mut out_rx = self.inner.out_rx.lock().unwrap_or_else(PoisonError::into_inner).take().ok_or_else(|| anyhow::anyhow!("Plugin::run called twice"))?;
 
         // Writer: the only place that touches stdout.
         tokio::spawn(async move {
@@ -110,24 +95,21 @@ impl Plugin {
         // Reader: a plain thread so a blocked stdin read never keeps the
         // runtime alive after we are done.
         let (line_tx, mut line_rx) = mpsc::unbounded_channel::<String>();
-        std::thread::Builder::new()
-            .name("alfred-plugin-stdin".into())
-            .spawn(move || {
-                let stdin = std::io::stdin();
-                for line in stdin.lock().lines() {
-                    let Ok(line) = line else { break };
-                    if line_tx.send(line).is_err() {
-                        break;
-                    }
+        std::thread::Builder::new().name("alfred-plugin-stdin".into()).spawn(move || {
+            let stdin = std::io::stdin();
+            for line in stdin.lock().lines() {
+                let Ok(line) = line else { break };
+                if line_tx.send(line).is_err() {
+                    break;
                 }
-            })?;
+            }
+        })?;
 
         let mut stop_rx = self.inner.stop_tx.subscribe();
         let mut init = Some(init);
 
         #[cfg(unix)]
-        let mut sigterm =
-            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+        let mut sigterm = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
 
         loop {
             #[cfg(unix)]
@@ -185,27 +167,17 @@ impl Plugin {
         if let Some(method) = msg.get("method").and_then(Value::as_str) {
             match (method, id) {
                 ("initialize", Some(id)) => {
-                    *self.inner.config.write().unwrap_or_else(PoisonError::into_inner) =
-                        params.get("config").cloned().unwrap_or_else(|| json!({}));
+                    *self.inner.config.write().unwrap_or_else(PoisonError::into_inner) = params.get("config").cloned().unwrap_or_else(|| json!({}));
                     let s = |k: &str| params.get(k).and_then(Value::as_str).map(str::to_string);
                     *self.inner.plugin_id.write().unwrap_or_else(PoisonError::into_inner) = s("plugin_id");
                     *self.inner.config_dir.write().unwrap_or_else(PoisonError::into_inner) = s("config_dir");
                     *self.inner.hub_version.write().unwrap_or_else(PoisonError::into_inner) = s("hub_version");
                     *self.inner.hub_api.write().unwrap_or_else(PoisonError::into_inner) = params.get("api").and_then(Value::as_u64).unwrap_or(1) as u32;
-                    let services: Vec<ServiceDesc> = self
-                        .inner
-                        .services
-                        .read()
-                        .unwrap_or_else(PoisonError::into_inner)
-                        .values()
-                        .filter(|e| e.announce)
-                        .map(|e| e.desc.clone())
-                        .collect();
+                    let services: Vec<ServiceDesc> =
+                        self.inner.services.read().unwrap_or_else(PoisonError::into_inner).values().filter(|e| e.announce).map(|e| e.desc.clone()).collect();
                     // Answer first, then run init: registering entities inside
                     // init never depends on the hub accepting requests early.
-                    self.send(
-                        json!({ "jsonrpc": "2.0", "id": id, "result": { "services": services } }),
-                    );
+                    self.send(json!({ "jsonrpc": "2.0", "id": id, "result": { "services": services } }));
                     if let Some(init) = init.take() {
                         let p = self.clone();
                         let config = self.config();
@@ -238,9 +210,7 @@ impl Plugin {
                         p.send(reply);
                     });
                 }
-                ("ping", Some(id)) => {
-                    self.send(json!({ "jsonrpc": "2.0", "id": id, "result": {} }))
-                }
+                ("ping", Some(id)) => self.send(json!({ "jsonrpc": "2.0", "id": id, "result": {} })),
                 (m @ ("setup_entry" | "unload_entry" | "flow_start" | "flow_step" | "diagnostics"), Some(id)) => {
                     let p = self.clone();
                     let m = m.to_owned();
@@ -298,8 +268,7 @@ impl Plugin {
             return;
         };
         let res = match msg.get("error").filter(|e| !e.is_null()) {
-            Some(e) => Err(serde_json::from_value(e.clone())
-                .unwrap_or_else(|_| RpcError::new(SERVER_ERROR, e.to_string()))),
+            Some(e) => Err(serde_json::from_value(e.clone()).unwrap_or_else(|_| RpcError::new(SERVER_ERROR, e.to_string()))),
             None => {
                 let v = msg.get("result").cloned().unwrap_or(Value::Null);
                 if let Some(hook) = p.on_result {
@@ -339,10 +308,20 @@ impl Plugin {
                     let disc = params.get("discovery").and_then(Value::as_object).cloned().unwrap_or_default();
                     let ctx = Arc::new(Mutex::new(Map::new()));
                     let entry = params.get("entry").filter(|e| e.is_object()).and_then(|e| serde_json::from_value::<Entry>(e.clone()).ok());
-                    self.inner.flows.lock().unwrap_or_else(PoisonError::into_inner).insert(flow_id.clone(), (src.clone(), disc.clone(), ctx.clone(), entry.clone()));
+                    self.inner
+                        .flows
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .insert(flow_id.clone(), (src.clone(), disc.clone(), ctx.clone(), entry.clone()));
                     (src, disc, ctx, entry)
                 } else {
-                    self.inner.flows.lock().unwrap_or_else(PoisonError::into_inner).get(&flow_id).cloned().ok_or_else(|| RpcError::new(INVALID_PARAMS, "unknown flow (plugin restarted?)"))?
+                    self.inner
+                        .flows
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .get(&flow_id)
+                        .cloned()
+                        .ok_or_else(|| RpcError::new(INVALID_PARAMS, "unknown flow (plugin restarted?)"))?
                 };
                 let first = if method == "flow_start" { "user" } else { "" };
                 let step_id = params.get("step_id").and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or(first).to_owned();
@@ -354,7 +333,10 @@ impl Plugin {
                 Ok(serde_json::to_value(r)?)
             }
             "diagnostics" => {
-                let entry = params.get("entry_id").and_then(Value::as_str).and_then(|id| self.inner.entries.read().unwrap_or_else(PoisonError::into_inner).get(id).cloned());
+                let entry = params
+                    .get("entry_id")
+                    .and_then(Value::as_str)
+                    .and_then(|id| self.inner.entries.read().unwrap_or_else(PoisonError::into_inner).get(id).cloned());
                 let h = self.inner.diagnostics.read().unwrap_or_else(PoisonError::into_inner).clone();
                 match h {
                     Some(h) => h(entry).await,
@@ -366,8 +348,7 @@ impl Plugin {
     }
 
     pub(crate) async fn dispatch_service(&self, params: Value) -> anyhow::Result<Value> {
-        let mut call: ServiceCall = serde_json::from_value(params)
-            .map_err(|e| RpcError::new(INVALID_PARAMS, format!("bad call_service params: {e}")))?;
+        let mut call: ServiceCall = serde_json::from_value(params).map_err(|e| RpcError::new(INVALID_PARAMS, format!("bad call_service params: {e}")))?;
         if call.data.is_null() {
             call.data = json!({});
         }
@@ -378,21 +359,11 @@ impl Plugin {
                 .or_else(|| services.get(&(call.domain.clone(), "*".to_string())))
                 .map(|e| e.handler.clone())
         };
-        let handler = handler.ok_or_else(|| {
-            RpcError::new(
-                METHOD_NOT_FOUND,
-                format!(
-                    "service not handled by plugin: {}.{}",
-                    call.domain, call.service
-                ),
-            )
-        })?;
+        let handler = handler.ok_or_else(|| RpcError::new(METHOD_NOT_FOUND, format!("service not handled by plugin: {}.{}", call.domain, call.service)))?;
         handler(call).await
     }
 }
 
 pub(crate) fn sub_id(r: &Value) -> Option<u64> {
-    r.get("subscription")
-        .and_then(Value::as_u64)
-        .or_else(|| r.as_u64())
+    r.get("subscription").and_then(Value::as_u64).or_else(|| r.as_u64())
 }

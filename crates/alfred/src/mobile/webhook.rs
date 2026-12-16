@@ -320,7 +320,10 @@ fn update_sensors(m: &Mobile, d: &mut Device, p: &Value) -> Result<Value> {
     if let Some(v) = o.get("next_alarm") {
         let state = match v {
             Value::Null => crate::core::STATE_UNKNOWN.to_owned(),
-            Value::String(s) => DateTime::parse_from_rfc3339(s).map_err(|_| anyhow!("next_alarm must be an ISO 8601 time"))?.with_timezone(&Utc).to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+            Value::String(s) => DateTime::parse_from_rfc3339(s)
+                .map_err(|_| anyhow!("next_alarm must be an ISO 8601 time"))?
+                .with_timezone(&Utc)
+                .to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
             _ => bail!("next_alarm must be an ISO 8601 time or null"),
         };
         let mut a = Attributes::new();
@@ -373,13 +376,21 @@ pub fn get_zones(m: &Mobile, d: &Device) -> Value {
         .map(|z| {
             let hits = d.zone_hits.get(&zone_id_of(&z)).copied().unwrap_or(0);
             let dist = match (d.last_lat, d.last_lon) {
-                (Some(la), Some(lo)) => crate::integrations::zone::distance_m(la, lo, z.attr_f64("latitude").unwrap_or(0.0), z.attr_f64("longitude").unwrap_or(0.0)),
+                (Some(la), Some(lo)) => {
+                    crate::integrations::zone::distance_m(la, lo, z.attr_f64("latitude").unwrap_or(0.0), z.attr_f64("longitude").unwrap_or(0.0))
+                }
                 _ => f64::MAX,
             };
             (z, hits, dist)
         })
         .collect();
-    zones.sort_by(|a, b| (b.0.entity_id == "zone.home").cmp(&(a.0.entity_id == "zone.home")).then(b.1.cmp(&a.1)).then(a.2.total_cmp(&b.2)).then(a.0.entity_id.cmp(&b.0.entity_id)));
+    zones.sort_by(|a, b| {
+        (b.0.entity_id == "zone.home")
+            .cmp(&(a.0.entity_id == "zone.home"))
+            .then(b.1.cmp(&a.1))
+            .then(a.2.total_cmp(&b.2))
+            .then(a.0.entity_id.cmp(&b.0.entity_id))
+    });
     let total = zones.len();
     let list: Vec<Value> = zones
         .into_iter()
@@ -439,7 +450,10 @@ fn update_registration(m: &Mobile, d: &mut Device, p: &Value) -> Result<Value> {
 fn phone_actor(m: &Mobile, user: &crate::auth::User, remote: bool) -> Option<Arc<crate::auth::Actor>> {
     let auth = m.auth().ok()?;
     let who = auth.principal(user, &m.hub).with_remote(remote);
-    let need = (remote && auth.security().step_up).then(|| crate::auth::actor::StepUpNeed { minutes: auth.security().step_up_minutes, methods: if user.mfa { vec!["password", "totp"] } else { vec!["password"] } });
+    let need = (remote && auth.security().step_up).then(|| crate::auth::actor::StepUpNeed {
+        minutes: auth.security().step_up_minutes,
+        methods: if user.mfa { vec!["password", "totp"] } else { vec!["password"] },
+    });
     Some(Arc::new(crate::auth::Actor::new(who).with_step_up(need)))
 }
 

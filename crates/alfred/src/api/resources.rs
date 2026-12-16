@@ -99,7 +99,14 @@ fn plugin_cards(s: &AppState) -> Vec<PluginCard> {
     for (pid, pname, pdir, cards) in s.plugins.card_modules() {
         for (i, path) in cards.into_iter().enumerate() {
             let file = pdir.join(&path);
-            out.push(PluginCard { id: format!("plugin-{pid}-{i}"), name: format!("{pname}: {}", path.trim_start_matches("cards/")), plugin: pid.clone(), path, dir: pdir.clone(), file });
+            out.push(PluginCard {
+                id: format!("plugin-{pid}-{i}"),
+                name: format!("{pname}: {}", path.trim_start_matches("cards/")),
+                plugin: pid.clone(),
+                path,
+                dir: pdir.clone(),
+                file,
+            });
         }
     }
     out
@@ -213,7 +220,15 @@ async fn create(State(s): State<AppState>, a: Admin, req: ReqCtx, Json(body): Js
     write_module(&s, &id, &body.content).map_err(internal)?;
     let now = Utc::now();
     let mut list = uploads(&s);
-    list.push(Upload { id: id.clone(), name: name.clone(), enabled: body.enabled, size: body.content.len() as u64, hash: short_hash(body.content.as_bytes()), created_at: now, updated_at: now });
+    list.push(Upload {
+        id: id.clone(),
+        name: name.clone(),
+        enabled: body.enabled,
+        size: body.content.len() as u64,
+        hash: short_hash(body.content.as_bytes()),
+        created_at: now,
+        updated_at: now,
+    });
     s.hub.storage.set(K_LIST, &list).map_err(internal)?;
     audit(&s, &req, &a, format!("dashboard resource added: {name}{}", if body.enabled { " (enabled)" } else { "" }));
     let mut v = overview_json(&s, true);

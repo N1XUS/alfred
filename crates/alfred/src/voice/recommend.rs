@@ -132,7 +132,12 @@ pub fn parse_cpuinfo(c: &str) -> (String, usize) {
 }
 
 pub fn parse_meminfo(m: &str) -> u64 {
-    m.lines().find(|l| l.starts_with("MemTotal:")).and_then(|l| l.split_whitespace().nth(1)).and_then(|kb| kb.parse::<u64>().ok()).map(|kb| kb / 1024).unwrap_or(0)
+    m.lines()
+        .find(|l| l.starts_with("MemTotal:"))
+        .and_then(|l| l.split_whitespace().nth(1))
+        .and_then(|kb| kb.parse::<u64>().ok())
+        .map(|kb| kb / 1024)
+        .unwrap_or(0)
 }
 
 #[cfg(test)]

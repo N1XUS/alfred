@@ -61,9 +61,7 @@ impl MjpegParser {
         };
         let headers = String::from_utf8_lossy(&self.buf[hstart..hend]).to_ascii_lowercase();
         let body_start = hend + sep;
-        let len = headers
-            .lines()
-            .find_map(|l| l.trim().strip_prefix("content-length:").and_then(|v| v.trim().parse::<usize>().ok()));
+        let len = headers.lines().find_map(|l| l.trim().strip_prefix("content-length:").and_then(|v| v.trim().parse::<usize>().ok()));
         let (body_end, consumed) = match len {
             // A part claiming more than a frame can be (or an overflowing
             // length) is corrupt: drop its headers and resync on the next

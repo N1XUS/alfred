@@ -134,10 +134,10 @@ mod service;
 mod tests;
 
 pub use entity::{Device, Entity, EntityConfig, StateUpdate, ENTITY_V2_FIELDS};
+use flow::token_of;
 pub use flow::{auth_failed, Entry, Flow, FlowResult, MenuOption};
 pub use plugin::{Level, Plugin};
-pub use rpc::RpcError;
-pub use service::{ServiceCall, ServiceDesc};
-use flow::token_of;
 use plugin::{Out, Pending};
+pub use rpc::RpcError;
 use runtime::sub_id;
+pub use service::{ServiceCall, ServiceDesc};

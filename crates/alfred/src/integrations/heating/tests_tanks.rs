@@ -221,7 +221,13 @@ fn planner_charges_the_buffer_in_the_cheap_window() {
     };
     let planned = planner::run(&house, &st, &hz, &vars, &p.slots, Policy::Planned, 0, true);
     let base = planner::run(&house, &st, &hz, &vars, &p.slots, Policy::Baseline, 0, true);
-    eprintln!("buffer charging: {} cheap / {} full-price steps; stored-heat price {:.3} planned vs {:.3} thermostat", cheap.len(), dear.len(), avg(&planned), avg(&base));
+    eprintln!(
+        "buffer charging: {} cheap / {} full-price steps; stored-heat price {:.3} planned vs {:.3} thermostat",
+        cheap.len(),
+        dear.len(),
+        avg(&planned),
+        avg(&base)
+    );
     assert!(cheap.len() >= 2 * dear.len(), "mostly cheap: {} cheap vs {} dear", cheap.len(), dear.len());
     assert!(avg(&planned) < avg(&base) - 0.03, "cheaper stored heat than a thermostat");
     assert!(p.cost <= p.baseline_cost, "{} vs {}", p.cost, p.baseline_cost);
@@ -296,7 +302,12 @@ async fn coil_house(h: &Arc<crate::core::Hub>) {
     virtual_entity(h, "switch.boiler", "off", json!({}));
     virtual_entity(h, "switch.rad_pump", "off", json!({}));
     virtual_entity(h, "switch.cyl_valve", "off", json!({}));
-    virtual_entity(h, "climate.lr_trv", "heat", json!({"temperature": 20.0, "current_temperature": 17.0, "hvac_action": "heating", "hvac_modes": ["off", "heat"], "min_temp": 5, "max_temp": 30}));
+    virtual_entity(
+        h,
+        "climate.lr_trv",
+        "heat",
+        json!({"temperature": 20.0, "current_temperature": 17.0, "hvac_action": "heating", "hvac_modes": ["off", "heat"], "min_temp": 5, "max_temp": 30}),
+    );
     temp(h, "sensor.lr", 17.0);
     temp(h, "sensor.out", 0.0);
     temp(h, "sensor.cyl", 30.0);
@@ -306,7 +317,10 @@ async fn coil_house(h: &Arc<crate::core::Hub>) {
         "rooms": [{"name": "Living", "trvs": ["climate.lr_trv"], "sensors": [{"entity_id": "sensor.lr"}], "ideal": 21}],
     });
     call(h, "heating", "apply_template", spec).await.unwrap();
-    let r = call(h, "heating", "set_dhw", json!({"dhw": {"name": "Cylinder", "temp_sensor": "sensor.cyl", "entity_id": "switch.cyl_valve", "volume_l": 150}})).await.unwrap().response;
+    let r = call(h, "heating", "set_dhw", json!({"dhw": {"name": "Cylinder", "temp_sensor": "sensor.cyl", "entity_id": "switch.cyl_valve", "volume_l": 150}}))
+        .await
+        .unwrap()
+        .response;
     assert_eq!(r["config"]["dhw"][0]["source"], "boiler", "{}", r["config"]["dhw"]);
 }
 
@@ -347,7 +361,15 @@ async fn element_heater_services_and_relay_failsafe() {
     coil_house(&h).await;
     virtual_entity(&h, "switch.wh", "on", json!({}));
     virtual_entity(&h, "sensor.wh_power", "0", json!({"unit_of_measurement": "W", "device_class": "power"}));
-    let r = call(&h, "heating", "set_dhw", json!({"dhw": {"name": "Water heater", "volume_l": 80, "element": {"power_kw": 2.4, "entity_id": "switch.wh", "power_sensor": "sensor.wh_power"}}})).await.unwrap().response;
+    let r = call(
+        &h,
+        "heating",
+        "set_dhw",
+        json!({"dhw": {"name": "Water heater", "volume_l": 80, "element": {"power_kw": 2.4, "entity_id": "switch.wh", "power_sensor": "sensor.wh_power"}}}),
+    )
+    .await
+    .unwrap()
+    .response;
     assert_eq!(r["config"]["dhw"].as_array().unwrap().len(), 2, "{}", r["config"]["dhw"]);
     assert!(r["config"]["dhw"][1]["source"].is_null(), "element: no boiler");
     let r = call(&h, "heating", "hot_water_now", json!({"id": "water_heater"})).await.unwrap().response;
@@ -387,7 +409,14 @@ fn planning_time_with_tanks() {
         for _ in 0..runs {
             let cyls: Vec<Cyl> = cfg.dhw.iter().map(|d| Cyl::from_cfg(cfg, d, &Learned::default())).collect();
             let mut used = vec![0.0; hz.steps()];
-            let plans: Vec<_> = cfg.dhw.iter().zip(&cyls).map(|(d, c)| dhw::plan_cylinder(c, 50.0, &hz, &dhw::ready_steps(&dhw::peak_times(d, None).0, &hz.times, tz()), None, None, &mut used, cfg.max_power_kw)).collect();
+            let plans: Vec<_> = cfg
+                .dhw
+                .iter()
+                .zip(&cyls)
+                .map(|(d, c)| {
+                    dhw::plan_cylinder(c, 50.0, &hz, &dhw::ready_steps(&dhw::peak_times(d, None).0, &hz.times, tz()), None, None, &mut used, cfg.max_power_kw)
+                })
+                .collect();
             dhw::apply(&cyls, &plans, &mut hz, cfg.sources.len());
             std::hint::black_box(planner::plan(&house, &st, &hz, None, tz(), now));
         }
@@ -395,7 +424,10 @@ fn planning_time_with_tanks() {
     };
     let reference = time(&sim::reference_house());
     let demo = time(&sim::demo_house());
-    eprintln!("planning time (24 h, 30-min steps, cold start): reference {reference:.1} ms, demo with buffer + 2 cylinders {demo:.1} ms ({:.2}×)", demo / reference);
+    eprintln!(
+        "planning time (24 h, 30-min steps, cold start): reference {reference:.1} ms, demo with buffer + 2 cylinders {demo:.1} ms ({:.2}×)",
+        demo / reference
+    );
     // Debug builds and shared CI runners are noisy: assert a loose bound, report the ratio.
     assert!(demo <= reference * 2.5 + 20.0, "{demo:.1} ms vs {reference:.1} ms");
 }

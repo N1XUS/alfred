@@ -266,7 +266,8 @@ impl HueOwner {
             let mut body = command_body(&call.service, &call.data, cur)?;
             let mut v2_body = None;
             if let Some(e) = effect {
-                let list: Vec<String> = attrs.get("effect_list").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect();
+                let list: Vec<String> =
+                    attrs.get("effect_list").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect();
                 let current = attrs.get("effect").and_then(Value::as_str).unwrap_or("none");
                 let (v1e, v2b) = effect_plan(e, &list, v2l.as_ref(), current).map_err(|err| anyhow!("{id}: {err}"))?;
                 if let Some(x) = v1e {
@@ -356,7 +357,14 @@ pub(super) async fn set_gradient(hub: Arc<Hub>, call: ServiceCall) -> Result<Val
     }
     for id in &call.entity_ids {
         let owner = hub.services.owner(id).filter(|o| o.owner_name().starts_with("hue:")).ok_or_else(|| anyhow!("{id} is not a Hue light"))?;
-        let c = ServiceCall { domain: "hue".into(), service: "set_gradient".into(), entity_ids: vec![id.clone()], data: call.data.clone(), context: call.context.clone(), actor: None };
+        let c = ServiceCall {
+            domain: "hue".into(),
+            service: "set_gradient".into(),
+            entity_ids: vec![id.clone()],
+            data: call.data.clone(),
+            context: call.context.clone(),
+            actor: None,
+        };
         owner.handle_service(hub.clone(), c).await?;
     }
     Ok(Value::Null)

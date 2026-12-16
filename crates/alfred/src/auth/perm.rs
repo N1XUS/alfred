@@ -208,7 +208,9 @@ pub fn sensitive(entity_id: &str, service: &str, state: Option<&State>) -> bool 
     }
     match dom {
         "valve" => opening(service),
-        "cover" => opening(service) && state.and_then(|s| s.attributes.get("device_class")).and_then(Value::as_str).is_some_and(|c| ENTRY_COVER_CLASSES.contains(&c)),
+        "cover" => {
+            opening(service) && state.and_then(|s| s.attributes.get("device_class")).and_then(Value::as_str).is_some_and(|c| ENTRY_COVER_CLASSES.contains(&c))
+        }
         _ => false,
     }
 }
@@ -243,7 +245,12 @@ pub fn audited_action(entity_id: &str, service: &str, state: Option<&State>) -> 
 /// targets: [`sensitive`], checked per entity in [`Principal::check_call`].
 pub fn service_access(hub: &Hub, domain: &str, service: &str) -> Access {
     let declared = hub.services.access(domain, service);
-    let routable = || hub.services.handler(domain, service).is_some() || domain == "homeassistant" || crate::core::services::entity_service_desc(domain, service).is_some() || hub.states.has_domain(domain);
+    let routable = || {
+        hub.services.handler(domain, service).is_some()
+            || domain == "homeassistant"
+            || crate::core::services::entity_service_desc(domain, service).is_some()
+            || hub.states.has_domain(domain)
+    };
     if declared.needs_admin() || routable() {
         declared
     } else {
@@ -417,7 +424,10 @@ impl Permissions {
     /// Still valid for this role / scope / registry generation, and no temporary
     /// grant has ended since it was compiled.
     pub fn fresh(&self, role: Role, scope: &Scope, generation: u64) -> bool {
-        self.role == role && self.generation == generation && (role.is_admin() || &self.scope == scope) && self.valid_until.is_none_or(|v| chrono::Utc::now() < v)
+        self.role == role
+            && self.generation == generation
+            && (role.is_admin() || &self.scope == scope)
+            && self.valid_until.is_none_or(|v| chrono::Utc::now() < v)
     }
 
     fn admin(&self) -> bool {
@@ -484,7 +494,13 @@ pub struct Principal {
 impl Principal {
     /// Full rights (automations, scripts' steps, hub internals).
     pub fn system(name: &str) -> Self {
-        Principal { user_id: None, name: format!("system:{name}"), role: Role::Owner, perms: Arc::new(Permissions::compile(Role::Owner, &Scope::default(), None)), remote: false }
+        Principal {
+            user_id: None,
+            name: format!("system:{name}"),
+            role: Role::Owner,
+            perms: Arc::new(Permissions::compile(Role::Owner, &Scope::default(), None)),
+            remote: false,
+        }
     }
 
     pub fn new(user_id: Option<String>, name: String, role: Role, perms: Arc<Permissions>) -> Self {
@@ -500,7 +516,13 @@ impl Principal {
     /// A voice satellite: `restricted`, scoped to its own area (design Q4, provisional).
     pub fn satellite(hub: &Hub, device: &str, area: Option<String>) -> Self {
         let scope = Scope { areas: area.into_iter().collect(), ..Default::default() };
-        Principal { user_id: None, name: format!("system:satellite:{device}"), role: Role::Restricted, perms: Arc::new(Permissions::compile(Role::Restricted, &scope, Some(hub))), remote: false }
+        Principal {
+            user_id: None,
+            name: format!("system:satellite:{device}"),
+            role: Role::Restricted,
+            perms: Arc::new(Permissions::compile(Role::Restricted, &scope, Some(hub))),
+            remote: false,
+        }
     }
 
     pub fn is_admin(&self) -> bool {
@@ -644,7 +666,14 @@ pub fn visibility(hub: &Hub, p: &Principal) -> Value {
         let name = st.attributes.get("friendly_name").and_then(Value::as_str).map(str::to_owned).unwrap_or_else(|| id.to_owned());
         // "turn_off" never opens: ordinary control; "turn_on" is the riskiest (opening).
         let control = p.can_control(hub, id, "turn_off") || (!sens && p.can_control(hub, id, "turn_on"));
-        seen.push(SeenEntity { entity_id: id.to_owned(), name, area_id: hub.registry.entity_area(id), control, sensitive: sens, sensitive_control: sens && p.can_control(hub, id, "turn_on") });
+        seen.push(SeenEntity {
+            entity_id: id.to_owned(),
+            name,
+            area_id: hub.registry.entity_area(id),
+            control,
+            sensitive: sens,
+            sensitive_control: sens && p.can_control(hub, id, "turn_on"),
+        });
     }
     let mut areas: Vec<Value> = hub
         .registry
@@ -685,6 +714,6 @@ pub fn entity_values(hub: &Hub, v: &Value, out: &mut Vec<String>) {
 }
 
 #[cfg(test)]
-mod tests;
-#[cfg(test)]
 mod access_snapshot;
+#[cfg(test)]
+mod tests;

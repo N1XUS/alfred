@@ -317,7 +317,10 @@ fn arg(body: &[char], params: &Map<String, Value>, out: &mut String) {
             let pick = if k == "plural" {
                 let exact = n.map(|n| format!("={}", plain(&serde_json::json!(n))));
                 let cat = if n == Some(1.0) { "one" } else { "other" };
-                opts.iter().find(|(sel, _)| Some(sel) == exact.as_ref()).or_else(|| opts.iter().find(|(sel, _)| sel == cat)).or_else(|| opts.iter().find(|(sel, _)| sel == "other"))
+                opts.iter()
+                    .find(|(sel, _)| Some(sel) == exact.as_ref())
+                    .or_else(|| opts.iter().find(|(sel, _)| sel == cat))
+                    .or_else(|| opts.iter().find(|(sel, _)| sel == "other"))
             } else {
                 let s = plain(&v);
                 opts.iter().find(|(sel, _)| *sel == s).or_else(|| opts.iter().find(|(sel, _)| sel == "other"))
@@ -462,7 +465,12 @@ mod tests {
     #[test]
     fn locales_match_ui_tree() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ui/src/locales");
-        let mut ui: Vec<String> = std::fs::read_dir(dir).unwrap().filter_map(|e| e.ok()).filter(|e| e.path().is_dir()).map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        let mut ui: Vec<String> = std::fs::read_dir(dir)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|e| e.path().is_dir())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
         ui.sort();
         let mut ours: Vec<String> = LOCALES.iter().map(|l| l.code.to_owned()).collect();
         ours.sort();
@@ -496,13 +504,28 @@ mod tests {
         assert_eq!(m("reset.summary.sessions", json!({"tokens": 1, "links": 0, "clients": 2})), "1 sign-in or token, 2 assistant apps");
         assert_eq!(m("reset.summary.learning", json!({"n": 0})), "Nothing learned yet");
         assert_eq!(m("reset.summary.network", json!({"state": "remote"})), "Remote access paired");
-        assert_eq!(m("reset.dep.integrations_devices", json!({"n": 1})), "Your 1 integration will add its devices again after the restart, with default names and no rooms.");
+        assert_eq!(
+            m("reset.dep.integrations_devices", json!({"n": 1})),
+            "Your 1 integration will add its devices again after the restart, with default names and no rooms."
+        );
         assert_eq!(m("reset.dep.devices_rooms", json!({"n": 3})), "3 devices and entities will lose their room.");
         let logins = "Alfred is slowing these attempts down. If it wasn't you, check that your passwords are strong and turn on two-factor sign-in. You can clear the block in Settings → Security.";
-        assert_eq!(m("auth.logins.description", json!({"ips": "10.0.0.5", "has_ips": "yes", "mfa": "yes"})), format!("Repeated failed sign-ins from 10.0.0.5, two-factor codes. {logins}"));
-        assert_eq!(m("auth.logins.description", json!({"ips": "", "has_ips": "no", "mfa": "yes"})), format!("Repeated failed sign-ins from two-factor codes. {logins}"));
-        assert_eq!(m("auth.logins.description", json!({"ips": "10.0.0.5", "has_ips": "yes", "mfa": "no"})), format!("Repeated failed sign-ins from 10.0.0.5. {logins}"));
-        assert_eq!(m("import_ha.warn.service", json!({"kind": "script", "name": "Morning", "service": "x.y"})), "script 'Morning': service x.y does not exist here");
+        assert_eq!(
+            m("auth.logins.description", json!({"ips": "10.0.0.5", "has_ips": "yes", "mfa": "yes"})),
+            format!("Repeated failed sign-ins from 10.0.0.5, two-factor codes. {logins}")
+        );
+        assert_eq!(
+            m("auth.logins.description", json!({"ips": "", "has_ips": "no", "mfa": "yes"})),
+            format!("Repeated failed sign-ins from two-factor codes. {logins}")
+        );
+        assert_eq!(
+            m("auth.logins.description", json!({"ips": "10.0.0.5", "has_ips": "yes", "mfa": "no"})),
+            format!("Repeated failed sign-ins from 10.0.0.5. {logins}")
+        );
+        assert_eq!(
+            m("import_ha.warn.service", json!({"kind": "script", "name": "Morning", "service": "x.y"})),
+            "script 'Morning': service x.y does not exist here"
+        );
         assert_eq!(
             m("system.safe_mode.repair", json!({"forced": "yes", "n": 0})),
             "Started in safe mode on request (ALFRED_SAFE_MODE). Devices, automations and plugins are off until then."

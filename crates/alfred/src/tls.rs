@@ -20,8 +20,8 @@ use anyhow::{Context, Result};
 use once_cell::sync::OnceCell;
 use parking_lot::RwLock;
 use rcgen::{
-    BasicConstraints, CertificateParams, CidrSubnet, DistinguishedName, DnType, ExtendedKeyUsagePurpose, GeneralSubtree, IsCa, Issuer, KeyPair, KeyUsagePurpose,
-    NameConstraints, SanType, PKCS_ECDSA_P256_SHA256,
+    BasicConstraints, CertificateParams, CidrSubnet, DistinguishedName, DnType, ExtendedKeyUsagePurpose, GeneralSubtree, IsCa, Issuer, KeyPair,
+    KeyUsagePurpose, NameConstraints, SanType, PKCS_ECDSA_P256_SHA256,
 };
 use rustls::server::{ClientHello, ResolvesServerCert};
 use rustls::sign::CertifiedKey;
@@ -173,7 +173,11 @@ fn ca_params(cn: &str, now: OffsetDateTime) -> CertificateParams {
     p.not_before = now - time::Duration::days(1);
     p.not_after = now + time::Duration::days(CA_DAYS);
     p.name_constraints = Some(NameConstraints {
-        permitted_subtrees: PERMITTED_DNS.iter().map(|d| GeneralSubtree::DnsName((*d).to_owned())).chain(permitted_ips().into_iter().map(GeneralSubtree::IpAddress)).collect(),
+        permitted_subtrees: PERMITTED_DNS
+            .iter()
+            .map(|d| GeneralSubtree::DnsName((*d).to_owned()))
+            .chain(permitted_ips().into_iter().map(GeneralSubtree::IpAddress))
+            .collect(),
         excluded_subtrees: vec![],
     });
     p
@@ -350,12 +354,8 @@ fn issue(ca_key: &KeyPair, ca_dn: &DistinguishedName, ca_der: &[u8], names: &Nam
     let mut dn = DistinguishedName::new();
     dn.push(DnType::CommonName, names.dns.iter().find(|d| *d != "localhost").cloned().unwrap_or_else(|| "alfred.local".into()));
     p.distinguished_name = dn;
-    p.subject_alt_names = names
-        .dns
-        .iter()
-        .filter_map(|d| d.clone().try_into().ok().map(SanType::DnsName))
-        .chain(names.ips.iter().map(|ip| SanType::IpAddress(*ip)))
-        .collect();
+    p.subject_alt_names =
+        names.dns.iter().filter_map(|d| d.clone().try_into().ok().map(SanType::DnsName)).chain(names.ips.iter().map(|ip| SanType::IpAddress(*ip))).collect();
     p.key_usages = vec![KeyUsagePurpose::DigitalSignature];
     p.extended_key_usages = vec![ExtendedKeyUsagePurpose::ServerAuth];
     p.use_authority_key_identifier_extension = true;

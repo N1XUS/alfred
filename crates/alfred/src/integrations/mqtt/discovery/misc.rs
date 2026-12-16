@@ -107,7 +107,11 @@ impl Disc {
             "vacuum" => {
                 use features::vacuum as v;
                 let list = self.list("supported_features");
-                let names: Vec<&str> = if list.is_empty() { vec!["start", "stop", "return_home", "status", "battery", "clean_spot"] } else { list.iter().map(String::as_str).collect() };
+                let names: Vec<&str> = if list.is_empty() {
+                    vec!["start", "stop", "return_home", "status", "battery", "clean_spot"]
+                } else {
+                    list.iter().map(String::as_str).collect()
+                };
                 f |= v::STATE;
                 for n in names {
                     f |= match n {
@@ -250,7 +254,11 @@ impl Disc {
     pub(super) fn apply_event(&self, hub: &Arc<Hub>, tk: Option<&str>, payload: &Payload, rt: &mut Rt) -> Result<()> {
         let rendered = self.render(hub, tk, payload).ok();
         let mut attrs = Map::new();
-        let from_template = rendered.as_deref().and_then(|r| serde_json::from_str::<Value>(r.trim()).ok()).and_then(|v| v.as_object().cloned()).filter(|o| o.get("event_type").and_then(Value::as_str).is_some_and(|s| !s.is_empty()));
+        let from_template = rendered
+            .as_deref()
+            .and_then(|r| serde_json::from_str::<Value>(r.trim()).ok())
+            .and_then(|v| v.as_object().cloned())
+            .filter(|o| o.get("event_type").and_then(Value::as_str).is_some_and(|s| !s.is_empty()));
         let event_type = if let Some(o) = from_template {
             for (k, v) in o {
                 attrs.insert(k, v);
@@ -306,11 +314,16 @@ impl Disc {
             rt.state = Some(if pct > 0.0 { "open" } else { "closed" }.into());
         }
         if let Some(st) = state.filter(|s| !s.is_empty() && s != "None") {
-            let mapped = [("state_open", "open", "open"), ("state_opening", "opening", "opening"), ("state_closed", "closed", "closed"), ("state_closing", "closing", "closing")]
-                .iter()
-                .find(|(k, d, _)| st == self.s_or(k, d))
-                .map(|(_, _, s)| *s)
-                .ok_or_else(|| anyhow!("valve state '{st}' not recognised"))?;
+            let mapped = [
+                ("state_open", "open", "open"),
+                ("state_opening", "opening", "opening"),
+                ("state_closed", "closed", "closed"),
+                ("state_closing", "closing", "closing"),
+            ]
+            .iter()
+            .find(|(k, d, _)| st == self.s_or(k, d))
+            .map(|(_, _, s)| *s)
+            .ok_or_else(|| anyhow!("valve state '{st}' not recognised"))?;
             rt.state = Some(mapped.into());
         } else if pos.is_none() {
             rt.state = Some(crate::core::STATE_UNKNOWN.into());
@@ -341,11 +354,17 @@ impl Disc {
             }
             ("switch" | "siren" | "humidifier", "state_topic") => self.apply_on_off(v, rt)?,
             ("lock", "state_topic") => {
-                let st = [("state_locked", "LOCKED", "locked"), ("state_unlocked", "UNLOCKED", "unlocked"), ("state_locking", "LOCKING", "locking"), ("state_unlocking", "UNLOCKING", "unlocking"), ("state_jammed", "JAMMED", "jammed")]
-                    .iter()
-                    .find(|(k, d, _)| v == self.s_or(k, d))
-                    .map(|(_, _, s)| *s)
-                    .ok_or_else(|| anyhow!("lock state '{v}' not recognised"))?;
+                let st = [
+                    ("state_locked", "LOCKED", "locked"),
+                    ("state_unlocked", "UNLOCKED", "unlocked"),
+                    ("state_locking", "LOCKING", "locking"),
+                    ("state_unlocking", "UNLOCKING", "unlocking"),
+                    ("state_jammed", "JAMMED", "jammed"),
+                ]
+                .iter()
+                .find(|(k, d, _)| v == self.s_or(k, d))
+                .map(|(_, _, s)| *s)
+                .ok_or_else(|| anyhow!("lock state '{v}' not recognised"))?;
                 rt.state = Some(st.into());
             }
             ("number", "state_topic") => {
@@ -522,7 +541,13 @@ impl Disc {
                         }
                     }
                 }
-                let tpl = if on { "command_template" } else if self.has("command_off_template") { "command_off_template" } else { "command_template" };
+                let tpl = if on {
+                    "command_template"
+                } else if self.has("command_off_template") {
+                    "command_off_template"
+                } else {
+                    "command_template"
+                };
                 out.push((need(&cmd_topic)?, self.cmd_template_vars(hub, tpl, json!(payload), &extra)?));
                 new.state = Some(if on { "on" } else { "off" }.into());
             }
@@ -598,7 +623,10 @@ impl Disc {
                         let t = num("temperature").ok_or_else(|| anyhow!("temperature required"))?;
                         let unit = self.s("temperature_unit").unwrap_or_else(|| "C".into());
                         let celsius = !unit.to_uppercase().contains('F');
-                        let (min, max) = (self.f("min_temp").unwrap_or(if celsius { 43.3 } else { 110.0 }), self.f("max_temp").unwrap_or(if celsius { 60.0 } else { 140.0 }));
+                        let (min, max) = (
+                            self.f("min_temp").unwrap_or(if celsius { 43.3 } else { 110.0 }),
+                            self.f("max_temp").unwrap_or(if celsius { 60.0 } else { 140.0 }),
+                        );
                         if t < min || t > max {
                             bail!("temperature {t} out of range [{min}, {max}]");
                         }

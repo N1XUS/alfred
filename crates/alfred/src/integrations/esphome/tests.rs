@@ -76,7 +76,11 @@ async fn serve_conn(mut s: TcpStream, psk: Option<[u8; 32]>, st: Arc<Mutex<FakeS
             id::HELLO_REQUEST => {
                 let h: HelloRequest = decode(&d)?;
                 assert_eq!(h.client_info, "Alfred");
-                w.send(id::HELLO_RESPONSE, &enc(&HelloResponse { api_version_major: 1, api_version_minor: 10, server_info: "fake".into(), name: "kitchen-node".into() })).await?;
+                w.send(
+                    id::HELLO_RESPONSE,
+                    &enc(&HelloResponse { api_version_major: 1, api_version_minor: 10, server_info: "fake".into(), name: "kitchen-node".into() }),
+                )
+                .await?;
             }
             id::CONNECT_REQUEST => {
                 let c: ConnectRequest = decode(&d)?;
@@ -97,10 +101,27 @@ async fn serve_conn(mut s: TcpStream, psk: Option<[u8; 32]>, st: Arc<Mutex<FakeS
                 w.send(id::DEVICE_INFO_RESPONSE, &enc(&dev)).await?;
             }
             id::LIST_ENTITIES_REQUEST => {
-                w.send(id::LIST_SWITCH, &enc(&ListEntitiesSwitchResponse { object_id: "relay".into(), key: 1, name: "Relay".into(), ..Default::default() })).await?;
-                let light = ListEntitiesLightResponse { object_id: "lamp".into(), key: 2, name: "Lamp".into(), supported_color_modes: vec![RGB_MODE], effects: vec!["None".into(), "Rainbow".into()], ..Default::default() };
+                w.send(id::LIST_SWITCH, &enc(&ListEntitiesSwitchResponse { object_id: "relay".into(), key: 1, name: "Relay".into(), ..Default::default() }))
+                    .await?;
+                let light = ListEntitiesLightResponse {
+                    object_id: "lamp".into(),
+                    key: 2,
+                    name: "Lamp".into(),
+                    supported_color_modes: vec![RGB_MODE],
+                    effects: vec!["None".into(), "Rainbow".into()],
+                    ..Default::default()
+                };
                 w.send(id::LIST_LIGHT, &enc(&light)).await?;
-                let sensor = ListEntitiesSensorResponse { object_id: "temp".into(), key: 3, name: "Temperature".into(), unit_of_measurement: "°C".into(), accuracy_decimals: 1, device_class: "temperature".into(), state_class: 1, ..Default::default() };
+                let sensor = ListEntitiesSensorResponse {
+                    object_id: "temp".into(),
+                    key: 3,
+                    name: "Temperature".into(),
+                    unit_of_measurement: "°C".into(),
+                    accuracy_decimals: 1,
+                    device_class: "temperature".into(),
+                    state_class: 1,
+                    ..Default::default()
+                };
                 w.send(id::LIST_SENSOR, &enc(&sensor)).await?;
                 // Unsupported entity type (camera) is ignored.
                 w.send(43, b"\x0a\x03cam").await?;
@@ -137,7 +158,8 @@ async fn serve_conn(mut s: TcpStream, psk: Option<[u8; 32]>, st: Arc<Mutex<FakeS
 use crate::testkit::hub;
 
 async fn setup(h: &Arc<Hub>, opts: Value) -> SetupCtx {
-    let entry = ConfigEntry { entry_id: "e".into(), domain: "esphome".into(), title: "ESPHome".into(), options: opts.as_object().cloned().unwrap(), enabled: true };
+    let entry =
+        ConfigEntry { entry_id: "e".into(), domain: "esphome".into(), title: "ESPHome".into(), options: opts.as_object().cloned().unwrap(), enabled: true };
     let mut ctx = SetupCtx::new(h.clone(), entry);
     Esphome.setup(&mut ctx).await.unwrap();
     ctx
@@ -244,7 +266,8 @@ async fn wrong_password_or_key_registers_nothing() {
     let (h, _d) = hub();
     let _ctx = setup(&h, json!({"host": "127.0.0.1", "port": fake.port, "password": "nope"})).await;
     let fake2 = start_fake(Some(PSK)).await;
-    let _ctx2 = setup(&h, json!({"host": "127.0.0.1", "port": fake2.port, "encryption_key": base64::engine::general_purpose::STANDARD.encode([1u8; 32])})).await;
+    let _ctx2 =
+        setup(&h, json!({"host": "127.0.0.1", "port": fake2.port, "encryption_key": base64::engine::general_purpose::STANDARD.encode([1u8; 32])})).await;
     for _ in 0..50 {
         if fake.conns.load(Ordering::SeqCst) >= 1 && fake2.conns.load(Ordering::SeqCst) >= 1 {
             break;
@@ -259,7 +282,8 @@ async fn wrong_password_or_key_registers_nothing() {
 #[tokio::test]
 async fn setup_validates_config() {
     let (h, _d) = hub();
-    let entry = |o: Value| ConfigEntry { entry_id: "e".into(), domain: "esphome".into(), title: "x".into(), options: o.as_object().cloned().unwrap(), enabled: true };
+    let entry =
+        |o: Value| ConfigEntry { entry_id: "e".into(), domain: "esphome".into(), title: "x".into(), options: o.as_object().cloned().unwrap(), enabled: true };
     assert!(Esphome.setup(&mut SetupCtx::new(h.clone(), entry(json!({})))).await.is_err());
     assert!(Esphome.setup(&mut SetupCtx::new(h.clone(), entry(json!({"host": "a", "encryption_key": "short"})))).await.is_err());
     // Unreachable device: setup still succeeds (reconnects in background).
@@ -310,7 +334,13 @@ fn light_modes_and_color_temp() {
     assert_eq!(light_mode_name(RGB_MODE | cap::WHITE), "rgbw");
     assert_eq!(light_mode_name(RGB_MODE | cap::COLD_WARM_WHITE), "rgbww");
     let ct = cap::ON_OFF | cap::BRIGHTNESS | cap::COLOR_TEMPERATURE;
-    let info = Info::Light(ListEntitiesLightResponse { key: 2, supported_color_modes: vec![ct, cap::ON_OFF | cap::BRIGHTNESS], min_mireds: 153.0, max_mireds: 500.0, ..Default::default() });
+    let info = Info::Light(ListEntitiesLightResponse {
+        key: 2,
+        supported_color_modes: vec![ct, cap::ON_OFF | cap::BRIGHTNESS],
+        min_mireds: 153.0,
+        max_mireds: 500.0,
+        ..Default::default()
+    });
     let a = info.static_attrs("L");
     assert_eq!(a["supported_color_modes"], json!(["color_temp", "brightness"]));
     assert_eq!(a["min_color_temp_kelvin"], 2000);
@@ -357,7 +387,14 @@ fn light_command_shared_parser() {
     let c: LightCommandRequest = cmd(&info, "turn_on", json!({"hs_color": [120, 100]}), id::LIGHT_COMMAND);
     assert!(c.has_rgb && c.red == 0.0 && c.green == 1.0 && c.blue == 0.0);
     let now = chrono::Utc::now();
-    let cur = State { entity_id: "light.l".into(), state: "on".into(), attributes: data(json!({"brightness": 100})), last_changed: now, last_updated: now, context: Context::new() };
+    let cur = State {
+        entity_id: "light.l".into(),
+        state: "on".into(),
+        attributes: data(json!({"brightness": 100})),
+        last_changed: now,
+        last_updated: now,
+        context: Context::new(),
+    };
     let (_, b) = build_command(&info, "turn_on", &data(json!({"brightness_step": 2})), Some(&cur)).unwrap();
     let c = decode::<LightCommandRequest>(&b).unwrap();
     assert!(c.has_brightness && (c.brightness - 102.0 / 255.0).abs() < 1e-6);
@@ -365,7 +402,14 @@ fn light_command_shared_parser() {
 
 #[test]
 fn fan_mapping() {
-    let info = Info::Fan(ListEntitiesFanResponse { key: 4, supports_speed: true, supported_speed_count: 3, supports_oscillation: true, supports_direction: true, ..Default::default() });
+    let info = Info::Fan(ListEntitiesFanResponse {
+        key: 4,
+        supports_speed: true,
+        supported_speed_count: 3,
+        supports_oscillation: true,
+        supports_direction: true,
+        ..Default::default()
+    });
     {
         use features::fan as f;
         assert_eq!(info.static_attrs("F")["supported_features"], f::TURN_ON | f::TURN_OFF | f::SET_SPEED | f::OSCILLATE | f::DIRECTION);
@@ -373,10 +417,16 @@ fn fan_mapping() {
         let a = bare.static_attrs("F");
         assert_eq!(a["supported_features"], f::TURN_ON | f::TURN_OFF);
         assert!(!a.contains_key("percentage_step"));
-        let (_, a) = render_state(&info, &StateMsg::Fan(FanStateResponse { key: 4, state: true, preset_mode: "Sleep".into(), ..Default::default() }), "F").unwrap();
+        let (_, a) =
+            render_state(&info, &StateMsg::Fan(FanStateResponse { key: 4, state: true, preset_mode: "Sleep".into(), ..Default::default() }), "F").unwrap();
         assert_eq!(a["preset_mode"], "Sleep");
     }
-    let (s, a) = render_state(&info, &StateMsg::Fan(FanStateResponse { key: 4, state: true, speed_level: 2, oscillating: true, direction: 1, ..Default::default() }), "F").unwrap();
+    let (s, a) = render_state(
+        &info,
+        &StateMsg::Fan(FanStateResponse { key: 4, state: true, speed_level: 2, oscillating: true, direction: 1, ..Default::default() }),
+        "F",
+    )
+    .unwrap();
     assert_eq!((s.as_str(), &a["percentage"], &a["oscillating"], &a["direction"]), ("on", &json!(67), &json!(true), &json!("reverse")));
     let (_, a) = render_state(&info, &StateMsg::Fan(FanStateResponse { key: 4, state: false, speed_level: 2, ..Default::default() }), "F").unwrap();
     assert_eq!(a["percentage"], 0);
@@ -397,7 +447,8 @@ fn fan_mapping() {
 
 #[test]
 fn cover_mapping() {
-    let info = Info::Cover(ListEntitiesCoverResponse { key: 5, supports_position: true, supports_tilt: true, device_class: "blind".into(), ..Default::default() });
+    let info =
+        Info::Cover(ListEntitiesCoverResponse { key: 5, supports_position: true, supports_tilt: true, device_class: "blind".into(), ..Default::default() });
     {
         use features::cover as f;
         let a = info.static_attrs("C");
@@ -406,7 +457,10 @@ fn cover_mapping() {
         let stop = Info::Cover(ListEntitiesCoverResponse { supports_stop: true, supports_tilt: true, ..Default::default() });
         assert_eq!(stop.supported_features(), f::OPEN | f::CLOSE | f::STOP | f::OPEN_TILT | f::CLOSE_TILT | f::SET_TILT_POSITION | f::STOP_TILT);
     }
-    let r = |pos: f32, op: i32| render_state(&info, &StateMsg::Cover(CoverStateResponse { key: 5, position: pos, tilt: 0.25, current_operation: op, ..Default::default() }), "C").unwrap();
+    let r = |pos: f32, op: i32| {
+        render_state(&info, &StateMsg::Cover(CoverStateResponse { key: 5, position: pos, tilt: 0.25, current_operation: op, ..Default::default() }), "C")
+            .unwrap()
+    };
     assert_eq!(r(0.0, 0).0, "closed");
     assert_eq!(r(0.4, 0).0, "open");
     assert_eq!(r(0.4, 1).0, "opening");
@@ -430,7 +484,16 @@ fn cover_mapping() {
 
 #[test]
 fn climate_mapping() {
-    let info = Info::Climate(ListEntitiesClimateResponse { key: 6, supports_current_temperature: true, supports_action: true, supported_modes: vec![0, 3, 2], visual_min_temperature: 7.0, visual_max_temperature: 30.0, visual_target_temperature_step: 0.1, ..Default::default() });
+    let info = Info::Climate(ListEntitiesClimateResponse {
+        key: 6,
+        supports_current_temperature: true,
+        supports_action: true,
+        supported_modes: vec![0, 3, 2],
+        visual_min_temperature: 7.0,
+        visual_max_temperature: 30.0,
+        visual_target_temperature_step: 0.1,
+        ..Default::default()
+    });
     let a = info.static_attrs("T");
     assert_eq!(a["hvac_modes"], json!(["off", "heat", "cool"]));
     assert_eq!(a["target_temp_step"], 0.1);
@@ -461,7 +524,14 @@ fn climate_mapping() {
     let c: ClimateCommandRequest = cmd(&info, "turn_on", json!({}), id::CLIMATE_COMMAND);
     assert_eq!(c.mode, 3);
     let now = chrono::Utc::now();
-    let cur = State { entity_id: "climate.t".into(), state: "off".into(), attributes: data(json!({"last_hvac_mode": "cool"})), last_changed: now, last_updated: now, context: Context::new() };
+    let cur = State {
+        entity_id: "climate.t".into(),
+        state: "off".into(),
+        attributes: data(json!({"last_hvac_mode": "cool"})),
+        last_changed: now,
+        last_updated: now,
+        context: Context::new(),
+    };
     let (_, b) = build_command(&info, "turn_on", &Map::new(), Some(&cur)).unwrap();
     assert_eq!(decode::<ClimateCommandRequest>(&b).unwrap().mode, 2);
 }
@@ -511,8 +581,24 @@ fn decode_list_and_state_dispatch() {
 async fn register_maps_project_disabled_and_button_state() {
     let (h, _d) = hub();
     let cfg = Config { host: "10.0.0.9".into(), port: 6053, password: None, psk: None, name: Some("Porch".into()) };
-    let sh = Arc::new_cyclic(|me| Shared { hub: h.clone(), cfg, inner: Mutex::new(Inner::default()), writer: tokio::sync::Mutex::new(None), connected: AtomicBool::new(false), me: me.clone(), satellite: Mutex::new(None), ble_scanner: Mutex::new(None) });
-    let dev = DeviceInfoResponse { name: "porch".into(), mac_address: "01:02:03:04:05:06".into(), esphome_version: "2024.6.0".into(), project_name: "acme.doorbell".into(), project_version: "1.2".into(), ..Default::default() };
+    let sh = Arc::new_cyclic(|me| Shared {
+        hub: h.clone(),
+        cfg,
+        inner: Mutex::new(Inner::default()),
+        writer: tokio::sync::Mutex::new(None),
+        connected: AtomicBool::new(false),
+        me: me.clone(),
+        satellite: Mutex::new(None),
+        ble_scanner: Mutex::new(None),
+    });
+    let dev = DeviceInfoResponse {
+        name: "porch".into(),
+        mac_address: "01:02:03:04:05:06".into(),
+        esphome_version: "2024.6.0".into(),
+        project_name: "acme.doorbell".into(),
+        project_version: "1.2".into(),
+        ..Default::default()
+    };
     let list = || {
         vec![
             Info::Button(ListEntitiesButtonResponse { key: 1, object_id: "ring".into(), name: "Ring".into(), ..Default::default() }),
@@ -544,15 +630,35 @@ async fn update_entity_state_install_and_skip() {
     use crate::core::firmware::feat;
     let (h, _d) = hub();
     let cfg = Config { host: "10.0.0.9".into(), port: 6053, password: None, psk: None, name: Some("Porch".into()) };
-    let sh = Arc::new_cyclic(|me| Shared { hub: h.clone(), cfg, inner: Mutex::new(Inner::default()), writer: tokio::sync::Mutex::new(None), connected: AtomicBool::new(false), me: me.clone(), satellite: Mutex::new(None), ble_scanner: Mutex::new(None) });
+    let sh = Arc::new_cyclic(|me| Shared {
+        hub: h.clone(),
+        cfg,
+        inner: Mutex::new(Inner::default()),
+        writer: tokio::sync::Mutex::new(None),
+        connected: AtomicBool::new(false),
+        me: me.clone(),
+        satellite: Mutex::new(None),
+        ble_scanner: Mutex::new(None),
+    });
     let dev = DeviceInfoResponse { name: "porch".into(), mac_address: "01:02:03:04:05:07".into(), esphome_version: "2024.6.0".into(), ..Default::default() };
-    let info = Info::Update(ListEntitiesUpdateResponse { key: 9, object_id: "firmware".into(), name: "Firmware".into(), entity_category: 1, ..Default::default() });
+    let info =
+        Info::Update(ListEntitiesUpdateResponse { key: 9, object_id: "firmware".into(), name: "Firmware".into(), entity_category: 1, ..Default::default() });
     let b = enc(&ListEntitiesUpdateResponse { key: 9, object_id: "firmware".into(), name: "Firmware".into(), ..Default::default() });
     assert!(matches!(decode_list(id::LIST_UPDATE, &b), Some(Ok(Info::Update(_)))));
     sh.register(&dev, vec![info.clone()]);
     let id = "update.porch_firmware";
     let st = |v: UpdateStateResponse| enc(&UpdateStateResponse { key: 9, ..v });
-    sh.handle_state(id::UPDATE_STATE, &st(UpdateStateResponse { current_version: "1.0.0".into(), latest_version: "1.1.0".into(), title: "Porch firmware".into(), release_summary: "Fixes".into(), release_url: "https://example.invalid/r".into(), ..Default::default() }));
+    sh.handle_state(
+        id::UPDATE_STATE,
+        &st(UpdateStateResponse {
+            current_version: "1.0.0".into(),
+            latest_version: "1.1.0".into(),
+            title: "Porch firmware".into(),
+            release_summary: "Fixes".into(),
+            release_url: "https://example.invalid/r".into(),
+            ..Default::default()
+        }),
+    );
     let u = h.states.get(id).unwrap();
     assert_eq!(u.state, "on");
     assert_eq!(u.attributes["installed_version"], "1.0.0");
@@ -569,7 +675,17 @@ async fn update_entity_state_install_and_skip() {
     let err = h.call_service("update", "install", Target::entities([id]), Default::default(), Context::new()).await.unwrap_err();
     assert!(err.to_string().contains("not connected"), "{err}");
     // Progress.
-    sh.handle_state(id::UPDATE_STATE, &st(UpdateStateResponse { current_version: "1.0.0".into(), latest_version: "1.1.0".into(), in_progress: true, has_progress: true, progress: 37.5, ..Default::default() }));
+    sh.handle_state(
+        id::UPDATE_STATE,
+        &st(UpdateStateResponse {
+            current_version: "1.0.0".into(),
+            latest_version: "1.1.0".into(),
+            in_progress: true,
+            has_progress: true,
+            progress: 37.5,
+            ..Default::default()
+        }),
+    );
     let u = h.states.get(id).unwrap();
     assert_eq!((u.attributes["in_progress"].clone(), u.attributes["update_percentage"].clone()), (json!(true), json!(37.5)));
     // Skip is persisted and survives the next state message.

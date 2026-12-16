@@ -11,11 +11,36 @@ struct P {
 }
 
 const PROMPTS: &[P] = &[
-    P { name: "set_up_device", title: "Set up a device", description: "Find a new device on the network (or by brand) and add it, including pairing.", args: &[("device", "What the device is, e.g. 'LG TV in the living room'", false)] },
-    P { name: "create_automation", title: "Create an automation", description: "Turn a plain-language rule into a validated automation.", args: &[("description", "The rule, e.g. 'turn on the porch light at sunset'", true)] },
-    P { name: "heating_setup", title: "Set up heating", description: "Configure thermostats, schedules and the heating model room by room.", args: &[("rooms", "Rooms to cover (optional)", false)] },
-    P { name: "energy_report", title: "Energy report", description: "Summarise energy use and suggest savings.", args: &[("period", "day | week | month (default week)", false)] },
-    P { name: "troubleshoot_device", title: "Troubleshoot a device", description: "Diagnose an unavailable or misbehaving device.", args: &[("entity_id", "Entity to check", true)] },
+    P {
+        name: "set_up_device",
+        title: "Set up a device",
+        description: "Find a new device on the network (or by brand) and add it, including pairing.",
+        args: &[("device", "What the device is, e.g. 'LG TV in the living room'", false)],
+    },
+    P {
+        name: "create_automation",
+        title: "Create an automation",
+        description: "Turn a plain-language rule into a validated automation.",
+        args: &[("description", "The rule, e.g. 'turn on the porch light at sunset'", true)],
+    },
+    P {
+        name: "heating_setup",
+        title: "Set up heating",
+        description: "Configure thermostats, schedules and the heating model room by room.",
+        args: &[("rooms", "Rooms to cover (optional)", false)],
+    },
+    P {
+        name: "energy_report",
+        title: "Energy report",
+        description: "Summarise energy use and suggest savings.",
+        args: &[("period", "day | week | month (default week)", false)],
+    },
+    P {
+        name: "troubleshoot_device",
+        title: "Troubleshoot a device",
+        description: "Diagnose an unavailable or misbehaving device.",
+        args: &[("entity_id", "Entity to check", true)],
+    },
 ];
 
 pub fn list() -> Value {

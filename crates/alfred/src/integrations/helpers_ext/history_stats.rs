@@ -294,7 +294,15 @@ mod tests {
     async fn live_state_counts_before_recorder_flush() {
         let (h, _d) = hub();
         set(&h, "switch.heater", "off");
-        let _c = setup(&h, &HistoryStats, "history_stats", "h1", json!({"name": "Heater on", "source": "switch.heater", "type": "count", "period": "last_24_hours"})).await.unwrap();
+        let _c = setup(
+            &h,
+            &HistoryStats,
+            "history_stats",
+            "h1",
+            json!({"name": "Heater on", "source": "switch.heater", "type": "count", "period": "last_24_hours"}),
+        )
+        .await
+        .unwrap();
         assert_eq!(state(&h, "sensor.heater_on"), "0");
         tokio::time::sleep(std::time::Duration::from_millis(5)).await;
         set(&h, "switch.heater", "on");

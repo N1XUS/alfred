@@ -246,7 +246,11 @@ pub fn build(aid: u64, s: &State, hub: Option<&Hub>, firmware: &str) -> Option<A
                     svc::WINDOW_COVERING,
                     vec![
                         c(ch::CURRENT_POSITION, Format::U8, RO, "position").unit("percentage").range(0.0, 100.0, 1.0),
-                        c(ch::TARGET_POSITION, Format::U8, RW, "target_position").unit("percentage").range(0.0, 100.0, if fs & f::cover::SET_POSITION != 0 { 1.0 } else { 100.0 }),
+                        c(ch::TARGET_POSITION, Format::U8, RW, "target_position").unit("percentage").range(
+                            0.0,
+                            100.0,
+                            if fs & f::cover::SET_POSITION != 0 { 1.0 } else { 100.0 },
+                        ),
                         c(ch::POSITION_STATE, Format::U8, RO, "position_state").range(0.0, 2.0, 1.0),
                     ],
                 )
@@ -291,18 +295,25 @@ pub fn build(aid: u64, s: &State, hub: Option<&Hub>, firmware: &str) -> Option<A
             cat::SENSOR
         }
         "humidity" => {
-            services.push(Service::new(svc::HUMIDITY, vec![c(ch::CURRENT_HUMIDITY, Format::Float, RO, "state_num").unit("percentage").range(0.0, 100.0, 1.0)]).primary());
+            services.push(
+                Service::new(svc::HUMIDITY, vec![c(ch::CURRENT_HUMIDITY, Format::Float, RO, "state_num").unit("percentage").range(0.0, 100.0, 1.0)]).primary(),
+            );
             cat::SENSOR
         }
         "light_sensor" => {
-            services.push(Service::new(svc::LIGHT_SENSOR, vec![c(ch::LIGHT_LEVEL, Format::Float, RO, "lux").unit("lux").range(0.0001, 100000.0, 0.0001)]).primary());
+            services.push(
+                Service::new(svc::LIGHT_SENSOR, vec![c(ch::LIGHT_LEVEL, Format::Float, RO, "lux").unit("lux").range(0.0001, 100000.0, 0.0001)]).primary(),
+            );
             cat::SENSOR
         }
         "co2" => {
             services.push(
                 Service::new(
                     svc::CO2_SENSOR,
-                    vec![c(ch::CO2_DETECTED, Format::U8, RO, "co2_detected").range(0.0, 1.0, 1.0), c(ch::CO2_LEVEL, Format::Float, RO, "state_num").range(0.0, 100000.0, 1.0)],
+                    vec![
+                        c(ch::CO2_DETECTED, Format::U8, RO, "co2_detected").range(0.0, 1.0, 1.0),
+                        c(ch::CO2_LEVEL, Format::Float, RO, "state_num").range(0.0, 100000.0, 1.0),
+                    ],
                 )
                 .primary(),
             );
@@ -528,7 +539,13 @@ pub fn read(acc: &Accessory, role: &str, s: &State) -> Value {
         "brightness" => {
             let b = s.attr_f64("brightness").unwrap_or(0.0);
             let pct = (b * 100.0 / 255.0).round();
-            json!(if is_on(s) { pct.max(1.0) } else if pct > 0.0 { pct } else { 100.0 })
+            json!(if is_on(s) {
+                pct.max(1.0)
+            } else if pct > 0.0 {
+                pct
+            } else {
+                100.0
+            })
         }
         "hue" => json!(hs(s).map_or(0.0, |x| x.0)),
         "saturation" => json!(hs(s).map_or(0.0, |x| x.1)),

@@ -165,7 +165,10 @@ impl TuyaDevice {
     pub async fn set(&self, dps: Dps) -> Result<()> {
         let (tx, rx) = oneshot::channel();
         self.tx.send(Cmd::Set(dps, tx)).await.map_err(|_| anyhow!("device {} is not running", self.cfg.id))?;
-        tokio::time::timeout(CMD_TIMEOUT, rx).await.map_err(|_| anyhow!("device {} did not accept the command in time", self.cfg.id))?.map_err(|_| anyhow!("device {} connection dropped", self.cfg.id))?
+        tokio::time::timeout(CMD_TIMEOUT, rx)
+            .await
+            .map_err(|_| anyhow!("device {} did not accept the command in time", self.cfg.id))?
+            .map_err(|_| anyhow!("device {} connection dropped", self.cfg.id))?
     }
 
     fn on_event(&self, hub: &Arc<Hub>, ev: Event) {
@@ -337,7 +340,13 @@ async fn remote_service(dev: &Arc<TuyaDevice>, hub: &Arc<Hub>, call: &ServiceCal
             for c in &cmds {
                 let mut rx = dev.updates.subscribe();
                 dev.set(ir::study_start(layout)).await?;
-                hub.notify_msg(crate::i18n::Msg::new("integrations.tuya.learning.title"), crate::i18n::Msg::new("integrations.tuya.learning.message").p("remote", dev.cfg.name.clone()).p("command", c.clone()).p("device", device.clone()));
+                hub.notify_msg(
+                    crate::i18n::Msg::new("integrations.tuya.learning.title"),
+                    crate::i18n::Msg::new("integrations.tuya.learning.message")
+                        .p("remote", dev.cfg.name.clone())
+                        .p("command", c.clone())
+                        .p("device", device.clone()),
+                );
                 let got = tokio::time::timeout(timeout, async {
                     loop {
                         match rx.recv().await {
@@ -434,8 +443,13 @@ fn persist_cloud_devices(hub: &Hub, entry_id: &str, devices: &[Map<String, Value
 
 pub struct Tuya;
 
-const META: Meta = Meta::new("tuya", "Tuya (local)", "Tuya / Smart Life Wi-Fi devices over the LAN (protocol 3.1–3.5, no cloud at runtime). Needs each device's id and local key: \
-         fill in the Tuya IoT cloud project fields once to import them, or list devices manually. See docs/tuya.md.").single();
+const META: Meta = Meta::new(
+    "tuya",
+    "Tuya (local)",
+    "Tuya / Smart Life Wi-Fi devices over the LAN (protocol 3.1–3.5, no cloud at runtime). Needs each device's id and local key: \
+         fill in the Tuya IoT cloud project fields once to import them, or list devices manually. See docs/tuya.md.",
+)
+.single();
 
 #[async_trait]
 impl Integration for Tuya {
@@ -494,7 +508,8 @@ impl Integration for Tuya {
             }
         }
         let discovery = ctx.opt_bool("discovery").unwrap_or(true);
-        let inner = Arc::new(Inner { entry_id: ctx.entry.entry_id.clone(), devices: Mutex::new(HashMap::new()), disc: Arc::new(Discovered::default()), discovery });
+        let inner =
+            Arc::new(Inner { entry_id: ctx.entry.entry_id.clone(), devices: Mutex::new(HashMap::new()), disc: Arc::new(Discovered::default()), discovery });
         if discovery {
             let d = inner.disc.clone();
             ctx.spawn(discovery::run(d, Duration::from_secs(60)));
@@ -512,7 +527,15 @@ impl Integration for Tuya {
                 let devs = inner.devices.lock();
                 let list = inner.disc.to_json(&|id| devs.contains_key(id));
                 let unconfigured = list.iter().filter(|d| d["configured"] == false).count();
-                hub.set_state(&disc_id, &list.len().to_string(), json!({"friendly_name": "Tuya discovered devices", "icon": "mdi:radar", "devices": list, "unconfigured": unconfigured}).as_object().cloned().unwrap_or_default(), Context::new());
+                hub.set_state(
+                    &disc_id,
+                    &list.len().to_string(),
+                    json!({"friendly_name": "Tuya discovered devices", "icon": "mdi:radar", "devices": list, "unconfigured": unconfigured})
+                        .as_object()
+                        .cloned()
+                        .unwrap_or_default(),
+                    Context::new(),
+                );
             };
             publish();
             let disc = inner.disc.clone();
@@ -536,7 +559,16 @@ fn add_device(ctx: &mut SetupCtx, inner: &Arc<Inner>, cfg: DeviceConfig) {
         Kind::Remote(l) if l != IrLayout::Auto => Some(l),
         _ => None,
     });
-    let dev = Arc::new(TuyaDevice { cfg: cfg.clone(), tx, local_key: local_key.clone(), dps: Mutex::new(Dps::new()), available: AtomicBool::new(false), entities: Mutex::new(vec![]), ir_layout: Mutex::new(ir_layout), updates: broadcast::channel(64).0 });
+    let dev = Arc::new(TuyaDevice {
+        cfg: cfg.clone(),
+        tx,
+        local_key: local_key.clone(),
+        dps: Mutex::new(Dps::new()),
+        available: AtomicBool::new(false),
+        entities: Mutex::new(vec![]),
+        ir_layout: Mutex::new(ir_layout),
+        updates: broadcast::channel(64).0,
+    });
     let device = Device {
         id: format!("tuya_{}", crate::core::slugify(&cfg.id)),
         name: cfg.name.clone(),
@@ -559,7 +591,17 @@ fn add_device(ctx: &mut SetupCtx, inner: &Arc<Inner>, cfg: DeviceConfig) {
     if query_dps.is_empty() {
         query_dps.push("1".into());
     }
-    let run_cfg = RunCfg { id: cfg.id.clone(), local_key, ip: cfg.ip.clone(), port: cfg.port, version: cfg.version, device22: cfg.device22, query_dps, heartbeat: HEARTBEAT, poll: cfg.poll };
+    let run_cfg = RunCfg {
+        id: cfg.id.clone(),
+        local_key,
+        ip: cfg.ip.clone(),
+        port: cfg.port,
+        version: cfg.version,
+        device22: cfg.device22,
+        query_dps,
+        heartbeat: HEARTBEAT,
+        poll: cfg.poll,
+    };
     let d2 = dev.clone();
     let sink: conn::Sink = Arc::new(move |ev| d2.on_event(&hub, ev));
     ctx.spawn(conn::run(run_cfg, inner.disc.clone(), rx, sink));
@@ -687,7 +729,9 @@ fn register_services(ctx: &mut SetupCtx, inner: Arc<Inner>) {
             if call.data.get("region").is_some_and(Value::is_string) {
                 opts.remove("cloud_base_url");
             }
-            for (src, dst) in [("client_id", "cloud_client_id"), ("client_secret", "cloud_client_secret"), ("region", "cloud_region"), ("device_id", "cloud_device_id")] {
+            for (src, dst) in
+                [("client_id", "cloud_client_id"), ("client_secret", "cloud_client_secret"), ("region", "cloud_region"), ("device_id", "cloud_device_id")]
+            {
                 if let Some(v) = call.data.get(src).filter(|v| v.is_string()) {
                     opts.insert(dst.into(), v.clone());
                 }

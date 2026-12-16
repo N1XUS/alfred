@@ -74,7 +74,14 @@ fn pin_and_identity_helpers() {
 fn discovery_matcher() {
     use crate::discovery::matchers::{match_mdns, MdnsRecord, Owner};
     let owners = vec![(Owner { domain: DOMAIN.into(), name: "Plex".into(), kind: "builtin" }, Plex.discovery())];
-    let rec = MdnsRecord { service_type: "_plexmediasvr._tcp.local.".into(), instance: "nas".into(), hostname: "nas.local.".into(), host: "192.168.1.10".into(), port: 32400, txt: Default::default() };
+    let rec = MdnsRecord {
+        service_type: "_plexmediasvr._tcp.local.".into(),
+        instance: "nas".into(),
+        hostname: "nas.local.".into(),
+        host: "192.168.1.10".into(),
+        port: 32400,
+        txt: Default::default(),
+    };
     let f = match_mdns(&owners, &rec);
     assert_eq!(f.len(), 1);
     assert_eq!(f[0].options["url"], "http://192.168.1.10:32400");
@@ -160,7 +167,12 @@ async fn call(hub: &Arc<Hub>, service: &str, data: Value) -> Result<Value> {
 }
 
 fn player_calls(f: &Fake) -> Vec<(String, String)> {
-    f.log.lock().iter().filter(|v| v["path"].as_str().unwrap().starts_with("/player/")).map(|v| (v["path"].as_str().unwrap().to_owned(), v["target"].as_str().unwrap().to_owned())).collect()
+    f.log
+        .lock()
+        .iter()
+        .filter(|v| v["path"].as_str().unwrap().starts_with("/player/"))
+        .map(|v| (v["path"].as_str().unwrap().to_owned(), v["target"].as_str().unwrap().to_owned()))
+        .collect()
 }
 
 const TV: &str = "media_player.plex_for_android_tv_living_room_tv";
@@ -200,7 +212,11 @@ async fn sessions_control_browse_and_library_against_fake_server() {
     call(&hub, "media_play_pause", json!({"entity_id": WEB})).await.unwrap();
     call(&hub, "play_media", json!({"entity_id": TV, "media_content_id": "101", "media_content_type": "movie"})).await.unwrap();
     call(&hub, "play_media", json!({"entity_id": TV, "media_content_id": "media-source://plex/basement/102"})).await.unwrap();
-    assert!(call(&hub, "play_media", json!({"entity_id": TV, "media_content_id": "http://example.invalid/a.mp3"})).await.unwrap_err().to_string().contains("library"));
+    assert!(call(&hub, "play_media", json!({"entity_id": TV, "media_content_id": "http://example.invalid/a.mp3"}))
+        .await
+        .unwrap_err()
+        .to_string()
+        .contains("library"));
     let pc = player_calls(&fake);
     assert_eq!(pc[0], ("/player/playback/pause?type=video&commandID=1".to_owned(), "player-tv-1".to_owned()));
     assert_eq!(pc[1].0, "/player/playback/seekTo?offset=90000&type=video&commandID=2");
@@ -245,7 +261,10 @@ async fn sessions_control_browse_and_library_against_fake_server() {
     for t in ctx.tasks.drain(..) {
         t.abort();
     }
-    wait_for(|| hub.states.get(TV).is_some_and(|s| s.state == "unavailable") && hub.states.get("sensor.basement_movies").is_some_and(|s| s.state == "unavailable")).await;
+    wait_for(|| {
+        hub.states.get(TV).is_some_and(|s| s.state == "unavailable") && hub.states.get("sensor.basement_movies").is_some_and(|s| s.state == "unavailable")
+    })
+    .await;
     assert!(hub.services.owner(TV).is_none());
 }
 

@@ -108,7 +108,11 @@ impl MNode {
     pub fn from_json(v: &Value) -> Option<Self> {
         let node_id = v.get("node_id").and_then(Value::as_u64)?;
         let s = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or_default().to_owned();
-        let attrs = v.get("attributes").and_then(Value::as_object).map(|m| m.iter().filter_map(|(k, val)| Some((parse_path(k)?, val.clone()))).collect()).unwrap_or_default();
+        let attrs = v
+            .get("attributes")
+            .and_then(Value::as_object)
+            .map(|m| m.iter().filter_map(|(k, val)| Some((parse_path(k)?, val.clone()))).collect())
+            .unwrap_or_default();
         Some(Self {
             node_id,
             available: v.get("available").and_then(Value::as_bool).unwrap_or(false),
@@ -139,7 +143,10 @@ impl MNode {
         self.attrs.keys().map(|k| k.0).collect()
     }
     pub fn device_types(&self, ep: u16) -> Vec<u32> {
-        self.attr(ep, CL_DESCRIPTOR, 0).and_then(Value::as_array).map(|a| a.iter().filter_map(|d| field(d, 0, "deviceType").and_then(Value::as_u64)).map(|d| d as u32).collect()).unwrap_or_default()
+        self.attr(ep, CL_DESCRIPTOR, 0)
+            .and_then(Value::as_array)
+            .map(|a| a.iter().filter_map(|d| field(d, 0, "deviceType").and_then(Value::as_u64)).map(|d| d as u32).collect())
+            .unwrap_or_default()
     }
     /// PartsList of an endpoint.
     pub fn parts(&self, ep: u16) -> Vec<u16> {

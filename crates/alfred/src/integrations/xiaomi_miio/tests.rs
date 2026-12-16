@@ -161,7 +161,20 @@ fn vacuum_fixture_and_states() {
     assert_eq!(v.attrs["cleaned_area"], 21.0);
     assert_eq!(v.attrs["cleaning_time"], 20);
     assert_eq!(get(&r, "battery").state, "100");
-    for (code, want) in [(5, "cleaning"), (6, "returning"), (8, "docked"), (10, "paused"), (2, "idle"), (3, "idle"), (12, "error"), (100, "docked"), (11, "cleaning"), (17, "cleaning"), (18, "cleaning"), (15, "returning")] {
+    for (code, want) in [
+        (5, "cleaning"),
+        (6, "returning"),
+        (8, "docked"),
+        (10, "paused"),
+        (2, "idle"),
+        (3, "idle"),
+        (12, "error"),
+        (100, "docked"),
+        (11, "cleaning"),
+        (17, "cleaning"),
+        (18, "cleaning"),
+        (15, "returning"),
+    ] {
         assert_eq!(devices::vacuum_state(code).1, want, "state {code}");
     }
     assert_eq!(devices::fan_speed_name(devices::FAN_TABLES[1], 77), "Medium");
@@ -304,13 +317,19 @@ async fn e2e_air_purifier() {
     setup(&h, json!({"host": f.addr.to_string()})).await.unwrap();
     let fan = find(&h, "fan", None);
     let s = h.states.get(&fan).unwrap();
-    assert_eq!((s.state.as_str(), s.attributes["preset_mode"].clone(), s.attributes["friendly_name"].clone()), ("on", json!("Auto"), json!("Xiaomi Air Purifier")));
+    assert_eq!(
+        (s.state.as_str(), s.attributes["preset_mode"].clone(), s.attributes["friendly_name"].clone()),
+        ("on", json!("Auto"), json!("Xiaomi Air Purifier"))
+    );
     let pm = find(&h, "sensor", Some("pm25"));
     assert_eq!(h.states.get(&pm).unwrap().state, "12");
     assert_eq!(h.states.get(&find(&h, "sensor", Some("temperature"))).unwrap().state, "24.5");
     assert_eq!(h.states.domain("sensor").len(), 4);
     let dev = h.registry.devices().into_iter().find(|d| d.platform == "xiaomi_miio").unwrap();
-    assert_eq!((dev.model.as_deref(), dev.sw_version.as_deref(), dev.identifiers.clone()), (Some("zhimi.airpurifier.ma2"), Some("1.4.3_9103 (esp32)"), vec!["78:11:dc:aa:bb:cc".to_owned(), format!("miio:{}", 0x0a0b_0c0du32)]));
+    assert_eq!(
+        (dev.model.as_deref(), dev.sw_version.as_deref(), dev.identifiers.clone()),
+        (Some("zhimi.airpurifier.ma2"), Some("1.4.3_9103 (esp32)"), vec!["78:11:dc:aa:bb:cc".to_owned(), format!("miio:{}", 0x0a0b_0c0du32)])
+    );
 
     h.call_service("fan", "set_preset_mode", Target::entities([fan.clone()]), d(json!({"preset_mode": "Silent"})), Context::new()).await.unwrap();
     assert!(f.calls.lock().iter().any(|c| c.0 == "set_mode" && c.1 == json!(["silent"])));

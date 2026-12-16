@@ -8,8 +8,8 @@
 //! from [`super::prices`].
 
 use super::prices::{self, Feed, SensorSpec, Slot};
-use crate::util::xml;
 use super::{Integration, Meta, SetupCtx};
+use crate::util::xml;
 use anyhow::{anyhow, bail, Result};
 use async_trait::async_trait;
 use chrono::{DateTime, Duration, NaiveDateTime, Utc};
@@ -131,9 +131,11 @@ impl Integration for Entsoe {
     }
 
     async fn setup(&self, ctx: &mut SetupCtx) -> Result<()> {
-        let token = ctx.opt_str("security_token").map(|t| t.trim().to_owned()).filter(|t| !t.is_empty()).ok_or_else(|| anyhow!("security_token is required"))?;
+        let token =
+            ctx.opt_str("security_token").map(|t| t.trim().to_owned()).filter(|t| !t.is_empty()).ok_or_else(|| anyhow!("security_token is required"))?;
         let wanted = ctx.opt_str("zone").ok_or_else(|| anyhow!("zone is required"))?;
-        let (zone, eic) = ZONES.iter().find(|(z, _)| z.eq_ignore_ascii_case(wanted.trim())).copied().ok_or_else(|| anyhow!("unknown bidding zone '{wanted}'"))?;
+        let (zone, eic) =
+            ZONES.iter().find(|(z, _)| z.eq_ignore_ascii_case(wanted.trim())).copied().ok_or_else(|| anyhow!("unknown bidding zone '{wanted}'"))?;
         let calc = Calc { vat: ctx.opt_f64("vat_percent").unwrap_or(0.0), surcharge: ctx.opt_f64("surcharge").unwrap_or(0.0) };
         let feed = Arc::new(Api {
             client: crate::integrations::public_http().clone(),
@@ -253,7 +255,10 @@ fn parse_answer(status: u16, body: &str, calc: Calc) -> Result<(String, Vec<Slot
 
 fn parse_time(s: &str) -> Option<DateTime<Utc>> {
     let s = s.trim();
-    DateTime::parse_from_rfc3339(s).map(|d| d.with_timezone(&Utc)).ok().or_else(|| NaiveDateTime::parse_from_str(s, "%Y-%m-%dT%H:%MZ").ok().map(|n| n.and_utc()))
+    DateTime::parse_from_rfc3339(s)
+        .map(|d| d.with_timezone(&Utc))
+        .ok()
+        .or_else(|| NaiveDateTime::parse_from_str(s, "%Y-%m-%dT%H:%MZ").ok().map(|n| n.and_utc()))
 }
 
 /// `PT15M`, `PT30M`, `PT60M`, `PT1H` → minutes.
@@ -280,7 +285,10 @@ fn parse(doc: &xml::Element, calc: Calc) -> Result<(String, Vec<Slot>)> {
             let (Some(start), Some(end)) = (iv.child_text("start").and_then(parse_time), iv.child_text("end").and_then(parse_time)) else {
                 bail!("ENTSO-E period with an unreadable timeInterval");
             };
-            let step = p.child_text("resolution").and_then(parse_resolution).ok_or_else(|| anyhow!("unsupported ENTSO-E resolution {:?}", p.child_text("resolution")))?;
+            let step = p
+                .child_text("resolution")
+                .and_then(parse_resolution)
+                .ok_or_else(|| anyhow!("unsupported ENTSO-E resolution {:?}", p.child_text("resolution")))?;
             let n = ((end - start).num_minutes() / step).clamp(0, 10_000) as usize;
             let mut by_pos: Vec<Option<f64>> = vec![None; n];
             for pt in p.children_named("Point") {
@@ -327,7 +335,10 @@ mod tests {
     /// A Period of `n` points of `step` minutes from `start`; `skip` positions are left out.
     fn period(start: DateTime<Utc>, step: i64, n: i64, price: impl Fn(i64) -> f64, skip: &[i64]) -> String {
         let fmt = |t: DateTime<Utc>| t.format("%Y-%m-%dT%H:%MZ").to_string();
-        let points: String = (1..=n).filter(|p| !skip.contains(p)).map(|p| format!("<Point><position>{p}</position><price.amount>{}</price.amount></Point>", price(p))).collect();
+        let points: String = (1..=n)
+            .filter(|p| !skip.contains(p))
+            .map(|p| format!("<Point><position>{p}</position><price.amount>{}</price.amount></Point>", price(p)))
+            .collect();
         format!(
             "<Period><timeInterval><start>{}</start><end>{}</end></timeInterval><resolution>PT{step}M</resolution>{points}</Period>",
             fmt(start),
@@ -468,7 +479,14 @@ mod tests {
         assert_eq!(p.len(), 96);
         assert_eq!(p[49]["value"], p[48]["value"], "missing position 50 repeats 49");
         assert_eq!(p[0]["value"], json!(0.11), "100 EUR/MWh + 10% VAT");
-        let r = call(&h, "entsoe", "cheapest_window", json!({"entity_id": id, "duration": 60, "from": today.to_rfc3339(), "to": (today + Duration::hours(23)).to_rfc3339()})).await.unwrap();
+        let r = call(
+            &h,
+            "entsoe",
+            "cheapest_window",
+            json!({"entity_id": id, "duration": 60, "from": today.to_rfc3339(), "to": (today + Duration::hours(23)).to_rfc3339()}),
+        )
+        .await
+        .unwrap();
         assert_eq!(r.response["start"].as_str().unwrap(), (today + Duration::hours(1)).to_rfc3339(), "{:?}", r.response);
         let st = h.states.get(id).unwrap();
         assert!(!crate::integrations::heating::tariff::sensor_points(&st).is_empty());

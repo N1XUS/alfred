@@ -216,7 +216,14 @@ pub fn child_readings(c: &Value, out: &mut Vec<Reading>) {
         }
         Kind::Button => {
             // State is the last event's time: set by the trigger-log poller, kept here.
-            push("button", "event", Some("Button"), crate::core::STATE_UNKNOWN.into(), attrs(json!({"device_class": "button", "event_types": BUTTON_EVENTS})), None);
+            push(
+                "button",
+                "event",
+                Some("Button"),
+                crate::core::STATE_UNKNOWN.into(),
+                attrs(json!({"device_class": "button", "event_types": BUTTON_EVENTS})),
+                None,
+            );
         }
         Kind::Trv => {
             let state = if b(&c["frost_protection_on"]) { "off" } else { "heat" };
@@ -248,10 +255,26 @@ pub fn readings(info: &Info, h: &HubInfo, dev_name: &str) -> Vec<Reading> {
     let mut out = vec![];
     if h.siren {
         let a = attrs(json!({"available_tones": h.tones, "supported_features": 1 | 2 | 4 | 8 | 16}));
-        out.push(Reading { key: "siren".into(), domain: "siren", name: format!("{dev_name} Siren"), state: onoff(h.in_alarm), attrs: a, target: Some(Target::Siren), child: None });
+        out.push(Reading {
+            key: "siren".into(),
+            domain: "siren",
+            name: format!("{dev_name} Siren"),
+            state: onoff(h.in_alarm),
+            attrs: a,
+            target: Some(Target::Siren),
+            child: None,
+        });
     }
     let fw = firmware_of(info, h);
-    out.push(Reading { key: "firmware".into(), domain: "update", name: format!("{dev_name} Firmware"), state: fw.state(None).into(), attrs: fw.attributes(None), target: Some(Target::Firmware), child: None });
+    out.push(Reading {
+        key: "firmware".into(),
+        domain: "update",
+        name: format!("{dev_name} Firmware"),
+        state: fw.state(None).into(),
+        attrs: fw.attributes(None),
+        target: Some(Target::Firmware),
+        child: None,
+    });
     for c in &h.children {
         child_readings(c, &mut out);
     }
@@ -276,7 +299,10 @@ pub fn firmware_of(info: &Info, h: &HubInfo) -> Firmware {
 
 /// `control_child` wrapping one request in the child's `multipleRequest`.
 pub fn child_req(id: &str, method: &str, params: Value) -> Value {
-    smart_req("control_child", json!({"device_id": id, "requestData": {"method": "multipleRequest", "params": {"requests": [{"method": method, "params": params}]}}}))
+    smart_req(
+        "control_child",
+        json!({"device_id": id, "requestData": {"method": "multipleRequest", "params": {"requests": [{"method": method, "params": params}]}}}),
+    )
 }
 
 /// Error codes of a SMART reply, including the nested `control_child` / `multipleRequest` ones.
@@ -388,7 +414,11 @@ async fn multi(t: &Transport, requests: &[Value]) -> Result<Vec<Option<Value>>> 
                 .iter()
                 .map(|q| {
                     let m = q["method"].as_str().unwrap_or("");
-                    resps.iter().find(|x| x["method"].as_str() == Some(m)).filter(|x| x["error_code"].as_i64().unwrap_or(0) == 0).map(|x| x.get("result").cloned().unwrap_or(Value::Null))
+                    resps
+                        .iter()
+                        .find(|x| x["method"].as_str() == Some(m))
+                        .filter(|x| x["error_code"].as_i64().unwrap_or(0) == 0)
+                        .map(|x| x.get("result").cloned().unwrap_or(Value::Null))
                 })
                 .collect())
         }

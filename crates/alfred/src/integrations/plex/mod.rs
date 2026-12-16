@@ -86,7 +86,11 @@ pub fn client_identifier(entry_id: &str) -> String {
 
 /// The plex.tv sign-in page for a PIN.
 pub fn auth_link(client_id: &str, code: &str) -> String {
-    format!("https://app.plex.tv/auth#?clientID={}&code={}&context%5Bdevice%5D%5Bproduct%5D=Alfred", media_source::urlencode(client_id), media_source::urlencode(code))
+    format!(
+        "https://app.plex.tv/auth#?clientID={}&code={}&context%5Bdevice%5D%5Bproduct%5D=Alfred",
+        media_source::urlencode(client_id),
+        media_source::urlencode(code)
+    )
 }
 
 /// `MediaContainer.Metadata` (or another list key) of a response.
@@ -186,7 +190,12 @@ impl Server {
     }
 
     fn headers(&self, req: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
-        let mut req = req.header("Accept", "application/json").header("X-Plex-Client-Identifier", &self.client_id).header("X-Plex-Product", "Alfred").header("X-Plex-Version", "1").header("X-Plex-Device-Name", "Alfred");
+        let mut req = req
+            .header("Accept", "application/json")
+            .header("X-Plex-Client-Identifier", &self.client_id)
+            .header("X-Plex-Product", "Alfred")
+            .header("X-Plex-Version", "1")
+            .header("X-Plex-Device-Name", "Alfred");
         if let Some(t) = self.token() {
             req = req.header("X-Plex-Token", t);
         }
@@ -230,7 +239,12 @@ impl Server {
     // ------------------------------------------------------------ PIN login
 
     async fn create_pin(&self) -> Result<(i64, String)> {
-        let r = self.headers(self.http.post(format!("{}/api/v2/pins?strong=true", self.plex_tv))).header("Content-Length", "0").send().await.map_err(|e| anyhow!("{}", shared::http_error(&e)))?;
+        let r = self
+            .headers(self.http.post(format!("{}/api/v2/pins?strong=true", self.plex_tv)))
+            .header("Content-Length", "0")
+            .send()
+            .await
+            .map_err(|e| anyhow!("{}", shared::http_error(&e)))?;
         if !r.status().is_success() {
             bail!("HTTP {}", r.status().as_u16());
         }
@@ -353,7 +367,8 @@ impl Server {
             self.publish(pid, true);
             seen.insert(pid.to_owned());
         }
-        let all: Vec<(String, bool)> = self.players.lock().iter_mut().filter(|(d, _)| !seen.contains(*d)).map(|(d, p)| (d.clone(), p.session.take().is_some())).collect();
+        let all: Vec<(String, bool)> =
+            self.players.lock().iter_mut().filter(|(d, _)| !seen.contains(*d)).map(|(d, p)| (d.clone(), p.session.take().is_some())).collect();
         for (pid, changed) in all {
             let unavailable = self.hub.states.get(&self.players.lock()[&pid].entity_id).is_some_and(|s| s.state == crate::core::STATE_UNAVAILABLE);
             if changed || unavailable {
@@ -367,7 +382,11 @@ impl Server {
         let v = self.get("/library/sections").await?;
         for d in list(&v, "Directory") {
             let (Some(key), Some(title)) = (d["key"].as_str(), d["title"].as_str()) else { continue };
-            let count = self.get(&format!("/library/sections/{key}/all?X-Plex-Container-Start=0&X-Plex-Container-Size=0")).await.ok().and_then(|c| num(&c["MediaContainer"]["totalSize"]).or_else(|| num(&c["MediaContainer"]["size"])));
+            let count = self
+                .get(&format!("/library/sections/{key}/all?X-Plex-Container-Start=0&X-Plex-Container-Size=0"))
+                .await
+                .ok()
+                .and_then(|c| num(&c["MediaContainer"]["totalSize"]).or_else(|| num(&c["MediaContainer"]["size"])));
             let name = format!("{} {title}", self.name);
             let known = self.sections.lock().get(key).cloned();
             let id = match known {
@@ -382,7 +401,16 @@ impl Server {
             let mut a = Attributes::new();
             a.insert("friendly_name".into(), json!(name));
             a.insert("state_class".into(), json!("measurement"));
-            a.insert("icon".into(), json!(match d["type"].as_str() { Some("movie") => "mdi:movie", Some("show") => "mdi:television-classic", Some("artist") => "mdi:music", Some("photo") => "mdi:image", _ => "mdi:plex" }));
+            a.insert(
+                "icon".into(),
+                json!(match d["type"].as_str() {
+                    Some("movie") => "mdi:movie",
+                    Some("show") => "mdi:television-classic",
+                    Some("artist") => "mdi:music",
+                    Some("photo") => "mdi:image",
+                    _ => "mdi:plex",
+                }),
+            );
             a.insert("library_type".into(), d["type"].clone());
             let st = count.map(|n| (n as i64).to_string()).unwrap_or_else(|| crate::core::STATE_UNKNOWN.into());
             self.hub.set_state(&id, &st, a, Context::new());
@@ -460,12 +488,33 @@ impl Server {
         let playable = if session { file || matches!(ty, "album" | "season" | "show" | "artist" | "playlist") } else { file };
         let id = if session { key.clone() } else { media_source::source_id(&self.provider_id, &key) };
         let thumb = self.thumb(m["thumb"].as_str());
-        Some(BrowseMedia { title, media_class: class.into(), media_content_id: id, media_content_type: ctype.into(), can_play: playable, can_expand: expand, ..Default::default() }.thumb(thumb))
+        Some(
+            BrowseMedia {
+                title,
+                media_class: class.into(),
+                media_content_id: id,
+                media_content_type: ctype.into(),
+                can_play: playable,
+                can_expand: expand,
+                ..Default::default()
+            }
+            .thumb(thumb),
+        )
     }
 
     /// `""` = sections, `section/<key>` = a library, `<ratingKey>` = children.
     async fn browse(&self, path: &str, session: bool) -> Result<BrowseMedia> {
-        let id_for = |p: &str| if session { if p.is_empty() { "root".to_owned() } else { p.to_owned() } } else { media_source::source_id(&self.provider_id, p) };
+        let id_for = |p: &str| {
+            if session {
+                if p.is_empty() {
+                    "root".to_owned()
+                } else {
+                    p.to_owned()
+                }
+            } else {
+                media_source::source_id(&self.provider_id, p)
+            }
+        };
         let limit = media_source::MAX_CHILDREN + 1;
         if path.is_empty() {
             let v = self.get("/library/sections").await?;
@@ -473,7 +522,11 @@ impl Server {
                 .iter()
                 .filter_map(|d| {
                     let key = d["key"].as_str()?;
-                    Some(BrowseMedia::dir(d["title"].as_str().unwrap_or(key), id_for(&format!("section/{key}")), "directory").class(section_class(d["type"].as_str().unwrap_or(""))).thumb(self.thumb(d["thumb"].as_str())))
+                    Some(
+                        BrowseMedia::dir(d["title"].as_str().unwrap_or(key), id_for(&format!("section/{key}")), "directory")
+                            .class(section_class(d["type"].as_str().unwrap_or("")))
+                            .thumb(self.thumb(d["thumb"].as_str())),
+                    )
                 })
                 .collect();
             return Ok(BrowseMedia::dir(self.name.clone(), id_for(""), "library").with_children(kids));
@@ -522,7 +575,11 @@ impl Server {
             url.push_str(if url.contains('?') { "&" } else { "?" });
             url.push_str(&format!("X-Plex-Token={}", media_source::urlencode(&t)));
         }
-        let mime = part["container"].as_str().or(m["Media"][0]["container"].as_str()).and_then(|c| mime_guess::from_ext(c).first()).map(|m| m.essence_str().to_owned());
+        let mime = part["container"]
+            .as_str()
+            .or(m["Media"][0]["container"].as_str())
+            .and_then(|c| mime_guess::from_ext(c).first())
+            .map(|m| m.essence_str().to_owned());
         Ok(Resolved { url, mime_type: mime, title: m["title"].as_str().map(str::to_owned), thumbnail: None })
     }
 
@@ -728,9 +785,13 @@ impl Integration for Plex {
                 None
             }
             None => {
-                let (id, code) = srv.create_pin().await.map_err(|e| anyhow!("cannot reach plex.tv to start the sign-in ({e:#}); enter a Plex token instead"))?;
+                let (id, code) =
+                    srv.create_pin().await.map_err(|e| anyhow!("cannot reach plex.tv to start the sign-in ({e:#}); enter a Plex token instead"))?;
                 let link = auth_link(&srv.client_id, &code);
-                ctx.hub.notify_msg(crate::i18n::Msg::new("integrations.plex.sign_in.title"), crate::i18n::Msg::new("integrations.plex.sign_in.message").p("link", link.clone()).p("name", name.clone()));
+                ctx.hub.notify_msg(
+                    crate::i18n::Msg::new("integrations.plex.sign_in.title"),
+                    crate::i18n::Msg::new("integrations.plex.sign_in.message").p("link", link.clone()).p("name", name.clone()),
+                );
                 tracing::info!("plex {name}: waiting for plex.tv sign-in (see notification)");
                 Some(id)
             }
@@ -743,7 +804,10 @@ impl Integration for Plex {
             if let Some(id) = pin {
                 if !srv.wait_for_pin(id).await {
                     tracing::warn!("plex {}: plex.tv sign-in timed out", srv.name);
-                    hub.notify_msg(crate::i18n::Msg::new("integrations.plex.sign_in.title"), crate::i18n::Msg::new("integrations.plex.sign_in_timeout.message").p("name", srv.name.clone()));
+                    hub.notify_msg(
+                        crate::i18n::Msg::new("integrations.plex.sign_in.title"),
+                        crate::i18n::Msg::new("integrations.plex.sign_in_timeout.message").p("name", srv.name.clone()),
+                    );
                     futures::future::pending::<()>().await;
                 }
             }

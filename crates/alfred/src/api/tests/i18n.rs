@@ -87,7 +87,8 @@ async fn hub_messages_carry_keys() {
     assert_eq!(b["fix"]["label"], "Backup settings");
     assert_eq!(b["fix"]["i18n"]["label"], "repairs.fix.backup_settings");
     // A built-in flow step.
-    let (_, v) = call(&t, "POST", "/api/flows", Some(&t.admin), Some(json!({"handler": "hue", "source": "discovery", "prefill": {"host": "192.0.2.7"}})), None).await;
+    let (_, v) =
+        call(&t, "POST", "/api/flows", Some(&t.admin), Some(json!({"handler": "hue", "source": "discovery", "prefill": {"host": "192.0.2.7"}})), None).await;
     assert_eq!(v["i18n"]["description"], "flows.hue.user", "{v}");
     assert!(v["description"].as_str().unwrap().starts_with("Address of the Hue bridge"));
 }

@@ -28,21 +28,19 @@ fn build_client(verify: bool, guarded: bool) -> reqwest::Client {
         // Every hostname (incl. redirect targets) is resolved through the guard; IP
         // literals in redirects are checked by the policy. No env proxies (they would
         // bypass the resolver).
-        b = b
-            .no_proxy()
-            .dns_resolver(Arc::new(GuardedResolver))
-            .redirect(reqwest::redirect::Policy::custom(|attempt| {
-                if attempt.previous().len() >= 10 {
-                    attempt.error("too many redirects")
-                } else if literal_blocked(attempt.url()) {
-                    attempt.error("redirect to a loopback/link-local address blocked (set allow_local: true to permit)")
-                } else {
-                    attempt.follow()
-                }
-            }));
+        b = b.no_proxy().dns_resolver(Arc::new(GuardedResolver)).redirect(reqwest::redirect::Policy::custom(|attempt| {
+            if attempt.previous().len() >= 10 {
+                attempt.error("too many redirects")
+            } else if literal_blocked(attempt.url()) {
+                attempt.error("redirect to a loopback/link-local address blocked (set allow_local: true to permit)")
+            } else {
+                attempt.follow()
+            }
+        }));
     }
     // Fallback keeps the timeouts and, when guarded, the resolver guard (and follows no redirects).
-    let mut f = reqwest::Client::builder().timeout(Duration::from_secs(20)).connect_timeout(Duration::from_secs(10)).redirect(reqwest::redirect::Policy::none());
+    let mut f =
+        reqwest::Client::builder().timeout(Duration::from_secs(20)).connect_timeout(Duration::from_secs(10)).redirect(reqwest::redirect::Policy::none());
     if guarded {
         f = f.no_proxy().dns_resolver(Arc::new(GuardedResolver));
     }
@@ -151,13 +149,28 @@ pub fn parse_headers(v: Option<&Value>) -> Result<Vec<(String, String)>> {
 
 /// Perform a request; returns (status, body text). Local targets allowed (integrations
 /// configured by an admin talk to LAN/localhost devices).
-pub async fn request(method: &str, url: &str, headers: &[(String, String)], body: Option<String>, verify_ssl: bool, timeout: Option<Duration>) -> Result<(u16, String)> {
+pub async fn request(
+    method: &str,
+    url: &str,
+    headers: &[(String, String)],
+    body: Option<String>,
+    verify_ssl: bool,
+    timeout: Option<Duration>,
+) -> Result<(u16, String)> {
     request_guarded(method, url, headers, body, verify_ssl, timeout, true).await
 }
 
 /// Like [`request`]; with `allow_local = false`, loopback/link-local targets (also via
 /// DNS or redirects) are refused.
-pub async fn request_guarded(method: &str, url: &str, headers: &[(String, String)], body: Option<String>, verify_ssl: bool, timeout: Option<Duration>, allow_local: bool) -> Result<(u16, String)> {
+pub async fn request_guarded(
+    method: &str,
+    url: &str,
+    headers: &[(String, String)],
+    body: Option<String>,
+    verify_ssl: bool,
+    timeout: Option<Duration>,
+    allow_local: bool,
+) -> Result<(u16, String)> {
     let u = url::Url::parse(url).map_err(|e| anyhow!("invalid url: {e}"))?;
     if !matches!(u.scheme(), "http" | "https") {
         bail!("only http(s) URLs are supported");
@@ -232,7 +245,8 @@ pub fn body_to_state(hub: &Arc<Hub>, body: &str, template: Option<&str>, json_at
 
 pub struct Rest;
 
-const REST_META: Meta = Meta::new("rest", "REST sensor", "A sensor that polls an HTTP endpoint and extracts a value (optionally with a template over value_json)");
+const REST_META: Meta =
+    Meta::new("rest", "REST sensor", "A sensor that polls an HTTP endpoint and extracts a value (optionally with a template over value_json)");
 
 #[async_trait]
 impl Integration for Rest {
@@ -268,7 +282,8 @@ impl Integration for Rest {
         let headers = parse_headers(ctx.entry.options.get("headers"))?;
         let payload = ctx.opt_str("payload");
         let template = ctx.opt_str("value_template");
-        let json_attrs: Vec<String> = ctx.opt_str("json_attributes").unwrap_or_default().split(',').map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()).collect();
+        let json_attrs: Vec<String> =
+            ctx.opt_str("json_attributes").unwrap_or_default().split(',').map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()).collect();
         let interval = Duration::from_secs(ctx.opt_f64("interval").unwrap_or(60.0).max(5.0) as u64);
         let verify = ctx.opt_bool("verify_ssl").unwrap_or(true);
         let mut base = Attributes::new();
@@ -315,7 +330,8 @@ impl Integration for Rest {
 /// Registers `rest.call` (set up automatically).
 pub struct RestCommand;
 
-const REST_COMMAND_META: Meta = Meta::new("rest_command", "REST command", "Provides the rest.call service to call HTTP endpoints from automations").single().auto_setup();
+const REST_COMMAND_META: Meta =
+    Meta::new("rest_command", "REST command", "Provides the rest.call service to call HTTP endpoints from automations").single().auto_setup();
 
 #[async_trait]
 impl Integration for RestCommand {
@@ -389,7 +405,8 @@ mod tests {
     async fn body_template_and_attributes() {
         let (s, d) = Storage::temp();
         let h = Hub::new(s, d.path().to_owned()).unwrap();
-        let (st, a) = body_to_state(&h, r#"{"main": {"temp": 12.34}, "name": "Ams"}"#, Some("{{ value_json.main.temp | round(1) }}"), &["name".into()]).unwrap();
+        let (st, a) =
+            body_to_state(&h, r#"{"main": {"temp": 12.34}, "name": "Ams"}"#, Some("{{ value_json.main.temp | round(1) }}"), &["name".into()]).unwrap();
         assert_eq!(st, "12.3");
         assert_eq!(a["name"], "Ams");
         assert_eq!(body_to_state(&h, " 42\n", None, &[]).unwrap().0, "42");
@@ -416,7 +433,15 @@ mod tests {
 
     #[tokio::test]
     async fn guarded_requests_block_local_targets() {
-        for u in ["http://127.0.0.1:9/", "http://169.254.169.254/latest/meta-data/", "http://[::1]:9/", "http://0.0.0.0:9/", "http://[fe80::1]/", "http://localhost:9/", "http://[::ffff:127.0.0.1]:9/"] {
+        for u in [
+            "http://127.0.0.1:9/",
+            "http://169.254.169.254/latest/meta-data/",
+            "http://[::1]:9/",
+            "http://0.0.0.0:9/",
+            "http://[fe80::1]/",
+            "http://localhost:9/",
+            "http://[::ffff:127.0.0.1]:9/",
+        ] {
             let e = request_guarded("GET", u, &[], None, true, Some(Duration::from_secs(2)), false).await.unwrap_err();
             assert!(format!("{e:#}").contains("loopback/link-local"), "{u}: {e:#}");
         }

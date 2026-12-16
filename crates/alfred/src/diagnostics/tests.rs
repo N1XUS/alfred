@@ -4,7 +4,33 @@ use crate::core::{storage::Storage, Context};
 
 #[test]
 fn sensitive_key_names() {
-    for k in ["password", "api_key", "apiKey", "localKey", "local_key", "token", "access_token", "refreshToken", "client_secret", "pin", "pin_code", "alarmPin", "cookie", "set-cookie", "auth", "authorization", "credentials", "totp_secret", "otp", "webhook_id", "webhookId", "session_id", "passphrase", "key", "psk"] {
+    for k in [
+        "password",
+        "api_key",
+        "apiKey",
+        "localKey",
+        "local_key",
+        "token",
+        "access_token",
+        "refreshToken",
+        "client_secret",
+        "pin",
+        "pin_code",
+        "alarmPin",
+        "cookie",
+        "set-cookie",
+        "auth",
+        "authorization",
+        "credentials",
+        "totp_secret",
+        "otp",
+        "webhook_id",
+        "webhookId",
+        "session_id",
+        "passphrase",
+        "key",
+        "psk",
+    ] {
         assert!(is_sensitive_key(k), "{k} should be secret");
     }
     for k in ["author", "host", "port", "ping", "spin", "keyboard", "monkey_count", "entity_id", "name", "mac", "ip_address", "passive", "bypass"] {
@@ -70,7 +96,12 @@ async fn device_and_hub_bundles_are_redacted() {
     let opts = json!({"host": "127.0.0.1", "port": 1, "username": "u", "password": "hunter22"}).as_object().cloned().unwrap();
     let _ = im.create_entry_with_id("m1", "mqtt", "Broker", opts).await;
     assert!(im.entry("m1").is_some());
-    let dev = hub.registry.upsert_device(crate::core::registry::Device { id: "dev1".into(), name: "Porch sensor".into(), platform: "mqtt".into(), ..Default::default() });
+    let dev = hub.registry.upsert_device(crate::core::registry::Device {
+        id: "dev1".into(),
+        name: "Porch sensor".into(),
+        platform: "mqtt".into(),
+        ..Default::default()
+    });
     let eid = hub.register_entity("mqtt", Some("m1:porch"), "sensor", "Porch temperature", Some(dev.id.clone()), None, None);
     let attrs = json!({"unit_of_measurement": "°C", "access_token": "tok123456", "latitude": 48.85837, "note": "pw is hunter22"}).as_object().cloned().unwrap();
     hub.states.set(&eid, "21.5", attrs, false, Context::new());
@@ -87,7 +118,9 @@ async fn device_and_hub_bundles_are_redacted() {
     assert_eq!(e["attributes"]["latitude"], 48.9);
     assert!(e["history_24h"].is_object(), "{e}");
     // Someone's whereabouts (a phone tracker / person with a privacy rule) leave no coordinates at all.
-    hub.location_privacy.set_rules([(eid.clone(), crate::core::privacy::Rule { owner: "u1".into(), visibility: crate::core::privacy::Visibility::OnlyMe })].into_iter().collect());
+    hub.location_privacy.set_rules(
+        [(eid.clone(), crate::core::privacy::Rule { owner: "u1".into(), visibility: crate::core::privacy::Visibility::OnlyMe })].into_iter().collect(),
+    );
     let v = device(&hub, &engine, &im, "dev1").expect("device bundle");
     assert!(v["entities"][0]["attributes"].get("latitude").is_none(), "{v}");
     hub.location_privacy.set_rules(Default::default());

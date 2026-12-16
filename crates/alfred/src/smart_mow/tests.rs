@@ -9,7 +9,15 @@ fn t0() -> DateTime<Utc> {
 
 /// Hourly forecast from 08:00: `rain[k]` mm in hour k, 15 °C.
 fn hours(rain: &[f64]) -> Vec<Hour> {
-    rain.iter().enumerate().map(|(k, mm)| Hour { start: t0() + Duration::hours(k as i64), mm: *mm, temp: Some(15.0), condition: if *mm > 0.0 { "rainy".into() } else { "cloudy".into() } }).collect()
+    rain.iter()
+        .enumerate()
+        .map(|(k, mm)| Hour {
+            start: t0() + Duration::hours(k as i64),
+            mm: *mm,
+            temp: Some(15.0),
+            condition: if *mm > 0.0 { "rainy".into() } else { "cloudy".into() },
+        })
+        .collect()
 }
 
 /// (start, English reason, reason key) of a plan.

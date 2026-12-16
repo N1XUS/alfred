@@ -212,7 +212,11 @@ pub fn fmt_when(w: &When, name: &str) -> String {
 
 /// The dates of an `EXDATE[;params]:v1,v2` content line (Google `recurrence`).
 pub fn exdate_line(line: &str, tz: Tz) -> Vec<When> {
-    lines(line).into_iter().filter(|(k, _, _)| k == "EXDATE").flat_map(|(_, p, v)| v.split(',').filter_map(|x| parse_when(x, &p, tz).ok()).collect::<Vec<_>>()).collect()
+    lines(line)
+        .into_iter()
+        .filter(|(k, _, _)| k == "EXDATE")
+        .flat_map(|(_, p, v)| v.split(',').filter_map(|x| parse_when(x, &p, tz).ok()).collect::<Vec<_>>())
+        .collect()
 }
 
 /// One VCALENDAR with the events (for export / CalDAV PUT).

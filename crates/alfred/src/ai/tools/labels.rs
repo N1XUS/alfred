@@ -50,7 +50,13 @@ fn unique(base: &str, taken: impl Fn(&str) -> bool) -> String {
 }
 
 pub fn entity_labels(hub: &Hub, entity_id: &str) -> Vec<String> {
-    hub.registry.entity(entity_id).and_then(|e| e.options.get("labels").and_then(|l| l.get("ids")).and_then(Value::as_array).cloned()).unwrap_or_default().into_iter().filter_map(|v| v.as_str().map(str::to_owned)).collect()
+    hub.registry
+        .entity(entity_id)
+        .and_then(|e| e.options.get("labels").and_then(|l| l.get("ids")).and_then(Value::as_array).cloned())
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|v| v.as_str().map(str::to_owned))
+        .collect()
 }
 
 pub fn set_entity_labels(hub: &Hub, entity_id: &str, ids: Vec<String>) -> Result<()> {

@@ -17,16 +17,19 @@ use serde_json::{json, Map, Value};
 use std::sync::Arc;
 
 const API: &str = "https://dataportal-api.nordpoolgroup.com/api/DayAheadPrices";
-pub const AREAS: &[&str] = &[
-    "AT", "BE", "DE-LU", "DK1", "DK2", "EE", "FI", "FR", "LT", "LV", "NL", "NO1", "NO2", "NO3", "NO4", "NO5", "PL", "SE1", "SE2", "SE3", "SE4", "SYS",
-];
+pub const AREAS: &[&str] =
+    &["AT", "BE", "DE-LU", "DK1", "DK2", "EE", "FI", "FR", "LT", "LV", "NL", "NO1", "NO2", "NO3", "NO4", "NO5", "PL", "SE1", "SE2", "SE3", "SE4", "SYS"];
 const CURRENCIES: &[&str] = &["EUR", "DKK", "NOK", "PLN", "SEK"];
 /// Day-ahead results are out around 12:45 CET.
 const PUBLISHED: (Tz, u32, u32) = (chrono_tz::Europe::Oslo, 12, 45);
 
 pub struct NordPool;
 
-const META: Meta = Meta::new("nordpool", "Electricity prices (Nord Pool)", "Hourly / quarter-hourly day-ahead electricity prices for today and tomorrow; lets heating and automations use cheap hours");
+const META: Meta = Meta::new(
+    "nordpool",
+    "Electricity prices (Nord Pool)",
+    "Hourly / quarter-hourly day-ahead electricity prices for today and tomorrow; lets heating and automations use cheap hours",
+);
 
 #[async_trait]
 impl Integration for NordPool {
@@ -140,9 +143,9 @@ fn parse(body: &str, area: &str, calc: Calc) -> Result<Vec<Slot>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::integrations::helpers_ext::testutil::*;
     use crate::integrations::prices::{cheapest_window, needs_fetch};
     use chrono::Duration;
-    use crate::integrations::helpers_ext::testutil::*;
 
     fn day(date: &str, quarter: bool, base: f64) -> String {
         let start = format!("{date}T00:00:00+01:00").parse::<DateTime<chrono::FixedOffset>>().unwrap().with_timezone(&Utc);
@@ -152,7 +155,14 @@ mod tests {
                 let s = start + Duration::minutes(step * i);
                 let hour = (step * i) / 60;
                 // cheap at night (02–05), expensive at 18–20
-                let p = base + if (2..5).contains(&hour) { -60.0 } else if (18..20).contains(&hour) { 120.0 } else { 0.0 };
+                let p = base
+                    + if (2..5).contains(&hour) {
+                        -60.0
+                    } else if (18..20).contains(&hour) {
+                        120.0
+                    } else {
+                        0.0
+                    };
                 json!({"deliveryStart": s.to_rfc3339(), "deliveryEnd": (s + Duration::minutes(step)).to_rfc3339(), "entryPerArea": {"NL": p, "BE": 1.0}})
             })
             .collect();
@@ -220,13 +230,21 @@ mod tests {
             }
         });
         let (h, _d) = hub();
-        let _c = setup(&h, &NordPool, "nordpool", "n1", json!({"area": "nl", "x_base_url": format!("http://127.0.0.1:{port}/api/DayAheadPrices")})).await.unwrap();
+        let _c =
+            setup(&h, &NordPool, "nordpool", "n1", json!({"area": "nl", "x_base_url": format!("http://127.0.0.1:{port}/api/DayAheadPrices")})).await.unwrap();
         wait_for(|| state(&h, "sensor.nord_pool_nl").parse::<f64>().is_ok(), "price").await;
         assert_eq!(attr(&h, "sensor.nord_pool_nl", "unit_of_measurement"), json!("EUR/kWh"));
         assert_eq!(attr(&h, "sensor.nord_pool_nl", "tomorrow_valid"), json!(false));
         let r = call(&h, "nordpool", "get_prices", json!({"entity_id": "sensor.nord_pool_nl"})).await.unwrap();
         assert_eq!(r.response["prices"].as_array().unwrap().len(), 96);
-        let r = call(&h, "nordpool", "cheapest_window", json!({"entity_id": "sensor.nord_pool_nl", "duration": 60, "from": format!("{today}T00:00:00+01:00"), "to": format!("{today}T23:59:00+01:00")})).await.unwrap();
+        let r = call(
+            &h,
+            "nordpool",
+            "cheapest_window",
+            json!({"entity_id": "sensor.nord_pool_nl", "duration": 60, "from": format!("{today}T00:00:00+01:00"), "to": format!("{today}T23:59:00+01:00")}),
+        )
+        .await
+        .unwrap();
         assert!(r.response["start"].as_str().unwrap().contains("T01:00:00"), "{:?}", r.response);
         // The heating planner reads the same attributes.
         let st = h.states.get("sensor.nord_pool_nl").unwrap();

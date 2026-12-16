@@ -114,7 +114,8 @@ pub struct XiaomiMiio;
 impl XiaomiMiio {
     /// Hello to each target, collect answers for `wait`.
     async fn scan_with(targets: &[SocketAddr], wait: Duration) -> Result<Vec<ScanFound>> {
-        let sock = if targets.iter().all(|t| t.ip().is_loopback()) { tokio::net::UdpSocket::bind("127.0.0.1:0").await? } else { super::wifi_common::udp_socket(0)? };
+        let sock =
+            if targets.iter().all(|t| t.ip().is_loopback()) { tokio::net::UdpSocket::bind("127.0.0.1:0").await? } else { super::wifi_common::udp_socket(0)? };
         Ok(protocol::scan_with(&sock, targets, wait)
             .await
             .into_iter()
@@ -130,7 +131,12 @@ impl XiaomiMiio {
     }
 }
 
-const META: Meta = Meta::new("xiaomi_miio", "Xiaomi Miio", "Xiaomi Mi Home plugs, air purifiers, Roborock vacuums and humidifiers over the local miIO protocol (needs the device token)").scan();
+const META: Meta = Meta::new(
+    "xiaomi_miio",
+    "Xiaomi Miio",
+    "Xiaomi Mi Home plugs, air purifiers, Roborock vacuums and humidifiers over the local miIO protocol (needs the device token)",
+)
+.scan();
 
 #[async_trait]
 impl Integration for XiaomiMiio {
@@ -160,7 +166,8 @@ impl Integration for XiaomiMiio {
 
     async fn setup(&self, ctx: &mut SetupCtx) -> Result<()> {
         let host = clean_host(&ctx.opt_str("host").ok_or_else(|| anyhow!("host is required"))?)?;
-        let token = protocol::parse_token(&ctx.opt_str("token").ok_or_else(|| anyhow!("token is required (32 hex characters; see the docs on how to extract it)"))?)?;
+        let token =
+            protocol::parse_token(&ctx.opt_str("token").ok_or_else(|| anyhow!("token is required (32 hex characters; see the docs on how to extract it)"))?)?;
         let addr = resolve(&host).await?;
         let timeout = Duration::from_millis(ctx.opt_f64("timeout_ms").unwrap_or(2000.0).clamp(50.0, 10_000.0) as u64);
         let interval = ctx.opt_secs("scan_interval", 15.0, 0.05, 86_400.0);
@@ -174,9 +181,17 @@ impl Integration for XiaomiMiio {
             }
             Err(e) => bail!("cannot talk to the Xiaomi device at {host}: {e:#}"),
         };
-        let model = override_model.or_else(|| info["model"].as_str().map(str::to_owned)).ok_or_else(|| anyhow!("device did not report its model; set the model option"))?;
+        let model = override_model
+            .or_else(|| info["model"].as_str().map(str::to_owned))
+            .ok_or_else(|| anyhow!("device did not report its model; set the model option"))?;
         let family = devices::detect(&model)?;
-        let dev = Arc::new(Dev { client, family, status: Mutex::new(Map::new()), ents: Mutex::new(HashMap::new()), avail: Availability::new(format!("xiaomi_miio {host}")) });
+        let dev = Arc::new(Dev {
+            client,
+            family,
+            status: Mutex::new(Map::new()),
+            ents: Mutex::new(HashMap::new()),
+            avail: Availability::new(format!("xiaomi_miio {host}")),
+        });
         let st = dev.poll().await.map_err(|e| anyhow!("reading {model} status from {host}: {e:#}"))?;
         *dev.status.lock() = st;
         let did = dev.client.device_id().await;
@@ -189,7 +204,15 @@ impl Integration for XiaomiMiio {
         });
         let mut identifiers = vec![uid.clone()];
         identifiers.extend(did.map(|d| format!("miio:{d}")));
-        let device = Device { id: format!("xiaomi_miio_{}", crate::core::slugify(&uid)), name: dev_name.clone(), manufacturer: Some("Xiaomi".into()), model: Some(model.clone()), sw_version: fw, identifiers, ..Default::default() };
+        let device = Device {
+            id: format!("xiaomi_miio_{}", crate::core::slugify(&uid)),
+            name: dev_name.clone(),
+            manufacturer: Some("Xiaomi".into()),
+            model: Some(model.clone()),
+            sw_version: fw,
+            identifiers,
+            ..Default::default()
+        };
         let owner: Arc<dyn EntityOwner> = Arc::new(Owner(dev.clone()));
         let readings = devices::readings(family, &dev.status.lock());
         for r in &readings {

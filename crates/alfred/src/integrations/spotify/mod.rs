@@ -38,8 +38,8 @@ pub mod model;
 #[cfg(test)]
 mod tests;
 
-use super::tvcommon::Backoff;
 use super::oauth2::{self, Spec};
+use super::tvcommon::Backoff;
 use super::{Integration, Meta, SetupCtx};
 use crate::core::{Attributes, Context, EntityOwner, Hub, ServiceCall, STATE_UNAVAILABLE, STATE_UNKNOWN};
 use crate::integrations::media_source::{browse_response, BrowseMedia, MAX_CHILDREN};
@@ -147,7 +147,11 @@ fn migrate_legacy_link(ctx: &mut SetupCtx) -> Result<()> {
         tracing::info!("spotify: entry {id} moved to the generic OAuth2 token store");
     }
     if let (Some(cid), None) = (&client_id, oauth2::credential(&ctx.hub, DOMAIN)) {
-        oauth2::set_credential(&ctx.hub, DOMAIN, &oauth2::AppCredential { client_id: cid.clone(), client_secret: ctx.opt_str("client_secret").unwrap_or_default() })?;
+        oauth2::set_credential(
+            &ctx.hub,
+            DOMAIN,
+            &oauth2::AppCredential { client_id: cid.clone(), client_secret: ctx.opt_str("client_secret").unwrap_or_default() },
+        )?;
     }
     for (k, _) in ctx.hub.storage.scan::<Value>("spotify/pending/").unwrap_or_default() {
         let _ = ctx.hub.storage.delete(&k);
@@ -411,7 +415,8 @@ impl Player {
     /// `media_player.search_media` (HA 2025): `/v1/search` across the asked
     /// types; response `{entity_id: {result: [BrowseMedia…]}}`.
     async fn search(&self, data: &Map<String, Value>) -> Result<Value> {
-        let query = data.get("search_query").and_then(Value::as_str).map(str::trim).filter(|q| !q.is_empty()).ok_or_else(|| anyhow!("search_query is required"))?;
+        let query =
+            data.get("search_query").and_then(Value::as_str).map(str::trim).filter(|q| !q.is_empty()).ok_or_else(|| anyhow!("search_query is required"))?;
         let mut wanted: Vec<String> = vec![];
         for k in ["media_content_type", "media_filter_classes"] {
             match data.get(k) {
@@ -424,7 +429,11 @@ impl Player {
         let limit = data.get("limit").and_then(|v| v.as_u64().or_else(|| v.as_str()?.parse().ok())).unwrap_or(SEARCH_LIMIT).clamp(1, SEARCH_LIMIT_MAX);
         let q: String = query.chars().take(200).collect();
         let (t, l) = (types.join(","), limit.to_string());
-        let v = self.session.get(&with_query("/v1/search", &[("q", q.as_str()), ("type", t.as_str()), ("market", "from_token"), ("limit", l.as_str())])).await?.unwrap_or_default();
+        let v = self
+            .session
+            .get(&with_query("/v1/search", &[("q", q.as_str()), ("type", t.as_str()), ("market", "from_token"), ("limit", l.as_str())]))
+            .await?
+            .unwrap_or_default();
         Ok(model::search_response(&self.entity_id, &model::search_results(&v, &types), &types))
     }
 
@@ -503,7 +512,9 @@ impl Player {
         let dev = match model::resolve_device(&devices, &names) {
             model::Resolve::Found(d) => d.clone(),
             model::Resolve::Ambiguous(n) => bail!("'{want}' matches several Spotify Connect devices: {}; say which one", n.join(", ")),
-            model::Resolve::NotFound if devices.is_empty() => bail!("'{want}' is off or not available to Spotify Connect: no Connect device is visible right now (open Spotify on the speaker or wake it)"),
+            model::Resolve::NotFound if devices.is_empty() => {
+                bail!("'{want}' is off or not available to Spotify Connect: no Connect device is visible right now (open Spotify on the speaker or wake it)")
+            }
             model::Resolve::NotFound => {
                 let visible: Vec<&str> = devices.iter().map(|d| d.name.as_str()).collect();
                 bail!("'{want}' is off or not available to Spotify Connect; visible devices: {}", visible.join(", "))
@@ -563,9 +574,16 @@ impl Player {
         let page = |items: Vec<Value>| json!({ "items": items });
         if let Some(title) = model::library_title(id) {
             let children: Vec<BrowseMedia> = match id {
-                model::LIB_PLAYLISTS => model::items(&page(self.pages("/v1/me/playlists", 50, 200, &[]).await?), None).into_iter().filter_map(model::playlist_node).collect(),
-                model::LIB_TRACKS => model::items(&page(self.pages("/v1/me/tracks", 50, 200, &[]).await?), Some("track")).into_iter().filter_map(|t| model::track_node(t, None)).collect(),
-                model::LIB_ALBUMS => model::items(&page(self.pages("/v1/me/albums", 50, 200, &[]).await?), Some("album")).into_iter().filter_map(model::album_node).collect(),
+                model::LIB_PLAYLISTS => {
+                    model::items(&page(self.pages("/v1/me/playlists", 50, 200, &[]).await?), None).into_iter().filter_map(model::playlist_node).collect()
+                }
+                model::LIB_TRACKS => model::items(&page(self.pages("/v1/me/tracks", 50, 200, &[]).await?), Some("track"))
+                    .into_iter()
+                    .filter_map(|t| model::track_node(t, None))
+                    .collect(),
+                model::LIB_ALBUMS => {
+                    model::items(&page(self.pages("/v1/me/albums", 50, 200, &[]).await?), Some("album")).into_iter().filter_map(model::album_node).collect()
+                }
                 model::LIB_RECENT => {
                     let v = self.session.get("/v1/me/player/recently-played?limit=50").await?.unwrap_or_default();
                     model::dedup(model::items(&v, Some("track")).into_iter().filter_map(|t| model::track_node(t, None)).collect())
@@ -587,7 +605,8 @@ impl Player {
                 let meta = self.session.get(&with_query(&format!("/v1/playlists/{sid}"), &[("fields", "name,uri,images")])).await?.unwrap_or_default();
                 let tracks = self.pages(&format!("/v1/playlists/{sid}/tracks"), 100, MAX_CHILDREN, &[]).await?;
                 let children = model::items(&page(tracks), Some("track")).into_iter().filter_map(|t| model::track_node(t, None)).collect();
-                let node = model::playlist_node(&meta).unwrap_or_else(|| BrowseMedia::dir("Playlist", format!("spotify:playlist:{sid}"), "playlist").class("playlist").playable(true));
+                let node = model::playlist_node(&meta)
+                    .unwrap_or_else(|| BrowseMedia::dir("Playlist", format!("spotify:playlist:{sid}"), "playlist").class("playlist").playable(true));
                 Ok(node.with_children(children))
             }
             "album" => {
@@ -599,7 +618,11 @@ impl Player {
             "artist" => {
                 let a = self.session.get(&format!("/v1/artists/{sid}")).await?.unwrap_or_default();
                 let node = model::artist_node(&a).ok_or_else(|| anyhow!("artist not found"))?;
-                let albums = self.session.get(&with_query(&format!("/v1/artists/{sid}/albums"), &[("include_groups", "album,single"), ("limit", "50")])).await?.unwrap_or_default();
+                let albums = self
+                    .session
+                    .get(&with_query(&format!("/v1/artists/{sid}/albums"), &[("include_groups", "album,single"), ("limit", "50")]))
+                    .await?
+                    .unwrap_or_default();
                 Ok(node.with_children(model::items(&albums, None).into_iter().filter_map(model::album_node).collect()))
             }
             "track" | "episode" => bail!("{kind}s can't be expanded"),
@@ -659,7 +682,13 @@ fn hub_names(hub: &Hub, want: &str) -> Vec<String> {
 
 /// Spotify players (media_player entities of this integration with a live owner).
 fn players(hub: &Hub) -> Vec<String> {
-    let mut v: Vec<String> = hub.registry.entities().into_iter().filter(|e| e.platform == DOMAIN && e.entity_id.starts_with("media_player.") && hub.services.owner(&e.entity_id).is_some()).map(|e| e.entity_id).collect();
+    let mut v: Vec<String> = hub
+        .registry
+        .entities()
+        .into_iter()
+        .filter(|e| e.platform == DOMAIN && e.entity_id.starts_with("media_player.") && hub.services.owner(&e.entity_id).is_some())
+        .map(|e| e.entity_id)
+        .collect();
     v.sort();
     v
 }
@@ -681,7 +710,10 @@ pub(crate) fn register_services(hub: &Arc<Hub>) {
                 // targeted (or nothing, which the permission gate keeps to
                 // users who may control everything).
                 if mine.is_empty() && !other.is_empty() {
-                    bail!("target the Spotify player (entity_id: {}) and name the speaker in device", if all.is_empty() { "media_player.spotify_…".to_owned() } else { all.join(" / ") });
+                    bail!(
+                        "target the Spotify player (entity_id: {}) and name the speaker in device",
+                        if all.is_empty() { "media_player.spotify_…".to_owned() } else { all.join(" / ") }
+                    );
                 }
                 let targets = match (mine.is_empty(), all.as_slice()) {
                     (false, _) => mine,
@@ -696,7 +728,14 @@ pub(crate) fn register_services(hub: &Arc<Hub>) {
                 let mut merged = Map::new();
                 for id in targets {
                     let owner = hub.services.owner(&id).ok_or_else(|| anyhow!("{id} is not loaded"))?;
-                    let sub = ServiceCall { domain: DOMAIN.into(), service: service.into(), entity_ids: vec![id.clone()], data: data.clone(), context: call.context.clone(), actor: None };
+                    let sub = ServiceCall {
+                        domain: DOMAIN.into(),
+                        service: service.into(),
+                        entity_ids: vec![id.clone()],
+                        data: data.clone(),
+                        context: call.context.clone(),
+                        actor: None,
+                    };
                     if let Value::Object(o) = owner.handle_service(hub.clone(), sub).await? {
                         merged.extend(o);
                     }
@@ -744,8 +783,24 @@ pub(crate) fn register_services(hub: &Arc<Hub>) {
         "media_content_id": { "description": "spotify: URI or open.spotify.com link (track, album, playlist, episode, podcast, audiobook); empty = what is playing", "required": false },
         "item": { "description": "Without media_content_id: track (default), album (of the current track) or playlist (the one playing)", "example": "track" }
     });
-    hub.register_service_access(crate::core::Access::Control,DOMAIN, "like", "Like / save", "Like the current track, or save an album / podcast / episode / audiobook to the library, or follow a playlist", lib.clone(), handler("like"));
-    hub.register_service_access(crate::core::Access::Control,DOMAIN, "unlike", "Unlike / remove", "Remove a track, album, podcast, episode or audiobook from the library, or unfollow a playlist (default: the current track)", lib, handler("unlike"));
+    hub.register_service_access(
+        crate::core::Access::Control,
+        DOMAIN,
+        "like",
+        "Like / save",
+        "Like the current track, or save an album / podcast / episode / audiobook to the library, or follow a playlist",
+        lib.clone(),
+        handler("like"),
+    );
+    hub.register_service_access(
+        crate::core::Access::Control,
+        DOMAIN,
+        "unlike",
+        "Unlike / remove",
+        "Remove a track, album, podcast, episode or audiobook from the library, or unfollow a playlist (default: the current track)",
+        lib,
+        handler("unlike"),
+    );
 }
 
 struct Owner(Arc<Player>);

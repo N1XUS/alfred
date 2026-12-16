@@ -30,7 +30,10 @@ pub const DOMAIN: &str = "heating";
 
 pub struct Heating;
 
-const META: Meta = Meta::new(DOMAIN, "Heating", "Whole-house heating planner: learns your rooms, boilers, floors and radiators and heats ahead at the cheapest time").single().auto_setup();
+const META: Meta =
+    Meta::new(DOMAIN, "Heating", "Whole-house heating planner: learns your rooms, boilers, floors and radiators and heats ahead at the cheapest time")
+        .single()
+        .auto_setup();
 
 #[async_trait]
 impl Integration for Heating {
@@ -104,7 +107,8 @@ pub fn sync_entities(rt: &Arc<Runtime>) {
             },
         });
         let want = runtime::zone_entity(&z.id);
-        let id = rt.hub.register_entity(DOMAIN, Some(&format!("heating:zone:{}", z.id)), "climate", &format!("heating {}", z.id), None, None, Some(owner.clone()));
+        let id =
+            rt.hub.register_entity(DOMAIN, Some(&format!("heating:zone:{}", z.id)), "climate", &format!("heating {}", z.id), None, None, Some(owner.clone()));
         if id != want {
             rt.hub.services.set_owner(&want, owner);
         }
@@ -125,7 +129,15 @@ pub fn sync_entities(rt: &Arc<Runtime>) {
             },
         });
         let want = runtime::dhw_entity(&d.id);
-        let id = rt.hub.register_entity(DOMAIN, Some(&format!("heating:dhw:{}", d.id)), "water_heater", &d.id, None, d.area_id.as_deref().filter(|a| rt.hub.registry.area(a).is_some()), Some(owner.clone()));
+        let id = rt.hub.register_entity(
+            DOMAIN,
+            Some(&format!("heating:dhw:{}", d.id)),
+            "water_heater",
+            &d.id,
+            None,
+            d.area_id.as_deref().filter(|a| rt.hub.registry.area(a).is_some()),
+            Some(owner.clone()),
+        );
         if id != want {
             rt.hub.services.set_owner(&want, owner);
         }

@@ -146,7 +146,14 @@ fn other_evidence_kinds() {
     let jumps = HashMap::from([("sensor.kettle_power".to_owned(), now - Duration::seconds(20))]);
     let e = evidence::area_evidence(&states, &jumps, &p, now);
     let kinds: Vec<Kind> = e.iter().map(|x| x.kind).collect();
-    assert!(kinds.contains(&Kind::Motion) && kinds.contains(&Kind::Door) && kinds.contains(&Kind::Media) && kinds.contains(&Kind::Manual) && kinds.contains(&Kind::Power), "{e:?}");
+    assert!(
+        kinds.contains(&Kind::Motion)
+            && kinds.contains(&Kind::Door)
+            && kinds.contains(&Kind::Media)
+            && kinds.contains(&Kind::Manual)
+            && kinds.contains(&Kind::Power),
+        "{e:?}"
+    );
     assert!(e.iter().any(|x| x.kind == Kind::Presence && x.weight < 0.0), "clear mmWave = negative: {e:?}");
     assert_eq!(e.iter().filter(|x| x.kind == Kind::Manual).count(), 1, "automatic light is not evidence");
     assert!(!e.iter().any(|x| x.source.contains("learned") || x.source == "binary_sensor.kitchen_occupancy"), "derived entities excluded");
@@ -154,8 +161,14 @@ fn other_evidence_kinds() {
     assert!(evidence::house_evidence(&away).is_some());
     let home = vec![st("person.a", "home", json!({}), 10, false, now), st("person.b", "work", json!({}), 10, false, now)];
     assert!(evidence::house_evidence(&home).is_none());
-    assert!(evidence::power_jump(Some(&json!({"state": "5", "attributes": {"device_class": "power"}})), &json!({"state": "60", "attributes": {"device_class": "power"}})));
-    assert!(!evidence::power_jump(Some(&json!({"state": "5", "attributes": {"unit_of_measurement": "W"}})), &json!({"state": "15", "attributes": {"unit_of_measurement": "W"}})));
+    assert!(evidence::power_jump(
+        Some(&json!({"state": "5", "attributes": {"device_class": "power"}})),
+        &json!({"state": "60", "attributes": {"device_class": "power"}})
+    ));
+    assert!(!evidence::power_jump(
+        Some(&json!({"state": "5", "attributes": {"unit_of_measurement": "W"}})),
+        &json!({"state": "15", "attributes": {"unit_of_measurement": "W"}})
+    ));
 }
 
 #[test]
@@ -177,7 +190,10 @@ fn obs(r: &str, rssi: f64) -> Obs {
 #[test]
 fn placement_methods() {
     let none = |_: &str, _: f64, _: f64| -> Option<String> { None };
-    let recv = HashMap::from([("a".to_owned(), ReceiverLoc { area: "kitchen".into(), floor: None, x: None, y: None }), ("b".to_owned(), ReceiverLoc { area: "office".into(), floor: None, x: None, y: None })]);
+    let recv = HashMap::from([
+        ("a".to_owned(), ReceiverLoc { area: "kitchen".into(), floor: None, x: None, y: None }),
+        ("b".to_owned(), ReceiverLoc { area: "office".into(), floor: None, x: None, y: None }),
+    ]);
     // Nearest receiver with a clear margin.
     let g = placement::guess(&[obs("a", -50.0), obs("b", -75.0)], &recv, &[], &none).unwrap();
     assert_eq!((g.area.as_str(), g.method), ("kitchen", "nearest"));
@@ -190,19 +206,32 @@ fn placement_methods() {
 
     // Position from placed receivers: two rooms side by side (x < 4 = left, else right).
     let room_at = |_: &str, x: f64, _: f64| Some(if x < 4.0 { "left".to_owned() } else { "right".to_owned() });
-    let recv = HashMap::from([("l".to_owned(), loc("left", "g", 1.0, 1.0)), ("r".to_owned(), loc("right", "g", 7.0, 1.0)), ("r2".to_owned(), loc("right", "g", 7.0, 3.0))]);
+    let recv = HashMap::from([
+        ("l".to_owned(), loc("left", "g", 1.0, 1.0)),
+        ("r".to_owned(), loc("right", "g", 7.0, 1.0)),
+        ("r2".to_owned(), loc("right", "g", 7.0, 3.0)),
+    ]);
     let g = placement::guess(&[obs("l", -70.0), obs("r", -52.0), obs("r2", -55.0)], &recv, &[], &room_at).unwrap();
     assert_eq!((g.area.as_str(), g.method), ("right", "position"), "{g:?}");
     // Measured distances (FTM) win over RSSI.
-    let ranged = [Obs { receiver: "l".into(), rssi: -60.0, distance_m: Some(1.0) }, Obs { receiver: "r".into(), rssi: -58.0, distance_m: Some(6.0) }, Obs { receiver: "r2".into(), rssi: -59.0, distance_m: Some(6.5) }];
+    let ranged = [
+        Obs { receiver: "l".into(), rssi: -60.0, distance_m: Some(1.0) },
+        Obs { receiver: "r".into(), rssi: -58.0, distance_m: Some(6.0) },
+        Obs { receiver: "r2".into(), rssi: -59.0, distance_m: Some(6.5) },
+    ];
     let g = placement::guess(&ranged, &recv, &[], &room_at).unwrap();
     assert_eq!(g.area, "left", "{g:?}");
     assert!(g.text.contains("measured"));
 
     // Fingerprints: devices with a known room.
-    let fp = |area: &str, l: f64, r: f64, r2: f64| Fingerprint { area: area.into(), rssi: [("l".to_owned(), l), ("r".to_owned(), r), ("r2".to_owned(), r2)].into() };
+    let fp =
+        |area: &str, l: f64, r: f64, r2: f64| Fingerprint { area: area.into(), rssi: [("l".to_owned(), l), ("r".to_owned(), r), ("r2".to_owned(), r2)].into() };
     let fps = vec![fp("left", -50.0, -70.0, -72.0), fp("left", -52.0, -68.0, -70.0), fp("right", -70.0, -50.0, -55.0), fp("right", -72.0, -52.0, -53.0)];
-    let recv_nopos = HashMap::from([("l".to_owned(), ReceiverLoc { area: "left".into(), floor: None, x: None, y: None }), ("r".to_owned(), ReceiverLoc { area: "right".into(), floor: None, x: None, y: None }), ("r2".to_owned(), ReceiverLoc { area: "right".into(), floor: None, x: None, y: None })]);
+    let recv_nopos = HashMap::from([
+        ("l".to_owned(), ReceiverLoc { area: "left".into(), floor: None, x: None, y: None }),
+        ("r".to_owned(), ReceiverLoc { area: "right".into(), floor: None, x: None, y: None }),
+        ("r2".to_owned(), ReceiverLoc { area: "right".into(), floor: None, x: None, y: None }),
+    ]);
     let g = placement::guess(&[obs("l", -51.0), obs("r", -69.0), obs("r2", -71.0)], &recv_nopos, &fps, &none).unwrap();
     assert_eq!((g.area.as_str(), g.method), ("left", "fingerprint"), "{g:?}");
     assert!(g.confidence > 0.7);
@@ -252,7 +281,12 @@ fn demo_simulation_tracks_residents() {
 // ------------------------------------------------------------------ hub level
 
 fn esphome_node(h: &Arc<crate::core::Hub>, name: &str, area: &str) -> (String, String) {
-    let dev = crate::core::registry::Device { id: format!("esphome_{}", crate::core::slugify(name)), name: name.into(), platform: "esphome".into(), ..Default::default() };
+    let dev = crate::core::registry::Device {
+        id: format!("esphome_{}", crate::core::slugify(name)),
+        name: name.into(),
+        platform: "esphome".into(),
+        ..Default::default()
+    };
     let dev = h.registry.upsert_device(dev);
     let score = h.register_entity("esphome", Some(&format!("{name}:movement")), "sensor", &format!("{name} Movement"), Some(dev.id.clone()), Some(area), None);
     let motion = h.register_entity("esphome", Some(&format!("{name}:motion")), "binary_sensor", &format!("{name} Motion"), Some(dev.id), Some(area), None);
@@ -332,7 +366,12 @@ async fn mqtt_nodes_and_rssi() {
     rt.evaluate(now + Duration::seconds(20));
     assert_eq!(state(&h, "binary_sensor.garage_occupancy"), "on");
     // RSSI over MQTT for a device known by MAC.
-    h.registry.upsert_device(crate::core::registry::Device { id: "ble_x".into(), name: "Thermo".into(), identifiers: vec!["A4:C1:38:00:11:22".into()], ..Default::default() });
+    h.registry.upsert_device(crate::core::registry::Device {
+        id: "ble_x".into(),
+        name: "Thermo".into(),
+        identifiers: vec!["A4:C1:38:00:11:22".into()],
+        ..Default::default()
+    });
     rt.on_mqtt_rssi("alfred/rssi/garage_node", r#"[{"address":"a4c138001122","rssi":-48},{"address":"ff:ff:ff:ff:ff:ff","rssi":-50}]"#, now);
     assert!(rt.live.lock().rssi.contains_key("ble_x"));
     assert_eq!(rt.live.lock().rssi.len(), 1);
@@ -426,7 +465,10 @@ async fn demo_nodes_are_adopted_and_mapped_to_rooms() {
     let by: HashMap<&str, &str> = props.iter().map(|p| (p.key.as_str(), p.area.as_str())).collect();
     assert_eq!(by.get("demo_ble_desk_thermo"), Some(&"bed2"), "{props:?}");
     assert_eq!(by.get("demo_ble_plant"), Some(&"living"), "{props:?}");
-    crate::integrations::helpers_ext::testutil::stop(std::mem::replace(&mut demo_ctx, crate::integrations::SetupCtx::new(h.clone(), crate::integrations::helpers_ext::testutil::entry("demo", "x", json!({})))));
+    crate::integrations::helpers_ext::testutil::stop(std::mem::replace(
+        &mut demo_ctx,
+        crate::integrations::SetupCtx::new(h.clone(), crate::integrations::helpers_ext::testutil::entry("demo", "x", json!({}))),
+    ));
 }
 
 /// State-changed events of node entities reach the engine; power jumps are noted.
@@ -436,13 +478,23 @@ async fn bus_events_feed_nodes() {
     let rt = Runtime::new(h.clone());
     esphome_node(&h, "Hall CSI", "Hall");
     rt.tick(Utc::now());
-    let ev = |id: &str, old: serde_json::Value, new: serde_json::Value| crate::core::Event::new(crate::core::EVENT_STATE_CHANGED, json!({"entity_id": id, "old_state": old, "new_state": new}), Context::new());
+    let ev = |id: &str, old: serde_json::Value, new: serde_json::Value| {
+        crate::core::Event::new(crate::core::EVENT_STATE_CHANGED, json!({"entity_id": id, "old_state": old, "new_state": new}), Context::new())
+    };
     rt.on_event(&ev("sensor.hall_csi_movement", json!(null), json!({"state": "0.021"})));
     rt.on_event(&ev("binary_sensor.hall_csi_motion", json!(null), json!({"state": "on"})));
     let n = rt.live.lock().nodes.get("hall_csi").cloned().unwrap();
     assert_eq!((n.last_score, n.device_motion), (Some(0.021), Some(true)));
-    rt.on_event(&ev("sensor.kettle", json!({"state": "0", "attributes": {"unit_of_measurement": "W"}}), json!({"state": "1800", "attributes": {"unit_of_measurement": "W"}})));
-    rt.on_event(&ev("sensor.kettle", json!({"state": "1800", "attributes": {"unit_of_measurement": "W"}}), json!({"state": "1801", "attributes": {"unit_of_measurement": "W"}})));
+    rt.on_event(&ev(
+        "sensor.kettle",
+        json!({"state": "0", "attributes": {"unit_of_measurement": "W"}}),
+        json!({"state": "1800", "attributes": {"unit_of_measurement": "W"}}),
+    ));
+    rt.on_event(&ev(
+        "sensor.kettle",
+        json!({"state": "1800", "attributes": {"unit_of_measurement": "W"}}),
+        json!({"state": "1801", "attributes": {"unit_of_measurement": "W"}}),
+    ));
     let view = rt.node_view(&rt.config().nodes[0], Utc::now());
     assert_eq!(view["status"], "quiet");
 }

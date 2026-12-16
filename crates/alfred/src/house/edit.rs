@@ -16,7 +16,11 @@ pub fn apply(hub: &Hub, ctx: Context, f: impl FnOnce(&mut HousePlan) -> Result<V
 }
 
 pub fn empty_plan() -> HousePlan {
-    HousePlan { version: VERSION, floors: vec![Floor { id: "ground".into(), name: "Ground floor".into(), level: 0, height_m: 2.8, ..Default::default() }], ..Default::default() }
+    HousePlan {
+        version: VERSION,
+        floors: vec![Floor { id: "ground".into(), name: "Ground floor".into(), level: 0, height_m: 2.8, ..Default::default() }],
+        ..Default::default()
+    }
 }
 
 fn s<'a>(v: &'a Value, k: &str) -> Option<&'a str> {
@@ -225,7 +229,9 @@ pub fn remove(p: &mut HousePlan, v: &Value) -> Result<Value> {
     if p.placements.len() < before {
         return Ok(json!({ "removed": "placement" }));
     }
-    if let Some((fi, ri)) = find_room(p, id).filter(|(fi, ri)| norm(&p.floors[*fi].rooms[*ri].id) == norm(id) || norm(&p.floors[*fi].rooms[*ri].name) == norm(id)) {
+    if let Some((fi, ri)) =
+        find_room(p, id).filter(|(fi, ri)| norm(&p.floors[*fi].rooms[*ri].id) == norm(id) || norm(&p.floors[*fi].rooms[*ri].name) == norm(id))
+    {
         let r = p.floors[fi].rooms.remove(ri);
         return Ok(json!({ "removed": "room", "name": r.name }));
     }
@@ -293,7 +299,12 @@ pub fn add_opening(p: &mut HousePlan, v: &Value, window: bool) -> Result<Value> 
         let (ida, idb) = (p.floors[fa].rooms[ra].id.clone(), p.floors[fb].rooms[rb].id.clone());
         let tmp = HousePlan { north_deg: p.north_deg, floors: vec![p.floors[fa].clone()], ..Default::default() };
         let d = derive::derive(&tmp);
-        let w = d.floors[0].walls.iter().filter(|w| !w.exterior && w.rooms.contains(&ida) && w.rooms.contains(&idb)).max_by(|a, b| geom::dist(a.a, a.b).total_cmp(&geom::dist(b.a, b.b))).ok_or_else(|| anyhow!("{} and {} share no wall", names[0], names[1]))?;
+        let w = d.floors[0]
+            .walls
+            .iter()
+            .filter(|w| !w.exterior && w.rooms.contains(&ida) && w.rooms.contains(&idb))
+            .max_by(|a, b| geom::dist(a.a, a.b).total_cmp(&geom::dist(b.a, b.b)))
+            .ok_or_else(|| anyhow!("{} and {} share no wall", names[0], names[1]))?;
         (fa, geom::lerp(w.a, w.b, 0.5))
     } else if let Some(room) = s(v, "room") {
         let (fi, ri) = find_room(p, room).ok_or_else(|| anyhow!("no room '{room}'"))?;
@@ -306,7 +317,15 @@ pub fn add_opening(p: &mut HousePlan, v: &Value, window: bool) -> Result<Value> 
     let name = s(v, "name").map(str::to_owned);
     let f = &mut p.floors[fi];
     if window {
-        f.windows.push(Window { id: String::new(), at, width_m: n(v, "width_m").unwrap_or(1.2), height_m: n(v, "height_m").unwrap_or(1.3), sill_m: n(v, "sill_m").unwrap_or(0.9), entity_id, name });
+        f.windows.push(Window {
+            id: String::new(),
+            at,
+            width_m: n(v, "width_m").unwrap_or(1.2),
+            height_m: n(v, "height_m").unwrap_or(1.3),
+            sill_m: n(v, "sill_m").unwrap_or(0.9),
+            entity_id,
+            name,
+        });
     } else {
         f.doors.push(Door { id: String::new(), at, width_m: n(v, "width_m").unwrap_or(0.9), entity_id, name });
     }
@@ -458,7 +477,8 @@ pub fn set_heat_source(p: &mut HousePlan, v: &Value) -> Result<Value> {
 
 fn equipment_kind(x: &str) -> Result<EquipmentKind> {
     let k = match norm(x).as_str() {
-        "hot_water_tank" | "tank" | "water_tank" | "dhw" | "dhw_tank" | "dhw_cylinder" | "cylinder" | "hot_water_cylinder" | "boiler_tank" | "accumulator" | "buffer_tank" | "water_heater" => EquipmentKind::HotWaterTank,
+        "hot_water_tank" | "tank" | "water_tank" | "dhw" | "dhw_tank" | "dhw_cylinder" | "cylinder" | "hot_water_cylinder" | "boiler_tank" | "accumulator"
+        | "buffer_tank" | "water_heater" => EquipmentKind::HotWaterTank,
         "water_pump" | "pump" | "circulation_pump" | "circulator" => EquipmentKind::WaterPump,
         "solar_panels" | "solar" | "pv" | "solar_array" | "photovoltaics" | "solar_panel" => EquipmentKind::SolarPanels,
         "battery" | "home_battery" | "storage_battery" | "powerwall" => EquipmentKind::Battery,
@@ -506,7 +526,8 @@ pub fn set_equipment(p: &mut HousePlan, v: &Value) -> Result<Value> {
             _ => {
                 // The room's longest wall, near its middle (it snaps onto it below).
                 let rp = &p.floors[rf].rooms[ri].polygon;
-                let (a, b) = geom::edges(rp).max_by(|x, y| geom::dist(x.0, x.1).total_cmp(&geom::dist(y.0, y.1))).ok_or_else(|| anyhow!("room has no walls"))?;
+                let (a, b) =
+                    geom::edges(rp).max_by(|x, y| geom::dist(x.0, x.1).total_cmp(&geom::dist(y.0, y.1))).ok_or_else(|| anyhow!("room has no walls"))?;
                 Some(geom::lerp(a, b, 0.5))
             }
         }
@@ -515,7 +536,9 @@ pub fn set_equipment(p: &mut HousePlan, v: &Value) -> Result<Value> {
     };
     let mut q = match existing {
         Some((ef, qi)) => p.floors[ef].equipment.remove(qi),
-        None => Equipment { id: id.unwrap_or_default().to_owned(), kind, at: at.ok_or_else(|| anyhow!("give at [x,y], room or polygon"))?, ..Default::default() },
+        None => {
+            Equipment { id: id.unwrap_or_default().to_owned(), kind, at: at.ok_or_else(|| anyhow!("give at [x,y], room or polygon"))?, ..Default::default() }
+        }
     };
     q.kind = kind;
     if let Some(a) = at {
@@ -588,8 +611,14 @@ pub fn set_equipment(p: &mut HousePlan, v: &Value) -> Result<Value> {
             .floors
             .iter()
             .flat_map(|f| {
-                f.rooms.iter().map(|x| x.id.clone()).chain(f.doors.iter().map(|x| x.id.clone())).chain(f.windows.iter().map(|x| x.id.clone()))
-                    .chain(f.stairs.iter().map(|x| x.id.clone())).chain(f.emitters.iter().map(|x| x.id.clone())).chain(f.equipment.iter().map(|x| x.id.clone()))
+                f.rooms
+                    .iter()
+                    .map(|x| x.id.clone())
+                    .chain(f.doors.iter().map(|x| x.id.clone()))
+                    .chain(f.windows.iter().map(|x| x.id.clone()))
+                    .chain(f.stairs.iter().map(|x| x.id.clone()))
+                    .chain(f.emitters.iter().map(|x| x.id.clone()))
+                    .chain(f.equipment.iter().map(|x| x.id.clone()))
             })
             .collect();
         q.id = derive::unique_id(q.kind.as_str(), &mut used);
@@ -635,7 +664,13 @@ pub fn place_device(hub: &Hub, v: &Value, ctx: Context, moving: bool) -> Result<
         if moving && existing.is_none() {
             bail!("{entity_id} is not on the plan yet (use house.place_device)");
         }
-        let mut pl = existing.map(|i| p.placements[i].clone()).unwrap_or(Placement { entity_id: entity_id.clone(), floor_id: String::new(), x: 0.0, y: 0.0, height_m: 1.5 });
+        let mut pl = existing.map(|i| p.placements[i].clone()).unwrap_or(Placement {
+            entity_id: entity_id.clone(),
+            floor_id: String::new(),
+            x: 0.0,
+            y: 0.0,
+            height_m: 1.5,
+        });
         let mut have_pos = existing.is_some();
         if let Some(room) = s(v, "room") {
             let (fi, ri) = find_room(p, room).ok_or_else(|| anyhow!("no room '{room}'"))?;

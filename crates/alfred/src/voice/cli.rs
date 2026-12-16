@@ -15,7 +15,13 @@ fn client() -> Result<reqwest::Client> {
 }
 
 async fn post(url: &str, token: &str, path: &str, body: Value) -> Result<Value> {
-    let r = client()?.post(format!("{}/api/{path}", url.trim_end_matches('/'))).bearer_auth(token).json(&body).send().await.with_context(|| format!("contacting {url}"))?;
+    let r = client()?
+        .post(format!("{}/api/{path}", url.trim_end_matches('/')))
+        .bearer_auth(token)
+        .json(&body)
+        .send()
+        .await
+        .with_context(|| format!("contacting {url}"))?;
     let status = r.status();
     let v: Value = r.json().await.unwrap_or(Value::Null);
     if !status.is_success() {
@@ -27,7 +33,12 @@ async fn post(url: &str, token: &str, path: &str, body: Value) -> Result<Value> 
 /// Read `*.wav` + matching `*.txt` from a directory.
 pub fn read_corpus(dir: &Path) -> Result<Vec<ClipIn>> {
     let mut out = vec![];
-    let mut entries: Vec<_> = std::fs::read_dir(dir).with_context(|| format!("reading {}", dir.display()))?.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "wav")).collect();
+    let mut entries: Vec<_> = std::fs::read_dir(dir)
+        .with_context(|| format!("reading {}", dir.display()))?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x == "wav"))
+        .collect();
     entries.sort();
     for p in entries {
         let txt = p.with_extension("txt");
@@ -65,7 +76,10 @@ pub async fn bench(url: &str, token: &str, pipeline: Option<String>, corpus: Opt
         return Ok(());
     }
     println!("pipeline {}  clips {}  ({})", r["pipeline"].as_str().unwrap_or(""), r["clips"], r["note"].as_str().unwrap_or(""));
-    println!("{:<28} {:>8} {:>8} {:>7} {:>8} {:>8} {:>8} {:>9} {:>9}", "engine", "p50 ms", "p95 ms", "WER %", "intent%", "falsecmd", "nomatch%", "hub CPU", "svc CPU");
+    println!(
+        "{:<28} {:>8} {:>8} {:>7} {:>8} {:>8} {:>8} {:>9} {:>9}",
+        "engine", "p50 ms", "p95 ms", "WER %", "intent%", "falsecmd", "nomatch%", "hub CPU", "svc CPU"
+    );
     let pct = |v: &Value| v.as_f64().unwrap_or(0.0) * 100.0;
     let opt_pct = |v: &Value| v.as_f64().map(|x| format!("{:.1}", x * 100.0)).unwrap_or_else(|| "-".into());
     for p in r["providers"].as_array().into_iter().flatten() {

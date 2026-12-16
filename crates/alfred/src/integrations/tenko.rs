@@ -57,7 +57,14 @@ struct Api {
 
 impl Api {
     async fn auth(&self) -> Result<String> {
-        let r = self.http.post(format!("{}/v1/auth", self.base)).timeout(Duration::from_secs(20)).header("Accept", "application/json").form(&[("login", self.login.as_str()), ("password", self.password.as_str())]).send().await?;
+        let r = self
+            .http
+            .post(format!("{}/v1/auth", self.base))
+            .timeout(Duration::from_secs(20))
+            .header("Accept", "application/json")
+            .form(&[("login", self.login.as_str()), ("password", self.password.as_str())])
+            .send()
+            .await?;
         let v: Value = r.json().await.map_err(|_| anyhow!("unexpected answer from the Tenko login"))?;
         match (v["status"].as_str(), v["token"].as_str()) {
             (Some("ok"), Some(t)) if !t.is_empty() => Ok(t.to_owned()),
@@ -168,7 +175,13 @@ impl Integration for Tenko {
         };
         let name = ctx.opt_str("name").filter(|n| !n.is_empty()).unwrap_or_else(|| "Boiler".into());
         let serial = first["state"]["SN"].as_str().unwrap_or("tenko").to_owned();
-        let mut device = super::webostv::device_for(DOMAIN, &name, "Tenko", Some(if fam == Family::Smart { "Smart".into() } else { "Controller".into() }), &format!("tenko_{serial}"));
+        let mut device = super::webostv::device_for(
+            DOMAIN,
+            &name,
+            "Tenko",
+            Some(if fam == Family::Smart { "Smart".into() } else { "Controller".into() }),
+            &format!("tenko_{serial}"),
+        );
         device.sw_version = first["state"]["VER"].as_str().map(str::to_owned);
         let boiler = Arc::new(Boiler { hub: ctx.hub.clone(), api, fam, name: name.clone(), ids: Mutex::new(Ids::default()), last: Mutex::new(Value::Null) });
         let owner: Arc<dyn EntityOwner> = Arc::new(Owner(boiler.clone()));
@@ -249,19 +262,41 @@ impl Boiler {
             self.hub.set_state(id, &st.filter(|_| !na).unwrap_or_else(|| crate::core::STATE_UNAVAILABLE.into()), a, Context::new());
         };
         let f = crate::integrations::demo::fmt_num;
-        let temp = |key: &str, id: &str, label: &str| put(id, num(&s[key]).map(f), json!({"friendly_name": format!("{} {label}", self.name), "unit_of_measurement": "°C", "device_class": "temperature", "state_class": "measurement"}));
+        let temp = |key: &str, id: &str, label: &str| {
+            put(
+                id,
+                num(&s[key]).map(f),
+                json!({"friendly_name": format!("{} {label}", self.name), "unit_of_measurement": "°C", "device_class": "temperature", "state_class": "measurement"}),
+            )
+        };
         temp("WFT", &ids.flow, "Flow temperature");
         temp("RWFT", &ids.ret, "Return temperature");
-        put(&ids.pressure, num(&s["PRS"]).map(f), json!({"friendly_name": format!("{} Pressure", self.name), "unit_of_measurement": "bar", "device_class": "pressure", "state_class": "measurement"}));
+        put(
+            &ids.pressure,
+            num(&s["PRS"]).map(f),
+            json!({"friendly_name": format!("{} Pressure", self.name), "unit_of_measurement": "bar", "device_class": "pressure", "state_class": "measurement"}),
+        );
         let pow = num(&s["POW"]);
         put(&ids.power, pow.map(f), json!({"friendly_name": format!("{} Power level", self.name), "state_class": "measurement", "icon": "mdi:flash"}));
         let stat = num(&s["STAT"]["kWt"]).or_else(|| num(&s["STAT"]));
-        put(&ids.energy_30d, stat.map(f), json!({"friendly_name": format!("{} Energy 30 days", self.name), "unit_of_measurement": "kWh", "device_class": "energy", "state_class": "measurement"}));
+        put(
+            &ids.energy_30d,
+            stat.map(f),
+            json!({"friendly_name": format!("{} Energy 30 days", self.name), "unit_of_measurement": "kWh", "device_class": "energy", "state_class": "measurement"}),
+        );
         if let Some(id) = &ids.energy_today {
-            put(id, num(&s["DSTAT"]).map(f), json!({"friendly_name": format!("{} Energy today", self.name), "unit_of_measurement": "kWh", "device_class": "energy", "state_class": "total_increasing"}));
+            put(
+                id,
+                num(&s["DSTAT"]).map(f),
+                json!({"friendly_name": format!("{} Energy today", self.name), "unit_of_measurement": "kWh", "device_class": "energy", "state_class": "total_increasing"}),
+            );
         }
         let pump = on(&s["PMP"]);
-        put(&ids.pump, pump.map(|b| if b { "on" } else { "off" }.to_owned()), json!({"friendly_name": format!("{} Pump", self.name), "device_class": "running"}));
+        put(
+            &ids.pump,
+            pump.map(|b| if b { "on" } else { "off" }.to_owned()),
+            json!({"friendly_name": format!("{} Pump", self.name), "device_class": "running"}),
+        );
 
         let use_ = v["charts"]["USE"].as_str().unwrap_or("Temp");
         let hvac = if use_ == "Temp" { "heat" } else { "auto" };

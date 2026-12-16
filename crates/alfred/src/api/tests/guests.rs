@@ -89,7 +89,15 @@ async fn guest_links_create_redeem_pin_kiosk_local_only_and_revoke() {
 #[tokio::test]
 async fn remote_guest_link_works_through_the_relay_and_chat_is_opt_in() {
     let t = setup();
-    let (_, r) = call(&t, "POST", "/api/guest_links", Some(&t.admin), Some(json!({ "name": "Airbnb", "expires_at": days(1), "remote": true, "chat": true, "single_use": false })), None).await;
+    let (_, r) = call(
+        &t,
+        "POST",
+        "/api/guest_links",
+        Some(&t.admin),
+        Some(json!({ "name": "Airbnb", "expires_at": days(1), "remote": true, "chat": true, "single_use": false })),
+        None,
+    )
+    .await;
     let code = r["code"].as_str().unwrap().to_owned();
     let (st, r) = call_relay(&t, "POST", "/api/guest/redeem", None, Some(json!({ "code": code }))).await;
     assert_eq!(st, StatusCode::OK, "{r}");
@@ -120,10 +128,23 @@ async fn view_as_is_admin_only_read_only_and_follows_scope_edits() {
     assert_eq!(t.state.auth.all_tokens().len(), tokens_before, "no token minted");
     // Scope edit through the API: compiled permissions rebuild at once (view-as and the kid's own reads).
     let hall = t.state.hub.registry.areas().into_iter().find(|a| a.name == "Hall").unwrap().id;
-    let (st, r) = call(&t, "PUT", &format!("/api/users/{}", kid.id), Some(&t.admin), Some(json!({ "scope": { "areas": [hall], "view_only": ["light.hall"], "deny": ["light.kid"] } })), None).await;
+    let (st, r) = call(
+        &t,
+        "PUT",
+        &format!("/api/users/{}", kid.id),
+        Some(&t.admin),
+        Some(json!({ "scope": { "areas": [hall], "view_only": ["light.hall"], "deny": ["light.kid"] } })),
+        None,
+    )
+    .await;
     assert_eq!(st, StatusCode::OK, "{r}");
     let (_, v) = call(&t, "GET", &format!("/api/users/{}/view_as", kid.id), Some(&t.admin), None, None).await;
-    let seen: Vec<(&str, bool, bool)> = v["entities"].as_array().unwrap().iter().map(|e| (e["entity_id"].as_str().unwrap(), e["control"].as_bool().unwrap(), e["sensitive_control"].as_bool().unwrap())).collect();
+    let seen: Vec<(&str, bool, bool)> = v["entities"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| (e["entity_id"].as_str().unwrap(), e["control"].as_bool().unwrap(), e["sensitive_control"].as_bool().unwrap()))
+        .collect();
     assert_eq!(seen, vec![("light.hall", false, false), ("lock.front", false, false)], "{v}");
     assert_eq!(v["areas"][0]["name"], "Hall");
     let (_, states) = call(&t, "GET", "/api/states", Some(&kid_token), None, None).await;
@@ -146,7 +167,15 @@ async fn notification_audience_on_post() {
     assert_eq!(st, StatusCode::FORBIDDEN, "only admins target");
     let (st, _) = call(&t, "POST", "/api/notifications", Some(&t.admin), Some(json!({ "message": "hi", "audience": { "users": [] } })), None).await;
     assert_eq!(st, StatusCode::BAD_REQUEST);
-    let (st, r) = call(&t, "POST", "/api/notifications", Some(&t.admin), Some(json!({ "message": "for bob", "notification_id": "b", "audience": { "users": [bob.id] } })), None).await;
+    let (st, r) = call(
+        &t,
+        "POST",
+        "/api/notifications",
+        Some(&t.admin),
+        Some(json!({ "message": "for bob", "notification_id": "b", "audience": { "users": [bob.id] } })),
+        None,
+    )
+    .await;
     assert_eq!(st, StatusCode::OK, "{r}");
     let (_, r) = call(&t, "GET", "/api/notifications", Some(&t.user), None, None).await;
     assert!(r.to_string().contains("for bob"));

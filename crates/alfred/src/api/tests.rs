@@ -115,7 +115,17 @@ async fn sensitive_services_are_admin_only() {
     let (st, _) = call(&t, "POST", "/api/services/mqtt/publish", Some(&t.user), Some(json!({ "topic": "x" })), None).await;
     assert_eq!(st, StatusCode::FORBIDDEN);
     // setup interview answers and brief actions change the house / automations
-    for path in ["/api/services/onboarding/answer", "/api/services/onboarding/describe", "/api/services/brief/undo", "/api/services/brief/pause", "/api/services/brief/set_evening", "/api/services/brief/send_evening", "/api/services/smart_charge/set", "/api/services/smart_charge/remove", "/api/services/savings/analyze"] {
+    for path in [
+        "/api/services/onboarding/answer",
+        "/api/services/onboarding/describe",
+        "/api/services/brief/undo",
+        "/api/services/brief/pause",
+        "/api/services/brief/set_evening",
+        "/api/services/brief/send_evening",
+        "/api/services/smart_charge/set",
+        "/api/services/smart_charge/remove",
+        "/api/services/savings/analyze",
+    ] {
         let (st, v) = call(&t, "POST", path, Some(&t.user), Some(json!({})), None).await;
         assert_eq!(st, StatusCode::FORBIDDEN, "{path}: {v}");
     }
@@ -258,13 +268,17 @@ fn nested_secrets_redacted_and_kept() {
 
     // Edited and reordered lists: secrets follow their device, new values win.
     let mut edited = shown.clone();
-    edited["cloud_devices"] = json!([{ "device_id": "b2", "local_key": super::REDACTED }, { "device_id": "a1", "local_key": "new", "nested": { "token": super::REDACTED } }]);
+    edited["cloud_devices"] =
+        json!([{ "device_id": "b2", "local_key": super::REDACTED }, { "device_id": "a1", "local_key": "new", "nested": { "token": super::REDACTED } }]);
     let devs: Value = serde_json::from_str(shown["devices"].as_str().unwrap()).unwrap();
     let mut devs = devs.as_array().unwrap().clone();
     devs[0]["name"] = json!("Desk lamp");
     edited["devices"] = json!(serde_json::to_string(&devs).unwrap());
     super::keep_secrets(&mut edited, &old, Some(&schema));
-    assert_eq!(edited["cloud_devices"], json!([{ "device_id": "b2", "local_key": "k2" }, { "device_id": "a1", "local_key": "new", "nested": { "token": "t" } }]));
+    assert_eq!(
+        edited["cloud_devices"],
+        json!([{ "device_id": "b2", "local_key": "k2" }, { "device_id": "a1", "local_key": "new", "nested": { "token": "t" } }])
+    );
     let devs: Value = serde_json::from_str(edited["devices"].as_str().unwrap()).unwrap();
     assert_eq!(devs[0], json!({ "device_id": "a1", "local_key": "aaaaaaaaaaaaaaaa", "name": "Desk lamp" }));
     assert_eq!(devs[1]["key"], "bbbbbbbbbbbbbbbb");
@@ -390,7 +404,8 @@ async fn password_change_and_revoke_all() {
     let t = setup();
     let bob = t.state.auth.users().into_iter().find(|u| u.username == "bob").unwrap();
     let ll = t.state.auth.issue(&bob.id, "phone", TokenKind::LongLived).unwrap();
-    let (st, _) = call(&t, "POST", "/api/auth/password", Some(&t.user), Some(json!({ "password": "newpassword1", "current_password": "password123" })), None).await;
+    let (st, _) =
+        call(&t, "POST", "/api/auth/password", Some(&t.user), Some(json!({ "password": "newpassword1", "current_password": "password123" })), None).await;
     assert_eq!(st, StatusCode::OK);
     assert!(t.state.auth.validate(&t.user).is_some(), "own session kept");
     assert!(t.state.auth.validate(&ll).is_none(), "long-lived token revoked");
@@ -440,7 +455,13 @@ async fn entity_options_patch_and_get() {
 #[tokio::test]
 async fn discovery_inbox_is_admin_only() {
     let t = setup();
-    for (m, uri) in [("GET", "/api/discovery"), ("POST", "/api/discovery/scan"), ("POST", "/api/discovery/esphome:x/ignore"), ("DELETE", "/api/discovery/esphome:x/ignore"), ("POST", "/api/discovery/esphome:x/flow")] {
+    for (m, uri) in [
+        ("GET", "/api/discovery"),
+        ("POST", "/api/discovery/scan"),
+        ("POST", "/api/discovery/esphome:x/ignore"),
+        ("DELETE", "/api/discovery/esphome:x/ignore"),
+        ("POST", "/api/discovery/esphome:x/flow"),
+    ] {
         let (st, _) = call(&t, m, uri, Some(&t.user), None, None).await;
         assert_eq!(st, StatusCode::FORBIDDEN, "{m} {uri}");
     }
@@ -471,9 +492,19 @@ async fn blueprints_api() {
     let (st, _) = call(&t, "POST", "/api/blueprints/import", Some(&t.admin), Some(json!({ "url": "http://example.com/x.yaml" })), None).await;
     assert_eq!(st, StatusCode::BAD_REQUEST);
     // Validate endpoint reports missing inputs.
-    let (_, v) = call(&t, "POST", "/api/blueprints/validate", Some(&t.admin), Some(json!({ "domain": "automation", "path": "me/door_chime.yaml", "input": {} })), None).await;
+    let (_, v) =
+        call(&t, "POST", "/api/blueprints/validate", Some(&t.admin), Some(json!({ "domain": "automation", "path": "me/door_chime.yaml", "input": {} })), None)
+            .await;
     assert_eq!(v["valid"], false);
-    let (_, v) = call(&t, "POST", "/api/blueprints/validate", Some(&t.admin), Some(json!({ "domain": "automation", "path": "me/door_chime.yaml", "input": { "door": "binary_sensor.front" } })), None).await;
+    let (_, v) = call(
+        &t,
+        "POST",
+        "/api/blueprints/validate",
+        Some(&t.admin),
+        Some(json!({ "domain": "automation", "path": "me/door_chime.yaml", "input": { "door": "binary_sensor.front" } })),
+        None,
+    )
+    .await;
     assert_eq!(v["valid"], true, "{v}");
     assert_eq!(v["resolved"]["triggers"][0]["entity_id"], "binary_sensor.front");
     // Saving names a door the home does not have: refused, with the reason.
@@ -482,7 +513,15 @@ async fn blueprints_api() {
     assert_eq!((st, e["message"].as_str()), (StatusCode::BAD_REQUEST, Some("trigger 1: there is no binary_sensor.front")));
     t.state.hub.set_state("binary_sensor.front", "off", Default::default(), crate::core::Context::new());
     // Create an automation from it, then delete is refused while in use.
-    let (st, a) = call(&t, "POST", "/api/automations", Some(&t.admin), Some(json!({ "alias": "Chime", "use_blueprint": { "path": "me/door_chime.yaml", "input": { "door": "binary_sensor.front" } } })), None).await;
+    let (st, a) = call(
+        &t,
+        "POST",
+        "/api/automations",
+        Some(&t.admin),
+        Some(json!({ "alias": "Chime", "use_blueprint": { "path": "me/door_chime.yaml", "input": { "door": "binary_sensor.front" } } })),
+        None,
+    )
+    .await;
     assert_eq!(st, StatusCode::OK, "{a}");
     let (_, one) = call(&t, "GET", "/api/blueprints/automation/me/door_chime.yaml", Some(&t.user), None, None).await;
     assert_eq!(one["used_by"], json!(["chime"]));
@@ -569,14 +608,22 @@ async fn backups_api() {
     // account's password hash): another admin is refused.
     let other = t.state.auth.create_user("admin2", "password123", "Admin 2", true).unwrap();
     let admin2 = t.state.auth.issue(&other.id, "t", TokenKind::Session).unwrap();
-    for (m, p) in [("PUT", "/api/backups/config"), ("POST", "/api/backups/x.tar.gz/restore"), ("GET", "/api/backups/x.tar.gz"), ("POST", "/api/backups/upload"), ("GET", "/api/backup")] {
+    for (m, p) in [
+        ("PUT", "/api/backups/config"),
+        ("POST", "/api/backups/x.tar.gz/restore"),
+        ("GET", "/api/backups/x.tar.gz"),
+        ("POST", "/api/backups/upload"),
+        ("GET", "/api/backup"),
+    ] {
         let (st, _) = call(&t, m, p, Some(&admin2), Some(json!({})), None).await;
         assert_eq!(st, StatusCode::FORBIDDEN, "{m} {p}");
     }
     let mut owner = t.state.auth.users().into_iter().find(|u| u.username == "admin").unwrap();
     owner.role = crate::auth::Role::Owner;
     t.state.auth.save_user(&owner).unwrap();
-    let (st, v) = call(&t, "PUT", "/api/backups/config", Some(&t.admin), Some(json!({ "enabled": true, "at": "02:15", "keep": 3, "password": "verysecret1" })), None).await;
+    let (st, v) =
+        call(&t, "PUT", "/api/backups/config", Some(&t.admin), Some(json!({ "enabled": true, "at": "02:15", "keep": 3, "password": "verysecret1" })), None)
+            .await;
     assert_eq!(st, StatusCode::OK, "{v}");
     assert_eq!(v["config"]["encrypted"], true);
     assert!(v["config"]["next"].is_string());
@@ -609,14 +656,24 @@ async fn backups_api() {
     assert_eq!(v["backups"], json!([]));
     // Upload streams (chunked body) to disk under its own name (#52); junk is refused.
     let parts: Vec<Result<Vec<u8>, std::io::Error>> = vec![Ok(vec![0x1f, 0x8b]), Ok(vec![0; 64 * 1024]), Ok(vec![1; 3])];
-    let req = Request::builder().method("POST").uri("/api/backups/upload").header("authorization", format!("Bearer {}", t.admin)).body(Body::from_stream(futures::stream::iter(parts))).unwrap();
+    let req = Request::builder()
+        .method("POST")
+        .uri("/api/backups/upload")
+        .header("authorization", format!("Bearer {}", t.admin))
+        .body(Body::from_stream(futures::stream::iter(parts)))
+        .unwrap();
     let res = t.app.clone().oneshot(req).await.unwrap();
     assert_eq!(res.status(), StatusCode::OK);
     let v: Value = serde_json::from_slice(&res.into_body().collect().await.unwrap().to_bytes()).unwrap();
     let up = v["uploaded"].as_str().unwrap();
     assert_eq!(v["backups"][0]["name"], up);
     assert_eq!(v["backups"][0]["size_bytes"], 2 + 64 * 1024 + 3);
-    let req = Request::builder().method("POST").uri("/api/backups/upload").header("authorization", format!("Bearer {}", t.admin)).body(Body::from("not a backup")).unwrap();
+    let req = Request::builder()
+        .method("POST")
+        .uri("/api/backups/upload")
+        .header("authorization", format!("Bearer {}", t.admin))
+        .body(Body::from("not a backup"))
+        .unwrap();
     assert_eq!(t.app.clone().oneshot(req).await.unwrap().status(), StatusCode::BAD_REQUEST);
     let left: Vec<_> = std::fs::read_dir(crate::core::backups::dir(&t.state.hub)).unwrap().filter_map(|e| e.ok()).map(|e| e.file_name()).collect();
     assert_eq!(left.len(), 1, "no temp files left: {left:?}");
@@ -679,7 +736,12 @@ async fn repairs_api() {
     let t = setup();
     let (st, _) = call(&t, "GET", "/api/repairs", Some(&t.user), None, None).await;
     assert_eq!(st, StatusCode::FORBIDDEN);
-    t.state.hub.set_state("sensor.door_battery", "5", json!({"device_class": "battery", "friendly_name": "Door"}).as_object().cloned().unwrap(), crate::core::Context::new());
+    t.state.hub.set_state(
+        "sensor.door_battery",
+        "5",
+        json!({"device_class": "battery", "friendly_name": "Door"}).as_object().cloned().unwrap(),
+        crate::core::Context::new(),
+    );
     let (st, v) = call(&t, "GET", "/api/repairs", Some(&t.admin), None, None).await;
     assert_eq!(st, StatusCode::OK, "{v}");
     assert!(v["issues"].as_array().unwrap().iter().any(|i| i["id"] == "battery:sensor.door_battery"), "{v}");
@@ -699,7 +761,9 @@ async fn notifications_api() {
     assert_eq!(st, StatusCode::UNAUTHORIZED);
     let mut rx = t.state.hub.bus.subscribe();
     t.state.hub.notify("Backup failed", "Disk full");
-    let (st, v) = call(&t, "POST", "/api/notifications", Some(&t.user), Some(json!({"message": "Washer done", "notification_id": "washer", "link": "#/energy"})), None).await;
+    let (st, v) =
+        call(&t, "POST", "/api/notifications", Some(&t.user), Some(json!({"message": "Washer done", "notification_id": "washer", "link": "#/energy"})), None)
+            .await;
     assert_eq!(st, StatusCode::OK, "{v}");
     assert_eq!((v["notification_id"].as_str(), v["source"].as_str(), v["title"].as_str()), (Some("washer"), Some("api"), Some("Notification")));
     let (st, _) = call(&t, "POST", "/api/notifications", Some(&t.user), Some(json!({"message": " "})), None).await;
@@ -710,7 +774,10 @@ async fn notifications_api() {
     }
     assert!(types.iter().any(|t| t == "persistent_notifications_updated"), "{types:?}");
     let (_, v) = call(&t, "GET", "/api/notifications", Some(&t.user), None, None).await;
-    assert_eq!((v["unread"].as_u64(), v["notifications"][1]["title"].as_str(), v["notifications"][1]["source"].as_str()), (Some(2), Some("Backup failed"), Some("hub")));
+    assert_eq!(
+        (v["unread"].as_u64(), v["notifications"][1]["title"].as_str(), v["notifications"][1]["source"].as_str()),
+        (Some(2), Some("Backup failed"), Some("hub"))
+    );
     let (_, v) = call(&t, "POST", "/api/notifications/washer/read", Some(&t.user), None, None).await;
     assert_eq!(v["unread"], 1);
     let (st, _) = call(&t, "POST", "/api/notifications/nope/dismiss", Some(&t.user), None, None).await;
@@ -774,7 +841,8 @@ async fn trusted_network_skips_second_factor_but_never_via_relay() {
     t.state.auth.mfa_enable(&bob.id, &format!("{:06}", crate::auth::totp::code_at(&crate::auth::totp::base32_decode(&secret).unwrap(), step))).unwrap();
     let (st, _) = call(&t, "PUT", "/api/auth/trusted_networks", Some(&t.user), Some(json!({ "networks": ["192.168.1.0/24"] })), None).await;
     assert_eq!(st, StatusCode::FORBIDDEN);
-    let (st, v) = call(&t, "PUT", "/api/auth/trusted_networks", Some(&t.admin), Some(json!({ "networks": ["192.168.1.0/24"] })), Some("192.168.1.20:5000")).await;
+    let (st, v) =
+        call(&t, "PUT", "/api/auth/trusted_networks", Some(&t.admin), Some(json!({ "networks": ["192.168.1.0/24"] })), Some("192.168.1.20:5000")).await;
     assert_eq!(st, StatusCode::OK);
     assert_eq!(v["trusted_here"], true);
     let login = json!({ "username": "bob", "password": "password123" });
@@ -803,7 +871,8 @@ async fn setup_flows_api() {
     // Admin only.
     let (st, _) = call(&t, "POST", "/api/flows", Some(&t.user), Some(json!({"handler": "hue"})), None).await;
     assert_eq!(st, StatusCode::FORBIDDEN);
-    let (st, v) = call(&t, "POST", "/api/flows", Some(&t.admin), Some(json!({"handler": "hue", "source": "discovery", "prefill": {"host": "192.0.2.7"}})), None).await;
+    let (st, v) =
+        call(&t, "POST", "/api/flows", Some(&t.admin), Some(json!({"handler": "hue", "source": "discovery", "prefill": {"host": "192.0.2.7"}})), None).await;
     assert_eq!(st, StatusCode::OK, "{v}");
     assert_eq!((v["type"].as_str(), v["step_id"].as_str(), v["handler"].as_str()), (Some("form"), Some("user"), Some("hue")));
     assert_eq!(v["schema"]["properties"]["host"]["default"], "192.0.2.7");
@@ -845,9 +914,8 @@ async fn setup_flows_api() {
 async fn multi_step_flow_over_the_api() {
     use axum::http::HeaderMap;
     use axum::routing::get;
-    let app = axum::Router::new()
-        .route("/shelly", get(|| async { axum::Json(json!({"type": "SHSW-1", "mac": "AABBCC00FF11", "auth": true, "fw": "1.14"})) }))
-        .route(
+    let app =
+        axum::Router::new().route("/shelly", get(|| async { axum::Json(json!({"type": "SHSW-1", "mac": "AABBCC00FF11", "auth": true, "fw": "1.14"})) })).route(
             "/status",
             get(|h: HeaderMap| async move {
                 // Basic admin:pw
@@ -867,19 +935,30 @@ async fn multi_step_flow_over_the_api() {
     let id = v["flow_id"].as_str().unwrap().to_owned();
     let url = format!("/api/flows/{id}");
     let (_, v) = call(&t, "POST", &url, Some(&t.admin), Some(json!({"input": {"host": host, "name": "Porch"}})), None).await;
-    assert_eq!((v["step_id"].as_str(), v["step"].as_u64(), v["can_go_back"].as_bool(), v["last_step"].as_bool()), (Some("credentials"), Some(2), Some(true), Some(true)), "{v}");
+    assert_eq!(
+        (v["step_id"].as_str(), v["step"].as_u64(), v["can_go_back"].as_bool(), v["last_step"].as_bool()),
+        (Some("credentials"), Some(2), Some(true), Some(true)),
+        "{v}"
+    );
     assert_eq!(v["schema"]["properties"]["username"]["default"], "admin", "Gen1 asks for a user name");
     // Back: the address form again, with what was typed.
     let (st, v) = call(&t, "POST", &url, Some(&t.admin), Some(json!({"back": true})), None).await;
     assert_eq!(st, StatusCode::OK, "{v}");
     assert_eq!((v["step_id"].as_str(), v["step"].as_u64()), (Some("user"), Some(1)));
-    assert_eq!((v["schema"]["properties"]["host"]["default"].as_str(), v["schema"]["properties"]["name"]["default"].as_str()), (Some(host.as_str()), Some("Porch")));
+    assert_eq!(
+        (v["schema"]["properties"]["host"]["default"].as_str(), v["schema"]["properties"]["name"]["default"].as_str()),
+        (Some(host.as_str()), Some("Porch"))
+    );
     let (st, _) = call(&t, "POST", &url, Some(&t.admin), Some(json!({"back": true})), None).await;
     assert!(st.is_client_error(), "first step: nothing to go back to");
     call(&t, "POST", &url, Some(&t.admin), Some(json!({"input": {"host": host, "name": "Porch"}})), None).await;
     // Wrong password: same step, error on the field.
     let (_, v) = call(&t, "POST", &url, Some(&t.admin), Some(json!({"input": {"username": "admin", "password": "nope"}})), None).await;
-    assert_eq!((v["step_id"].as_str(), v["step"].as_u64(), v["i18n"]["errors"]["password"].as_str()), (Some("credentials"), Some(2), Some("flows.shelly.auth_failed")), "{v}");
+    assert_eq!(
+        (v["step_id"].as_str(), v["step"].as_u64(), v["i18n"]["errors"]["password"].as_str()),
+        (Some("credentials"), Some(2), Some("flows.shelly.auth_failed")),
+        "{v}"
+    );
     let (_, v) = call(&t, "POST", &url, Some(&t.admin), Some(json!({"input": {"username": "admin", "password": "pw"}})), None).await;
     assert_eq!(v["type"], "create_entry", "{v}");
     assert!(v.get("step").is_none());
@@ -888,7 +967,8 @@ async fn multi_step_flow_over_the_api() {
     assert_eq!(v["entry"]["state"], "loaded", "{v}");
     // The same device again: aborted.
     let (_, v) = call(&t, "POST", "/api/flows", Some(&t.admin), Some(json!({"handler": "shelly"})), None).await;
-    let (_, v) = call(&t, "POST", &format!("/api/flows/{}", v["flow_id"].as_str().unwrap()), Some(&t.admin), Some(json!({"input": {"host": host}})), None).await;
+    let (_, v) =
+        call(&t, "POST", &format!("/api/flows/{}", v["flow_id"].as_str().unwrap()), Some(&t.admin), Some(json!({"input": {"host": host}})), None).await;
     assert_eq!((v["type"].as_str(), v["reason"].as_str()), (Some("abort"), Some("already_configured")));
 }
 
@@ -959,14 +1039,19 @@ async fn diagnostics_downloads_are_admin_only_attachments() {
 type Forms = Arc<parking_lot::Mutex<Vec<std::collections::HashMap<String, String>>>>;
 
 /// Token endpoint of the fake provider: code `good` → a grant (records the form).
-async fn fake_token_endpoint(axum::extract::State(forms): axum::extract::State<Forms>, axum::Form(f): axum::Form<std::collections::HashMap<String, String>>) -> axum::response::Response {
+async fn fake_token_endpoint(
+    axum::extract::State(forms): axum::extract::State<Forms>,
+    axum::Form(f): axum::Form<std::collections::HashMap<String, String>>,
+) -> axum::response::Response {
     use axum::response::IntoResponse as _;
     let n = {
         let mut v = forms.lock();
         v.push(f.clone());
         v.len()
     };
-    let ok = f.get("grant_type").map(String::as_str) == Some("authorization_code") && f.get("code").map(String::as_str) == Some("good") && f.get("client_id").map(String::as_str) == Some("cid");
+    let ok = f.get("grant_type").map(String::as_str) == Some("authorization_code")
+        && f.get("code").map(String::as_str) == Some("good")
+        && f.get("client_id").map(String::as_str) == Some("cid");
     if !ok {
         return (StatusCode::BAD_REQUEST, axum::Json(json!({"error": "invalid_grant"}))).into_response();
     }
@@ -983,7 +1068,12 @@ impl crate::integrations::Integration for CloudSvc {
         &CLOUD_SVC
     }
     fn oauth2(&self) -> Option<crate::integrations::oauth2::Spec> {
-        Some(crate::integrations::oauth2::Spec { authorize_url: "https://auth.example/authorize".into(), token_url: format!("{}/token", self.0), pkce: true, ..Default::default() })
+        Some(crate::integrations::oauth2::Spec {
+            authorize_url: "https://auth.example/authorize".into(),
+            token_url: format!("{}/token", self.0),
+            pkce: true,
+            ..Default::default()
+        })
     }
     async fn setup(&self, ctx: &mut crate::integrations::SetupCtx) -> anyhow::Result<()> {
         let s = crate::integrations::oauth2::Session::for_entry(&ctx.hub, &ctx.entry, self.oauth2().unwrap())?;
@@ -1067,7 +1157,15 @@ async fn reauth_flow_relinks_through_legacy_and_pasted_callbacks() {
     let _ = t.state.integrations.update_entry("c1", None, None, None).await;
     let (_, list) = call(&t, "GET", "/api/integrations", Some(&t.admin), None, None).await;
     assert_eq!(entry_state(&list, "cloudy", "c1"), "reauth_required");
-    let (_, v) = call(&t, "POST", "/api/flows", Some(&t.admin), Some(json!({"source": "reauth", "entry_id": "c1", "redirect_uri": "https://hub.example/api/oauth2/callback"})), None).await;
+    let (_, v) = call(
+        &t,
+        "POST",
+        "/api/flows",
+        Some(&t.admin),
+        Some(json!({"source": "reauth", "entry_id": "c1", "redirect_uri": "https://hub.example/api/oauth2/callback"})),
+        None,
+    )
+    .await;
     let flow_id = v["flow_id"].as_str().unwrap().to_owned();
     let pasted = format!("https://hub.example/api/oauth2/callback?state={}&code=good", url_state(&v["url"]));
     let (st, r) = call(&t, "POST", "/api/oauth2/complete", Some(&t.admin), Some(json!({ "url": pasted })), None).await;
@@ -1137,7 +1235,11 @@ async fn rest_enforces_roles_and_scopes() {
     assert_eq!(r["result"], "unlocked", "{r}");
     // /api/auth/me reports role and capabilities; is_admin kept for old clients.
     let (_, me) = call(&t, "GET", "/api/auth/me", Some(&kid), None, None).await;
-    assert_eq!((me["role"].as_str(), me["is_admin"].as_bool(), me["capabilities"]["configure"].as_bool()), (Some("restricted"), Some(false), Some(false)), "{me}");
+    assert_eq!(
+        (me["role"].as_str(), me["is_admin"].as_bool(), me["capabilities"]["configure"].as_bool()),
+        (Some("restricted"), Some(false), Some(false)),
+        "{me}"
+    );
     // Settings stay admin-only.
     let (st, _) = call(&t, "GET", "/api/users", Some(&t.user), None, None).await;
     assert_eq!(st, StatusCode::FORBIDDEN);
@@ -1187,7 +1289,8 @@ async fn ws_enforces_roles_and_hides_call_service_events() {
     assert_eq!(ids, vec!["light.kid"]);
     let r = ask(&mut kidws, json!({ "id": 2, "type": "call_service", "domain": "lock", "service": "unlock", "target": { "entity_id": "lock.front" } })).await;
     assert_eq!(r["success"], false, "{r}");
-    let r = ask(&mut kidws, json!({ "id": 3, "type": "call_service", "domain": "light", "service": "turn_on", "service_data": { "entity_id": "light.kid" } })).await;
+    let r = ask(&mut kidws, json!({ "id": 3, "type": "call_service", "domain": "light", "service": "turn_on", "service_data": { "entity_id": "light.kid" } }))
+        .await;
     assert_eq!(r["success"], true, "{r}");
     let mut seen = vec![];
     while let Ok(Some(Ok(m))) = tokio::time::timeout(std::time::Duration::from_millis(500), bob.next()).await {
@@ -1231,7 +1334,15 @@ async fn ownership_transfer_and_role_picker_endpoints() {
 async fn members_only_dismiss_their_own_view_of_notifications() {
     let t = setup();
     use crate::core::notifications::{Audience, NewNotification};
-    let mk = |id: &str, audience| NewNotification { id: Some(id.into()), title: "t".into(), message: "m".into(), source: "test".into(), link: None, audience, i18n: None };
+    let mk = |id: &str, audience| NewNotification {
+        id: Some(id.into()),
+        title: "t".into(),
+        message: "m".into(),
+        source: "test".into(),
+        link: None,
+        audience,
+        i18n: None,
+    };
     t.state.hub.notify_with(mk("shared", Audience::All));
     t.state.hub.notify_with(mk("admins", Audience::Admins));
     let (_, r) = call(&t, "GET", "/api/notifications", Some(&t.user), None, None).await;
@@ -1278,39 +1389,45 @@ async fn plugin_install_and_registries_are_owner_only() {
     assert_ne!(st, StatusCode::FORBIDDEN, "owner may try to install");
 }
 
+/// Scripts / scenes / manual automation runs act with the caller's rights (#44).
+mod caller_runs;
 mod cloudflare;
 mod guests;
+/// Security / permission revision: regressions for each finding.
+mod hardening;
+/// Languages and hub message keys.
+mod i18n;
 /// Member invites; restoring a backup before onboarding.
 mod invites;
+/// Phone app: pairing, webhook, push, location privacy.
+mod mobile;
 mod reset;
 /// Dashboard resources (custom cards).
 mod resources;
 mod security;
-/// Languages and hub message keys.
-mod i18n;
 /// UI themes: per-user appearance, admin-only theme management.
 mod themes;
-/// Zones API, home radius and map tile settings.
-mod zones;
-/// Security / permission revision: regressions for each finding.
-mod hardening;
-/// Scripts / scenes / manual automation runs act with the caller's rights (#44).
-mod caller_runs;
-/// Phone app: pairing, webhook, push, location privacy.
-mod mobile;
 /// Automation webhook triggers (#46).
 mod webhooks;
+/// Zones API, home radius and map tile settings.
+mod zones;
 
 #[tokio::test]
 async fn statistics_period_param() {
     use chrono::{Duration, SecondsFormat, Utc};
     let t = setup();
     let hub = &t.state.hub;
-    hub.set_state("sensor.temp", "20", json!({"state_class": "measurement", "unit_of_measurement": "°C"}).as_object().cloned().unwrap(), crate::core::Context::new());
+    hub.set_state(
+        "sensor.temp",
+        "20",
+        json!({"state_class": "measurement", "unit_of_measurement": "°C"}).as_object().cloned().unwrap(),
+        crate::core::Context::new(),
+    );
     let now = Utc::now();
     let t0 = crate::core::statistics::floor_hour(now) - Duration::hours(1);
     for i in 0..12 {
-        let p = crate::core::storage::HistoryPoint { state: (20 + i).to_string(), attributes: Default::default(), last_changed: t0 + Duration::minutes(i * 5 + 1) };
+        let p =
+            crate::core::storage::HistoryPoint { state: (20 + i).to_string(), attributes: Default::default(), last_changed: t0 + Duration::minutes(i * 5 + 1) };
         hub.storage.history_append(&[("sensor.temp".into(), p)]).unwrap();
     }
     crate::core::statistics::compile_pending(hub, now).unwrap();

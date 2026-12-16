@@ -7,7 +7,8 @@ pub(super) async fn areas(State(s): State<AppState>, u: CurrentUser) -> Json<Val
     let p = s.principal(&u.0);
     let mut areas = s.hub.registry.areas();
     if !p.is_admin() {
-        let visible: std::collections::HashSet<String> = s.hub.registry.entities().iter().filter(|e| p.can_view(&e.entity_id)).filter_map(|e| s.hub.registry.entity_area(&e.entity_id)).collect();
+        let visible: std::collections::HashSet<String> =
+            s.hub.registry.entities().iter().filter(|e| p.can_view(&e.entity_id)).filter_map(|e| s.hub.registry.entity_area(&e.entity_id)).collect();
         areas.retain(|a| visible.contains(&a.id) || u.0.scope.areas.contains(&a.id));
     }
     Json(json!(areas))
@@ -115,7 +116,8 @@ pub(super) async fn patch_device(State(s): State<AppState>, _a: Admin, Path(id):
 pub(super) async fn entities(State(s): State<AppState>, u: CurrentUser) -> Json<Value> {
     let p = s.principal(&u.0);
     // Registry entries plus live states without a registry entry.
-    let mut map: std::collections::BTreeMap<String, crate::core::registry::EntityEntry> = s.hub.registry.entities().into_iter().map(|e| (e.entity_id.clone(), e)).collect();
+    let mut map: std::collections::BTreeMap<String, crate::core::registry::EntityEntry> =
+        s.hub.registry.entities().into_iter().map(|e| (e.entity_id.clone(), e)).collect();
     for id in s.hub.states.entity_ids() {
         map.entry(id.clone()).or_insert_with(|| crate::core::registry::EntityEntry { entity_id: id, platform: "api".into(), ..Default::default() });
     }
@@ -128,7 +130,9 @@ pub(super) async fn get_entity(State(s): State<AppState>, u: CurrentUser, Path(i
     }
     match s.hub.registry.entity(&id) {
         Some(e) => Ok(Json(json!(e))),
-        None if s.hub.states.get(&id).is_some() => Ok(Json(json!(crate::core::registry::EntityEntry { entity_id: id, platform: "api".into(), ..Default::default() }))),
+        None if s.hub.states.get(&id).is_some() => {
+            Ok(Json(json!(crate::core::registry::EntityEntry { entity_id: id, platform: "api".into(), ..Default::default() })))
+        }
         None => Err(not_found("entity")),
     }
 }
@@ -199,7 +203,12 @@ pub(super) async fn dashboards(State(s): State<AppState>, u: CurrentUser) -> Api
     Ok(Json(json!(list)))
 }
 
-pub(super) async fn put_dashboard(State(s): State<AppState>, _a: Admin, Path(id): Path<String>, Json(mut d): Json<Value>) -> Result<Json<Value>, crate::api::MsgApiError> {
+pub(super) async fn put_dashboard(
+    State(s): State<AppState>,
+    _a: Admin,
+    Path(id): Path<String>,
+    Json(mut d): Json<Value>,
+) -> Result<Json<Value>, crate::api::MsgApiError> {
     crate::core::dashboards::validate(&d)?;
     d["id"] = json!(id);
     s.hub.storage.set(&format!("dashboards/{id}"), &d)?;

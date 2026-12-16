@@ -3,9 +3,9 @@
 //! the restart that follows (`core::reset`, docs/reset.md).
 
 use super::{ApiError, AppState, MsgApiError, Owner, ReqCtx};
-use crate::i18n::Msg;
 use crate::auth::audit::{kind, Outcome};
 use crate::core::{backups, reset};
+use crate::i18n::Msg;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
@@ -35,11 +35,19 @@ async fn plan(State(s): State<AppState>, Owner(u): Owner, req: ReqCtx) -> Result
         .auth
         .users()
         .into_iter()
-        .map(|x| reset::PlanUser { is_you: x.id == u.id, name: x.display_name(), username: x.username.clone(), role: serde_json::to_value(x.role).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default(), id: x.id })
+        .map(|x| reset::PlanUser {
+            is_you: x.id == u.id,
+            name: x.display_name(),
+            username: x.username.clone(),
+            role: serde_json::to_value(x.role).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default(),
+            id: x.id,
+        })
         .collect();
     let hub = s.hub.clone();
     let me = u.id.clone();
-    let mut v = tokio::task::spawn_blocking(move || reset::plan_view(&hub, &users, &me)).await.map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))??;
+    let mut v = tokio::task::spawn_blocking(move || reset::plan_view(&hub, &users, &me))
+        .await
+        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))??;
     v["allowed_here"] = json!(!req.relay);
     v["methods"] = if u.mfa { json!(["password", "totp"]) } else { json!(["password"]) };
     Ok(Json(v))
@@ -70,7 +78,10 @@ async fn start(State(s): State<AppState>, Owner(u): Owner, req: ReqCtx, Json(r):
     }
     // A fresh password / authenticator code, even at home.
     if req.token.as_deref().is_none_or(|t| !s.auth.step_up_fresh(t)) {
-        s.auth.audit.record_limited(&format!("{}|stepup|reset", u.id), req.entry(kind::STEP_UP, Outcome::Denied).user(&u).action(ACTION).reason("step-up required for a reset"));
+        s.auth.audit.record_limited(
+            &format!("{}|stepup|reset", u.id),
+            req.entry(kind::STEP_UP, Outcome::Denied).user(&u).action(ACTION).reason("step-up required for a reset"),
+        );
         return super::step_up_challenge(&s, &u, ACTION.into()).into_response();
     }
     let erase = match reset::parse_categories(&r.categories) {

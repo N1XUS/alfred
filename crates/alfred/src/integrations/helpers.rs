@@ -177,7 +177,11 @@ fn datetime_attrs(a: &mut Attributes, dt: chrono::NaiveDateTime, has_date: bool,
         a.insert("minute".into(), json!(dt.minute()));
         a.insert("second".into(), json!(dt.second()));
     }
-    let ts = if has_date { tz.from_local_datetime(&dt).earliest().map(|t| t.timestamp()).unwrap_or_else(|| dt.and_utc().timestamp()) } else { dt.num_seconds_from_midnight() as i64 };
+    let ts = if has_date {
+        tz.from_local_datetime(&dt).earliest().map(|t| t.timestamp()).unwrap_or_else(|| dt.and_utc().timestamp())
+    } else {
+        dt.num_seconds_from_midnight() as i64
+    };
     a.insert("timestamp".into(), json!(ts));
 }
 
@@ -206,7 +210,9 @@ async fn datetime_service(hub: Arc<Hub>, call: ServiceCall) -> Result<Value> {
                 None => cur.date(),
             };
             let time = match call.get_str("time") {
-                Some(t) => NaiveTime::parse_from_str(t, "%H:%M:%S").or_else(|_| NaiveTime::parse_from_str(t, "%H:%M")).map_err(|_| anyhow::anyhow!("time must be HH:MM:SS"))?,
+                Some(t) => NaiveTime::parse_from_str(t, "%H:%M:%S")
+                    .or_else(|_| NaiveTime::parse_from_str(t, "%H:%M"))
+                    .map_err(|_| anyhow::anyhow!("time must be HH:MM:SS"))?,
                 None => cur.time(),
             };
             if call.get_str("date").is_none() && call.get_str("time").is_none() {
@@ -232,7 +238,8 @@ mod tests {
         let (st, d) = Storage::temp();
         let h = Hub::new(st, d.path().to_owned()).unwrap();
         let opts = json!({"type": "input_datetime", "name": "Alarm clock", "has_date": false, "has_time": true, "initial": "07:30"});
-        let entry = ConfigEntry { entry_id: "h1".into(), domain: "helpers".into(), title: "x".into(), options: opts.as_object().cloned().unwrap(), enabled: true };
+        let entry =
+            ConfigEntry { entry_id: "h1".into(), domain: "helpers".into(), title: "x".into(), options: opts.as_object().cloned().unwrap(), enabled: true };
         Helpers.setup(&mut SetupCtx::new(h.clone(), entry)).await.unwrap();
         let s = h.states.get("input_datetime.alarm_clock").unwrap();
         assert_eq!(s.state, "07:30:00");
@@ -242,7 +249,8 @@ mod tests {
         h.call_service("input_datetime", "set_datetime", Default::default(), data, Context::new()).await.unwrap();
         assert_eq!(h.states.get("input_datetime.alarm_clock").unwrap().state, "06:45:10");
         let opts = json!({"type": "input_datetime", "name": "Trip", "initial": "2026-12-24 18:00:00"});
-        let entry = ConfigEntry { entry_id: "h2".into(), domain: "helpers".into(), title: "x".into(), options: opts.as_object().cloned().unwrap(), enabled: true };
+        let entry =
+            ConfigEntry { entry_id: "h2".into(), domain: "helpers".into(), title: "x".into(), options: opts.as_object().cloned().unwrap(), enabled: true };
         Helpers.setup(&mut SetupCtx::new(h.clone(), entry)).await.unwrap();
         assert_eq!(h.states.get("input_datetime.trip").unwrap().state, "2026-12-24 18:00:00");
         let data = json!({"entity_id": "input_datetime.trip", "date": "2027-01-02"}).as_object().cloned().unwrap();
@@ -250,6 +258,15 @@ mod tests {
         let s = h.states.get("input_datetime.trip").unwrap();
         assert_eq!(s.state, "2027-01-02 18:00:00");
         assert_eq!(s.attributes["year"], 2027);
-        assert!(h.call_service("input_datetime", "set_datetime", Default::default(), json!({"entity_id": "input_datetime.trip", "date": "x"}).as_object().cloned().unwrap(), Context::new()).await.is_err());
+        assert!(h
+            .call_service(
+                "input_datetime",
+                "set_datetime",
+                Default::default(),
+                json!({"entity_id": "input_datetime.trip", "date": "x"}).as_object().cloned().unwrap(),
+                Context::new()
+            )
+            .await
+            .is_err());
     }
 }

@@ -41,7 +41,15 @@ pub struct CastMessage {
 
 impl CastMessage {
     pub fn json(src: &str, dst: &str, ns: &str, payload: &Value) -> Self {
-        Self { protocol_version: 0, source_id: src.into(), destination_id: dst.into(), namespace: ns.into(), payload_type: 0, payload_utf8: Some(payload.to_string()), payload_binary: None }
+        Self {
+            protocol_version: 0,
+            source_id: src.into(),
+            destination_id: dst.into(),
+            namespace: ns.into(),
+            payload_type: 0,
+            payload_utf8: Some(payload.to_string()),
+            payload_binary: None,
+        }
     }
     pub fn payload(&self) -> Value {
         self.payload_utf8.as_deref().and_then(|p| serde_json::from_str(p).ok()).unwrap_or(Value::Null)
@@ -228,7 +236,8 @@ mod tests {
         assert_eq!(m.duration, Some(596.47));
         assert_eq!(m.image.as_deref(), Some("https://example.com/bbb.jpg"));
         // A later status without `media` keeps the metadata.
-        let m2 = apply_media_status(&m, &json!({"type": "MEDIA_STATUS", "status": [{"mediaSessionId": 1, "playerState": "PAUSED", "currentTime": 42.0}]})).unwrap();
+        let m2 =
+            apply_media_status(&m, &json!({"type": "MEDIA_STATUS", "status": [{"mediaSessionId": 1, "playerState": "PAUSED", "currentTime": 42.0}]})).unwrap();
         assert_eq!((m2.player_state.as_str(), m2.title.as_deref(), m2.current_time), ("PAUSED", Some("Big Buck Bunny"), Some(42.0)));
         assert!(apply_media_status(&m, &json!({"status": []})).is_none());
 

@@ -47,7 +47,9 @@ impl ContextTracker {
                     let s = |k: &str| ev.data.get(k).and_then(Value::as_str).unwrap_or_default().to_owned();
                     match ev.event_type.as_str() {
                         EVENT_CALL_SERVICE => me.insert(&ev.context, "service", format!("{}.{}", s("domain"), s("service"))),
-                        EVENT_AUTOMATION_TRIGGERED => me.insert(&ev.context, "automation", format!("{} ({}) triggered by {}", s("name"), s("entity_id"), s("source"))),
+                        EVENT_AUTOMATION_TRIGGERED => {
+                            me.insert(&ev.context, "automation", format!("{} ({}) triggered by {}", s("name"), s("entity_id"), s("source")))
+                        }
                         _ => {}
                     }
                 }
@@ -63,7 +65,10 @@ impl ContextTracker {
             // First writer wins (an agent call is recorded before its service event).
             return;
         }
-        map.insert(ctx.id.clone(), Origin { context_id: ctx.id.clone(), parent_id: ctx.parent_id.clone(), user_id: ctx.user_id.clone(), kind, label, at: Utc::now() });
+        map.insert(
+            ctx.id.clone(),
+            Origin { context_id: ctx.id.clone(), parent_id: ctx.parent_id.clone(), user_id: ctx.user_id.clone(), kind, label, at: Utc::now() },
+        );
         order.push_back(ctx.id.clone());
         while order.len() > MAX {
             if let Some(old) = order.pop_front() {

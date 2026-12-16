@@ -201,12 +201,23 @@ fn conn_err(e: reqwest::Error) -> LuciError {
 impl Luci {
     /// `host` is `ip` or `ip:port` (plain HTTP, like the router's web UI).
     pub fn new(host: &str, password: &str, mode: Mode, known: Option<Hash>, nonce_mac: &str, timeout: Duration) -> Self {
-        let client = crate::integrations::http_client(reqwest::Client::builder().timeout(timeout).connect_timeout(timeout.min(Duration::from_secs(5))).redirect(reqwest::redirect::Policy::none()), Some(timeout));
+        let client = crate::integrations::http_client(
+            reqwest::Client::builder().timeout(timeout).connect_timeout(timeout.min(Duration::from_secs(5))).redirect(reqwest::redirect::Policy::none()),
+            Some(timeout),
+        );
         let hash = match mode {
             Mode::Fixed(h) => Some(h),
             Mode::Auto => known,
         };
-        Self { base: format!("http://{host}"), password: password.to_owned(), mode, client, nonce_mac: nonce_mac.to_owned(), token: Mutex::new(None), hash: Mutex::new(hash) }
+        Self {
+            base: format!("http://{host}"),
+            password: password.to_owned(),
+            mode,
+            client,
+            nonce_mac: nonce_mac.to_owned(),
+            token: Mutex::new(None),
+            hash: Mutex::new(hash),
+        }
     }
 
     /// Hash in use (after a successful login, or configured).
@@ -247,7 +258,10 @@ impl Luci {
             _ => {
                 // Unknown refusal: count it like a wrong password (protect the admin lock-out).
                 gate(&self.base, |g| g.failed(Instant::now()));
-                Err(LuciError::Api { code: code.unwrap_or(-1), msg: body.get("msg").and_then(Value::as_str).unwrap_or("login refused").chars().take(120).collect() })
+                Err(LuciError::Api {
+                    code: code.unwrap_or(-1),
+                    msg: body.get("msg").and_then(Value::as_str).unwrap_or("login refused").chars().take(120).collect(),
+                })
             }
         }
     }
@@ -298,7 +312,9 @@ impl Luci {
         let body: Value = match r.json().await {
             Ok(v) => v,
             Err(_) if status == 401 || status == 403 => Value::Null,
-            Err(_) => return Err(if (200..300).contains(&status) { LuciError::Parse("not JSON".into()) } else { LuciError::Connection(format!("HTTP {status}")) }),
+            Err(_) => {
+                return Err(if (200..300).contains(&status) { LuciError::Parse("not JSON".into()) } else { LuciError::Connection(format!("HTTP {status}")) })
+            }
         };
         classify(status, &body)?;
         Ok(body)
@@ -342,10 +358,19 @@ pub fn parse_device_list(v: &Value) -> Result<Vec<Client>, LuciError> {
     let mut out = vec![];
     for d in list {
         let Some(mac) = d.get("mac").and_then(Value::as_str).and_then(crate::integrations::tvcommon::norm_mac) else { continue };
-        let name = ["name", "oname"].iter().filter_map(|k| d.get(*k).and_then(Value::as_str)).map(str::trim).find(|s| !s.is_empty()).unwrap_or(&mac).chars().take(64).collect();
+        let name = ["name", "oname"]
+            .iter()
+            .filter_map(|k| d.get(*k).and_then(Value::as_str))
+            .map(str::trim)
+            .find(|s| !s.is_empty())
+            .unwrap_or(&mac)
+            .chars()
+            .take(64)
+            .collect();
         let ip0 = d.get("ip").and_then(Value::as_array).and_then(|a| a.first());
         let ip = ip0.and_then(|i| i.get("ip")).and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned);
-        let connected_s = ip0.and_then(|i| i.get("online")).or_else(|| d.get("statistics").and_then(|s| s.get("online"))).and_then(int).and_then(|n| u64::try_from(n).ok());
+        let connected_s =
+            ip0.and_then(|i| i.get("online")).or_else(|| d.get("statistics").and_then(|s| s.get("online"))).and_then(int).and_then(|n| u64::try_from(n).ok());
         out.push(Client {
             mac,
             name,
@@ -365,7 +390,17 @@ pub fn parse_device_list(v: &Value) -> Result<Vec<Client>, LuciError> {
 pub fn parse_wifi_clients(v: &Value) -> Vec<(String, Option<i64>, Option<i64>)> {
     v.get("list")
         .and_then(Value::as_array)
-        .map(|l| l.iter().filter_map(|d| Some((d.get("mac").and_then(Value::as_str).and_then(crate::integrations::tvcommon::norm_mac)?, d.get("signal").and_then(int), d.get("wifiIndex").and_then(int)))).collect())
+        .map(|l| {
+            l.iter()
+                .filter_map(|d| {
+                    Some((
+                        d.get("mac").and_then(Value::as_str).and_then(crate::integrations::tvcommon::norm_mac)?,
+                        d.get("signal").and_then(int),
+                        d.get("wifiIndex").and_then(int),
+                    ))
+                })
+                .collect()
+        })
         .unwrap_or_default()
 }
 

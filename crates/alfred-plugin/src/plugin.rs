@@ -174,14 +174,11 @@ impl Plugin {
             let fut = handler(call);
             Box::pin(async move { Ok(serde_json::to_value(fut.await?)?) })
         });
-        self.inner.services.write().unwrap_or_else(PoisonError::into_inner).insert(
-            (desc.domain.clone(), desc.service.clone()),
-            ServiceEntry {
-                handler,
-                desc,
-                announce,
-            },
-        );
+        self.inner
+            .services
+            .write()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert((desc.domain.clone(), desc.service.clone()), ServiceEntry { handler, desc, announce });
         self
     }
 
@@ -191,11 +188,7 @@ impl Plugin {
         F: Fn(Value) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = ()> + Send + 'static,
     {
-        self.inner
-            .config_hooks
-            .write()
-            .unwrap_or_else(PoisonError::into_inner)
-            .push(Arc::new(move |v| Box::pin(f(v))));
+        self.inner.config_hooks.write().unwrap_or_else(PoisonError::into_inner).push(Arc::new(move |v| Box::pin(f(v))));
         self
     }
 
@@ -205,11 +198,7 @@ impl Plugin {
         F: Fn() -> Fut + Send + Sync + 'static,
         Fut: Future<Output = ()> + Send + 'static,
     {
-        self.inner
-            .shutdown_hooks
-            .write()
-            .unwrap_or_else(PoisonError::into_inner)
-            .push(Arc::new(move || Box::pin(f())));
+        self.inner.shutdown_hooks.write().unwrap_or_else(PoisonError::into_inner).push(Arc::new(move || Box::pin(f())));
         self
     }
 
@@ -314,29 +303,19 @@ impl Plugin {
             }
             cfg.entry_id = None;
         }
-        let r = self
-            .request("register_entity", serde_json::to_value(&cfg)?)
-            .await?;
+        let r = self.request("register_entity", serde_json::to_value(&cfg)?).await?;
         let entity_id = r
             .get("entity_id")
             .and_then(Value::as_str)
             .or_else(|| r.as_str())
             .ok_or_else(|| anyhow::anyhow!("register_entity: no entity_id in {r}"))?
             .to_string();
-        Ok(Entity {
-            plugin: self.clone(),
-            entity_id,
-        })
+        Ok(Entity { plugin: self.clone(), entity_id })
     }
 
     /// Publish a state. `attributes` (object or null) are merged into existing ones.
     /// Only entities this plugin registered; others are refused.
-    pub async fn set_state(
-        &self,
-        entity_id: &str,
-        state: impl ToString,
-        attributes: Value,
-    ) -> anyhow::Result<Value> {
+    pub async fn set_state(&self, entity_id: &str, state: impl ToString, attributes: Value) -> anyhow::Result<Value> {
         let mut p = json!({ "entity_id": entity_id, "state": state.to_string(), "merge": true });
         if attributes.as_object().is_some_and(|o| !o.is_empty()) {
             p["attributes"] = attributes;
@@ -353,15 +332,8 @@ impl Plugin {
 
     /// Call a hub service with a target, e.g. `json!({"entity_id": "switch.heater"})`.
     /// A plain string target is treated as an entity_id.
-    pub async fn call_service_target(
-        &self,
-        service: &str,
-        target: Value,
-        data: Value,
-    ) -> anyhow::Result<Value> {
-        let (domain, svc) = service
-            .split_once('.')
-            .ok_or_else(|| anyhow::anyhow!("service must be 'domain.service', got {service:?}"))?;
+    pub async fn call_service_target(&self, service: &str, target: Value, data: Value) -> anyhow::Result<Value> {
+        let (domain, svc) = service.split_once('.').ok_or_else(|| anyhow::anyhow!("service must be 'domain.service', got {service:?}"))?;
         let mut p = json!({ "domain": domain, "service": svc, "data": if data.is_null() { json!({}) } else { data } });
         match target {
             Value::Null => {}
@@ -373,28 +345,20 @@ impl Plugin {
 
     /// Current state of an own entity or of a domain in `read_states` (`None` if unknown).
     pub async fn get_state(&self, entity_id: &str) -> anyhow::Result<Option<Value>> {
-        let v = self
-            .request("get_state", json!({ "entity_id": entity_id }))
-            .await?;
+        let v = self.request("get_state", json!({ "entity_id": entity_id })).await?;
         Ok((!v.is_null()).then_some(v))
     }
 
     /// States it may read (own entities + `read_states` domains), optionally filtered by domain.
     pub async fn get_states(&self, domain: Option<&str>) -> anyhow::Result<Vec<Value>> {
         let p = domain.map_or_else(|| json!({}), |d| json!({ "domain": d }));
-        Ok(serde_json::from_value(
-            self.request("get_states", p).await?,
-        )?)
+        Ok(serde_json::from_value(self.request("get_states", p).await?)?)
     }
 
     /// Fire an event on the hub bus. The type must be listed in `fire_events` (hub types like
     /// `state_changed` are never allowed).
     pub async fn fire_event(&self, event_type: &str, data: Value) -> anyhow::Result<()> {
-        self.request(
-            "fire_event",
-            json!({ "event_type": event_type, "data": data }),
-        )
-        .await?;
+        self.request("fire_event", json!({ "event_type": event_type, "data": data })).await?;
         Ok(())
     }
 
@@ -402,11 +366,7 @@ impl Plugin {
     /// The type must be listed in `subscribe_events` (`"*"` for `None`); `state_changed`
     /// arrives only for entities it may read.
     /// Returns the subscription id.
-    pub async fn subscribe<F, Fut>(
-        &self,
-        event_type: Option<&str>,
-        handler: F,
-    ) -> anyhow::Result<u64>
+    pub async fn subscribe<F, Fut>(&self, event_type: Option<&str>, handler: F) -> anyhow::Result<u64>
     where
         F: Fn(Value) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = ()> + Send + 'static,
@@ -421,18 +381,12 @@ impl Plugin {
             }
         });
         let p = event_type.map_or_else(|| json!({}), |t| json!({ "event_type": t }));
-        let r = self
-            .request_with_hook("subscribe_events", p, Some(hook))
-            .await?;
+        let r = self.request_with_hook("subscribe_events", p, Some(hook)).await?;
         sub_id(&r).ok_or_else(|| anyhow::anyhow!("subscribe_events: bad result {r}"))
     }
 
     /// Register a service at runtime (after `initialize`).
-    pub async fn register_service<F, Fut, R>(
-        &self,
-        desc: ServiceDesc,
-        handler: F,
-    ) -> anyhow::Result<()>
+    pub async fn register_service<F, Fut, R>(&self, desc: ServiceDesc, handler: F) -> anyhow::Result<()>
     where
         F: Fn(ServiceCall) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = anyhow::Result<R>> + Send + 'static,
@@ -461,17 +415,13 @@ impl Plugin {
 
     /// Write to the persistent per-plugin store.
     pub async fn store_set<T: Serialize>(&self, key: &str, value: &T) -> anyhow::Result<()> {
-        self.request("store_set", json!({ "key": key, "value": value }))
-            .await?;
+        self.request("store_set", json!({ "key": key, "value": value })).await?;
         Ok(())
     }
 
     /// Send a `log` notification to the hub.
     pub fn log(&self, level: Level, message: impl Into<String>) {
-        self.notify(
-            "log",
-            json!({ "level": level.as_str(), "message": message.into() }),
-        );
+        self.notify("log", json!({ "level": level.as_str(), "message": message.into() }));
     }
     /// Log at debug level.
     pub fn debug(&self, m: impl Into<String>) {

@@ -202,7 +202,9 @@ pub fn sensor_attrs(kind: &str) -> Attributes {
         "humidity" => json!({"unit_of_measurement": "%", "device_class": "humidity", "state_class": "measurement"}),
         "pm25" => json!({"unit_of_measurement": "µg/m³", "device_class": "pm25", "state_class": "measurement"}),
         "battery" => json!({"unit_of_measurement": "%", "device_class": "battery", "state_class": "measurement"}),
-        "signal_strength" => json!({"unit_of_measurement": "dBm", "device_class": "signal_strength", "state_class": "measurement", "entity_category": "diagnostic"}),
+        "signal_strength" => {
+            json!({"unit_of_measurement": "dBm", "device_class": "signal_strength", "state_class": "measurement", "entity_category": "diagnostic"})
+        }
         "percent" => json!({"unit_of_measurement": "%", "state_class": "measurement"}),
         _ => json!({}),
     };
@@ -382,7 +384,10 @@ mod tests {
     #[test]
     fn light_attributes() {
         let caps = LightCaps::new(&["color_temp", "hs"]).kelvin(2700, 6500).effects(vec!["Rainbow".into()]).transition();
-        let a = light_attrs(&caps, &LightState { on: true, brightness: Some(10), mode: Some("hs"), hs: Some((120.0, 100.0)), effect: Some("Rainbow".into()), ..Default::default() });
+        let a = light_attrs(
+            &caps,
+            &LightState { on: true, brightness: Some(10), mode: Some("hs"), hs: Some((120.0, 100.0)), effect: Some("Rainbow".into()), ..Default::default() },
+        );
         assert_eq!(a["color_mode"], "hs");
         assert_eq!(a["rgb_color"], json!([0, 255, 0]));
         assert_eq!(a["effect"], "Rainbow");
@@ -421,7 +426,12 @@ mod tests {
     #[ignore]
     async fn live_lan_scan() {
         use crate::integrations::Integration;
-        let scanners: Vec<Box<dyn Integration>> = vec![Box::new(super::super::tplink::Tplink), Box::new(super::super::yeelight::Yeelight), Box::new(super::super::lifx::Lifx), Box::new(super::super::govee_light_local::GoveeLightLocal)];
+        let scanners: Vec<Box<dyn Integration>> = vec![
+            Box::new(super::super::tplink::Tplink),
+            Box::new(super::super::yeelight::Yeelight),
+            Box::new(super::super::lifx::Lifx),
+            Box::new(super::super::govee_light_local::GoveeLightLocal),
+        ];
         for i in scanners {
             match i.scan().await {
                 Ok(v) => println!("{}: {} found {:?}", i.domain(), v.len(), v.iter().map(|f| (&f.name, &f.host, &f.model)).collect::<Vec<_>>()),

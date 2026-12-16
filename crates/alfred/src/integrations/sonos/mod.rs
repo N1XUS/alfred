@@ -19,9 +19,9 @@
 //!   sends) snapshots the coordinator (URI, metadata, queue track, position,
 //!   play state), plays the clip and restores afterwards.
 
-mod topology;
 #[cfg(test)]
 mod tests;
+mod topology;
 
 use super::media_source::{self, BrowseMedia};
 use super::tvcommon::Backoff;
@@ -391,7 +391,14 @@ impl Speaker {
             &self.cd_url(),
             upnp::CD,
             "Browse",
-            &[("ObjectID", object.into()), ("BrowseFlag", flag.into()), ("Filter", "*".into()), ("StartingIndex", "0".into()), ("RequestedCount", media_source::MAX_CHILDREN.to_string()), ("SortCriteria", String::new())],
+            &[
+                ("ObjectID", object.into()),
+                ("BrowseFlag", flag.into()),
+                ("Filter", "*".into()),
+                ("StartingIndex", "0".into()),
+                ("RequestedCount", media_source::MAX_CHILDREN.to_string()),
+                ("SortCriteria", String::new()),
+            ],
         )
         .await?;
         didl::parse(r.get("Result").map(String::as_str).unwrap_or(""))
@@ -428,7 +435,13 @@ impl Speaker {
         let mut fav_at = Instant::now();
         let res = loop {
             let playing = self.coordinator().state.lock().is_playing();
-            let poll_every = if !evented { Duration::from_secs(10) } else if playing { Duration::from_secs(30) } else { Duration::from_secs(120) };
+            let poll_every = if !evented {
+                Duration::from_secs(10)
+            } else if playing {
+                Duration::from_secs(30)
+            } else {
+                Duration::from_secs(120)
+            };
             let renew_in = subs.iter().map(|s| s.due()).min().map(|d| d.saturating_duration_since(Instant::now())).unwrap_or(Duration::from_secs(3600));
             tokio::select! {
                 ev = rx.recv() => {
@@ -506,7 +519,16 @@ impl Speaker {
     async fn play_queue(self: &Arc<Self>, uri: &str, meta: &str) -> Result<()> {
         let r = self.coord_renderer();
         r.avt("RemoveAllTracksFromQueue", &[]).await?;
-        r.avt("AddURIToQueue", &[("EnqueuedURI", uri.into()), ("EnqueuedURIMetaData", meta.into()), ("DesiredFirstTrackNumberEnqueued", "0".into()), ("EnqueueAsNext", "0".into())]).await?;
+        r.avt(
+            "AddURIToQueue",
+            &[
+                ("EnqueuedURI", uri.into()),
+                ("EnqueuedURIMetaData", meta.into()),
+                ("DesiredFirstTrackNumberEnqueued", "0".into()),
+                ("EnqueueAsNext", "0".into()),
+            ],
+        )
+        .await?;
         r.set_uri(&format!("x-rincon-queue:{}#0", self.coord_uid()), "").await?;
         r.play().await
     }
@@ -514,7 +536,9 @@ impl Speaker {
     async fn play_object(self: &Arc<Self>, o: &didl::Object) -> Result<()> {
         let uri = o.url().map(str::to_owned);
         let meta = o.res_md.clone().unwrap_or_default();
-        let container = o.is_container || uri.as_deref().is_some_and(|u| u.starts_with("x-rincon-cpcontainer:")) || didl::parse(&meta).ok().and_then(|v| v.into_iter().next()).is_some_and(|x| x.is_container || x.class.contains("container"));
+        let container = o.is_container
+            || uri.as_deref().is_some_and(|u| u.starts_with("x-rincon-cpcontainer:"))
+            || didl::parse(&meta).ok().and_then(|v| v.into_iter().next()).is_some_and(|x| x.is_container || x.class.contains("container"));
         match uri {
             Some(u) if container => self.play_queue(&u, &meta).await,
             None if o.is_container => self.play_queue(&format!("x-rincon-playlist:{}#{}", self.coord_uid(), o.id), "").await,
@@ -629,7 +653,8 @@ impl Speaker {
         let host: Option<std::net::IpAddr> = url::Url::parse(&self.base).ok().and_then(|u| u.host_str()?.parse().ok());
         let res = media_source::resolve(&self.hub, id, host).await?;
         let mime = media_source::mime_for(&res, ctype);
-        let title = data.get("extra").and_then(|e| e.get("title")).and_then(Value::as_str).map(str::to_owned).or(res.title.clone()).unwrap_or_else(|| "Alfred".into());
+        let title =
+            data.get("extra").and_then(|e| e.get("title")).and_then(Value::as_str).map(str::to_owned).or(res.title.clone()).unwrap_or_else(|| "Alfred".into());
         let meta = didl::metadata(&title, &res.url, &mime, None, None);
         if data.get("announce").and_then(Value::as_bool) == Some(true) {
             let vol = data.get("extra").and_then(|e| e.get("volume")).and_then(Value::as_f64);
@@ -706,12 +731,18 @@ impl Speaker {
             "media_next_track" => self.coord_renderer().next().await?,
             "media_previous_track" => self.coord_renderer().previous().await?,
             "media_seek" => self.coord_renderer().seek(num("seek_position").ok_or_else(|| anyhow!("seek_position is required"))?).await?,
-            "volume_set" => self.renderer.set_volume((num("volume_level").ok_or_else(|| anyhow!("volume_level is required"))?.clamp(0.0, 1.0) * 100.0).round() as u32).await?,
+            "volume_set" => {
+                self.renderer
+                    .set_volume((num("volume_level").ok_or_else(|| anyhow!("volume_level is required"))?.clamp(0.0, 1.0) * 100.0).round() as u32)
+                    .await?
+            }
             "volume_up" | "volume_down" => {
                 let delta = if service == "volume_up" { 2 } else { -2 };
                 self.renderer.rc("SetRelativeVolume", &[("Channel", "Master".into()), ("Adjustment", delta.to_string())]).await?;
             }
-            "volume_mute" => self.renderer.set_mute(data.get("is_volume_muted").and_then(Value::as_bool).ok_or_else(|| anyhow!("is_volume_muted is required"))?).await?,
+            "volume_mute" => {
+                self.renderer.set_mute(data.get("is_volume_muted").and_then(Value::as_bool).ok_or_else(|| anyhow!("is_volume_muted is required"))?).await?
+            }
             "select_source" => self.select_source(data.get("source").and_then(Value::as_str).ok_or_else(|| anyhow!("source is required"))?).await?,
             "shuffle_set" | "repeat_set" => {
                 let coord = self.coordinator();
@@ -753,7 +784,12 @@ impl Speaker {
             if service != "set_value" {
                 bail!("number.{service} is not supported");
             }
-            let n = data.get("value").and_then(|v| v.as_f64().or_else(|| v.as_str()?.parse().ok())).ok_or_else(|| anyhow!("value is required"))?.round().clamp(-10.0, 10.0) as i64;
+            let n = data
+                .get("value")
+                .and_then(|v| v.as_f64().or_else(|| v.as_str()?.parse().ok()))
+                .ok_or_else(|| anyhow!("value is required"))?
+                .round()
+                .clamp(-10.0, 10.0) as i64;
             if entity_id == ids.bass {
                 self.renderer.rc("SetBass", &[("DesiredBass", n.to_string())]).await?;
                 self.eq.lock().bass = Some(n);
@@ -784,11 +820,34 @@ impl Speaker {
 /// ContentDirectory object → browse node (ids are Sonos object ids).
 fn browse_node(o: &didl::Object, base: &str) -> BrowseMedia {
     let (class, ctype) = if o.id.starts_with("FV:2/") { ("directory", "favorite_item_id") } else { didl::media_class(&o.class, o.is_container) };
-    let art = o.album_art.as_deref().map(|a| upnp::absolute(base, a)).map(|a| if a.starts_with("http://") { media_source::proxy_url(&a, vec![]).unwrap_or(a) } else { a });
+    let art = o.album_art.as_deref().map(|a| upnp::absolute(base, a)).map(|a| {
+        if a.starts_with("http://") {
+            media_source::proxy_url(&a, vec![]).unwrap_or(a)
+        } else {
+            a
+        }
+    });
     let favorite = o.id.starts_with("FV:2/");
     let playable = favorite || o.url().is_some() || o.id.starts_with("SQ:") || (o.is_container && o.id.starts_with("A:") && o.id != "A:");
-    let class = if favorite { if o.res_md.as_deref().is_some_and(|m| m.contains("container")) { "playlist" } else { "track" } } else { class };
-    BrowseMedia { title: o.title.clone(), media_class: class.into(), media_content_id: o.id.clone(), media_content_type: ctype.into(), can_play: playable, can_expand: o.is_container, thumbnail: art, ..Default::default() }
+    let class = if favorite {
+        if o.res_md.as_deref().is_some_and(|m| m.contains("container")) {
+            "playlist"
+        } else {
+            "track"
+        }
+    } else {
+        class
+    };
+    BrowseMedia {
+        title: o.title.clone(),
+        media_class: class.into(),
+        media_content_id: o.id.clone(),
+        media_content_type: ctype.into(),
+        can_play: playable,
+        can_expand: o.is_container,
+        thumbnail: art,
+        ..Default::default()
+    }
 }
 
 struct Owner(Arc<Speaker>);
@@ -823,7 +882,11 @@ impl Drop for Registration {
 
 pub struct Sonos;
 
-const META: Meta = Meta::new(DOMAIN, "Sonos", "Sonos speakers on the local network: playback, volume, grouping, favorites and playlists, EQ settings and announcements with resume.");
+const META: Meta = Meta::new(
+    DOMAIN,
+    "Sonos",
+    "Sonos speakers on the local network: playback, volume, grouping, favorites and playlists, EQ settings and announcements with resume.",
+);
 
 #[async_trait]
 impl Integration for Sonos {
@@ -833,8 +896,20 @@ impl Integration for Sonos {
     fn discovery(&self) -> crate::discovery::Matchers {
         use crate::discovery::{MdnsMatcher, SsdpMatcher};
         let host = |k: &str| [(k.to_owned(), "{host}".to_owned())].into_iter().collect::<BTreeMap<_, _>>();
-        let ssdp = vec![SsdpMatcher { st: Some("urn:schemas-upnp-org:device:ZonePlayer:1".into()), unique_id: Some("{uuid}".into()), title: Some("Sonos ({host})".into()), prefill: host("host"), ..Default::default() }];
-        let mdns = vec![MdnsMatcher { service_type: "_sonos._tcp".into(), unique_id: Some("{name}".into()), title: Some("Sonos ({host})".into()), prefill: host("host"), ..Default::default() }];
+        let ssdp = vec![SsdpMatcher {
+            st: Some("urn:schemas-upnp-org:device:ZonePlayer:1".into()),
+            unique_id: Some("{uuid}".into()),
+            title: Some("Sonos ({host})".into()),
+            prefill: host("host"),
+            ..Default::default()
+        }];
+        let mdns = vec![MdnsMatcher {
+            service_type: "_sonos._tcp".into(),
+            unique_id: Some("{name}".into()),
+            title: Some("Sonos ({host})".into()),
+            prefill: host("host"),
+            ..Default::default()
+        }];
         crate::discovery::Matchers { ssdp, mdns, ..Default::default() }
     }
     fn config_schema(&self) -> Value {
@@ -872,7 +947,12 @@ impl Integration for Sonos {
                 (d.udn, room, d.model_name, soundbar)
             }
             Err(e) => match ctx.opt_str("uid") {
-                Some(u) => (u, ctx.opt_str("room").unwrap_or_else(|| ctx.entry.title.clone()), ctx.opt_str("model").unwrap_or_default(), ctx.opt_bool("soundbar").unwrap_or(false)),
+                Some(u) => (
+                    u,
+                    ctx.opt_str("room").unwrap_or_else(|| ctx.entry.title.clone()),
+                    ctx.opt_str("model").unwrap_or_default(),
+                    ctx.opt_bool("soundbar").unwrap_or(false),
+                ),
                 None => bail!("cannot reach the Sonos speaker at {host}: {e:#}"),
             },
         };
@@ -887,7 +967,11 @@ impl Integration for Sonos {
             night: soundbar.then(|| ent("night_mode", "switch", "Night mode")),
             speech: soundbar.then(|| ent("speech_enhancement", "switch", "Speech enhancement")),
         };
-        let all_ids: Vec<String> = [Some(media_id.clone()), Some(ids.bass.clone()), Some(ids.treble.clone()), Some(ids.loudness.clone()), ids.night.clone(), ids.speech.clone()].into_iter().flatten().collect();
+        let all_ids: Vec<String> =
+            [Some(media_id.clone()), Some(ids.bass.clone()), Some(ids.treble.clone()), Some(ids.loudness.clone()), ids.night.clone(), ids.speech.clone()]
+                .into_iter()
+                .flatten()
+                .collect();
         let s = Arc::new(Speaker {
             hub: ctx.hub.clone(),
             entry_id: ctx.entry.entry_id.clone(),

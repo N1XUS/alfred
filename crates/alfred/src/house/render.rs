@@ -3,8 +3,8 @@
 //! user's picture. Floors are laid out left to right; rooms carry their
 //! number from the legend (digits only, no font needed).
 
-use super::geom::{self, Pt};
 use super::derive;
+use super::geom::{self, Pt};
 use super::model::{EmitterKind, EquipmentKind, Floor, HousePlan};
 use anyhow::{anyhow, bail, Result};
 use tiny_skia::{Color, FillRule, Paint, Path, PathBuilder, Pixmap, Rect, Stroke, Transform};
@@ -207,14 +207,30 @@ pub fn render(plan: &HousePlan) -> Result<Render> {
             let a = de.angle_deg.to_radians();
             let (u, v) = ([a.cos(), a.sin()], [-a.sin(), a.cos()]);
             let quad = |c: Pt, w: f64, dp: f64| -> Vec<Pt> {
-                [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].iter().map(|(sx, sy)| geom::add(c, geom::add(geom::scale(u, sx * w / 2.0), geom::scale(v, sy * dp / 2.0)))).collect()
+                [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)]
+                    .iter()
+                    .map(|(sx, sy)| geom::add(c, geom::add(geom::scale(u, sx * w / 2.0), geom::scale(v, sy * dp / 2.0))))
+                    .collect()
             };
             let (shape, fill, edge): (Vec<Pt>, Rgb, Rgb) = match q.kind {
                 EquipmentKind::HotWaterTank => {
                     let r = de.width_m / 2.0;
-                    ((0..20).map(|i| geom::add(de.at, [r * (i as f64 * 0.314_159).cos(), r * (i as f64 * 0.314_159).sin()])).collect(), (20, 160, 170), (0, 70, 80))
+                    (
+                        (0..20).map(|i| geom::add(de.at, [r * (i as f64 * 0.314_159).cos(), r * (i as f64 * 0.314_159).sin()])).collect(),
+                        (20, 160, 170),
+                        (0, 70, 80),
+                    )
                 }
-                EquipmentKind::WaterPump => (vec![geom::add(de.at, geom::scale(u, 0.16)), geom::add(de.at, geom::scale(v, 0.16)), geom::sub(de.at, geom::scale(u, 0.16)), geom::sub(de.at, geom::scale(v, 0.16))], (170, 50, 180), (70, 0, 80)),
+                EquipmentKind::WaterPump => (
+                    vec![
+                        geom::add(de.at, geom::scale(u, 0.16)),
+                        geom::add(de.at, geom::scale(v, 0.16)),
+                        geom::sub(de.at, geom::scale(u, 0.16)),
+                        geom::sub(de.at, geom::scale(v, 0.16)),
+                    ],
+                    (170, 50, 180),
+                    (70, 0, 80),
+                ),
                 EquipmentKind::Battery => (quad(de.at, de.width_m, de.depth_m.max(0.2)), (40, 170, 80), (0, 80, 30)),
                 EquipmentKind::SolarPanels => (de.polygon.clone().unwrap_or_default(), (25, 50, 130), (120, 160, 230)),
             };
@@ -269,7 +285,12 @@ pub fn render(plan: &HousePlan) -> Result<Render> {
             let n = legend.len() + 1;
             let (cx, cy) = map(geom::label_point(&r.polygon));
             draw_number(&mut pm, n, cx, cy, cell);
-            legend.push(LegendRow { n, floor: if f.name.is_empty() { format!("level {}", f.level) } else { f.name.clone() }, name: r.name.clone(), area: geom::area(&r.polygon) });
+            legend.push(LegendRow {
+                n,
+                floor: if f.name.is_empty() { format!("level {}", f.level) } else { f.name.clone() },
+                name: r.name.clone(),
+                area: geom::area(&r.polygon),
+            });
         }
         ox += b[2] - b[0] + gap;
     }
@@ -287,7 +308,12 @@ mod tests {
         let room = |name: &str, x: f64, w: f64| Room { name: name.into(), polygon: vec![[x, 0.0], [x + w, 0.0], [x + w, 4.0], [x, 4.0]], ..Default::default() };
         let plan = HousePlan {
             floors: vec![
-                Floor { name: "Ground".into(), rooms: vec![room("Living", 0.0, 5.0), room("Hall", 5.0, 2.0)], doors: vec![Door { at: [5.0, 2.0], width_m: 0.9, ..Default::default() }], ..Default::default() },
+                Floor {
+                    name: "Ground".into(),
+                    rooms: vec![room("Living", 0.0, 5.0), room("Hall", 5.0, 2.0)],
+                    doors: vec![Door { at: [5.0, 2.0], width_m: 0.9, ..Default::default() }],
+                    ..Default::default()
+                },
                 Floor { name: "First".into(), level: 1, rooms: vec![room("Bed", 0.0, 4.0)], ..Default::default() },
             ],
             ..Default::default()

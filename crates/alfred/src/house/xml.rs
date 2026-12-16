@@ -1,8 +1,8 @@
 //! Minimal XML reader (elements, attributes, text) for SVG / Magicplan
 //! imports. No DTDs, no namespaces resolution (prefixes are kept in names).
 
-use std::collections::BTreeMap;
 use crate::util::xml_unescape as unescape;
+use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, Default)]
 pub struct Node {

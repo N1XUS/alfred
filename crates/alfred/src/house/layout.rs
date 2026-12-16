@@ -288,7 +288,13 @@ pub fn build(floors: &[FloorSpec], emitters: Option<Emitters>, heat_source_kind:
                 ..Default::default()
             };
         }
-        plan.floors.push(Floor { name: f.name.clone(), level: if f.level == 0 && fi > 0 { fi as i32 } else { f.level }, height_m: 2.8, rooms: out_rooms, ..Default::default() });
+        plan.floors.push(Floor {
+            name: f.name.clone(),
+            level: if f.level == 0 && fi > 0 { fi as i32 } else { f.level },
+            height_m: 2.8,
+            rooms: out_rooms,
+            ..Default::default()
+        });
     }
     let issues = derive::normalize(&mut plan);
     if let Some(e) = issues.iter().find(|i| i.is_error()) {
@@ -296,7 +302,11 @@ pub fn build(floors: &[FloorSpec], emitters: Option<Emitters>, heat_source_kind:
     }
     if let Some(style) = emitters {
         let ground = plan.floors.iter().map(|f| f.level).filter(|l| *l >= 0).min().unwrap_or(0);
-        let targets: Vec<(String, i32)> = plan.rooms().filter(|(_, r)| !r.unheated() && !matches!(r.kind.as_deref(), Some("storage" | "hall" | "landing"))).map(|(f, r)| (r.id.clone(), f.level)).collect();
+        let targets: Vec<(String, i32)> = plan
+            .rooms()
+            .filter(|(_, r)| !r.unheated() && !matches!(r.kind.as_deref(), Some("storage" | "hall" | "landing")))
+            .map(|(f, r)| (r.id.clone(), f.level))
+            .collect();
         for (room, level) in targets {
             let kind = match style {
                 Emitters::Radiators => "radiator",
@@ -315,7 +325,8 @@ pub fn build(floors: &[FloorSpec], emitters: Option<Emitters>, heat_source_kind:
     if let Some(kind) = heat_source_kind.filter(|k| matches!(*k, "boiler" | "heat_pump" | "electric")) {
         let ground = plan.floors.iter().filter(|f| f.level >= 0).min_by_key(|f| f.level).or(plan.floors.first()).cloned();
         if let Some(g) = ground {
-            let pick = ["boiler", "garage", "kitchen", "hall", "wc"].iter().find_map(|k| g.rooms.iter().find(|r| r.kind.as_deref() == Some(k))).or(g.rooms.first());
+            let pick =
+                ["boiler", "garage", "kitchen", "hall", "wc"].iter().find_map(|k| g.rooms.iter().find(|r| r.kind.as_deref() == Some(k))).or(g.rooms.first());
             if let Some(r) = pick {
                 let c = super::geom::centroid(&r.polygon);
                 let name = match kind {

@@ -35,7 +35,13 @@ async fn fake(uid: &str, room: &str, soundbar: bool) -> FakeDevice {
 }
 
 fn entry(id: &str, base: &str, cb: &str) -> ConfigEntry {
-    ConfigEntry { entry_id: id.into(), domain: DOMAIN.into(), title: "Sonos".into(), options: json!({"host": "127.0.0.1", "_test_base": base, "_test_callback_base": cb}).as_object().cloned().unwrap(), enabled: true }
+    ConfigEntry {
+        entry_id: id.into(),
+        domain: DOMAIN.into(),
+        title: "Sonos".into(),
+        options: json!({"host": "127.0.0.1", "_test_base": base, "_test_callback_base": cb}).as_object().cloned().unwrap(),
+        enabled: true,
+    }
 }
 
 #[test]
@@ -86,16 +92,28 @@ async fn speakers_groups_favorites_eq_and_announcements() {
     assert_eq!(stored.options["uid"], KITCHEN);
 
     // Events: the coordinator's transport drives both members; RC events drive EQ.
-    wait_for(|| k.subscribed("/MediaRenderer/AVTransport/Event") && k.subscribed("/ZoneGroupTopology/Event") && k.subscribed("/MediaRenderer/RenderingControl/Event")).await;
+    wait_for(|| {
+        k.subscribed("/MediaRenderer/AVTransport/Event") && k.subscribed("/ZoneGroupTopology/Event") && k.subscribed("/MediaRenderer/RenderingControl/Event")
+    })
+    .await;
     let md = didl::metadata("Blue in Green", "x-file-cifs://nas/blue.flac", "audio/flac", Some("Miles Davis"), Some("/getaa?s=1"));
-    let lc = last_change("urn:schemas-upnp-org:metadata-1-0/AVT/", &[("TransportState", "PLAYING"), ("CurrentTrackMetaData", &md), ("CurrentPlayMode", "SHUFFLE")]);
+    let lc =
+        last_change("urn:schemas-upnp-org:metadata-1-0/AVT/", &[("TransportState", "PLAYING"), ("CurrentTrackMetaData", &md), ("CurrentPlayMode", "SHUFFLE")]);
     assert_eq!(k.notify("/MediaRenderer/AVTransport/Event", "LastChange", &lc).await, 200);
     wait_for(|| hub.states.get(lm).is_some_and(|s| s.state == "playing" && s.attributes.get("media_title") == Some(&json!("Blue in Green")))).await;
     let st = hub.states.get(km).unwrap();
     assert_eq!((st.attributes["shuffle"].clone(), st.attributes["repeat"].clone()), (json!(true), json!("all")));
     assert!(st.attributes["entity_picture"].as_str().unwrap().starts_with("/api/media_source/proxy/"));
-    k.notify("/MediaRenderer/RenderingControl/Event", "LastChange", &last_change("urn:schemas-upnp-org:metadata-1-0/RCS/", &[("Bass", "-4"), ("NightMode", "1"), ("Volume", "35")])).await;
-    wait_for(|| hub.states.get("number.kitchen_bass").is_some_and(|s| s.state == "-4") && hub.states.get("switch.kitchen_night_mode").is_some_and(|s| s.state == "on")).await;
+    k.notify(
+        "/MediaRenderer/RenderingControl/Event",
+        "LastChange",
+        &last_change("urn:schemas-upnp-org:metadata-1-0/RCS/", &[("Bass", "-4"), ("NightMode", "1"), ("Volume", "35")]),
+    )
+    .await;
+    wait_for(|| {
+        hub.states.get("number.kitchen_bass").is_some_and(|s| s.state == "-4") && hub.states.get("switch.kitchen_night_mode").is_some_and(|s| s.state == "on")
+    })
+    .await;
     assert_eq!(hub.states.get(km).unwrap().attributes["volume_level"], json!(0.35));
     assert_eq!(hub.states.get(lm).unwrap().attributes["volume_level"], json!(0.2), "volume stays per speaker");
 
@@ -152,7 +170,14 @@ async fn speakers_groups_favorites_eq_and_announcements() {
     k.respond("GetPositionInfo", &[("Track", "3"), ("RelTime", "0:01:02"), ("TrackDuration", "0:03:45")]);
     crate::voice::Voice::get(&hub).tts_cache.put("0123abcd", b"RIFF").unwrap();
     k.clear();
-    call(&hub, "media_player", "play_media", json!({"entity_id": lm, "media_content_id": "media-source://tts/0123abcd", "media_content_type": "music", "announce": true})).await.unwrap();
+    call(
+        &hub,
+        "media_player",
+        "play_media",
+        json!({"entity_id": lm, "media_content_id": "media-source://tts/0123abcd", "media_content_type": "music", "announce": true}),
+    )
+    .await
+    .unwrap();
     wait_for(|| k.calls().iter().any(|c| c.1 == "Play")).await;
     let clip = k.last("SetAVTransportURI").unwrap();
     assert!(clip["CurrentURI"].contains("/api/tts_proxy/"), "announcement goes to the coordinator");
@@ -203,7 +228,8 @@ fn discovery_matchers() {
     rec.headers.insert("usn".into(), format!("uuid:{KITCHEN}::urn:schemas-upnp-org:device:ZonePlayer:1"));
     let f = match_ssdp(&owners, &rec, Duration::from_secs(60));
     assert_eq!((f[0].unique_id.to_ascii_uppercase(), f[0].options["host"].as_str()), (KITCHEN.to_owned(), Some("192.168.1.31")));
-    let m = MdnsRecord { service_type: "_sonos._tcp".into(), instance: "Sonos-000E58A0B1C2".into(), host: "192.168.1.31".into(), port: 1443, ..Default::default() };
+    let m =
+        MdnsRecord { service_type: "_sonos._tcp".into(), instance: "Sonos-000E58A0B1C2".into(), host: "192.168.1.31".into(), port: 1443, ..Default::default() };
     let f = match_mdns(&owners, &m);
     assert_eq!(f[0].options["host"], "192.168.1.31");
 }

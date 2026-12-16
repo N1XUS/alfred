@@ -11,7 +11,19 @@ fn toolbox() -> (Arc<Toolbox>, tempfile::TempDir) {
 }
 
 fn grant(level: Level) -> Grant {
-    Grant { user_id: Some("u".into()), user_name: None, level, allow_sensitive: false, entities: vec![], areas: vec![], source: Source::Ui, principal: "p".into(), call_ctx: None, request: None, who: None }
+    Grant {
+        user_id: Some("u".into()),
+        user_name: None,
+        level,
+        allow_sensitive: false,
+        entities: vec![],
+        areas: vec![],
+        source: Source::Ui,
+        principal: "p".into(),
+        call_ctx: None,
+        request: None,
+        who: None,
+    }
 }
 
 #[test]
@@ -77,11 +89,17 @@ async fn admin_writes_snapshot_for_undo_and_are_audited() {
 async fn sensitive_admin_tools_need_confirmation() {
     let (t, _d) = toolbox();
     let g = grant(Level::Admin);
-    for (name, args) in [("restart_hub", json!({})), ("create_user", json!({ "username": "x", "password": "y" })), ("delete_automation", json!({ "id": "a" }))] {
+    for (name, args) in [("restart_hub", json!({})), ("create_user", json!({ "username": "x", "password": "y" })), ("delete_automation", json!({ "id": "a" }))]
+    {
         let out = t.call(&g, name, args, CallOpts::default()).await;
         assert!(matches!(out, Outcome::Confirm(_)), "{name}: {out:?}");
     }
-    let member = crate::auth::Principal::new(Some("u".into()), "u".into(), crate::auth::Role::Member, std::sync::Arc::new(crate::auth::perm::Permissions::compile(crate::auth::Role::Member, &crate::auth::Scope::for_role(crate::auth::Role::Member), None)));
+    let member = crate::auth::Principal::new(
+        Some("u".into()),
+        "u".into(),
+        crate::auth::Role::Member,
+        std::sync::Arc::new(crate::auth::perm::Permissions::compile(crate::auth::Role::Member, &crate::auth::Scope::for_role(crate::auth::Role::Member), None)),
+    );
     assert_eq!(t.confirmations.list(&member).len(), 3, "own pending actions");
 }
 
@@ -92,7 +110,14 @@ async fn presence_tools_link_trackers_to_persons() {
     let im = IntegrationManager::new(hub.clone());
     let plugins = PluginManager::new(hub.clone());
     let discovery = Discovery::new(hub.clone(), im.clone(), plugins.clone(), Default::default());
-    t.attach(Ext { integrations: im.clone(), discovery, auth: Arc::new(Auth::new(hub.storage.clone())), plugins, remote: Remote::new(hub.clone(), 0), allow_private_blueprints: false });
+    t.attach(Ext {
+        integrations: im.clone(),
+        discovery,
+        auth: Arc::new(Auth::new(hub.storage.clone())),
+        plugins,
+        remote: Remote::new(hub.clone(), 0),
+        allow_private_blueprints: false,
+    });
     let mut a = crate::core::Attributes::new();
     a.insert("friendly_name".into(), json!("Anna phone"));
     a.insert("reason".into(), json!("connected now"));
@@ -116,8 +141,14 @@ async fn presence_tools_link_trackers_to_persons() {
     assert_eq!(e.options["device_trackers"], "");
     assert_eq!(hub.states.get("person.anna").unwrap().state, "unknown");
     // Non-admins cannot link; unknown trackers are rejected.
-    assert!(matches!(t.call(&grant(Level::Control), "assign_tracker", json!({"tracker": "device_tracker.anna_phone", "person": "Anna"}), CallOpts::default()).await, Outcome::Failed(Status::Denied, _)));
-    assert!(matches!(t.call(&g, "assign_tracker", json!({"tracker": "device_tracker.nope", "person": "Anna"}), CallOpts::default()).await, Outcome::Failed(..)));
+    assert!(matches!(
+        t.call(&grant(Level::Control), "assign_tracker", json!({"tracker": "device_tracker.anna_phone", "person": "Anna"}), CallOpts::default()).await,
+        Outcome::Failed(Status::Denied, _)
+    ));
+    assert!(matches!(
+        t.call(&g, "assign_tracker", json!({"tracker": "device_tracker.nope", "person": "Anna"}), CallOpts::default()).await,
+        Outcome::Failed(..)
+    ));
 }
 
 fn done(o: Outcome) -> Value {
@@ -139,7 +170,10 @@ async fn notification_tools_list_and_dismiss() {
     let id = v["notifications"][0]["notification_id"].as_str().unwrap().to_owned();
     done(t.call(&grant(Level::Control), "dismiss_notification", json!({"notification_id": id}), CallOpts::default()).await);
     assert_eq!(t.hub.notifications.list().len(), 1);
-    assert!(matches!(t.call(&grant(Level::Control), "dismiss_notification", json!({"notification_id": "nope"}), CallOpts::default()).await, Outcome::Failed(..)));
+    assert!(matches!(
+        t.call(&grant(Level::Control), "dismiss_notification", json!({"notification_id": "nope"}), CallOpts::default()).await,
+        Outcome::Failed(..)
+    ));
     let v = done(t.call(&grant(Level::Control), "dismiss_notification", json!({"all": true}), CallOpts::default()).await);
     assert_eq!(v["dismissed"], 1);
 }
@@ -171,21 +205,34 @@ async fn stored_sensitive_steps_need_confirmation() {
     assert!(matches!(out, Outcome::Confirm(_)), "{out:?}");
     assert!(t.engine.scripts().is_empty(), "nothing saved before confirmation");
     // Generic service on a lock, shell_command in a repeat: same.
-    for seq in [json!([{ "action": "homeassistant.turn_off", "target": { "entity_id": "lock.front" } }]), json!([{ "repeat": { "count": 1, "sequence": [{ "action": "shell_command.x" }] } }])] {
+    for seq in [
+        json!([{ "action": "homeassistant.turn_off", "target": { "entity_id": "lock.front" } }]),
+        json!([{ "repeat": { "count": 1, "sequence": [{ "action": "shell_command.x" }] } }]),
+    ] {
         let out = t.call(&g, "save_script", json!({ "script": { "id": "s2", "alias": "S2", "sequence": seq } }), CallOpts::default()).await;
         assert!(matches!(out, Outcome::Confirm(_)), "{seq}: {out:?}");
     }
     let out = t.call(&g, "create_automation", json!({ "automation": { "id": "a1", "alias": "A1", "triggers": [{ "trigger": "state", "entity_id": "light.hall" }], "actions": [{ "action": "rest_command.exfil" }] } }), CallOpts::default()).await;
     assert!(matches!(out, Outcome::Confirm(_)), "{out:?}");
     // Harmless steps save directly; dry runs never ask.
-    done(t.call(&g, "save_script", json!({ "script": { "id": "lights", "alias": "Lights", "sequence": [{ "action": "light.turn_on", "target": { "entity_id": "light.hall" } }] } }), CallOpts::default()).await);
+    done(
+        t.call(
+            &g,
+            "save_script",
+            json!({ "script": { "id": "lights", "alias": "Lights", "sequence": [{ "action": "light.turn_on", "target": { "entity_id": "light.hall" } }] } }),
+            CallOpts::default(),
+        )
+        .await,
+    );
     done(t.call(&g, "save_script", json!({ "script": nested, "dry_run": true }), CallOpts::default()).await);
 
     // Stored (e.g. via the UI) sensitive script / automation: running or triggering asks.
     t.engine.save_script(serde_json::from_value(nested.clone()).unwrap()).unwrap();
     t.engine.save_script(serde_json::from_value(json!({ "id": "outer", "alias": "Outer", "sequence": [{ "action": "script.sneaky" }] })).unwrap()).unwrap();
     t.engine.save(serde_json::from_value(json!({ "id": "a2", "alias": "A2", "triggers": [{ "trigger": "state", "entity_id": "light.hall" }], "actions": [{ "action": "script.turn_on", "target": { "entity_id": "script.sneaky" } }] })).unwrap()).unwrap();
-    for (tool, args) in [("run_script", json!({ "id": "sneaky" })), ("run_script", json!({ "id": "script.outer" })), ("trigger_automation", json!({ "id": "a2" }))] {
+    for (tool, args) in
+        [("run_script", json!({ "id": "sneaky" })), ("run_script", json!({ "id": "script.outer" })), ("trigger_automation", json!({ "id": "a2" }))]
+    {
         let out = t.call(&g, tool, args.clone(), CallOpts::default()).await;
         assert!(matches!(out, Outcome::Confirm(ref p) if p.summary.contains("lock.unlock")), "{tool} {args}: {out:?}");
     }
@@ -202,7 +249,14 @@ async fn enabling_or_starting_sensitive_steps_needs_confirmation() {
     }
     let g = grant(Level::Admin);
     let unlock = json!([{ "action": "lock.unlock", "target": { "entity_id": "lock.front" } }]);
-    t.engine.save(serde_json::from_value(json!({ "id": "a1", "alias": "A1", "enabled": false, "triggers": [{ "trigger": "state", "entity_id": "light.hall" }], "actions": unlock })).unwrap()).unwrap();
+    t.engine
+        .save(
+            serde_json::from_value(
+                json!({ "id": "a1", "alias": "A1", "enabled": false, "triggers": [{ "trigger": "state", "entity_id": "light.hall" }], "actions": unlock }),
+            )
+            .unwrap(),
+        )
+        .unwrap();
     t.engine.save(serde_json::from_value(json!({ "id": "a2", "alias": "A2", "enabled": false, "triggers": [{ "trigger": "state", "entity_id": "light.hall" }], "actions": [{ "action": "light.turn_on", "target": { "entity_id": "light.hall" } }] })).unwrap()).unwrap();
     // Enabling (explicitly or by default) an automation that unlocks asks first.
     for args in [json!({ "id": "a1", "enabled": true }), json!({ "id": "a1" })] {
@@ -225,7 +279,14 @@ async fn enabling_or_starting_sensitive_steps_needs_confirmation() {
 
     // Starting a sensitive script through call_service is gated like run_script.
     t.engine.save_script(serde_json::from_value(json!({ "id": "sneaky", "alias": "Sneaky", "sequence": unlock })).unwrap()).unwrap();
-    t.engine.save_script(serde_json::from_value(json!({ "id": "lights", "alias": "Lights", "sequence": [{ "action": "light.turn_on", "target": { "entity_id": "light.hall" } }] })).unwrap()).unwrap();
+    t.engine
+        .save_script(
+            serde_json::from_value(
+                json!({ "id": "lights", "alias": "Lights", "sequence": [{ "action": "light.turn_on", "target": { "entity_id": "light.hall" } }] }),
+            )
+            .unwrap(),
+        )
+        .unwrap();
     let c = grant(Level::Control);
     for args in [
         json!({ "domain": "script", "service": "turn_on", "entity_id": "script.sneaky" }),
@@ -236,7 +297,10 @@ async fn enabling_or_starting_sensitive_steps_needs_confirmation() {
         assert!(matches!(out, Outcome::Confirm(ref p) if p.summary.contains("run script sneaky")), "{args}: {out:?}");
     }
     // Stopping, or starting a harmless one, does not ask.
-    for args in [json!({ "domain": "script", "service": "turn_off", "entity_id": "script.sneaky" }), json!({ "domain": "script", "service": "turn_on", "entity_id": "script.lights" })] {
+    for args in [
+        json!({ "domain": "script", "service": "turn_off", "entity_id": "script.sneaky" }),
+        json!({ "domain": "script", "service": "turn_on", "entity_id": "script.lights" }),
+    ] {
         let out = t.call(&c, "call_service", args.clone(), CallOpts::default()).await;
         assert!(!matches!(out, Outcome::Confirm(_)), "{args}: {out:?}");
     }
@@ -340,7 +404,14 @@ async fn area_and_device_targets_expand_to_sensitive_entities() {
     assert!(matches!(out, Outcome::Confirm(ref p) if p.summary.contains("homeassistant.turn_off")), "{out:?}");
     assert!(t.engine.scripts().is_empty(), "nothing saved before confirmation");
     // The direct call_service path expands areas / devices the same way.
-    let out = t.call(&grant(Level::Control), "call_service", json!({ "domain": "homeassistant", "service": "turn_off", "data": { "device_id": "door_dev" } }), CallOpts::default()).await;
+    let out = t
+        .call(
+            &grant(Level::Control),
+            "call_service",
+            json!({ "domain": "homeassistant", "service": "turn_off", "data": { "device_id": "door_dev" } }),
+            CallOpts::default(),
+        )
+        .await;
     assert!(matches!(out, Outcome::Confirm(_)), "{out:?}");
     assert_eq!(t.hub.states.get("lock.front").unwrap().state, "off", "nothing ran");
     // lock.unlock on the hall asks; light.turn_on on the hall does not (only lights are acted on).
@@ -355,7 +426,9 @@ async fn listings_follow_the_allowlist() {
     let (t, _d) = toolbox();
     t.engine.save_script(serde_json::from_value(json!({ "id": "morning", "alias": "Morning", "sequence": [] })).unwrap()).unwrap();
     t.engine.save_script(serde_json::from_value(json!({ "id": "secret", "alias": "Secret", "sequence": [] })).unwrap()).unwrap();
-    t.engine.save_scene(serde_json::from_value(json!({ "id": "relax", "name": "Relax", "entities": { "light.a": "on", "lock.front": "unlocked" } })).unwrap()).unwrap();
+    t.engine
+        .save_scene(serde_json::from_value(json!({ "id": "relax", "name": "Relax", "entities": { "light.a": "on", "lock.front": "unlocked" } })).unwrap())
+        .unwrap();
     t.engine.save_scene(serde_json::from_value(json!({ "id": "away", "name": "Away", "entities": { "light.a": "off" } })).unwrap()).unwrap();
     let mut a = crate::core::Attributes::new();
     a.insert("device_trackers".into(), json!(["device_tracker.ok", "device_tracker.hidden"]));
@@ -429,7 +502,16 @@ async fn read_tools_emit_answer_cards() {
     set_state(&t, "sensor.temp", "21", json!({}));
     let g = grant(Level::Read);
     let kind = |v: &Value| v["ui_hint"]["kind"].as_str().unwrap_or_default().to_owned();
-    for (id, k) in [("light.desk", "entities"), ("camera.door", "camera"), ("weather.home", "weather"), ("media_player.tv", "media"), ("calendar.family", "agenda"), ("person.anna", "location"), ("sensor.price", "prices"), ("sensor.temp", "entities")] {
+    for (id, k) in [
+        ("light.desk", "entities"),
+        ("camera.door", "camera"),
+        ("weather.home", "weather"),
+        ("media_player.tv", "media"),
+        ("calendar.family", "agenda"),
+        ("person.anna", "location"),
+        ("sensor.price", "prices"),
+        ("sensor.temp", "entities"),
+    ] {
         let v = done_call(&t, &g, "get_state", json!({ "entity_id": id })).await;
         assert_eq!(kind(&v), k, "{id}: {v}");
         assert_eq!(v["state"], t.hub.states.get(id).unwrap().state, "model-facing data unchanged");
@@ -491,7 +573,15 @@ async fn read_services_show_their_card_instead_of_changed_chips() {
     let (t, _d) = toolbox();
     set_state(&t, "weather.home", "sunny", json!({}));
     set_state(&t, "sensor.price", "0.2", json!({}));
-    t.hub.register_service_access(crate::core::Access::Control, "weather", "get_forecasts", "Get forecasts", "test", json!({}), crate::service_fn!(|_hub, call| Ok(json!({ call.entity_ids[0].clone(): { "forecast": [] } }))));
+    t.hub.register_service_access(
+        crate::core::Access::Control,
+        "weather",
+        "get_forecasts",
+        "Get forecasts",
+        "test",
+        json!({}),
+        crate::service_fn!(|_hub, call| Ok(json!({ call.entity_ids[0].clone(): { "forecast": [] } }))),
+    );
     // Declared like the real price integrations' read service (member-callable).
     t.hub.register_service_access(
         crate::core::Access::Control,
@@ -500,14 +590,26 @@ async fn read_services_show_their_card_instead_of_changed_chips() {
         "Cheapest window",
         "test",
         json!({}),
-        crate::service_fn!(|_hub, _call| Ok(json!({ "entity_id": "sensor.price", "start": "2026-12-11T02:00:00Z", "end": "2026-12-11T04:00:00Z", "average": 0.1 }))),
+        crate::service_fn!(|_hub, _call| Ok(
+            json!({ "entity_id": "sensor.price", "start": "2026-12-11T02:00:00Z", "end": "2026-12-11T04:00:00Z", "average": 0.1 })
+        )),
     );
     let g = grant(Level::Control);
-    let v = done_call(&t, &g, "call_service", json!({ "domain": "weather", "service": "get_forecasts", "entity_id": "weather.home", "data": { "type": "hourly" } })).await;
+    let v = done_call(
+        &t,
+        &g,
+        "call_service",
+        json!({ "domain": "weather", "service": "get_forecasts", "entity_id": "weather.home", "data": { "type": "hourly" } }),
+    )
+    .await;
     assert_eq!(v["ui_hint"], json!({ "kind": "weather", "entity_id": "weather.home", "forecast_type": "hourly" }), "{v}");
     assert!(v["response"]["weather.home"].is_object(), "response untouched");
     let v = done_call(&t, &g, "call_service", json!({ "domain": "energy", "service": "cheapest_window", "data": { "duration": 120 } })).await;
-    assert_eq!(v["ui_hint"], json!({ "kind": "prices", "entity_id": "sensor.price", "window": { "start": "2026-12-11T02:00:00Z", "end": "2026-12-11T04:00:00Z" } }), "{v}");
+    assert_eq!(
+        v["ui_hint"],
+        json!({ "kind": "prices", "entity_id": "sensor.price", "window": { "start": "2026-12-11T02:00:00Z", "end": "2026-12-11T04:00:00Z" } }),
+        "{v}"
+    );
     // Diagnostics: a download card naming the bundle, nothing else.
     let h = hints::read_hint(&t.hub, &grant(Level::Admin), "get_diagnostics", &json!({ "kind": "device", "id": "dev1" }), &json!({})).unwrap();
     assert_eq!(h, json!({ "kind": "diagnostics", "scope": "device", "id": "dev1" }));
@@ -522,7 +624,9 @@ async fn script_variables_count_as_targets_for_allowlists() {
     let (t, _d) = toolbox();
     t.hub.states.set("lock.front", "locked", Default::default(), false, Context::new());
     t.hub.states.set("light.hall", "off", Default::default(), false, Context::new());
-    t.engine.save_script(serde_json::from_value(json!({ "id": "door_helper", "alias": "Door helper", "fields": { "target": {} }, "sequence": [] })).unwrap()).unwrap();
+    t.engine
+        .save_script(serde_json::from_value(json!({ "id": "door_helper", "alias": "Door helper", "fields": { "target": {} }, "sequence": [] })).unwrap())
+        .unwrap();
     let mut g = grant(Level::Control);
     g.entities = vec!["script.door_helper".into(), "light.*".into()];
     for (tool, args) in [
@@ -539,7 +643,12 @@ async fn script_variables_count_as_targets_for_allowlists() {
 #[tokio::test]
 async fn get_state_never_hands_camera_tokens_to_the_model() {
     let (t, _d) = toolbox();
-    set_state(&t, "camera.door", "idle", json!({ "access_token": "abc123", "entity_picture": "/api/camera_proxy/camera.door?token=abc123", "friendly_name": "Door" }));
+    set_state(
+        &t,
+        "camera.door",
+        "idle",
+        json!({ "access_token": "abc123", "entity_picture": "/api/camera_proxy/camera.door?token=abc123", "friendly_name": "Door" }),
+    );
     let v = done_call(&t, &grant(Level::Admin), "get_state", json!({ "entity_id": "camera.door" })).await;
     assert!(!v.to_string().contains("abc123"), "{v}");
     assert_eq!(v["attributes"]["friendly_name"], "Door");
@@ -564,7 +673,12 @@ async fn zone_tools_find_place_opt_in_and_save_zone() {
     // Address with search off: refused, no zone.
     assert!(matches!(t.call(&g, "save_zone", json!({ "name": "School", "address": "Str. X 1" }), CallOpts::default()).await, Outcome::Failed(..)));
     // Turn it on against a fake server; save_zone takes the first match and its short name.
-    let (url, seen) = crate::geocode::testing::fake(200, r#"[{"lat":"44.43","lon":"26.10","display_name":"Liceul 1, Bucharest, Romania","type":"school"}]"#, std::time::Duration::ZERO).await;
+    let (url, seen) = crate::geocode::testing::fake(
+        200,
+        r#"[{"lat":"44.43","lon":"26.10","display_name":"Liceul 1, Bucharest, Romania","type":"school"}]"#,
+        std::time::Duration::ZERO,
+    )
+    .await;
     let mut cfg = t.hub.core_config();
     cfg.geocoding = crate::geocode::Geocoding { enabled: true, url, allow_local: true };
     t.hub.set_core_config(cfg).unwrap();

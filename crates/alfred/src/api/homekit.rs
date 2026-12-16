@@ -43,10 +43,13 @@ struct AccessoryReq {
 /// New accessory-mode entry for one entity (TVs), on the next free port.
 async fn create_accessory(State(s): State<AppState>, _a: Admin, Json(r): Json<AccessoryReq>) -> ApiResult<Json<Value>> {
     let entries: Vec<_> = s.integrations.entries().into_iter().filter(|e| e.domain == crate::integrations::homekit::DOMAIN).collect();
-    if entries.iter().any(|e| e.options.get("mode").and_then(Value::as_str) == Some("accessory") && e.options.get("entity_id").and_then(Value::as_str) == Some(r.entity_id.as_str())) {
+    if entries.iter().any(|e| {
+        e.options.get("mode").and_then(Value::as_str) == Some("accessory") && e.options.get("entity_id").and_then(Value::as_str) == Some(r.entity_id.as_str())
+    }) {
         return Err(super::ApiError(axum::http::StatusCode::BAD_REQUEST, format!("{} already has a HomeKit accessory", r.entity_id)));
     }
-    let used: Vec<u16> = entries.iter().map(|e| e.options.get("port").and_then(Value::as_u64).map_or(crate::integrations::homekit::DEFAULT_PORT, |p| p as u16)).collect();
+    let used: Vec<u16> =
+        entries.iter().map(|e| e.options.get("port").and_then(Value::as_u64).map_or(crate::integrations::homekit::DEFAULT_PORT, |p| p as u16)).collect();
     let (title, options) = crate::integrations::homekit::accessory_entry_options(&s.hub, &used, &r.entity_id)?;
     let entry = s.integrations.create_entry(crate::integrations::homekit::DOMAIN, &title, options).await?;
     Ok(Json(json!(s.integrations.entry_status(&entry))))

@@ -301,7 +301,16 @@ impl Zone {
         };
         a.insert("preset_mode".into(), json!(preset));
         let heating = s["activityDataPoints"]["heatingPower"]["percentage"].as_f64().unwrap_or(0.0) > 0.0;
-        a.insert("hvac_action".into(), json!(if !power_on { "off" } else if heating { "heating" } else { "idle" }));
+        a.insert(
+            "hvac_action".into(),
+            json!(if !power_on {
+                "off"
+            } else if heating {
+                "heating"
+            } else {
+                "idle"
+            }),
+        );
         if let Some(end) = overlay["termination"]["projectedExpiry"].as_str() {
             a.insert("overlay_ends".into(), json!(end));
         }

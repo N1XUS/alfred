@@ -20,7 +20,14 @@ fn bridge(hub: &Arc<Hub>, timeout: Duration) -> (Arc<Bridge>, mpsc::UnboundedRec
 }
 
 fn call(service: &str, data: Value) -> ServiceCall {
-    ServiceCall { domain: DOMAIN.into(), service: service.into(), entity_ids: vec![], data: data.as_object().cloned().unwrap_or_default(), context: Context::new(), actor: None }
+    ServiceCall {
+        domain: DOMAIN.into(),
+        service: service.into(),
+        entity_ids: vec![],
+        data: data.as_object().cloned().unwrap_or_default(),
+        context: Context::new(),
+        actor: None,
+    }
 }
 
 fn respond(b: &Bridge, path: &str, txn: &Value, status: &str, data: Value) {
@@ -78,19 +85,49 @@ async fn services_build_bridge_requests() {
     let (h, _d) = hub();
     let (b, mut rx) = bridge(&h, Duration::from_secs(5));
     let cases = [
-        ("rename", json!({"device": "0x00158d0001a2b3c4", "name": "Hall motion"}), "device/rename", json!({"from": "0x00158d0001a2b3c4", "to": "Hall motion", "homeassistant_rename": true})),
+        (
+            "rename",
+            json!({"device": "0x00158d0001a2b3c4", "name": "Hall motion"}),
+            "device/rename",
+            json!({"from": "0x00158d0001a2b3c4", "to": "Hall motion", "homeassistant_rename": true}),
+        ),
         ("remove", json!({"device": "Desk plug", "force": true}), "device/remove", json!({"id": "Desk plug", "force": true, "block": false})),
         ("reconfigure", json!({"device": "Desk plug"}), "device/configure", json!({"id": "Desk plug"})),
         ("interview", json!({"device": "Desk plug"}), "device/interview", json!({"id": "Desk plug"})),
         ("ota_check", json!({"device": "Living room bulb"}), "device/ota_update/check", json!({"id": "Living room bulb"})),
-        ("set_options", json!({"options": "{\"advanced\": {\"last_seen\": \"ISO_8601\"}}"}), "options", json!({"options": {"advanced": {"last_seen": "ISO_8601"}}})),
-        ("device_options", json!({"device": "Desk plug", "options": {"transition": 1}}), "device/options", json!({"id": "Desk plug", "options": {"transition": 1}})),
-        ("bind", json!({"from": "Hue dimmer", "to": "Living room bulb", "clusters": ["genOnOff"]}), "device/bind", json!({"from": "Hue dimmer", "to": "Living room bulb", "clusters": ["genOnOff"]})),
+        (
+            "set_options",
+            json!({"options": "{\"advanced\": {\"last_seen\": \"ISO_8601\"}}"}),
+            "options",
+            json!({"options": {"advanced": {"last_seen": "ISO_8601"}}}),
+        ),
+        (
+            "device_options",
+            json!({"device": "Desk plug", "options": {"transition": 1}}),
+            "device/options",
+            json!({"id": "Desk plug", "options": {"transition": 1}}),
+        ),
+        (
+            "bind",
+            json!({"from": "Hue dimmer", "to": "Living room bulb", "clusters": ["genOnOff"]}),
+            "device/bind",
+            json!({"from": "Hue dimmer", "to": "Living room bulb", "clusters": ["genOnOff"]}),
+        ),
         ("unbind", json!({"from": "Hue dimmer", "to": "Living room bulb"}), "device/unbind", json!({"from": "Hue dimmer", "to": "Living room bulb"})),
         ("group_add", json!({"group": "Kitchen", "id": 5}), "group/add", json!({"friendly_name": "Kitchen", "id": 5})),
         ("group_remove", json!({"group": "Kitchen"}), "group/remove", json!({"id": "Kitchen", "force": false})),
-        ("group_add_member", json!({"group": "Kitchen", "device": "Living room bulb", "endpoint": 1}), "group/members/add", json!({"group": "Kitchen", "device": "Living room bulb", "endpoint": 1})),
-        ("group_remove_member", json!({"group": "Kitchen", "device": "Living room bulb"}), "group/members/remove", json!({"group": "Kitchen", "device": "Living room bulb"})),
+        (
+            "group_add_member",
+            json!({"group": "Kitchen", "device": "Living room bulb", "endpoint": 1}),
+            "group/members/add",
+            json!({"group": "Kitchen", "device": "Living room bulb", "endpoint": 1}),
+        ),
+        (
+            "group_remove_member",
+            json!({"group": "Kitchen", "device": "Living room bulb"}),
+            "group/members/remove",
+            json!({"group": "Kitchen", "device": "Living room bulb"}),
+        ),
         ("health_check", json!({}), "health_check", json!({})),
         ("permit_join", json!({"duration": 120, "device": "Desk plug"}), "permit_join", json!({"time": 120, "device": "Desk plug"})),
     ];
@@ -170,7 +207,10 @@ async fn bridge_entities_devices_and_registry() {
     // device state messages feed the panel
     b.handle("zigbee2mqtt/Hallway motion", r#"{"battery":91,"linkquality":87,"occupancy":true,"last_seen":"2026-12-06T10:15:00.000Z"}"#);
     b.handle("zigbee2mqtt/Hallway motion/availability", r#"{"state":"online"}"#);
-    b.handle("zigbee2mqtt/Living room bulb", r#"{"state":"ON","linkquality":120,"update":{"state":"available","installed_version":587757111,"latest_version":587765297}}"#);
+    b.handle(
+        "zigbee2mqtt/Living room bulb",
+        r#"{"state":"ON","linkquality":120,"update":{"state":"available","installed_version":587757111,"latest_version":587765297}}"#,
+    );
     b.handle("zigbee2mqtt/Not a device", r#"{"linkquality":1}"#);
     let snap = b.snapshot();
     assert_eq!(snap["bridge"]["coordinator"]["ieee_address"], "0x00124b0024c2d5b1");
@@ -190,7 +230,10 @@ async fn bridge_entities_devices_and_registry() {
 
     // registry: devices created with manufacturer / model / firmware
     let dev = h.registry.device("mqtt_zigbee2mqtt_0x00158d0001a2b3c4").unwrap();
-    assert_eq!((dev.name.as_str(), dev.manufacturer.as_deref(), dev.model.as_deref(), dev.sw_version.as_deref()), ("Hallway motion", Some("Aqara"), Some("RTCGQ11LM"), Some("3000-0001")));
+    assert_eq!(
+        (dev.name.as_str(), dev.manufacturer.as_deref(), dev.model.as_deref(), dev.sw_version.as_deref()),
+        ("Hallway motion", Some("Aqara"), Some("RTCGQ11LM"), Some("3000-0001"))
+    );
     assert_eq!(m["device_id"], "mqtt_zigbee2mqtt_0x00158d0001a2b3c4");
     assert!(h.registry.device("mqtt_zigbee2mqtt_0x00124b0024c2d5b1").is_none(), "no registry device for the coordinator");
 }

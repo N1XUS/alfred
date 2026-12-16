@@ -273,7 +273,19 @@ struct Device {
 
 impl Device {
     fn features(&self) -> u64 {
-        let mut f = mf::PAUSE | mf::SEEK | mf::VOLUME_SET | mf::VOLUME_MUTE | mf::PREVIOUS_TRACK | mf::NEXT_TRACK | mf::PLAY_MEDIA | mf::VOLUME_STEP | mf::STOP | mf::PLAY | mf::SHUFFLE_SET | mf::REPEAT_SET | mf::BROWSE_MEDIA;
+        let mut f = mf::PAUSE
+            | mf::SEEK
+            | mf::VOLUME_SET
+            | mf::VOLUME_MUTE
+            | mf::PREVIOUS_TRACK
+            | mf::NEXT_TRACK
+            | mf::PLAY_MEDIA
+            | mf::VOLUME_STEP
+            | mf::STOP
+            | mf::PLAY
+            | mf::SHUFFLE_SET
+            | mf::REPEAT_SET
+            | mf::BROWSE_MEDIA;
         if self.turn_off.is_some() {
             f |= mf::TURN_OFF;
         }
@@ -338,11 +350,16 @@ impl Device {
     /// Re-read players, item, position and volume.
     async fn refresh(&self) -> Result<()> {
         let players = self.call("Player.GetActivePlayers", None).await?;
-        let player = players.as_array().and_then(|p| p.iter().find(|p| p["type"] != "picture").or(p.first())).and_then(|p| Some((p["playerid"].as_i64()?, p["type"].as_str().unwrap_or("video").to_owned())));
+        let player = players
+            .as_array()
+            .and_then(|p| p.iter().find(|p| p["type"] != "picture").or(p.first()))
+            .and_then(|p| Some((p["playerid"].as_i64()?, p["type"].as_str().unwrap_or("video").to_owned())));
         let app = self.call("Application.GetProperties", Some(json!({"properties": ["volume", "muted", "name"]}))).await?;
         let (item, props) = match &player {
             Some((pid, _)) => {
-                let props = self.call("Player.GetProperties", Some(json!({"playerid": pid, "properties": ["time", "totaltime", "speed", "live", "shuffled", "repeat"]}))).await?;
+                let props = self
+                    .call("Player.GetProperties", Some(json!({"playerid": pid, "properties": ["time", "totaltime", "speed", "live", "shuffled", "repeat"]})))
+                    .await?;
                 let item = self.call("Player.GetItem", Some(json!({"playerid": pid, "properties": ["title", "album", "artist", "season", "episode", "duration", "showtitle", "tvshowid", "thumbnail", "fanart", "file"]}))).await?;
                 (item["item"].clone(), props)
             }
@@ -579,11 +596,20 @@ impl Device {
                 self.call("Player.SetShuffle", Some(json!({"playerid": self.player_id()?, "shuffle": s}))).await?
             }
             "repeat_set" => {
-                let r = data.get("repeat").and_then(Value::as_str).filter(|r| matches!(*r, "off" | "one" | "all")).ok_or_else(|| anyhow!("repeat must be off, one or all"))?;
+                let r = data
+                    .get("repeat")
+                    .and_then(Value::as_str)
+                    .filter(|r| matches!(*r, "off" | "one" | "all"))
+                    .ok_or_else(|| anyhow!("repeat must be off, one or all"))?;
                 self.call("Player.SetRepeat", Some(json!({"playerid": self.player_id()?, "repeat": r}))).await?
             }
             "play_media" => {
-                let id = data.get("media_content_id").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).ok_or_else(|| anyhow!("media_content_id is required"))?;
+                let id = data
+                    .get("media_content_id")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .ok_or_else(|| anyhow!("media_content_id is required"))?;
                 let ctype = data.get("media_content_type").and_then(Value::as_str);
                 let item = match open_item(id, ctype) {
                     Some(i) => i,
@@ -632,7 +658,8 @@ impl Device {
                 BrowseMedia::dir("Music", kid("artists".into()), "directory").class("music"),
             ]),
             ["movies"] => {
-                let v = self.call("VideoLibrary.GetMovies", Some(json!({"properties": ["title", "year", "thumbnail"], "sort": sort, "limits": limits}))).await?;
+                let v =
+                    self.call("VideoLibrary.GetMovies", Some(json!({"properties": ["title", "year", "thumbnail"], "sort": sort, "limits": limits}))).await?;
                 let kids = self.list(&v, "movies", |m| {
                     let t = match m["year"].as_i64().filter(|y| *y > 0) {
                         Some(y) => format!("{} ({y})", label(m, "title")),
@@ -644,33 +671,58 @@ impl Device {
             }
             ["tvshows"] => {
                 let v = self.call("VideoLibrary.GetTVShows", Some(json!({"properties": ["title", "thumbnail"], "sort": sort, "limits": limits}))).await?;
-                let kids = self.list(&v, "tvshows", |m| Some(BrowseMedia::dir(label(m, "title"), kid(format!("tvshow/{}", m["tvshowid"].as_i64()?)), "tvshow").class("tv_show")));
+                let kids = self.list(&v, "tvshows", |m| {
+                    Some(BrowseMedia::dir(label(m, "title"), kid(format!("tvshow/{}", m["tvshowid"].as_i64()?)), "tvshow").class("tv_show"))
+                });
                 BrowseMedia::dir("TV Shows", id, "directory").class("tv_show").with_children(kids)
             }
             ["tvshow", _] => {
                 let show = n(1)?;
-                let v = self.call("VideoLibrary.GetSeasons", Some(json!({"tvshowid": show, "properties": ["season", "showtitle", "thumbnail"], "sort": {"method": "season"}}))).await?;
+                let v = self
+                    .call(
+                        "VideoLibrary.GetSeasons",
+                        Some(json!({"tvshowid": show, "properties": ["season", "showtitle", "thumbnail"], "sort": {"method": "season"}})),
+                    )
+                    .await?;
                 let title = v["seasons"][0]["showtitle"].as_str().unwrap_or("TV Show").to_owned();
-                let kids = self.list(&v, "seasons", |s| Some(BrowseMedia::dir(label(s, "label"), kid(format!("season/{show}/{}", s["season"].as_i64()?)), "season").class("season")));
+                let kids = self.list(&v, "seasons", |s| {
+                    Some(BrowseMedia::dir(label(s, "label"), kid(format!("season/{show}/{}", s["season"].as_i64()?)), "season").class("season"))
+                });
                 BrowseMedia::dir(title, id, "tvshow").class("tv_show").with_children(kids)
             }
             ["season", _, _] => {
                 let (show, season) = (n(1)?, n(2)?);
                 let v = self.call("VideoLibrary.GetEpisodes", Some(json!({"tvshowid": show, "season": season, "properties": ["title", "episode", "season", "thumbnail", "showtitle"], "sort": {"method": "episode"}}))).await?;
                 let title = format!("{} – Season {season}", v["episodes"][0]["showtitle"].as_str().unwrap_or("TV Show"));
-                let kids = self.list(&v, "episodes", |e| Some(BrowseMedia::item(format!("{}. {}", e["episode"].as_i64().unwrap_or(0), label(e, "title")), kid(format!("episode/{}", e["episodeid"].as_i64()?)), "episode", "episode")));
+                let kids = self.list(&v, "episodes", |e| {
+                    Some(BrowseMedia::item(
+                        format!("{}. {}", e["episode"].as_i64().unwrap_or(0), label(e, "title")),
+                        kid(format!("episode/{}", e["episodeid"].as_i64()?)),
+                        "episode",
+                        "episode",
+                    ))
+                });
                 BrowseMedia::dir(title, id, "season").class("season").with_children(kids)
             }
             ["artists"] => {
                 let v = self.call("AudioLibrary.GetArtists", Some(json!({"properties": ["thumbnail"], "sort": sort, "limits": limits}))).await?;
-                let kids = self.list(&v, "artists", |a| Some(BrowseMedia::dir(label(a, "artist"), kid(format!("artist/{}", a["artistid"].as_i64()?)), "artist").class("artist").playable(true)));
+                let kids = self.list(&v, "artists", |a| {
+                    Some(BrowseMedia::dir(label(a, "artist"), kid(format!("artist/{}", a["artistid"].as_i64()?)), "artist").class("artist").playable(true))
+                });
                 BrowseMedia::dir("Music", id, "directory").class("music").with_children(kids)
             }
             ["artist", _] => {
                 let artist = n(1)?;
-                let v = self.call("AudioLibrary.GetAlbums", Some(json!({"filter": {"artistid": artist}, "properties": ["title", "year", "thumbnail", "artist"], "sort": {"method": "year"}}))).await?;
+                let v = self
+                    .call(
+                        "AudioLibrary.GetAlbums",
+                        Some(json!({"filter": {"artistid": artist}, "properties": ["title", "year", "thumbnail", "artist"], "sort": {"method": "year"}})),
+                    )
+                    .await?;
                 let title = v["albums"][0]["artist"][0].as_str().unwrap_or("Artist").to_owned();
-                let kids = self.list(&v, "albums", |a| Some(BrowseMedia::dir(label(a, "title"), kid(format!("album/{}", a["albumid"].as_i64()?)), "album").class("album").playable(true)));
+                let kids = self.list(&v, "albums", |a| {
+                    Some(BrowseMedia::dir(label(a, "title"), kid(format!("album/{}", a["albumid"].as_i64()?)), "album").class("album").playable(true))
+                });
                 BrowseMedia::dir(title, id, "artist").class("artist").playable(true).with_children(kids)
             }
             ["album", _] => {
@@ -693,7 +745,12 @@ impl Device {
     async fn domain_service(&self, service: &str, data: &Map<String, Value>) -> Result<Value> {
         match service {
             "call_method" => {
-                let m = data.get("method").and_then(Value::as_str).map(str::trim).filter(|m| !m.is_empty() && m.len() < 128).ok_or_else(|| anyhow!("method is required"))?;
+                let m = data
+                    .get("method")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|m| !m.is_empty() && m.len() < 128)
+                    .ok_or_else(|| anyhow!("method is required"))?;
                 let params = data.get("params").filter(|p| !p.is_null()).cloned();
                 if params.as_ref().is_some_and(|p| !p.is_object() && !p.is_array()) {
                     bail!("params must be an object or a list");
@@ -734,8 +791,20 @@ impl Integration for Kodi {
         use crate::discovery::MdnsMatcher;
         let pre = |pairs: &[(&str, &str)]| pairs.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect();
         let mdns = vec![
-            MdnsMatcher { service_type: "_xbmc-jsonrpc-h._tcp".into(), unique_id: Some("{txt:uuid|name}".into()), title: Some("{name}".into()), prefill: pre(&[("host", "{host}"), ("port", "{port}")]), ..Default::default() },
-            MdnsMatcher { service_type: "_xbmc-jsonrpc._tcp".into(), unique_id: Some("{txt:uuid|name}".into()), title: Some("{name}".into()), prefill: pre(&[("host", "{host}"), ("ws_port", "{port}")]), ..Default::default() },
+            MdnsMatcher {
+                service_type: "_xbmc-jsonrpc-h._tcp".into(),
+                unique_id: Some("{txt:uuid|name}".into()),
+                title: Some("{name}".into()),
+                prefill: pre(&[("host", "{host}"), ("port", "{port}")]),
+                ..Default::default()
+            },
+            MdnsMatcher {
+                service_type: "_xbmc-jsonrpc._tcp".into(),
+                unique_id: Some("{txt:uuid|name}".into()),
+                title: Some("{name}".into()),
+                prefill: pre(&[("host", "{host}"), ("ws_port", "{port}")]),
+                ..Default::default()
+            },
         ];
         crate::discovery::Matchers { mdns, ..Default::default() }
     }

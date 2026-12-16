@@ -42,7 +42,12 @@ fn hhb(u: &mut Update, b: &[u8]) {
 
 /// "GVH5075_2762" → "H5075"; "Govee_H5074_5FF4" → "H5074"; "GV5179_6319" → "H5179".
 fn model_from_name(n: &str) -> Option<String> {
-    let s = n.strip_prefix("Govee_").or_else(|| n.strip_prefix("GVH")).map(|s| s.trim_start_matches('H')).or_else(|| n.strip_prefix("GV")).or_else(|| n.strip_prefix("B"))?;
+    let s = n
+        .strip_prefix("Govee_")
+        .or_else(|| n.strip_prefix("GVH"))
+        .map(|s| s.trim_start_matches('H'))
+        .or_else(|| n.strip_prefix("GV"))
+        .or_else(|| n.strip_prefix("B"))?;
     let digits: String = s.chars().take_while(char::is_ascii_digit).collect();
     (digits.len() == 4).then(|| format!("H{digits}"))
 }

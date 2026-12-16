@@ -352,7 +352,11 @@ impl Runtime {
             let m = l.persist.dhw_mode.get(&d.id).copied().unwrap_or_default();
             let t0 = l.dhw.get(i).and_then(|x| x.temp).unwrap_or(c.charged_c - 10.0);
             let boost = l.persist.dhw_boost.get(&d.id).is_some_and(|t| now < *t);
-            let ready = if m == DhwMode::Eco && mode != Mode::Vacation { dhw::ready_steps(&dhw::peak_times(d, learned.dhw.get(&d.id)).0, &hz.times, tz) } else { vec![] };
+            let ready = if m == DhwMode::Eco && mode != Mode::Vacation {
+                dhw::ready_steps(&dhw::peak_times(d, learned.dhw.get(&d.id)).0, &hz.times, tz)
+            } else {
+                vec![]
+            };
             let leg = if m == DhwMode::Off { None } else { dhw::legionella_window(d, &hz.times, tz, l.persist.legionella_done.get(&d.id).copied()) };
             let mut p = dhw::plan_cylinder(c, t0, hz, &ready, leg, boost.then_some(JobKind::Boost), &mut used, cfg.max_power_kw);
             if m == DhwMode::Off {
@@ -433,7 +437,14 @@ impl Runtime {
                     let k0 = p.start.map(|s| ((now - s).num_seconds() as f64 / p_step(&plan)).floor().max(0.0) as usize).unwrap_or(0);
                     x.jobs.iter().find(|j| j.from > k0).map(|j| j.from)
                 });
-                (false, next.map_or_else(|| say("heating.dhw.ready"), |k| Said::with_en(Msg::new("heating.dhw.ready_next").p("at", iso(k)), &[("at", json!(hm(k)))])), target)
+                (
+                    false,
+                    next.map_or_else(
+                        || say("heating.dhw.ready"),
+                        |k| Said::with_en(Msg::new("heating.dhw.ready_next").p("at", iso(k)), &[("at", json!(hm(k)))]),
+                    ),
+                    target,
+                )
             };
             // A coil charge ends at its goal; an element heater's thermostat ends it on its own.
             if want && d.element.is_none() && reached(goal, dl) {
@@ -502,7 +513,8 @@ impl Runtime {
     pub(super) fn tank_inputs(&self, cfg: &HouseConfig, hz: &Horizon) -> Inputs {
         let (_, busy) = self.coil_demand(cfg);
         let mut l = self.live.lock();
-        let reserved: f64 = cfg.dhw.iter().zip(&l.dhw).filter(|(d, x)| d.element.is_some() && x.want).map(|(d, _)| d.element.as_ref().map_or(0.0, |e| e.power_kw)).sum();
+        let reserved: f64 =
+            cfg.dhw.iter().zip(&l.dhw).filter(|(d, x)| d.element.is_some() && x.want).map(|(d, _)| d.element.as_ref().map_or(0.0, |e| e.power_kw)).sum();
         let planned = l.plan.as_ref().is_some_and(|p| {
             let slots = planner::shift_slots(p, hz).unwrap_or_default();
             p.vars.iter().position(|v| *v == planner::Var::Buffer).is_some_and(|i| slots.get(i).and_then(|s| s.first()).copied().unwrap_or(false))
@@ -586,7 +598,13 @@ impl Runtime {
             MixActuator::ThreePoint => {
                 if let (Some(o), Some(c)) = (m.open_entity.as_deref(), m.close_entity.as_deref()) {
                     // Pulses at most once a minute (the tick); a failure closes fully, every 5 min.
-                    let step = if fail { last.is_none_or(|t| now - t >= Duration::minutes(5)).then_some((false, m.run_time_s)) } else if open { flow.and_then(|f| mix_three_point(f, target, top.map_or(20.0, |t| t - f + 5.0), m.run_time_s)) } else { None };
+                    let step = if fail {
+                        last.is_none_or(|t| now - t >= Duration::minutes(5)).then_some((false, m.run_time_s))
+                    } else if open {
+                        flow.and_then(|f| mix_three_point(f, target, top.map_or(20.0, |t| t - f + 5.0), m.run_time_s))
+                    } else {
+                        None
+                    };
                     if let Some((up, secs)) = step {
                         self.pulse(if up { o } else { c }, if up { c } else { o }, secs);
                     }
@@ -631,7 +649,13 @@ impl Runtime {
                 let dp = l.plan.as_ref().and_then(|p| p.dhw.iter().find(|x| x.id == d.id).map(|x| (p, x)));
                 let at = |p: &Plan, k: usize| p.start.map(|s| s + Duration::seconds((k as f64 * p.step_min * 60.0) as i64));
                 let k0 = dp.and_then(|(p, _)| p.start.map(|s| ((now - s).num_seconds() as f64 / (p.step_min * 60.0)).floor().max(0.0) as usize)).unwrap_or(0);
-                let next = dp.and_then(|(p, x)| x.jobs.iter().find(|j| j.to > k0).and_then(|j| Some(json!({"from": at(p, j.from)?.with_timezone(&tz).to_rfc3339(), "to": at(p, j.to)?.with_timezone(&tz).to_rfc3339(), "kind": j.kind}))));
+                let next = dp.and_then(|(p, x)| {
+                    x.jobs.iter().find(|j| j.to > k0).and_then(|j| {
+                        Some(
+                            json!({"from": at(p, j.from)?.with_timezone(&tz).to_rfc3339(), "to": at(p, j.to)?.with_timezone(&tz).to_rfc3339(), "kind": j.kind}),
+                        )
+                    })
+                });
                 let ready = dp.and_then(|(p, x)| x.ready.iter().find(|r| **r > k0).and_then(|r| at(p, *r))).map(|t| t.with_timezone(&tz).to_rfc3339());
                 let state = if m == DhwMode::Off {
                     "off"
@@ -686,7 +710,20 @@ impl Runtime {
             a.insert("operation_mode".into(), s["mode"].clone());
             a.insert("operation_list".into(), json!(["eco", "performance", "off"]));
             a.insert("target_temp_step".into(), json!(1));
-            for k in ["state", "charging", "heating", "estimated", "charge_level", "next_charge", "ready_by", "reason", "power_w", "volume_l", "heat_source", "legionella_done"] {
+            for k in [
+                "state",
+                "charging",
+                "heating",
+                "estimated",
+                "charge_level",
+                "next_charge",
+                "ready_by",
+                "reason",
+                "power_w",
+                "volume_l",
+                "heat_source",
+                "legionella_done",
+            ] {
                 a.insert(if k == "state" { "dhw_state".into() } else { k.into() }, s[k].clone());
             }
             a.insert("icon".into(), json!("mdi:water-boiler"));
@@ -721,7 +758,11 @@ impl Runtime {
             let mut l = self.live.lock();
             match service {
                 "set_operation_mode" => {
-                    let m = data.get("operation_mode").and_then(Value::as_str).and_then(DhwMode::parse).ok_or_else(|| anyhow::anyhow!("operation_mode must be eco, performance or off"))?;
+                    let m = data
+                        .get("operation_mode")
+                        .and_then(Value::as_str)
+                        .and_then(DhwMode::parse)
+                        .ok_or_else(|| anyhow::anyhow!("operation_mode must be eco, performance or off"))?;
                     l.persist.dhw_mode.insert(d.id.clone(), m);
                 }
                 "turn_on" => {
@@ -750,7 +791,11 @@ impl Runtime {
     pub async fn hot_water_now(&self, id: Option<&str>) -> anyhow::Result<Value> {
         let cfg = self.config();
         let ids: Vec<String> = match id {
-            Some(x) => vec![cfg.dhw.iter().find(|d| d.id == x || d.name.eq_ignore_ascii_case(x) || dhw_entity(&d.id) == x).map(|d| d.id.clone()).ok_or_else(|| anyhow::anyhow!("unknown cylinder '{x}' (one of: {})", cfg.dhw.iter().map(|d| d.id.as_str()).collect::<Vec<_>>().join(", ")))?],
+            Some(x) => {
+                vec![cfg.dhw.iter().find(|d| d.id == x || d.name.eq_ignore_ascii_case(x) || dhw_entity(&d.id) == x).map(|d| d.id.clone()).ok_or_else(|| {
+                    anyhow::anyhow!("unknown cylinder '{x}' (one of: {})", cfg.dhw.iter().map(|d| d.id.as_str()).collect::<Vec<_>>().join(", "))
+                })?]
+            }
             None => cfg.dhw.iter().map(|d| d.id.clone()).collect(),
         };
         if ids.is_empty() {

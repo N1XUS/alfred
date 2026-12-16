@@ -44,21 +44,27 @@ impl Disc {
         let num = || v.parse::<f64>().ok();
         match (self.component.as_str(), key) {
             ("cover", "state_topic") => {
-                let st = [("state_open", "open"), ("state_closed", "closed"), ("state_opening", "opening"), ("state_closing", "closing"), ("state_stopped", "stopped")]
-                    .iter()
-                    .find(|(k, d)| v == self.s_or(k, d))
-                    .map(|(_, s)| *s)
-                    .or_else(|| {
-                        // Some devices report the command payloads as state.
-                        if v == self.s_or("payload_open", "OPEN") {
-                            Some("open")
-                        } else if v == self.s_or("payload_close", "CLOSE") {
-                            Some("closed")
-                        } else {
-                            None
-                        }
-                    })
-                    .ok_or_else(|| anyhow!("cover state '{v}' not recognised"))?;
+                let st = [
+                    ("state_open", "open"),
+                    ("state_closed", "closed"),
+                    ("state_opening", "opening"),
+                    ("state_closing", "closing"),
+                    ("state_stopped", "stopped"),
+                ]
+                .iter()
+                .find(|(k, d)| v == self.s_or(k, d))
+                .map(|(_, s)| *s)
+                .or_else(|| {
+                    // Some devices report the command payloads as state.
+                    if v == self.s_or("payload_open", "OPEN") {
+                        Some("open")
+                    } else if v == self.s_or("payload_close", "CLOSE") {
+                        Some("closed")
+                    } else {
+                        None
+                    }
+                })
+                .ok_or_else(|| anyhow!("cover state '{v}' not recognised"))?;
                 rt.state = Some(match st {
                     // "stopped": open unless fully closed.
                     "stopped" => {

@@ -41,7 +41,13 @@ pub fn parse(spec: &Value) -> Vec<SchemaDp> {
             };
             match out.iter_mut().find(|d| d.id == id) {
                 Some(d) => d.writable |= writable,
-                None => out.push(SchemaDp { id, code: f["code"].as_str().unwrap_or("").to_owned(), ty: f["type"].as_str().unwrap_or("").to_owned(), values, writable }),
+                None => out.push(SchemaDp {
+                    id,
+                    code: f["code"].as_str().unwrap_or("").to_owned(),
+                    ty: f["type"].as_str().unwrap_or("").to_owned(),
+                    values,
+                    writable,
+                }),
             }
         }
     }

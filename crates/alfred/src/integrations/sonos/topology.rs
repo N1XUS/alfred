@@ -24,7 +24,20 @@ impl Group {
 }
 
 fn base_of(location: &str) -> String {
-    url::Url::parse(location).map(|u| format!("{}://{}", u.scheme(), u.host_str().map(|h| match u.port() { Some(p) => format!("{h}:{p}"), None => h.to_owned() }).unwrap_or_default())).unwrap_or_default()
+    url::Url::parse(location)
+        .map(|u| {
+            format!(
+                "{}://{}",
+                u.scheme(),
+                u.host_str()
+                    .map(|h| match u.port() {
+                        Some(p) => format!("{h}:{p}"),
+                        None => h.to_owned(),
+                    })
+                    .unwrap_or_default()
+            )
+        })
+        .unwrap_or_default()
 }
 
 /// Parse `ZoneGroupState` (both the newer `<ZoneGroupState><ZoneGroups>` and
@@ -40,7 +53,13 @@ pub fn parse(xml_text: &str) -> Vec<Group> {
             let mut members: Vec<Member> = g
                 .children_named("ZoneGroupMember")
                 .filter(|m| m.attr("Invisible") != Some("1"))
-                .filter_map(|m| Some(Member { uid: m.attr("UUID")?.to_owned(), name: m.attr("ZoneName").unwrap_or("").to_owned(), base: base_of(m.attr("Location").unwrap_or("")) }))
+                .filter_map(|m| {
+                    Some(Member {
+                        uid: m.attr("UUID")?.to_owned(),
+                        name: m.attr("ZoneName").unwrap_or("").to_owned(),
+                        base: base_of(m.attr("Location").unwrap_or("")),
+                    })
+                })
                 .collect();
             members.sort_by_key(|m| m.uid != coordinator);
             (!members.is_empty()).then_some(Group { coordinator, members })

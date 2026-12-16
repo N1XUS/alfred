@@ -114,7 +114,8 @@ fn kelvin_list(v: &Value) -> Option<(u32, u32)> {
 pub fn bulb_type(sys: &Value, model: Option<&Value>, user: Option<&Value>) -> BulbType {
     let module = sys["moduleName"].as_str().unwrap_or_default().to_owned();
     let class = class_of(&module);
-    let range = model.and_then(|m| kelvin_list(&m["cctRange"])).or_else(|| user.and_then(|u| kelvin_list(&u["extRange"]).or_else(|| kelvin_list(&u["whiteRange"]))));
+    let range =
+        model.and_then(|m| kelvin_list(&m["cctRange"])).or_else(|| user.and_then(|u| kelvin_list(&u["extRange"]).or_else(|| kelvin_list(&u["whiteRange"]))));
     let (min_kelvin, max_kelvin) = range.unwrap_or(if class == Class::Rgb { (2200, 6500) } else { (2700, 6500) });
     let white_channels = model.and_then(|m| m["nowc"].as_u64()).map(|n| n.min(2) as u8).unwrap_or(1);
     let fan_speeds = model.and_then(|m| m["fanSpeed"].as_u64()).filter(|n| *n > 0).unwrap_or(6).min(20) as u8;
@@ -260,7 +261,14 @@ impl Pilot {
         let p = pilot(r);
         let fan = (self.fan_on, self.fan_speed, self.fan_mode, self.fan_reverse);
         let speed = self.speed;
-        *self = Pilot { speed: p.speed.or(speed), fan_on: p.fan_on.or(fan.0), fan_speed: p.fan_speed.or(fan.1), fan_mode: p.fan_mode.or(fan.2), fan_reverse: p.fan_reverse.or(fan.3), ..p };
+        *self = Pilot {
+            speed: p.speed.or(speed),
+            fan_on: p.fan_on.or(fan.0),
+            fan_speed: p.fan_speed.or(fan.1),
+            fan_mode: p.fan_mode.or(fan.2),
+            fan_reverse: p.fan_reverse.or(fan.3),
+            ..p
+        };
     }
 
     /// RGB with the white channels folded back in (approximation for `rgb_color`).
@@ -336,7 +344,9 @@ pub fn light_params(t: &BulbType, c: &LightCmd, rgbw: Option<[u8; 4]>, speed: Op
         p.insert("dimming".into(), json!(pct.max(10)));
     }
     if let Some(e) = &c.effect {
-        let id = scene_id(e).filter(|id| t.scenes().iter().any(|(i, _)| i == id)).ok_or_else(|| anyhow::anyhow!("effect {e:?} is not supported by this WiZ light"))?;
+        let id = scene_id(e)
+            .filter(|id| t.scenes().iter().any(|(i, _)| i == id))
+            .ok_or_else(|| anyhow::anyhow!("effect {e:?} is not supported by this WiZ light"))?;
         p.insert("sceneId".into(), json!(id));
         if let Some(s) = speed.filter(|_| id != 1000) {
             p.insert("speed".into(), json!(s.clamp(MIN_SPEED, MAX_SPEED)));

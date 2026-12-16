@@ -20,7 +20,12 @@ async fn zwave_status(State(s): State<AppState>, _a: Admin, Path(entry_id): Path
     Ok(Json(crate::integrations::zwave_js::panel(&s.hub, &entry_id, "", json!({})).await?))
 }
 
-async fn zwave_action(State(s): State<AppState>, _a: Admin, Path((entry_id, action)): Path<(String, String)>, body: Option<Json<Value>>) -> ApiResult<Json<Value>> {
+async fn zwave_action(
+    State(s): State<AppState>,
+    _a: Admin,
+    Path((entry_id, action)): Path<(String, String)>,
+    body: Option<Json<Value>>,
+) -> ApiResult<Json<Value>> {
     let body = body.map(|b| b.0).unwrap_or_else(|| json!({}));
     Ok(Json(crate::integrations::zwave_js::panel(&s.hub, &entry_id, &action, body).await?))
 }
@@ -29,7 +34,12 @@ async fn matter_status(State(s): State<AppState>, _a: Admin, Path(entry_id): Pat
     Ok(Json(crate::integrations::matter::panel(&s.hub, &entry_id, "", json!({})).await?))
 }
 
-async fn matter_action(State(s): State<AppState>, _a: Admin, Path((entry_id, action)): Path<(String, String)>, body: Option<Json<Value>>) -> ApiResult<Json<Value>> {
+async fn matter_action(
+    State(s): State<AppState>,
+    _a: Admin,
+    Path((entry_id, action)): Path<(String, String)>,
+    body: Option<Json<Value>>,
+) -> ApiResult<Json<Value>> {
     let body = body.map(|b| b.0).unwrap_or_else(|| json!({}));
     Ok(Json(crate::integrations::matter::panel(&s.hub, &entry_id, &action, body).await?))
 }

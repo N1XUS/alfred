@@ -40,14 +40,18 @@ pub(super) async fn integrations(State(s): State<AppState>, u: CurrentUser) -> J
         }
         // SDK v2 multi-entry plugins list their config entries like built-ins.
         let es: Vec<Value> = if p.multi_entry {
-            s.plugins.entries_of(&p.domain).iter().map(|e| {
-                let mut st = s.plugins.entry_status(e);
-                crate::api::redact_options(&mut st.entry.options, p.config_schema.as_ref());
-                if !admin {
-                    st.entry.options.clear();
-                }
-                json!(st)
-            }).collect()
+            s.plugins
+                .entries_of(&p.domain)
+                .iter()
+                .map(|e| {
+                    let mut st = s.plugins.entry_status(e);
+                    crate::api::redact_options(&mut st.entry.options, p.config_schema.as_ref());
+                    if !admin {
+                        st.entry.options.clear();
+                    }
+                    json!(st)
+                })
+                .collect()
         } else {
             vec![]
         };
@@ -111,7 +115,13 @@ pub(super) async fn delete_entry(State(s): State<AppState>, _a: Admin, Path(id):
 /// mDNS scan (5 s) for ESPHome devices not yet set up as a config entry.
 pub(super) async fn esphome_discover(State(s): State<AppState>, _a: Admin) -> ApiResult<Json<Value>> {
     let found = crate::integrations::esphome::discover(std::time::Duration::from_secs(5)).await?;
-    let configured: Vec<String> = s.integrations.entries().iter().filter(|e| e.domain == "esphome").filter_map(|e| e.options.get("host").and_then(Value::as_str).map(|h| h.trim().trim_end_matches('.').to_lowercase())).collect();
+    let configured: Vec<String> = s
+        .integrations
+        .entries()
+        .iter()
+        .filter(|e| e.domain == "esphome")
+        .filter_map(|e| e.options.get("host").and_then(Value::as_str).map(|h| h.trim().trim_end_matches('.').to_lowercase()))
+        .collect();
     let fresh: Vec<_> = found
         .into_iter()
         .filter(|d| {

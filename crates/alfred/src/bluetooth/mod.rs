@@ -142,7 +142,20 @@ pub struct Scanner {
 
 impl Scanner {
     pub fn new(id: &str, name: &str, kind: &'static str) -> Self {
-        Self { id: id.into(), name: name.into(), kind, state: "starting", mode: None, error: None, connectable: false, advertisements: 0, last_seen: None, slots: None, features: vec![], address: None }
+        Self {
+            id: id.into(),
+            name: name.into(),
+            kind,
+            state: "starting",
+            mode: None,
+            error: None,
+            connectable: false,
+            advertisements: 0,
+            last_seen: None,
+            slots: None,
+            features: vec![],
+            address: None,
+        }
     }
 }
 
@@ -441,7 +454,10 @@ pub fn device_json(d: &SeenDevice, scanners: &BTreeMap<String, Scanner>) -> Valu
     m.insert("rssi".into(), json!(d.rssi()));
     m.insert("source".into(), json!(d.best));
     m.insert("source_name".into(), json!(name_of(&d.best)));
-    m.insert("sources".into(), json!(d.sources.iter().map(|(k, s)| json!({"source": k, "name": name_of(k), "rssi": s.rssi, "last_seen": s.at})).collect::<Vec<_>>()));
+    m.insert(
+        "sources".into(),
+        json!(d.sources.iter().map(|(k, s)| json!({"source": k, "name": name_of(k), "rssi": s.rssi, "last_seen": s.at})).collect::<Vec<_>>()),
+    );
     m.insert("first_seen".into(), json!(d.first_seen));
     m.insert("last_seen".into(), json!(d.last_seen));
     m.insert("connectable".into(), json!(d.adv.connectable));

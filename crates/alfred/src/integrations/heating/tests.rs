@@ -213,7 +213,8 @@ fn zone_air_roles_bias_and_min_guard() {
     let l = super::learn::Learned::default();
     let s = |id: &str, role: SensorRole, guard: bool| SensorCfg { entity_id: id.into(), role, min_guard: guard, ..Default::default() };
     // Near-radiator sensor is corrected for the radiator's charge.
-    let a = runtime::zone_air(&[(s("a", SensorRole::AirHead, false), 20.0), (s("b", SensorRole::NearRadiator, false), 20.0 + 0.5 + 3.0 * 0.5)], &l, 0.5).unwrap();
+    let a =
+        runtime::zone_air(&[(s("a", SensorRole::AirHead, false), 20.0), (s("b", SensorRole::NearRadiator, false), 20.0 + 0.5 + 3.0 * 0.5)], &l, 0.5).unwrap();
     assert!((a - 20.0).abs() < 1e-9, "{a}");
     // A cold bedroom (min_guard) caps the estimate of a single relay zone.
     let a = runtime::zone_air(&[(s("lr", SensorRole::AirHead, false), 21.0), (s("bed", SensorRole::AirHead, true), 17.0)], &l, 0.0).unwrap();
@@ -266,11 +267,44 @@ fn reference_entities(h: &Arc<crate::core::Hub>) {
     virtual_entity(h, ids::FLOOR_VALVE, "off", json!({}));
     virtual_entity(h, ids::MAT, "off", json!({}));
     virtual_entity(h, ids::BATH_SEC_MAT, "off", json!({}));
-    for t in [ids::LIVING_TRV1, ids::LIVING_TRV2, ids::ENTRANCE_TRV, ids::CORRIDOR_TRV, ids::MASTER_TRV, ids::BED2_TRV, ids::BATH_SEC_TRV, ids::BED4_TRV, ids::LANDING_TRV, ids::BATH_TRV] {
+    for t in [
+        ids::LIVING_TRV1,
+        ids::LIVING_TRV2,
+        ids::ENTRANCE_TRV,
+        ids::CORRIDOR_TRV,
+        ids::MASTER_TRV,
+        ids::BED2_TRV,
+        ids::BATH_SEC_TRV,
+        ids::BED4_TRV,
+        ids::LANDING_TRV,
+        ids::BATH_TRV,
+    ] {
         trv(h, t);
     }
-    let air = [ids::CORRIDOR_AIR, ids::ENTRANCE_AIR, ids::WC_AIR, ids::UTILITY_AIR, ids::MASTER_AIR, ids::BED2_AIR, ids::BATH_SEC_AIR, ids::BED4_AIR, ids::LANDING_AIR, ids::BATH_AIR].map(|s| (s, 19.5));
-    for (s, v) in [(ids::LIVING_AIR, 20.5), (ids::LIVING_RAD_SENSOR, 21.5), (ids::LIVING_FLOOR, 23.0), (ids::BATH_FLOOR, 22.0), (ids::BATH_SEC_FLOOR, 22.0), (ids::OUTDOOR, -2.0)].into_iter().chain(air) {
+    let air = [
+        ids::CORRIDOR_AIR,
+        ids::ENTRANCE_AIR,
+        ids::WC_AIR,
+        ids::UTILITY_AIR,
+        ids::MASTER_AIR,
+        ids::BED2_AIR,
+        ids::BATH_SEC_AIR,
+        ids::BED4_AIR,
+        ids::LANDING_AIR,
+        ids::BATH_AIR,
+    ]
+    .map(|s| (s, 19.5));
+    for (s, v) in [
+        (ids::LIVING_AIR, 20.5),
+        (ids::LIVING_RAD_SENSOR, 21.5),
+        (ids::LIVING_FLOOR, 23.0),
+        (ids::BATH_FLOOR, 22.0),
+        (ids::BATH_SEC_FLOOR, 22.0),
+        (ids::OUTDOOR, -2.0),
+    ]
+    .into_iter()
+    .chain(air)
+    {
         sensor(h, s, v);
     }
     virtual_entity(h, ids::LIVING_WINDOW, "off", json!({"device_class": "window"}));
@@ -330,7 +364,9 @@ async fn ai_flow_sets_up_reference_house() {
     let night_floor = decisions.iter().any(|d| {
         let sub = d["subject"].as_str().unwrap_or("").to_lowercase();
         let from = chrono::DateTime::parse_from_rfc3339(d["from"].as_str().unwrap()).unwrap().with_timezone(&tz());
-        sub.contains("underfloor") && (chrono::Timelike::hour(&from) >= 23 || chrono::Timelike::hour(&from) < 7) && d["text"].as_str().unwrap_or("").contains("cheap")
+        sub.contains("underfloor")
+            && (chrono::Timelike::hour(&from) >= 23 || chrono::Timelike::hour(&from) < 7)
+            && d["text"].as_str().unwrap_or("").contains("cheap")
     });
     assert!(night_floor, "explain_plan shows night slab charging:\n{text}");
     let st = call(&h, "heating", "status", json!({})).await.unwrap().response;
@@ -376,7 +412,13 @@ async fn runtime_window_door_frost_and_boiler() {
     // it is about midday now (state timestamps stay real, so the clock can't move).
     let mut cfg = h.core_config();
     let offset = (12 - chrono::Timelike::hour(&Utc::now()) as i32 + 36) % 24 - 12;
-    cfg.time_zone = if offset == 0 { "Etc/UTC".into() } else if offset > 0 { format!("Etc/GMT-{offset}") } else { format!("Etc/GMT+{}", -offset) };
+    cfg.time_zone = if offset == 0 {
+        "Etc/UTC".into()
+    } else if offset > 0 {
+        format!("Etc/GMT-{offset}")
+    } else {
+        format!("Etc/GMT+{}", -offset)
+    };
     assert!(cfg.time_zone.parse::<chrono_tz::Tz>().is_ok(), "{}", cfg.time_zone);
     h.set_core_config(cfg).unwrap();
     simple_house(&h, &rt).await;
@@ -506,7 +548,13 @@ async fn ems_esp_source_writes_flow_and_switch() {
 fn templates_build_valid_configs() {
     for t in TOPOLOGY_TEMPLATES {
         let electric = matches!(t.id, "direct_electric" | "electric_mats");
-        let room = RoomSpec { name: "Room".into(), trvs: if electric { vec![] } else { vec!["climate.t".into()] }, heaters: vec!["switch.h".into()], mat: (t.id == "electric_mats").then(|| "switch.m".into()), ..Default::default() };
+        let room = RoomSpec {
+            name: "Room".into(),
+            trvs: if electric { vec![] } else { vec!["climate.t".into()] },
+            heaters: vec!["switch.h".into()],
+            mat: (t.id == "electric_mats").then(|| "switch.m".into()),
+            ..Default::default()
+        };
         let spec = TemplateSpec { template: t.id.into(), boiler: (!electric).then(|| "switch.b".into()), rooms: vec![room], ..Default::default() };
         let buffer = || BufferCfg { top_sensor: "sensor.buffer_top".into(), ..Default::default() };
         let spec = if t.id == "gas_boiler_buffer_ufh_dhw" {
@@ -518,20 +566,43 @@ fn templates_build_valid_configs() {
         let c = build_from_template(&spec, &HouseConfig::default()).unwrap_or_else(|e| panic!("{}: {e}", t.id));
         assert!(c.is_configured(), "{}", t.id);
         // An electric water heater (element on a relay) fits any template.
-        let heater = DhwCfg { name: "Water heater".into(), element: Some(DhwElement { entity_id: "switch.wh".into(), ..Default::default() }), volume_l: 80.0, ..Default::default() };
+        let heater = DhwCfg {
+            name: "Water heater".into(),
+            element: Some(DhwElement { entity_id: "switch.wh".into(), ..Default::default() }),
+            volume_l: 80.0,
+            ..Default::default()
+        };
         let mut with = spec.clone();
         with.dhw.push(heater);
         let c = build_from_template(&with, &HouseConfig::default()).unwrap_or_else(|e| panic!("{} + electric_dhw: {e}", t.id));
         assert!(c.dhw.iter().any(|d| d.element.is_some() && d.source.is_none()), "{}", t.id);
     }
-    assert!(build_from_template(&TemplateSpec { template: "gas_boiler_buffer_ufh_dhw".into(), boiler: Some("switch.b".into()), rooms: vec![RoomSpec { name: "R".into(), underfloor: true, ..Default::default() }], ..Default::default() }, &HouseConfig::default()).unwrap_err().to_string().contains("needs buffer"));
-    assert!(build_from_template(&TemplateSpec { template: "nope".into(), ..Default::default() }, &HouseConfig::default()).unwrap_err().to_string().contains("one of"));
+    assert!(build_from_template(
+        &TemplateSpec {
+            template: "gas_boiler_buffer_ufh_dhw".into(),
+            boiler: Some("switch.b".into()),
+            rooms: vec![RoomSpec { name: "R".into(), underfloor: true, ..Default::default() }],
+            ..Default::default()
+        },
+        &HouseConfig::default()
+    )
+    .unwrap_err()
+    .to_string()
+    .contains("needs buffer"));
+    assert!(build_from_template(&TemplateSpec { template: "nope".into(), ..Default::default() }, &HouseConfig::default())
+        .unwrap_err()
+        .to_string()
+        .contains("one of"));
 }
-
 
 #[test]
 fn eco_blocks_by_time_of_day() {
-    let blk = |from: &str, to: &str, t: f64| FloorBlock { days: crate::core::climate_schedule::DAYS.iter().map(|d| d.to_string()).collect(), from: from.into(), to: to.into(), temperature: t };
+    let blk = |from: &str, to: &str, t: f64| FloorBlock {
+        days: crate::core::climate_schedule::DAYS.iter().map(|d| d.to_string()).collect(),
+        from: from.into(),
+        to: to.into(),
+        temperature: t,
+    };
     let mut z = ZoneCfg { eco: 17.0, eco_blocks: vec![blk("09:00", "17:00", 20.0), blk("22:00", "07:00", 23.0)], ..Default::default() };
     assert_eq!(z.eco_at(12 * 60, 2), 20.0, "noon");
     assert_eq!(z.eco_at(23 * 60, 2), 23.0, "late evening");
@@ -544,13 +615,16 @@ fn eco_blocks_by_time_of_day() {
 
     // A schedule eco period follows the eco blocks; comfort periods do not.
     z.eco_blocks = vec![blk("09:00", "17:00", 20.0)];
-    let s = crate::core::climate_schedule::Schedule::parse(&json!({"default": {"temperature": 17}, "mon": [{"from": "06:00", "to": "09:00", "temperature": 21}]})).unwrap();
+    let s =
+        crate::core::climate_schedule::Schedule::parse(&json!({"default": {"temperature": 17}, "mon": [{"from": "06:00", "to": "09:00", "temperature": 21}]}))
+            .unwrap();
     assert_eq!(sim::sim_band(&z, 12 * 60, 0, Some(&s)).1, 20.0);
     assert_eq!(sim::sim_band(&z, 7 * 60, 0, Some(&s)).1, 21.0);
     assert_eq!(sim::sim_band(&z, 20 * 60, 0, Some(&s)).1, 17.0);
 
     // Validation names the problem.
-    let mut c = HouseConfig { zones: vec![ZoneCfg { id: "a".into(), eco_blocks: vec![blk("09:00", "09:00", 20.0)], ..Default::default() }], ..Default::default() };
+    let mut c =
+        HouseConfig { zones: vec![ZoneCfg { id: "a".into(), eco_blocks: vec![blk("09:00", "09:00", 20.0)], ..Default::default() }], ..Default::default() };
     assert!(c.normalize().unwrap_err().to_string().contains("eco block"));
     c.zones[0].eco_blocks = vec![blk("22:00", "07:00", 40.0)];
     assert!(c.normalize().unwrap_err().to_string().contains("5–30"));
@@ -622,7 +696,8 @@ async fn take_control_converts_behaviours_and_disables_builtins() {
     for a in engine.list() {
         crate::automation::model::validate(&engine.resolve(&a).unwrap()).unwrap();
     }
-    let disabled: Vec<String> = super::services::automations(&rt).iter().filter(|a| a["enabled"] == false).map(|a| a["id"].as_str().unwrap().to_owned()).collect();
+    let disabled: Vec<String> =
+        super::services::automations(&rt).iter().filter(|a| a["enabled"] == false).map(|a| a["id"].as_str().unwrap().to_owned()).collect();
     assert_eq!(disabled, ["auto_away", "window_detection", "valve_exercise"]);
 
     // Built-in window detection is off: an open contact no longer pauses the room…
@@ -655,7 +730,18 @@ fn each_decision_says_what_it_saved_and_never_more_than_the_plan() {
         let z = cfg.zone(zid)?;
         crate::core::climate_schedule::Schedule::parse(&super::config::schedule_template(z.template.as_deref()?, z.ideal, z.eco)?).ok()
     };
-    let hz = sim::horizon_for(&cfg, &Learned::default(), tz, now, 1.0, 24.0, &|t| sim::winter_outdoor((t - now).num_seconds() as f64 / 3600.0), &prices, &schedules, &|_, _, _, _| {});
+    let hz = sim::horizon_for(
+        &cfg,
+        &Learned::default(),
+        tz,
+        now,
+        1.0,
+        24.0,
+        &|t| sim::winter_outdoor((t - now).num_seconds() as f64 / 3600.0),
+        &prices,
+        &schedules,
+        &|_, _, _, _| {},
+    );
     let h = House::from_config(&cfg, &Learned::default());
     let p = planner::plan(&h, &h.initial_state(20.5), &hz, None, tz, now);
     let claimed: f64 = p.decisions.iter().map(|d| d.saved).sum();
@@ -693,7 +779,14 @@ fn started_decisions_become_heating_moves() {
     use super::planner::Decision;
     let t0 = Utc::now();
     let iso = |m: i64| (t0 + Duration::minutes(m)).to_rfc3339();
-    let d = |from: i64, to: i64, subject: &str, saved: f64| Decision { from: iso(from), to: iso(to), subject: subject.into(), text: format!("{subject} on"), i18n: serde_json::Value::Null, saved };
+    let d = |from: i64, to: i64, subject: &str, saved: f64| Decision {
+        from: iso(from),
+        to: iso(to),
+        subject: subject.into(),
+        text: format!("{subject} on"),
+        i18n: serde_json::Value::Null,
+        saved,
+    };
     let plan = [d(-10, 120, "Floor", 0.2), d(-10, 600, "Heat pump", 0.0), d(30, 90, "Mat", 0.1), d(0, 30, "Mat", 0.0)];
     let moves = runtime::started_moves(&plan, &["Heat pump".to_string()], "€", t0);
     // Started only, no source summary; a block without a saving has no amount.
@@ -739,7 +832,13 @@ async fn shutdown_switches_off_boiler_heating_turned_on() {
     let Rig { h, rt, _ctx, _d } = rig();
     let mut cfg = h.core_config();
     let offset = (12 - chrono::Timelike::hour(&Utc::now()) as i32 + 36) % 24 - 12;
-    cfg.time_zone = if offset == 0 { "Etc/UTC".into() } else if offset > 0 { format!("Etc/GMT-{offset}") } else { format!("Etc/GMT+{}", -offset) };
+    cfg.time_zone = if offset == 0 {
+        "Etc/UTC".into()
+    } else if offset > 0 {
+        format!("Etc/GMT-{offset}")
+    } else {
+        format!("Etc/GMT+{}", -offset)
+    };
     h.set_core_config(cfg).unwrap();
     simple_house(&h, &rt).await;
     let t0 = Utc::now();

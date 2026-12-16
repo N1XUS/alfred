@@ -442,7 +442,11 @@ fn precheck(name: &str, args: &[Value], lim: &Limits) -> Result<(), Error> {
         "format" => {
             let fmt = text.unwrap_or_default();
             // Every number in the format string may be a width / precision.
-            let widths: usize = fmt.split(|c: char| !c.is_ascii_digit()).filter(|d| !d.is_empty()).map(|d| d.parse::<usize>().unwrap_or(usize::MAX)).fold(0, usize::saturating_add);
+            let widths: usize = fmt
+                .split(|c: char| !c.is_ascii_digit())
+                .filter(|d| !d.is_empty())
+                .map(|d| d.parse::<usize>().unwrap_or(usize::MAX))
+                .fold(0, usize::saturating_add);
             let shown: usize = pos[1..].iter().map(|a| shown_len(a, lim.value, false)).fold(0, usize::saturating_add);
             long(fmt.len().saturating_add(widths).saturating_add(shown))?;
         }

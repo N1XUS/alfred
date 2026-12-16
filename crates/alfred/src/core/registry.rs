@@ -41,7 +41,10 @@ pub const MAX_ENTITY_OPTIONS_BYTES: usize = 16 * 1024;
 
 /// Apply an options patch: each top-level key is a namespace whose object
 /// replaces the stored one; `null` removes the namespace.
-pub fn merge_entity_options(current: &serde_json::Map<String, serde_json::Value>, patch: serde_json::Map<String, serde_json::Value>) -> Result<serde_json::Map<String, serde_json::Value>> {
+pub fn merge_entity_options(
+    current: &serde_json::Map<String, serde_json::Value>,
+    patch: serde_json::Map<String, serde_json::Value>,
+) -> Result<serde_json::Map<String, serde_json::Value>> {
     let mut out = current.clone();
     for (ns, v) in patch {
         if ns.is_empty() || ns.len() > 64 || !ns.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-' || c == '.') {
@@ -166,16 +169,19 @@ impl Registry {
     }
 
     pub fn entity_by_unique_id(&self, platform: &str, unique_id: &str) -> Option<EntityEntry> {
-        self.entities
-            .read()
-            .values()
-            .find(|e| e.platform == platform && e.unique_id.as_deref() == Some(unique_id))
-            .cloned()
+        self.entities.read().values().find(|e| e.platform == platform && e.unique_id.as_deref() == Some(unique_id)).cloned()
     }
 
     /// Register (or find) an entity for `platform`/`unique_id`. When new, the
     /// entity id is `suggested` made unique. Returns the entry.
-    pub fn get_or_create_entity(&self, platform: &str, unique_id: Option<&str>, suggested_id: &str, device_id: Option<String>, area_id: Option<String>) -> EntityEntry {
+    pub fn get_or_create_entity(
+        &self,
+        platform: &str,
+        unique_id: Option<&str>,
+        suggested_id: &str,
+        device_id: Option<String>,
+        area_id: Option<String>,
+    ) -> EntityEntry {
         // Lookup and insert under one write lock: two concurrent callers for
         // the same unique id must not both create it (`light.x` + `light.x_2`).
         let mut map = self.entities.write();
@@ -394,7 +400,9 @@ mod tests {
         let (s, _d) = Storage::temp();
         let r = Registry::load(s.clone()).unwrap();
         r.get_or_create_entity("demo", Some("u"), "climate.t", None, None);
-        let patch: serde_json::Map<String, serde_json::Value> = serde_json::from_value(serde_json::json!({"ui": {"widget": "thermostat_dial", "widget_options": {"show_schedule": true}}, "voice": {"x": 1}})).unwrap();
+        let patch: serde_json::Map<String, serde_json::Value> =
+            serde_json::from_value(serde_json::json!({"ui": {"widget": "thermostat_dial", "widget_options": {"show_schedule": true}}, "voice": {"x": 1}}))
+                .unwrap();
         let o = merge_entity_options(&Default::default(), patch).unwrap();
         r.update_entity("climate.t", |e| e.options = o);
         let e = Registry::load(s).unwrap().entity("climate.t").unwrap();
@@ -405,7 +413,10 @@ mod tests {
         assert!(merge_entity_options(&o, serde_json::from_value(serde_json::json!({"ui": "x"})).unwrap()).is_err());
         assert!(merge_entity_options(&o, serde_json::from_value(serde_json::json!({"": {}})).unwrap()).is_err());
         let big = "x".repeat(MAX_ENTITY_OPTIONS_BYTES);
-        assert!(merge_entity_options(&o, serde_json::from_value(serde_json::json!({"ui": {"blob": big}})).unwrap()).unwrap_err().to_string().contains("too large"));
+        assert!(merge_entity_options(&o, serde_json::from_value(serde_json::json!({"ui": {"blob": big}})).unwrap())
+            .unwrap_err()
+            .to_string()
+            .contains("too large"));
     }
 
     #[test]

@@ -53,7 +53,9 @@ pub fn active() -> Option<Arc<Bridge>> {
 pub type Publisher = Arc<dyn Fn(String, String) -> BoxFuture<'static, Result<()>> + Send + Sync>;
 
 fn mqtt_publisher() -> Publisher {
-    Arc::new(|topic: String, payload: String| Box::pin(async move { crate::integrations::mqtt::publish(&topic, &payload, 1, false).await }) as BoxFuture<'static, Result<()>>)
+    Arc::new(|topic: String, payload: String| {
+        Box::pin(async move { crate::integrations::mqtt::publish(&topic, &payload, 1, false).await }) as BoxFuture<'static, Result<()>>
+    })
 }
 
 #[derive(Default)]
@@ -363,7 +365,13 @@ impl Bridge {
             a.insert("permit_join_end".into(), json!(end));
             a.insert("ends_at".into(), json!(end.and_then(DateTime::<Utc>::from_timestamp_millis).map(|t| t.to_rfc3339())));
             let on = st.info.is_some() && info.get("permit_join").and_then(Value::as_bool).unwrap_or(false);
-            let state = if st.info.is_none() { "unknown" } else if on { "on" } else { "off" };
+            let state = if st.info.is_none() {
+                "unknown"
+            } else if on {
+                "on"
+            } else {
+                "off"
+            };
             out.push((id, state.into(), a));
         }
         drop(st);
@@ -564,7 +572,11 @@ pub fn snapshot() -> Value {
 // ---------------------------------------------------------------- services
 
 fn device_arg(call: &ServiceCall) -> Result<String> {
-    call.get_str("device").or_else(|| call.get_str("id")).filter(|s| !s.is_empty()).map(str::to_owned).ok_or_else(|| anyhow!("device required (friendly name or IEEE address)"))
+    call.get_str("device")
+        .or_else(|| call.get_str("id"))
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .ok_or_else(|| anyhow!("device required (friendly name or IEEE address)"))
 }
 
 fn bool_arg(call: &ServiceCall, k: &str) -> Option<bool> {
@@ -596,9 +608,17 @@ pub fn service_request(service: &str, call: &ServiceCall) -> Result<(String, Val
     Ok(match service {
         "rename" => {
             let to = call.get_str("name").or_else(|| call.get_str("to")).filter(|s| !s.is_empty()).ok_or_else(|| anyhow!("name required"))?;
-            ("device/rename".into(), json!({ "from": device_arg(call)?, "to": to, "homeassistant_rename": bool_arg(call, "homeassistant_rename").unwrap_or(true) }), None)
+            (
+                "device/rename".into(),
+                json!({ "from": device_arg(call)?, "to": to, "homeassistant_rename": bool_arg(call, "homeassistant_rename").unwrap_or(true) }),
+                None,
+            )
         }
-        "remove" => ("device/remove".into(), json!({ "id": device_arg(call)?, "force": bool_arg(call, "force").unwrap_or(false), "block": bool_arg(call, "block").unwrap_or(false) }), Some(Duration::from_secs(60))),
+        "remove" => (
+            "device/remove".into(),
+            json!({ "id": device_arg(call)?, "force": bool_arg(call, "force").unwrap_or(false), "block": bool_arg(call, "block").unwrap_or(false) }),
+            Some(Duration::from_secs(60)),
+        ),
         "reconfigure" => ("device/configure".into(), json!({ "id": device_arg(call)? }), Some(Duration::from_secs(60))),
         "interview" => ("device/interview".into(), json!({ "id": device_arg(call)? }), Some(Duration::from_secs(120))),
         "ota_check" => ("device/ota_update/check".into(), json!({ "id": device_arg(call)? }), Some(Duration::from_secs(120))),
@@ -608,13 +628,21 @@ pub fn service_request(service: &str, call: &ServiceCall) -> Result<(String, Val
         "bind" | "unbind" => {
             let from = call.get_str("from").or_else(|| call.get_str("device")).ok_or_else(|| anyhow!("from required"))?;
             let to = call.get_str("to").ok_or_else(|| anyhow!("to required"))?;
-            (format!("device/{service}"), with_opts(json!({ "from": from, "to": to }), &["clusters", "from_endpoint", "to_endpoint", "skip_disable_reporting"]), Some(Duration::from_secs(60)))
+            (
+                format!("device/{service}"),
+                with_opts(json!({ "from": from, "to": to }), &["clusters", "from_endpoint", "to_endpoint", "skip_disable_reporting"]),
+                Some(Duration::from_secs(60)),
+            )
         }
         "group_add" => {
             let g = call.get_str("group").or_else(|| call.get_str("friendly_name")).ok_or_else(|| anyhow!("group required"))?;
             ("group/add".into(), with_opts(json!({ "friendly_name": g }), &["id"]), None)
         }
-        "group_remove" => ("group/remove".into(), json!({ "id": call.get_str("group").ok_or_else(|| anyhow!("group required"))?, "force": bool_arg(call, "force").unwrap_or(false) }), None),
+        "group_remove" => (
+            "group/remove".into(),
+            json!({ "id": call.get_str("group").ok_or_else(|| anyhow!("group required"))?, "force": bool_arg(call, "force").unwrap_or(false) }),
+            None,
+        ),
         "group_add_member" | "group_remove_member" => {
             let g = call.get_str("group").ok_or_else(|| anyhow!("group required"))?;
             let path = if service == "group_add_member" { "group/members/add" } else { "group/members/remove" };
@@ -630,22 +658,72 @@ pub fn service_request(service: &str, call: &ServiceCall) -> Result<(String, Val
 fn service_specs() -> Vec<(&'static str, &'static str, &'static str, Value)> {
     let dev = json!({ "description": "Friendly name or IEEE address", "example": "Hallway motion", "required": true });
     vec![
-        ("permit_join", "Permit join", "Allow new Zigbee devices to join (0 closes the network)", json!({ "duration": { "description": "Seconds (0-254)", "example": 254 }, "device": { "description": "Only through this router (optional)" } })),
-        ("rename", "Rename device", "Rename a Zigbee device in Zigbee2MQTT", json!({ "device": dev, "name": { "description": "New friendly name", "required": true }, "homeassistant_rename": { "description": "Also rename its entities", "example": true } })),
-        ("remove", "Remove device", "Remove a device from the network", json!({ "device": dev, "force": { "description": "Remove from the database even if the device does not answer", "example": false }, "block": { "description": "Block it from joining again", "example": false } })),
+        (
+            "permit_join",
+            "Permit join",
+            "Allow new Zigbee devices to join (0 closes the network)",
+            json!({ "duration": { "description": "Seconds (0-254)", "example": 254 }, "device": { "description": "Only through this router (optional)" } }),
+        ),
+        (
+            "rename",
+            "Rename device",
+            "Rename a Zigbee device in Zigbee2MQTT",
+            json!({ "device": dev, "name": { "description": "New friendly name", "required": true }, "homeassistant_rename": { "description": "Also rename its entities", "example": true } }),
+        ),
+        (
+            "remove",
+            "Remove device",
+            "Remove a device from the network",
+            json!({ "device": dev, "force": { "description": "Remove from the database even if the device does not answer", "example": false }, "block": { "description": "Block it from joining again", "example": false } }),
+        ),
         ("reconfigure", "Reconfigure device", "Re-run the device's reporting / binding configuration", json!({ "device": dev })),
         ("interview", "Interview device", "Interview the device again", json!({ "device": dev })),
         ("ota_check", "Check for firmware update", "Ask the device's OTA server for a newer firmware", json!({ "device": dev })),
         ("ota_update", "Update firmware", "Start an OTA firmware update (progress shows on the device)", json!({ "device": dev })),
-        ("set_options", "Set bridge options", "Change Zigbee2MQTT options (object merged into configuration.yaml)", json!({ "options": { "description": "Options object", "example": { "advanced": { "last_seen": "ISO_8601" } }, "required": true } })),
-        ("device_options", "Set device options", "Change a device's options", json!({ "device": dev, "options": { "description": "Options object", "example": { "transition": 1 }, "required": true } })),
-        ("bind", "Bind", "Bind a device's clusters to a device or group", json!({ "from": dev, "to": { "description": "Target device or group", "required": true }, "clusters": { "description": "Clusters (optional)", "example": ["genOnOff"] }, "from_endpoint": {}, "to_endpoint": {} })),
-        ("unbind", "Unbind", "Remove a binding", json!({ "from": dev, "to": { "description": "Target device or group", "required": true }, "clusters": { "description": "Clusters (optional)" }, "from_endpoint": {}, "to_endpoint": {} })),
-        ("group_add", "Create group", "Create a Zigbee group", json!({ "group": { "description": "Group friendly name", "required": true }, "id": { "description": "Group id (optional)" } })),
-        ("group_remove", "Delete group", "Delete a Zigbee group", json!({ "group": { "description": "Group friendly name or id", "required": true }, "force": {} })),
+        (
+            "set_options",
+            "Set bridge options",
+            "Change Zigbee2MQTT options (object merged into configuration.yaml)",
+            json!({ "options": { "description": "Options object", "example": { "advanced": { "last_seen": "ISO_8601" } }, "required": true } }),
+        ),
+        (
+            "device_options",
+            "Set device options",
+            "Change a device's options",
+            json!({ "device": dev, "options": { "description": "Options object", "example": { "transition": 1 }, "required": true } }),
+        ),
+        (
+            "bind",
+            "Bind",
+            "Bind a device's clusters to a device or group",
+            json!({ "from": dev, "to": { "description": "Target device or group", "required": true }, "clusters": { "description": "Clusters (optional)", "example": ["genOnOff"] }, "from_endpoint": {}, "to_endpoint": {} }),
+        ),
+        (
+            "unbind",
+            "Unbind",
+            "Remove a binding",
+            json!({ "from": dev, "to": { "description": "Target device or group", "required": true }, "clusters": { "description": "Clusters (optional)" }, "from_endpoint": {}, "to_endpoint": {} }),
+        ),
+        (
+            "group_add",
+            "Create group",
+            "Create a Zigbee group",
+            json!({ "group": { "description": "Group friendly name", "required": true }, "id": { "description": "Group id (optional)" } }),
+        ),
+        (
+            "group_remove",
+            "Delete group",
+            "Delete a Zigbee group",
+            json!({ "group": { "description": "Group friendly name or id", "required": true }, "force": {} }),
+        ),
         ("group_add_member", "Add to group", "Add a device to a group", json!({ "group": { "required": true }, "device": dev, "endpoint": {} })),
         ("group_remove_member", "Remove from group", "Remove a device from a group", json!({ "group": { "required": true }, "device": dev, "endpoint": {} })),
-        ("networkmap", "Network map", "Return Zigbee2MQTT's raw network map (can take a minute)", json!({ "routes": { "description": "Include routing tables", "example": false } })),
+        (
+            "networkmap",
+            "Network map",
+            "Return Zigbee2MQTT's raw network map (can take a minute)",
+            json!({ "routes": { "description": "Include routing tables", "example": false } }),
+        ),
         ("health_check", "Health check", "Ask Zigbee2MQTT whether it is healthy", json!({})),
         ("restart", "Restart Zigbee2MQTT", "Restart the Zigbee2MQTT process", json!({})),
     ]
@@ -716,7 +794,15 @@ impl Integration for Zigbee2Mqtt {
         Ok(active().map_or_else(snapshot, |b| b.diagnostics()))
     }
     fn discovery(&self) -> crate::discovery::Matchers {
-        crate::discovery::Matchers { mqtt: vec![crate::discovery::MqttMatcher::new("+/bridge/info").unique_id("{topic:0}").title("Zigbee2MQTT ({topic:0})").prefill("base_topic", "{topic:0}").property("version", "{json:version}").property("coordinator", "{json:coordinator.type}")], ..Default::default() }
+        crate::discovery::Matchers {
+            mqtt: vec![crate::discovery::MqttMatcher::new("+/bridge/info")
+                .unique_id("{topic:0}")
+                .title("Zigbee2MQTT ({topic:0})")
+                .prefill("base_topic", "{topic:0}")
+                .property("version", "{json:version}")
+                .property("coordinator", "{json:coordinator.type}")],
+            ..Default::default()
+        }
     }
 
     async fn setup(&self, ctx: &mut SetupCtx) -> Result<()> {

@@ -262,7 +262,10 @@ async fn location_updates_tracker_and_person() {
     assert_eq!(v, json!({ "result": "updated", "state": "home" }));
     let tr = hub.states.get(&ph.tracker).unwrap();
     assert_eq!(tr.state, "home");
-    assert_eq!((tr.attributes["gps_accuracy"].as_f64(), tr.attributes["battery_level"].as_f64(), tr.attributes["source_type"].as_str()), (Some(15.0), Some(80.0), Some("gps")));
+    assert_eq!(
+        (tr.attributes["gps_accuracy"].as_f64(), tr.attributes["battery_level"].as_f64(), tr.attributes["source_type"].as_str()),
+        (Some(15.0), Some(80.0), Some("gps"))
+    );
     assert!(wait_for(|| hub.states.get("person.bob").is_some_and(|p| p.state == "home")).await);
     assert!(hub.states.get("sensor.bob_s_iphone_battery_level").is_some_and(|s| s.state == "80" && s.attributes["device_class"] == "battery"));
 
@@ -282,7 +285,8 @@ async fn location_updates_tracker_and_person() {
     let (_, v) = hook(&t, &mut ph, "update_location", fix(HOME.0 + 0.05, HOME.1, 20.0, now)).await;
     assert_eq!(v["state"], "not_home");
     assert!(wait_for(|| hub.states.get("person.bob").is_some_and(|p| p.state == "not_home")).await);
-    crate::integrations::zone::create(&hub, serde_json::from_value(json!({ "name": "Work", "latitude": 52.0, "longitude": 4.0, "radius": 200 })).unwrap()).unwrap();
+    crate::integrations::zone::create(&hub, serde_json::from_value(json!({ "name": "Work", "latitude": 52.0, "longitude": 4.0, "radius": 200 })).unwrap())
+        .unwrap();
     let mut p = fix(52.004, 4.0, 1500.0, now + chrono::Duration::seconds(1));
     p["zone_event"] = json!({ "zone_id": "work", "event": "enter" });
     p["source"] = json!("region");
@@ -302,7 +306,15 @@ async fn sensors_and_home_wifi_hint() {
     let hub = t.state.hub.clone();
     let (st, _) = call(&t, "PUT", "/api/mobile/settings", Some(&t.user), Some(json!({ "home_ssids": ["HomeNet"] })), None).await;
     assert_eq!(st, StatusCode::FORBIDDEN, "admin only");
-    let (st, v) = call(&t, "PUT", "/api/mobile/settings", Some(&t.admin), Some(json!({ "home_ssids": ["HomeNet", " "], "min_accuracy_m": 150, "location_retention_days": 30 })), None).await;
+    let (st, v) = call(
+        &t,
+        "PUT",
+        "/api/mobile/settings",
+        Some(&t.admin),
+        Some(json!({ "home_ssids": ["HomeNet", " "], "min_accuracy_m": 150, "location_retention_days": 30 })),
+        None,
+    )
+    .await;
     assert_eq!(st, StatusCode::OK, "{v}");
     assert_eq!(v["home_ssids"], json!(["HomeNet"]));
 
@@ -338,9 +350,14 @@ async fn zones_for_region_monitoring_are_prioritised() {
     let mut ph = add_phone(&t, &t.user, "Bob's iPhone", None).await;
     let hub = t.state.hub.clone();
     for i in 0..24 {
-        crate::integrations::zone::create(&hub, serde_json::from_value(json!({ "name": format!("Z{i:02}"), "latitude": 50.0 + i as f64 * 0.1, "longitude": 4.0, "radius": 100 })).unwrap()).unwrap();
+        crate::integrations::zone::create(
+            &hub,
+            serde_json::from_value(json!({ "name": format!("Z{i:02}"), "latitude": 50.0 + i as f64 * 0.1, "longitude": 4.0, "radius": 100 })).unwrap(),
+        )
+        .unwrap();
     }
-    crate::integrations::zone::create(&hub, serde_json::from_value(json!({ "name": "Quiet", "latitude": 50.0, "longitude": 4.0, "passive": true })).unwrap()).unwrap();
+    crate::integrations::zone::create(&hub, serde_json::from_value(json!({ "name": "Quiet", "latitude": 50.0, "longitude": 4.0, "passive": true })).unwrap())
+        .unwrap();
     // Last fix near Z10; Z20 visited most.
     let (_, v) = hook(&t, &mut ph, "update_location", fix(50.9995, 4.0, 10.0, Utc::now())).await;
     assert_eq!(v["state"], "Z10");
@@ -405,13 +422,20 @@ async fn action_event_triggers_an_automation() {
     });
     let calls = Arc::new(Mutex::new(0));
     let c2 = calls.clone();
-    hub.register_service("input_boolean", "turn_on", "x", "x", json!({}), Arc::new(move |_h, _c| {
-        let c = c2.clone();
-        Box::pin(async move {
-            *c.lock() += 1;
-            Ok(Value::Null)
-        })
-    }));
+    hub.register_service(
+        "input_boolean",
+        "turn_on",
+        "x",
+        "x",
+        json!({}),
+        Arc::new(move |_h, _c| {
+            let c = c2.clone();
+            Box::pin(async move {
+                *c.lock() += 1;
+                Ok(Value::Null)
+            })
+        }),
+    );
     let (st, v) = call(&t, "POST", "/api/automations", Some(&t.admin), Some(auto), None).await;
     assert!(st.is_success(), "{v}");
     push_actions(&t, &ph, json!([{ "id": "OTHER", "title": "Other" }])).await;
@@ -460,14 +484,30 @@ async fn push_via_apns_plain_encrypted_and_dead_tokens() {
     assert!(r.unwrap_err().to_string().contains("not set up"));
 
     let (pem, public) = crate::mobile::tests::test_p8();
-    let (st, v) = call(&t, "PUT", "/api/mobile/settings", Some(&t.admin), Some(json!({ "apns": { "key_id": "K1", "team_id": "T1", "bundle_id": "app.alfred.ios", "environment": "sandbox", "key_p8": pem } })), None).await;
+    let (st, v) = call(
+        &t,
+        "PUT",
+        "/api/mobile/settings",
+        Some(&t.admin),
+        Some(json!({ "apns": { "key_id": "K1", "team_id": "T1", "bundle_id": "app.alfred.ios", "environment": "sandbox", "key_p8": pem } })),
+        None,
+    )
+    .await;
     assert_eq!(st, StatusCode::OK, "{v}");
     assert_eq!(v["apns"]["key_set"], true);
     assert!(!v.to_string().contains("PRIVATE KEY"), "write-only");
     let (_, g) = call(&t, "GET", "/api/mobile/settings", Some(&t.admin), None, None).await;
     assert!(g.get("apns").and_then(|a| a.get("key_p8")).is_none());
     // Saving again without the key keeps it.
-    let (_, v) = call(&t, "PUT", "/api/mobile/settings", Some(&t.admin), Some(json!({ "apns": { "key_id": "K1", "team_id": "T1", "bundle_id": "app.alfred.ios", "environment": "sandbox" } })), None).await;
+    let (_, v) = call(
+        &t,
+        "PUT",
+        "/api/mobile/settings",
+        Some(&t.admin),
+        Some(json!({ "apns": { "key_id": "K1", "team_id": "T1", "bundle_id": "app.alfred.ios", "environment": "sandbox" } })),
+        None,
+    )
+    .await;
     assert_eq!(v["apns"]["configured"], true);
 
     // Encrypted (default).
@@ -485,7 +525,8 @@ async fn push_via_apns_plain_encrypted_and_dead_tokens() {
     assert_eq!(body["aps"]["mutable-content"], 1);
     assert_eq!(body["aps"]["interruption-level"], "critical");
     assert_eq!(body["aps"]["category"], "ALFRED_ACTIONS");
-    let inner: Value = serde_json::from_slice(&crypto::open_b64(&ph.keys.push, &crypto::push_aad(&ph.device_id), body["alfred_enc"].as_str().unwrap()).unwrap()).unwrap();
+    let inner: Value =
+        serde_json::from_slice(&crypto::open_b64(&ph.keys.push, &crypto::push_aad(&ph.device_id), body["alfred_enc"].as_str().unwrap()).unwrap()).unwrap();
     assert_eq!((inner["title"].as_str(), inner["body"].as_str()), (Some("Door"), Some("Front door left open")));
     assert_eq!(inner["data"]["actions"][0]["id"], "LOCK");
 
@@ -539,12 +580,24 @@ async fn location_visibility_strips_coordinates() {
     let bob = t.state.auth.user(&bob_id(&t)).unwrap();
     assert!(!hub.location_privacy.redact(&t.state.principal(&bob), &mut st));
     // History and the assistant tool are stripped too.
-    hub.storage.history_append(&[(ph.tracker.clone(), crate::core::storage::HistoryPoint { state: "not_home".into(), attributes: hub.states.get(&ph.tracker).unwrap().attributes, last_changed: Utc::now() })]).unwrap();
+    hub.storage
+        .history_append(&[(
+            ph.tracker.clone(),
+            crate::core::storage::HistoryPoint {
+                state: "not_home".into(),
+                attributes: hub.states.get(&ph.tracker).unwrap().attributes,
+                last_changed: Utc::now(),
+            },
+        )])
+        .unwrap();
     let (_, h) = call(&t, "GET", &format!("/api/history?entity_id={}", ph.tracker), Some(&t.admin), None, None).await;
     let pts = h[&ph.tracker].as_array().unwrap();
     assert!(!pts.is_empty() && pts.iter().all(|p| p["attributes"].get("latitude").is_none()), "{h}");
     let admin = t.state.auth.users().into_iter().find(|u| u.username == "admin").unwrap();
-    let mut grant = crate::ai::tools::Grant::assistant(&crate::ai::Caller { who: Some(t.state.principal(&admin)), user_id: Some(admin.id.clone()), ..Default::default() }, &Default::default());
+    let mut grant = crate::ai::tools::Grant::assistant(
+        &crate::ai::Caller { who: Some(t.state.principal(&admin)), user_id: Some(admin.id.clone()), ..Default::default() },
+        &Default::default(),
+    );
     grant.level = crate::ai::tools::Level::Read;
     let out = t.state.ai.toolbox.call(&grant, "get_state", json!({ "entity_id": "person.bob" }), Default::default()).await.into_result().unwrap();
     assert!(out["attributes"].get("latitude").is_none(), "{out}");
@@ -564,7 +617,9 @@ async fn retention_purge_drops_old_tracker_points_and_strips_persons() {
         attributes: json!({ "latitude": 1.0, "longitude": 2.0, "gps_accuracy": 5.0, "source": "x" }).as_object().cloned().unwrap(),
         last_changed: Utc::now() - chrono::Duration::days(days),
     };
-    hub.storage.history_append(&[(ph.tracker.clone(), point(40)), (ph.tracker.clone(), point(2)), ("person.bob".into(), point(40)), ("person.bob".into(), point(2))]).unwrap();
+    hub.storage
+        .history_append(&[(ph.tracker.clone(), point(40)), (ph.tracker.clone(), point(2)), ("person.bob".into(), point(40)), ("person.bob".into(), point(2))])
+        .unwrap();
     let n = Mobile::of(&hub).purge_locations(Utc::now()).unwrap();
     assert_eq!(n, 2);
     let since = Utc::now() - chrono::Duration::days(100);
@@ -598,7 +653,10 @@ async fn admins_cannot_pair_or_manage_the_owners_phones() {
     let ph = add_phone(&t, &otok, "Olga's iPhone", None).await;
     let (_, l) = call(&t, "GET", "/api/mobile/devices", Some(&t.admin), None, None).await;
     assert!(!l.to_string().contains(&ph.device_id), "admin does not list the owner's phone: {l}");
-    for (m, uri, body) in [("DELETE", format!("/api/mobile/devices/{}", ph.device_id), None), ("PATCH", format!("/api/mobile/devices/{}", ph.device_id), Some(json!({ "name": "x" })))] {
+    for (m, uri, body) in [
+        ("DELETE", format!("/api/mobile/devices/{}", ph.device_id), None),
+        ("PATCH", format!("/api/mobile/devices/{}", ph.device_id), Some(json!({ "name": "x" }))),
+    ] {
         let (st, _) = call(&t, m, &uri, Some(&t.admin), body, None).await;
         assert_eq!(st, StatusCode::NOT_FOUND, "{m}");
     }
@@ -669,7 +727,15 @@ async fn push_actions(t: &T, ph: &Phone, actions: Value) {
     let (base, _seen) = fake_apns().await;
     m.set_apns_base_for_tests(Some(base));
     let (pem, _) = crate::mobile::tests::test_p8();
-    let (st, v) = call(t, "PUT", "/api/mobile/settings", Some(&t.admin), Some(json!({ "apns": { "key_id": "K1", "team_id": "T1", "bundle_id": "app.alfred.ios", "environment": "sandbox", "key_p8": pem } })), None).await;
+    let (st, v) = call(
+        t,
+        "PUT",
+        "/api/mobile/settings",
+        Some(&t.admin),
+        Some(json!({ "apns": { "key_id": "K1", "team_id": "T1", "bundle_id": "app.alfred.ios", "environment": "sandbox", "key_p8": pem } })),
+        None,
+    )
+    .await;
     assert_eq!(st, StatusCode::OK, "{v}");
     let svc = format!("mobile_{}", m.device(&ph.device_id).unwrap().slug);
     let data = json!({ "message": "Front door open", "data": { "actions": actions, "tag": "door" } }).as_object().cloned().unwrap();
@@ -878,7 +944,15 @@ async fn members_push_only_own_phones_and_never_critical() {
     let m = Mobile::of(&t.state.hub);
     m.set_apns_base_for_tests(Some(base));
     let (pem, _) = crate::mobile::tests::test_p8();
-    let (st, v) = call(&t, "PUT", "/api/mobile/settings", Some(&t.admin), Some(json!({ "apns": { "key_id": "K1", "team_id": "T1", "bundle_id": "app.alfred.ios", "environment": "sandbox", "key_p8": pem } })), None).await;
+    let (st, v) = call(
+        &t,
+        "PUT",
+        "/api/mobile/settings",
+        Some(&t.admin),
+        Some(json!({ "apns": { "key_id": "K1", "team_id": "T1", "bundle_id": "app.alfred.ios", "environment": "sandbox", "key_p8": pem } })),
+        None,
+    )
+    .await;
     assert_eq!(st, StatusCode::OK, "{v}");
     let bob = add_phone(&t, &t.user, "Bob's iPhone", Some("b0b0")).await;
     let anna = add_phone(&t, &t.admin, "Admin's iPhone", Some("ad01")).await;

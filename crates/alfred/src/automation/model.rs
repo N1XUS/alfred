@@ -184,31 +184,82 @@ fn list_of_values<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<Value>, 
 
 #[derive(Debug, Clone)]
 pub enum Trigger {
-    State { entity_ids: Vec<String>, from: Option<Vec<String>>, to: Option<Vec<String>>, attribute: Option<String>, r#for: Option<Duration> },
-    NumericState { entity_ids: Vec<String>, attribute: Option<String>, above: Option<NumRef>, below: Option<NumRef>, value_template: Option<String>, r#for: Option<Duration> },
-    Time { at: Vec<TimeAt> },
-    TimePattern { hours: Pattern, minutes: Pattern, seconds: Pattern },
-    Sun { event: String, offset: chrono::Duration },
+    State {
+        entity_ids: Vec<String>,
+        from: Option<Vec<String>>,
+        to: Option<Vec<String>>,
+        attribute: Option<String>,
+        r#for: Option<Duration>,
+    },
+    NumericState {
+        entity_ids: Vec<String>,
+        attribute: Option<String>,
+        above: Option<NumRef>,
+        below: Option<NumRef>,
+        value_template: Option<String>,
+        r#for: Option<Duration>,
+    },
+    Time {
+        at: Vec<TimeAt>,
+    },
+    TimePattern {
+        hours: Pattern,
+        minutes: Pattern,
+        seconds: Pattern,
+    },
+    Sun {
+        event: String,
+        offset: chrono::Duration,
+    },
     /// HA `calendar` trigger: `event` start|end of events of `entity_id`, shifted by `offset`.
-    Calendar { entity_id: String, event: String, offset: chrono::Duration },
-    Event { event_type: Vec<String>, event_data: Map<String, Value> },
+    Calendar {
+        entity_id: String,
+        event: String,
+        offset: chrono::Duration,
+    },
+    Event {
+        event_type: Vec<String>,
+        event_data: Map<String, Value>,
+    },
     /// `allowed_methods` (upper case; default POST + PUT, GET / HEAD opt-in) and
     /// `local_only` (refuse relay / Cloudflare / public callers; absent = false so older
     /// configs keep working, new ones from the UI / assistant write `true`).
-    Webhook { webhook_id: String, allowed_methods: Vec<String>, local_only: bool },
+    Webhook {
+        webhook_id: String,
+        allowed_methods: Vec<String>,
+        local_only: bool,
+    },
     Start,
-    Template { value_template: String, r#for: Option<Duration> },
-    Mqtt { topic: String, payload: Option<String> },
+    Template {
+        value_template: String,
+        r#for: Option<Duration>,
+    },
+    Mqtt {
+        topic: String,
+        payload: Option<String>,
+    },
     /// HA `zone`: a person / device_tracker enters or leaves a zone.
-    Zone { entity_ids: Vec<String>, zone: String, event: String },
+    Zone {
+        entity_ids: Vec<String>,
+        zone: String,
+        event: String,
+    },
     /// HA `tag`: a `tag_scanned` event for one of `tag_ids` (from `device_ids`).
-    Tag { tag_ids: Vec<String>, device_ids: Option<Vec<String>> },
+    Tag {
+        tag_ids: Vec<String>,
+        device_ids: Option<Vec<String>>,
+    },
     /// HA `conversation`: a typed / spoken sentence matches one of `command`.
     /// Handled by [`super::Engine::handle_sentence`], not the event bus.
-    Conversation { sentences: Vec<super::sentence::Sentence> },
+    Conversation {
+        sentences: Vec<super::sentence::Sentence>,
+    },
     /// Device trigger on an `event.*` entity (button / remote press):
     /// every new event whose `event_type` is one of `event_types` (any when empty).
-    EntityEvent { entity_id: String, event_types: Vec<String> },
+    EntityEvent {
+        entity_id: String,
+        event_types: Vec<String>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -346,7 +397,12 @@ pub fn parse_trigger(v: &Value) -> Result<Trigger> {
             Trigger::Sun { event, offset }
         }
         "calendar" => {
-            let entity_id = o.get("entity_id").and_then(Value::as_str).filter(|e| e.starts_with("calendar.")).ok_or_else(|| anyhow!("calendar trigger needs a calendar entity_id"))?.to_owned();
+            let entity_id = o
+                .get("entity_id")
+                .and_then(Value::as_str)
+                .filter(|e| e.starts_with("calendar."))
+                .ok_or_else(|| anyhow!("calendar trigger needs a calendar entity_id"))?
+                .to_owned();
             let event = o.get("event").and_then(Value::as_str).unwrap_or("start").to_owned();
             if !matches!(event.as_str(), "start" | "end") {
                 bail!("calendar event must be start or end");
@@ -393,7 +449,12 @@ pub fn parse_trigger(v: &Value) -> Result<Trigger> {
             if entity_ids.is_empty() {
                 bail!("zone trigger needs entity_id");
             }
-            let zone = o.get("zone").and_then(Value::as_str).filter(|z| z.starts_with("zone.")).ok_or_else(|| anyhow!("zone trigger needs a zone entity (zone.home)"))?.to_owned();
+            let zone = o
+                .get("zone")
+                .and_then(Value::as_str)
+                .filter(|z| z.starts_with("zone."))
+                .ok_or_else(|| anyhow!("zone trigger needs a zone entity (zone.home)"))?
+                .to_owned();
             let event = o.get("event").and_then(Value::as_str).unwrap_or("enter").to_owned();
             if !matches!(event.as_str(), "enter" | "leave") {
                 bail!("zone event must be enter or leave");
@@ -558,14 +619,39 @@ pub fn validate_actions(actions: &[Value], path: &str) -> Result<()> {
     for (i, a) in actions.iter().enumerate() {
         let p = format!("{path} {}", i + 1);
         let o = a.as_object().ok_or_else(|| anyhow!("{p}: must be an object"))?;
-        let known = ["service", "action", "device_id", "delay", "wait_template", "condition", "event", "choose", "repeat", "scene", "notify", "ai", "variables", "if", "stop", "parallel", "sequence", "wait_for_trigger", "set_conversation_response"];
+        let known = [
+            "service",
+            "action",
+            "device_id",
+            "delay",
+            "wait_template",
+            "condition",
+            "event",
+            "choose",
+            "repeat",
+            "scene",
+            "notify",
+            "ai",
+            "variables",
+            "if",
+            "stop",
+            "parallel",
+            "sequence",
+            "wait_for_trigger",
+            "set_conversation_response",
+        ];
         if !known.iter().any(|k| o.contains_key(*k)) {
             bail!("{p}: unknown action (expected one of {})", known.join(", "));
         }
         if o.contains_key("device_id") && !o.contains_key("action") && !o.contains_key("service") && !(o.contains_key("domain") && o.contains_key("type")) {
             bail!("{p}: device action needs domain and type");
         }
-        if o.contains_key("device_id") && o.contains_key("entity_id") && !o.contains_key("action") && !o.contains_key("service") && o.get("type").and_then(Value::as_str) != Some("notify") {
+        if o.contains_key("device_id")
+            && o.contains_key("entity_id")
+            && !o.contains_key("action")
+            && !o.contains_key("service")
+            && o.get("type").and_then(Value::as_str) != Some("notify")
+        {
             super::device::action(o).map_err(|e| anyhow!("{p}: {e}"))?;
         }
         if let Some(d) = o.get("delay").filter(|d| !d.as_str().is_some_and(|s| s.contains("{{"))) {
@@ -643,7 +729,10 @@ mod tests {
 
     #[test]
     fn mqtt_device_trigger_maps_to_event() {
-        let t = parse_trigger(&json!({"platform": "device", "domain": "mqtt", "device_id": "mqtt_zigbee2mqtt_0x1", "type": "action", "subtype": "on_press", "discovery_id": "x"})).unwrap();
+        let t = parse_trigger(
+            &json!({"platform": "device", "domain": "mqtt", "device_id": "mqtt_zigbee2mqtt_0x1", "type": "action", "subtype": "on_press", "discovery_id": "x"}),
+        )
+        .unwrap();
         let Trigger::Event { event_type, event_data } = t else { panic!() };
         assert_eq!(event_type, vec!["mqtt_device_trigger"]);
         assert_eq!(Value::Object(event_data), json!({"device_id": "mqtt_zigbee2mqtt_0x1", "type": "action", "subtype": "on_press"}));

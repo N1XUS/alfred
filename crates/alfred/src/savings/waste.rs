@@ -41,7 +41,8 @@ const OFFER_MIN_DAYS: usize = 3;
 const DEVICE_MIN_W: f64 = 15.0;
 const LIGHT_W: f64 = 10.0;
 /// Loads that are meant to stay on.
-const ALWAYS_ON: &[&str] = &["fridge", "freezer", "refrigerator", "router", "modem", "nas", "server", "aquarium", "pump", "alarm", "camera", "boiler", "heat pump", "charger"];
+const ALWAYS_ON: &[&str] =
+    &["fridge", "freezer", "refrigerator", "router", "modem", "nas", "server", "aquarium", "pump", "alarm", "camera", "boiler", "heat pump", "charger"];
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Episode {
@@ -114,7 +115,17 @@ pub fn step(l: &mut Ledger, obs: &[Obs], now: DateTime<Utc>, price: f64, unit: &
     }
     for o in obs {
         if !still.iter().any(|e| e.kind == o.kind && e.subject == o.subject) {
-            still.push(Episode { kind: o.kind.into(), subject: o.subject.clone(), name: o.name.clone(), start: now, end: now, kwh: 0.0, money: 0.0, unit: unit.into(), estimated: o.estimated });
+            still.push(Episode {
+                kind: o.kind.into(),
+                subject: o.subject.clone(),
+                name: o.name.clone(),
+                start: now,
+                end: now,
+                kwh: 0.0,
+                money: 0.0,
+                unit: unit.into(),
+                estimated: o.estimated,
+            });
         }
     }
     l.open = still;
@@ -156,7 +167,18 @@ pub fn offers(l: &Ledger, now: DateTime<Utc>, tz: chrono_tz::Tz) -> Vec<Offer> {
             let money: f64 = es.iter().map(|e| e.money).sum();
             let hours: f64 = es.iter().map(|e| (e.end - e.start).num_seconds() as f64 / 3600.0).sum();
             let last = es.iter().max_by_key(|e| e.end).expect("non-empty group");
-            Some(Offer { id, kind, subject, name: last.name.clone(), days: days.len(), hours: (hours * 10.0).round() / 10.0, kwh: r2(kwh), money: r2(money), unit: last.unit.clone(), monthly: r2(money * 30.0 / OFFER_DAYS as f64) })
+            Some(Offer {
+                id,
+                kind,
+                subject,
+                name: last.name.clone(),
+                days: days.len(),
+                hours: (hours * 10.0).round() / 10.0,
+                kwh: r2(kwh),
+                money: r2(money),
+                unit: last.unit.clone(),
+                monthly: r2(money * 30.0 / OFFER_DAYS as f64),
+            })
         })
         .collect();
     out.sort_by(|a, b| b.money.total_cmp(&a.money));
@@ -184,7 +206,11 @@ pub fn describe_said(o: &Offer, heating_auto_away: Option<bool>) -> (Said, Said,
     let action = match kind {
         "away_device" | "away_light" | "night_light" => rule(),
         "away_heat" => match heating_auto_away {
-            Some(false) => super::action(Said::new(Msg::new("energy.tip.away_on")), None, Some(("heating.set_automation_enabled", json!({"id": "auto_away", "enabled": true})))),
+            Some(false) => super::action(
+                Said::new(Msg::new("energy.tip.away_on")),
+                None,
+                Some(("heating.set_automation_enabled", json!({"id": "auto_away", "enabled": true}))),
+            ),
             _ => ask("energy.waste.ask.away_heat"),
         },
         "window" => ask("energy.waste.ask.window"),
@@ -326,11 +352,23 @@ pub fn observe(hub: &Hub, status: &Value) -> Vec<Obs> {
         out.push(Obs { kind, subject: s.entity_id.clone(), name: s.name(), watts: w.unwrap_or(LIGHT_W), estimated: w.is_none() });
     }
     if house == "away" {
-        let configured: Vec<String> = hub.storage.get::<Vec<crate::smart_charge::Charger>>(crate::smart_charge::K_CONFIG).ok().flatten().unwrap_or_default().into_iter().map(|c| c.switch).collect();
+        let configured: Vec<String> = hub
+            .storage
+            .get::<Vec<crate::smart_charge::Charger>>(crate::smart_charge::K_CONFIG)
+            .ok()
+            .flatten()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|c| c.switch)
+            .collect();
         for s in hub.states.domain("switch").into_iter().filter(|s| s.state == "on") {
             let name = s.name();
             let lower = format!("{} {}", name.to_lowercase(), s.entity_id);
-            if heating_ents.contains(&s.entity_id) || configured.contains(&s.entity_id) || ALWAYS_ON.iter().any(|k| lower.contains(k)) || s.entity_id.ends_with("_charging") {
+            if heating_ents.contains(&s.entity_id)
+                || configured.contains(&s.entity_id)
+                || ALWAYS_ON.iter().any(|k| lower.contains(k))
+                || s.entity_id.ends_with("_charging")
+            {
                 continue;
             }
             let Some(w) = device(&s.entity_id).and_then(|d| power.get(&d).copied()) else { continue };
@@ -345,7 +383,11 @@ pub fn observe(hub: &Hub, status: &Value) -> Vec<Obs> {
 /// One sample: observe, price, step, save.
 pub fn sample(hub: &Hub, now: DateTime<Utc>) -> Result<()> {
     let status = crate::integrations::heating::runtime().map(|rt| rt.status()).unwrap_or(Value::Null);
-    let price = status.pointer("/price/current").and_then(Value::as_f64).filter(|p| *p > 0.0).unwrap_or_else(|| crate::energy::config(hub).price_per_kwh.unwrap_or(0.0));
+    let price = status
+        .pointer("/price/current")
+        .and_then(Value::as_f64)
+        .filter(|p| *p > 0.0)
+        .unwrap_or_else(|| crate::energy::config(hub).price_per_kwh.unwrap_or(0.0));
     let unit = status.pointer("/price/unit").and_then(Value::as_str).unwrap_or("€/kWh").replace("/kWh", "");
     let obs = observe(hub, &status);
     let mut l = load(hub);
@@ -436,7 +478,18 @@ mod tests {
 
     #[test]
     fn offer_texts_keep_their_english_and_carry_message_keys() {
-        let o = Offer { id: "waste:window:climate.heating_living".into(), kind: "window".into(), subject: "climate.heating_living".into(), name: "Living room".into(), days: 4, hours: 3.25, kwh: 2.04, money: 0.6, unit: "€".into(), monthly: 1.29 };
+        let o = Offer {
+            id: "waste:window:climate.heating_living".into(),
+            kind: "window".into(),
+            subject: "climate.heating_living".into(),
+            name: "Living room".into(),
+            days: 4,
+            hours: 3.25,
+            kwh: 2.04,
+            money: 0.6,
+            unit: "€".into(),
+            monthly: 1.29,
+        };
         let (title, why, action) = describe(&o, None);
         assert_eq!(title, "Stop heating Living room with the window open");
         assert_eq!(why, "Living room kept heating with its window open on 4 of the last 14 days (3.2 h, 2.0 kWh, €0.60).");
@@ -499,12 +552,31 @@ mod tests {
 
     fn ep(day: i64, kind: &str, subject: &str, money: f64) -> Episode {
         let s = t(0) + Duration::days(day);
-        Episode { kind: kind.into(), subject: subject.into(), name: "Dehumidifier".into(), start: s, end: s + Duration::hours(2), kwh: money / 0.3, money, unit: "€".into(), estimated: false }
+        Episode {
+            kind: kind.into(),
+            subject: subject.into(),
+            name: "Dehumidifier".into(),
+            start: s,
+            end: s + Duration::hours(2),
+            kwh: money / 0.3,
+            money,
+            unit: "€".into(),
+            estimated: false,
+        }
     }
 
     #[test]
     fn waste_on_three_days_becomes_an_offer_with_a_monthly_estimate_until_its_rule_is_added() {
-        let mut l = Ledger { episodes: vec![ep(-20, "away_device", "switch.dehumidifier", 9.0), ep(-3, "away_device", "switch.dehumidifier", 0.2), ep(-2, "away_device", "switch.dehumidifier", 0.2), ep(-2, "away_light", "light.hall", 0.01), ep(-1, "away_light", "light.hall", 0.01)], ..Default::default() };
+        let mut l = Ledger {
+            episodes: vec![
+                ep(-20, "away_device", "switch.dehumidifier", 9.0),
+                ep(-3, "away_device", "switch.dehumidifier", 0.2),
+                ep(-2, "away_device", "switch.dehumidifier", 0.2),
+                ep(-2, "away_light", "light.hall", 0.01),
+                ep(-1, "away_light", "light.hall", 0.01),
+            ],
+            ..Default::default()
+        };
         let now = t(0);
         assert!(offers(&l, now, chrono_tz::UTC).is_empty()); // the dehumidifier: 2 days in 14
         l.episodes.push(ep(-1, "away_device", "switch.dehumidifier", 0.2));
@@ -524,7 +596,18 @@ mod tests {
 
     #[test]
     fn rules_use_the_learned_house_state_or_everyone_away_and_heating_waste_has_no_rule() {
-        let o = Offer { id: "waste:night_light:light.hall".into(), kind: "night_light".into(), subject: "light.hall".into(), name: "Hall".into(), days: 3, hours: 9.0, kwh: 0.1, money: 0.03, unit: "€".into(), monthly: 0.06 };
+        let o = Offer {
+            id: "waste:night_light:light.hall".into(),
+            kind: "night_light".into(),
+            subject: "light.hall".into(),
+            name: "Hall".into(),
+            days: 3,
+            hours: 9.0,
+            kwh: 0.1,
+            money: 0.03,
+            unit: "€".into(),
+            monthly: 0.06,
+        };
         let r = rule_for(&o, true, &[]).unwrap();
         assert_eq!(r["triggers"][0]["entity_id"], "sensor.learned_house_state");
         assert_eq!(r["triggers"][0]["to"], "sleeping");
@@ -565,13 +648,28 @@ mod tests {
             h.registry.get_or_create_entity("test", Some(e), e, Some(d.into()), None);
         }
         let o = observe(&h, &Value::Null);
-        assert_eq!(o, vec![Obs { kind: "away_light", subject: "light.hall".into(), name: "Hall".into(), watts: 10.0, estimated: true }, obs("away_device", "switch.dehumidifier", 320.0)]);
+        assert_eq!(
+            o,
+            vec![
+                Obs { kind: "away_light", subject: "light.hall".into(), name: "Hall".into(), watts: 10.0, estimated: true },
+                obs("away_device", "switch.dehumidifier", 320.0)
+            ]
+        );
         // Someone home: no waste.
         crate::integrations::helpers_ext::testutil::set(&h, "person.ann", "home");
         assert!(observe(&h, &Value::Null).is_empty());
 
         let now = Utc::now();
-        let l = Ledger { episodes: (1..=3).map(|d| Episode { start: now - Duration::days(d), end: now - Duration::days(d) + Duration::hours(3), ..ep(0, "away_device", "switch.dehumidifier", 0.3) }).collect(), ..Default::default() };
+        let l = Ledger {
+            episodes: (1..=3)
+                .map(|d| Episode {
+                    start: now - Duration::days(d),
+                    end: now - Duration::days(d) + Duration::hours(3),
+                    ..ep(0, "away_device", "switch.dehumidifier", 0.3)
+                })
+                .collect(),
+            ..Default::default()
+        };
         h.storage.set(K_WASTE, &l).unwrap();
         let engine = crate::automation::Engine::new(h.clone());
         crate::savings::register_services(&h);

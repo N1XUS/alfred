@@ -132,7 +132,11 @@ fn utterance() -> Vec<Vec<u8>> {
 }
 
 fn user() -> Caller {
-    let perms = std::sync::Arc::new(crate::auth::perm::Permissions::compile(crate::auth::Role::Member, &crate::auth::Scope { all: true, sensitive: vec!["lock".into()], ..Default::default() }, None));
+    let perms = std::sync::Arc::new(crate::auth::perm::Permissions::compile(
+        crate::auth::Role::Member,
+        &crate::auth::Scope { all: true, sensitive: vec!["lock".into()], ..Default::default() },
+        None,
+    ));
     Caller::user(crate::auth::Principal::new(Some("u".into()), "u".into(), crate::auth::Role::Member, perms))
 }
 
@@ -141,7 +145,15 @@ async fn go(h: &H, start: Stage, end: Stage, text: Option<&str>, chunks: Vec<Vec
 }
 
 /// `paced`: 2 ms between 40 ms chunks (lets service events interleave like a live stream).
-async fn go_paced(h: &H, start: Stage, end: Stage, text: Option<&str>, chunks: Vec<Vec<u8>>, vad: bool, paced: bool) -> (pipeline::RunOutcome, Vec<PipelineEvent>) {
+async fn go_paced(
+    h: &H,
+    start: Stage,
+    end: Stage,
+    text: Option<&str>,
+    chunks: Vec<Vec<u8>>,
+    vad: bool,
+    paced: bool,
+) -> (pipeline::RunOutcome, Vec<PipelineEvent>) {
     let (atx, arx) = mpsc::channel(4096);
     if paced {
         tokio::spawn(async move {
@@ -194,7 +206,11 @@ async fn full_voice_run_controls_device_and_serves_tts() {
     assert!(h.hub.states.get("tts.piper").is_some());
 
     let (out, ev) = go(&h, Stage::Stt, Stage::Tts, None, utterance(), true).await;
-    assert_eq!(kinds(&ev), vec!["run-start", "stt-start", "stt-vad-start", "stt-vad-end", "stt-end", "intent-start", "intent-end", "tts-start", "tts-end", "run-end"], "{ev:#?}");
+    assert_eq!(
+        kinds(&ev),
+        vec!["run-start", "stt-start", "stt-vad-start", "stt-vad-end", "stt-end", "intent-start", "intent-end", "tts-start", "tts-end", "run-end"],
+        "{ev:#?}"
+    );
     assert_eq!(h.hub.states.get("light.kitchen_light").unwrap().state, "on");
     assert!(out.reply.unwrap().contains("Turned on"));
     let tts = out.tts.unwrap();
@@ -324,7 +340,17 @@ async fn tts_speak_plays_on_media_player() {
     });
     let id = h.hub.register_entity("test", Some("tv"), "media_player", "TV", None, None, Some(owner));
     h.hub.set_state(&id, "on", Default::default(), Context::new());
-    let r = h.hub.call_service("tts", "speak", Target::default(), json!({ "message": "Hello", "media_player_entity_id": id }).as_object().cloned().unwrap(), Context::new()).await.unwrap();
+    let r = h
+        .hub
+        .call_service(
+            "tts",
+            "speak",
+            Target::default(),
+            json!({ "message": "Hello", "media_player_entity_id": id }).as_object().cloned().unwrap(),
+            Context::new(),
+        )
+        .await
+        .unwrap();
     let url = r.response["url"].as_str().unwrap().to_owned();
     assert!(url.starts_with("http://") && url.contains("/api/tts_proxy/") && url.ends_with(".wav"), "{url}");
     let calls = got.lock().clone();
@@ -332,7 +358,17 @@ async fn tts_speak_plays_on_media_player() {
     assert_eq!(calls[0].1["media_content_id"], json!(url));
     let token = url.rsplit('/').next().unwrap().trim_end_matches(".wav");
     assert!(h.voice.tts_cache.resolve(token).is_some());
-    assert!(h.hub.call_service("tts", "speak", Target::default(), json!({ "message": "x", "media_player_entity_id": "light.kitchen_light" }).as_object().cloned().unwrap(), Context::new()).await.is_err());
+    assert!(h
+        .hub
+        .call_service(
+            "tts",
+            "speak",
+            Target::default(),
+            json!({ "message": "x", "media_player_entity_id": "light.kitchen_light" }).as_object().cloned().unwrap(),
+            Context::new()
+        )
+        .await
+        .is_err());
 }
 
 #[test]
@@ -374,18 +410,32 @@ async fn esphome_satellite_round_trip() {
         let mut w = FrameWriter::new(wh, Codec::Plain);
         while let Ok((t, d)) = r.recv().await {
             match t {
-                id::HELLO_REQUEST => w.send(id::HELLO_RESPONSE, &enc(&p::HelloResponse { api_version_major: 1, api_version_minor: 10, server_info: "fake".into(), name: "sat".into() })).await.unwrap(),
+                id::HELLO_REQUEST => w
+                    .send(
+                        id::HELLO_RESPONSE,
+                        &enc(&p::HelloResponse { api_version_major: 1, api_version_minor: 10, server_info: "fake".into(), name: "sat".into() }),
+                    )
+                    .await
+                    .unwrap(),
                 id::CONNECT_REQUEST => w.send(id::CONNECT_RESPONSE, &enc(&p::ConnectResponse { invalid_password: false })).await.unwrap(),
                 id::DEVICE_INFO_REQUEST => {
                     let flags = p::va_feature::VOICE_ASSISTANT | p::va_feature::API_AUDIO | p::va_feature::SPEAKER | p::va_feature::ANNOUNCE;
-                    let dev = p::DeviceInfoResponse { name: "sat".into(), friendly_name: "Hall".into(), mac_address: "11:22:33:44:55:66".into(), voice_assistant_feature_flags: flags, ..Default::default() };
+                    let dev = p::DeviceInfoResponse {
+                        name: "sat".into(),
+                        friendly_name: "Hall".into(),
+                        mac_address: "11:22:33:44:55:66".into(),
+                        voice_assistant_feature_flags: flags,
+                        ..Default::default()
+                    };
                     w.send(id::DEVICE_INFO_RESPONSE, &enc(&dev)).await.unwrap();
                 }
                 id::LIST_ENTITIES_REQUEST => w.send(id::LIST_DONE, &[]).await.unwrap(),
                 id::SUBSCRIBE_VOICE_ASSISTANT_REQUEST => {
                     let sub = p::SubscribeVoiceAssistantRequest::decode(&d[..]).unwrap();
                     assert!(sub.subscribe && sub.flags == p::VA_SUBSCRIBE_API_AUDIO);
-                    w.send(id::VOICE_ASSISTANT_REQUEST, &enc(&p::VoiceAssistantRequest { start: true, flags: p::VA_REQUEST_USE_VAD, ..Default::default() })).await.unwrap();
+                    w.send(id::VOICE_ASSISTANT_REQUEST, &enc(&p::VoiceAssistantRequest { start: true, flags: p::VA_REQUEST_USE_VAD, ..Default::default() }))
+                        .await
+                        .unwrap();
                 }
                 id::VOICE_ASSISTANT_RESPONSE => {
                     for c in utterance() {
@@ -425,7 +475,23 @@ async fn esphome_satellite_round_trip() {
     }
     let types: Vec<i32> = events.iter().map(|e| e.event_type).collect();
     use p::va_event as e;
-    assert_eq!(types, vec![e::RUN_START, e::STT_START, e::STT_VAD_START, e::STT_VAD_END, e::STT_END, e::INTENT_START, e::INTENT_END, e::TTS_START, e::TTS_END, e::TTS_STREAM_START, e::TTS_STREAM_END, e::RUN_END]);
+    assert_eq!(
+        types,
+        vec![
+            e::RUN_START,
+            e::STT_START,
+            e::STT_VAD_START,
+            e::STT_VAD_END,
+            e::STT_END,
+            e::INTENT_START,
+            e::INTENT_END,
+            e::TTS_START,
+            e::TTS_END,
+            e::TTS_STREAM_START,
+            e::TTS_STREAM_END,
+            e::RUN_END
+        ]
+    );
     let url = &events[8].data[0];
     assert_eq!(url.name, "url");
     assert!(url.value.starts_with("http://") && url.value.contains("/api/tts_proxy/"), "{}", url.value);
@@ -435,7 +501,16 @@ async fn esphome_satellite_round_trip() {
     let sat = "assist_satellite.hall_assist_satellite";
     assert_eq!(h.hub.states.get(sat).unwrap().state, "idle");
 
-    h.hub.call_service("assist_satellite", "announce", Target::entities([sat]), json!({ "message": "Dinner is ready" }).as_object().cloned().unwrap(), Context::new()).await.unwrap();
+    h.hub
+        .call_service(
+            "assist_satellite",
+            "announce",
+            Target::entities([sat]),
+            json!({ "message": "Dinner is ready" }).as_object().cloned().unwrap(),
+            Context::new(),
+        )
+        .await
+        .unwrap();
 }
 
 #[tokio::test]
@@ -474,16 +549,30 @@ async fn esphome_satellite_disconnect_aborts_run() {
         let mut w = FrameWriter::new(wh, Codec::Plain);
         while let Ok((t, _)) = r.recv().await {
             match t {
-                id::HELLO_REQUEST => w.send(id::HELLO_RESPONSE, &enc(&p::HelloResponse { api_version_major: 1, api_version_minor: 10, server_info: "fake".into(), name: "sat".into() })).await.unwrap(),
+                id::HELLO_REQUEST => w
+                    .send(
+                        id::HELLO_RESPONSE,
+                        &enc(&p::HelloResponse { api_version_major: 1, api_version_minor: 10, server_info: "fake".into(), name: "sat".into() }),
+                    )
+                    .await
+                    .unwrap(),
                 id::CONNECT_REQUEST => w.send(id::CONNECT_RESPONSE, &enc(&p::ConnectResponse { invalid_password: false })).await.unwrap(),
                 id::DEVICE_INFO_REQUEST => {
                     let flags = p::va_feature::VOICE_ASSISTANT | p::va_feature::API_AUDIO;
-                    let dev = p::DeviceInfoResponse { name: "sat".into(), friendly_name: "Hall".into(), mac_address: "11:22:33:44:55:77".into(), voice_assistant_feature_flags: flags, ..Default::default() };
+                    let dev = p::DeviceInfoResponse {
+                        name: "sat".into(),
+                        friendly_name: "Hall".into(),
+                        mac_address: "11:22:33:44:55:77".into(),
+                        voice_assistant_feature_flags: flags,
+                        ..Default::default()
+                    };
                     w.send(id::DEVICE_INFO_RESPONSE, &enc(&dev)).await.unwrap();
                 }
                 id::LIST_ENTITIES_REQUEST => w.send(id::LIST_DONE, &[]).await.unwrap(),
                 id::SUBSCRIBE_VOICE_ASSISTANT_REQUEST => {
-                    w.send(id::VOICE_ASSISTANT_REQUEST, &enc(&p::VoiceAssistantRequest { start: true, flags: p::VA_REQUEST_USE_VAD, ..Default::default() })).await.unwrap();
+                    w.send(id::VOICE_ASSISTANT_REQUEST, &enc(&p::VoiceAssistantRequest { start: true, flags: p::VA_REQUEST_USE_VAD, ..Default::default() }))
+                        .await
+                        .unwrap();
                 }
                 id::VOICE_ASSISTANT_RESPONSE => {
                     // Half an utterance, then the satellite drops off the network.

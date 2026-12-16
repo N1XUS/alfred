@@ -186,7 +186,16 @@ pub fn legionella_window(d: &DhwCfg, times: &[DateTime<Utc>], tz: Tz, done: Opti
 /// Plan one cylinder. `t0`: temperature now; `forced`: boost / top-up now; `used_kw`: electric power already
 /// planned by other cylinders per step (updated), kept under `cap`.
 #[allow(clippy::too_many_arguments)]
-pub fn plan_cylinder(c: &Cyl, t0: f64, hz: &Horizon, ready: &[usize], legionella: Option<(usize, usize)>, forced: Option<JobKind>, used_kw: &mut [f64], cap: Option<f64>) -> DhwPlan {
+pub fn plan_cylinder(
+    c: &Cyl,
+    t0: f64,
+    hz: &Horizon,
+    ready: &[usize],
+    legionella: Option<(usize, usize)>,
+    forced: Option<JobKind>,
+    used_kw: &mut [f64],
+    cap: Option<f64>,
+) -> DhwPlan {
     let n = hz.steps();
     let step_h = hz.step_h;
     let price = |k: usize| if c.electric { hz.price.get(k).copied().unwrap_or(0.3) } else { hz.gas_price };
@@ -332,7 +341,12 @@ pub fn describe(c: &Cyl, p: &DhwPlan, hz: &Horizon, tz: Tz, unit: &str) -> Vec<s
                 ("min", serde_json::json!(format!("{:.0}", c.min_c))),
                 ("target", serde_json::json!(format!("{:.0}", j.target_c))),
             ];
-            super::planner::decision(from.with_timezone(&tz).to_rfc3339(), to.with_timezone(&tz).to_rfc3339(), c.name.clone(), super::said::Said::with_en(m, &en))
+            super::planner::decision(
+                from.with_timezone(&tz).to_rfc3339(),
+                to.with_timezone(&tz).to_rfc3339(),
+                c.name.clone(),
+                super::said::Said::with_en(m, &en),
+            )
         })
         .collect()
 }

@@ -295,7 +295,19 @@ impl Sim {
             d0 = d0.succ_opt().unwrap_or(d0);
         }
         let start = to_t(Utc.from_utc_datetime(&d0.and_hms_opt(0, 0, 0).unwrap_or_default()));
-        let mut s = Sim { evs: vec![], segs: vec![], wakes: vec![], start, days, rng: Rng::new(seed), lights: HashMap::new(), cloud: 1.0, day_start: start, fan_on: false, shower: None };
+        let mut s = Sim {
+            evs: vec![],
+            segs: vec![],
+            wakes: vec![],
+            start,
+            days,
+            rng: Rng::new(seed),
+            lights: HashMap::new(),
+            cloud: 1.0,
+            day_start: start,
+            fan_on: false,
+            shower: None,
+        };
         s.persons(start, true);
         s.segs.push((start, Loc::Asleep));
         let mut away = false;

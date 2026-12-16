@@ -89,7 +89,13 @@ async fn interview_builds_the_house_live_and_places_devices() {
     assert!(v["rooms"].as_array().unwrap().iter().any(|r| r == "Office 1"));
     let bad = Answer { assign: Some(vec![Assign { id: "dev_x".into(), room: "Attic".into() }]), ..Default::default() };
     assert!(answer(&h, bad, ctx.clone()).await.is_err(), "unknown room refused");
-    let v = answer(&h, Answer { choices: Some(vec!["dev_k".into()]), assign: Some(vec![Assign { id: "dev_x".into(), room: "office 1".into() }]), ..Default::default() }, ctx.clone()).await.unwrap();
+    let v = answer(
+        &h,
+        Answer { choices: Some(vec!["dev_k".into()]), assign: Some(vec![Assign { id: "dev_x".into(), room: "office 1".into() }]), ..Default::default() },
+        ctx.clone(),
+    )
+    .await
+    .unwrap();
     let office = h.registry.area_by_name("Office 1").unwrap().id;
     assert_eq!(h.registry.device("dev_x").unwrap().area_id.as_deref(), Some(office.as_str()), "room picked by hand");
     let kitchen = h.registry.area_by_name("Kitchen").unwrap().id;

@@ -97,23 +97,59 @@ pub fn reference_house() -> HouseConfig {
         outdoor_sensor: Some(ids::OUTDOOR.into()),
         house_power_sensor: Some(ids::HOUSE_POWER.into()),
         max_power_kw: Some(18.0),
-        tariff: Tariff { kind: TariffKind::Tou, price: 0.35, windows: vec![TouWindow { from: "23:00".into(), to: "07:00".into(), price: 0.15 }], ..Default::default() },
-        sources: vec![SourceCfg { id: "boiler".into(), name: "Electric boiler".into(), kind: SourceKind::ElectricBoiler, control: Control::Stages, stage_entities: ids::STAGES.iter().map(|s| s.to_string()).collect(), stages: 3, power_kw: 18.0, ..Default::default() }],
+        tariff: Tariff {
+            kind: TariffKind::Tou,
+            price: 0.35,
+            windows: vec![TouWindow { from: "23:00".into(), to: "07:00".into(), price: 0.15 }],
+            ..Default::default()
+        },
+        sources: vec![SourceCfg {
+            id: "boiler".into(),
+            name: "Electric boiler".into(),
+            kind: SourceKind::ElectricBoiler,
+            control: Control::Stages,
+            stage_entities: ids::STAGES.iter().map(|s| s.to_string()).collect(),
+            stages: 3,
+            power_kw: 18.0,
+            ..Default::default()
+        }],
         circuits: vec![
-            CircuitCfg { id: "floor_1_underfloor".into(), name: "Floor 1 underfloor".into(), source: "boiler".into(), kind: CircuitKind::Underfloor, actuator: Some(ids::FLOOR_VALVE.into()), zones: FLOOR1.iter().map(|z| z.to_string()).collect() },
-            CircuitCfg { id: "radiators".into(), name: "Radiators".into(), source: "boiler".into(), kind: CircuitKind::Radiators, actuator: None, zones: ["living", "corridor", "entrance"].iter().chain(FLOOR2.iter()).map(|z| z.to_string()).collect() },
+            CircuitCfg {
+                id: "floor_1_underfloor".into(),
+                name: "Floor 1 underfloor".into(),
+                source: "boiler".into(),
+                kind: CircuitKind::Underfloor,
+                actuator: Some(ids::FLOOR_VALVE.into()),
+                zones: FLOOR1.iter().map(|z| z.to_string()).collect(),
+            },
+            CircuitCfg {
+                id: "radiators".into(),
+                name: "Radiators".into(),
+                source: "boiler".into(),
+                kind: CircuitKind::Radiators,
+                actuator: None,
+                zones: ["living", "corridor", "entrance"].iter().chain(FLOOR2.iter()).map(|z| z.to_string()).collect(),
+            },
         ],
         ..Default::default()
     };
     let air = |e: &str| sensor(e, SensorRole::AirHead);
-    let mut living = room("living", "Living + Kitchen", 21.0, vec![air(ids::LIVING_AIR), sensor(ids::LIVING_RAD_SENSOR, SensorRole::NearRadiator), sensor(ids::LIVING_FLOOR, SensorRole::FloorSurface)], vec![slab("living_floor", 5.0), trv("living_trv_window", ids::LIVING_TRV1), trv("living_trv_sofa", ids::LIVING_TRV2)]);
+    let mut living = room(
+        "living",
+        "Living + Kitchen",
+        21.0,
+        vec![air(ids::LIVING_AIR), sensor(ids::LIVING_RAD_SENSOR, SensorRole::NearRadiator), sensor(ids::LIVING_FLOOR, SensorRole::FloorSurface)],
+        vec![slab("living_floor", 5.0), trv("living_trv_window", ids::LIVING_TRV1), trv("living_trv_sofa", ids::LIVING_TRV2)],
+    );
     living.band_above = 2.5;
     living.windows = vec![ids::LIVING_WINDOW.into()];
     living.template = Some("home_all_day".into());
-    let mut corridor = room("corridor", "Corridor", 20.0, vec![air(ids::CORRIDOR_AIR)], vec![slab("corridor_floor", 1.0), trv("corridor_trv", ids::CORRIDOR_TRV)]);
+    let mut corridor =
+        room("corridor", "Corridor", 20.0, vec![air(ids::CORRIDOR_AIR)], vec![slab("corridor_floor", 1.0), trv("corridor_trv", ids::CORRIDOR_TRV)]);
     corridor.parent = Some("living".into());
     corridor.band_above = 2.5;
-    let mut entrance = room("entrance", "Entrance", 19.5, vec![air(ids::ENTRANCE_AIR)], vec![slab("entrance_floor", 1.0), trv("entrance_trv", ids::ENTRANCE_TRV)]);
+    let mut entrance =
+        room("entrance", "Entrance", 19.5, vec![air(ids::ENTRANCE_AIR)], vec![slab("entrance_floor", 1.0), trv("entrance_trv", ids::ENTRANCE_TRV)]);
     entrance.parent = Some("corridor".into());
     entrance.band_above = 2.5;
     entrance.doors = vec![ids::DOOR.into()];
@@ -133,19 +169,36 @@ pub fn reference_house() -> HouseConfig {
         z
     };
     let all_days = || crate::core::climate_schedule::DAYS.iter().map(|d| d.to_string()).collect::<Vec<_>>();
-    let mat = |id: &str, entity: &str, power: &str, m2: f64| EmitterCfg { id: id.into(), name: "Floor mat".into(), kind: EmitterKind::ElectricMat, entity_id: Some(entity.into()), area_m2: Some(m2), power_sensor: Some(power.into()), ..Default::default() };
+    let mat = |id: &str, entity: &str, power: &str, m2: f64| EmitterCfg {
+        id: id.into(),
+        name: "Floor mat".into(),
+        kind: EmitterKind::ElectricMat,
+        entity_id: Some(entity.into()),
+        area_m2: Some(m2),
+        power_sensor: Some(power.into()),
+        ..Default::default()
+    };
     // Secondary bathroom: radiator for the air + an (assumed) 5 m² mat for
     // morning and evening use; comfort mornings and evenings, no night setback.
-    let mut bath_sec = room("bath_sec", "Secondary bathroom", 21.0, vec![air(ids::BATH_SEC_AIR), sensor(ids::BATH_SEC_FLOOR, SensorRole::FloorSurface)], vec![trv("bath_sec_trv", ids::BATH_SEC_TRV), mat("bath_sec_mat", ids::BATH_SEC_MAT, ids::BATH_SEC_MAT_POWER, 5.0)]);
+    let mut bath_sec = room(
+        "bath_sec",
+        "Secondary bathroom",
+        21.0,
+        vec![air(ids::BATH_SEC_AIR), sensor(ids::BATH_SEC_FLOOR, SensorRole::FloorSurface)],
+        vec![trv("bath_sec_trv", ids::BATH_SEC_TRV), mat("bath_sec_mat", ids::BATH_SEC_MAT, ids::BATH_SEC_MAT_POWER, 5.0)],
+    );
     bath_sec.template = Some("bathroom".into());
     bath_sec.floor_blocks = vec![
         FloorBlock { days: all_days(), from: "06:00".into(), to: "08:00".into(), temperature: 26.0 },
         FloorBlock { days: all_days(), from: "19:00".into(), to: "21:30".into(), temperature: 26.0 },
     ];
-    let mut bath = room("bath2", "Bathroom", 21.0, vec![air(ids::BATH_AIR), sensor(ids::BATH_FLOOR, SensorRole::FloorSurface)], vec![
-        trv("bath2_trv", ids::BATH_TRV),
-        mat("bath2_mat", ids::MAT, ids::MAT_POWER, 3.46),
-    ]);
+    let mut bath = room(
+        "bath2",
+        "Bathroom",
+        21.0,
+        vec![air(ids::BATH_AIR), sensor(ids::BATH_FLOOR, SensorRole::FloorSurface)],
+        vec![trv("bath2_trv", ids::BATH_TRV), mat("bath2_mat", ids::MAT, ids::MAT_POWER, 3.46)],
+    );
     bath.floor_blocks = vec![FloorBlock { days: all_days(), from: "06:00".into(), to: "07:30".into(), temperature: 26.0 }];
     c.zones = vec![
         living,
@@ -390,7 +443,18 @@ impl SimOptions {
 pub type ZoneOverride<'a> = dyn Fn(usize, usize, DateTime<Utc>, &mut ZoneLine) + 'a;
 
 #[allow(clippy::too_many_arguments)]
-pub fn horizon_for(cfg: &HouseConfig, learned: &Learned, tz: Tz, now: DateTime<Utc>, step_h: f64, horizon_h: f64, outdoor: &dyn Fn(DateTime<Utc>) -> f64, price: &[f64], schedules: &dyn Fn(&str) -> Option<crate::core::climate_schedule::Schedule>, overrides: &ZoneOverride) -> Horizon {
+pub fn horizon_for(
+    cfg: &HouseConfig,
+    learned: &Learned,
+    tz: Tz,
+    now: DateTime<Utc>,
+    step_h: f64,
+    horizon_h: f64,
+    outdoor: &dyn Fn(DateTime<Utc>) -> f64,
+    price: &[f64],
+    schedules: &dyn Fn(&str) -> Option<crate::core::climate_schedule::Schedule>,
+    overrides: &ZoneOverride,
+) -> Horizon {
     let steps = (horizon_h / step_h).round().max(1.0) as usize;
     let step = Duration::seconds((step_h * 3600.0) as i64);
     let times: Vec<DateTime<Utc>> = (0..steps).map(|k| now + step * k as i32).collect();
@@ -414,7 +478,17 @@ pub fn horizon_for(cfg: &HouseConfig, learned: &Learned, tz: Tz, now: DateTime<U
         }
         zones.push(zl);
     }
-    Horizon { outdoor: times.iter().map(|t| outdoor(*t)).collect(), price: price.to_vec(), gas_price: cfg.tariff.gas_price.unwrap_or(cfg.tariff.price), frost_temp: cfg.frost_temp, step_h, times, zones, reserved_kw: vec![], source_busy: vec![] }
+    Horizon {
+        outdoor: times.iter().map(|t| outdoor(*t)).collect(),
+        price: price.to_vec(),
+        gas_price: cfg.tariff.gas_price.unwrap_or(cfg.tariff.price),
+        frost_temp: cfg.frost_temp,
+        step_h,
+        times,
+        zones,
+        reserved_kw: vec![],
+        source_busy: vec![],
+    }
 }
 
 /// Minutes of TRV air top-up after a door hold-off.
@@ -499,10 +573,15 @@ pub fn run_closed_loop(cfg: &HouseConfig, truth_cfg: &HouseConfig, o: &SimOption
                 for (zi, z) in cfg.zones.iter().enumerate() {
                     let ue: Vec<f64> = truth.emitters.iter().enumerate().filter(|(_, e)| e.zone == zi).map(|(i, _)| delivered[i]).collect();
                     let coupling: f64 = truth.zones[zi].coupling.iter().map(|(nb, ua)| ua * (air0[*nb] - air0[zi])).sum();
-                    learned.observe_zone(cfg, &z.id, &ZoneSample { dt_h: DT_H, air0: air0[zi], air1: truth_st.air[zi], outdoor, door: doors[zi], u: ue, coupling, hour: Some(l.hour()) });
+                    learned.observe_zone(
+                        cfg,
+                        &z.id,
+                        &ZoneSample { dt_h: DT_H, air0: air0[zi], air1: truth_st.air[zi], outdoor, door: doors[zi], u: ue, coupling, hour: Some(l.hour()) },
+                    );
                 }
                 // Radiator-shelf sensor bias (living room) against the head-height sensor.
-                if let (Some(zi), Some(ei)) = (cfg.zones.iter().position(|z| z.id == "living"), truth.emitters.iter().position(|e| e.id == "living_trv_window")) {
+                if let (Some(zi), Some(ei)) = (cfg.zones.iter().position(|z| z.id == "living"), truth.emitters.iter().position(|e| e.id == "living_trv_window"))
+                {
                     let reading = truth_st.air[zi] + RAD_SENSOR_A + RAD_SENSOR_B * truth_st.x[ei];
                     learned.observe_sensor(ids::LIVING_RAD_SENSOR, SensorRole::NearRadiator, reading, truth_st.air[zi], ctl_st.x[ei]);
                 }
@@ -515,7 +594,17 @@ pub fn run_closed_loop(cfg: &HouseConfig, truth_cfg: &HouseConfig, o: &SimOption
             let input_kw: f64 = flow.source_kw.iter().sum::<f64>() + flow.direct_kw;
             cost += input_kw * DT_H * price;
             kwh += input_kw * DT_H;
-            let mut row = TraceRow { t, local_minute: minute, price, u: u.clone(), emitter_kw: flow.emitter_kw.clone(), source_kw: flow.source_kw.clone(), direct_kw: flow.direct_kw, door: doors.clone(), ..Default::default() };
+            let mut row = TraceRow {
+                t,
+                local_minute: minute,
+                price,
+                u: u.clone(),
+                emitter_kw: flow.emitter_kw.clone(),
+                source_kw: flow.source_kw.clone(),
+                direct_kw: flow.direct_kw,
+                door: doors.clone(),
+                ..Default::default()
+            };
             #[expect(clippy::needless_range_loop, reason = "zi indexes several per-zone vectors in step")]
             for zi in 0..cfg.zones.len() {
                 let op = truth.operative(&truth_st, zi);
@@ -587,7 +676,13 @@ pub fn param_errors(cfg: &HouseConfig, truth: &HouseConfig, learned: &Learned) -
     let mut out = vec![];
     let mut push = |subject: String, param: &str, t: f64, l: Option<f64>| {
         if let Some(l) = l {
-            out.push(ParamError { subject, param: param.into(), true_value: t, learned: (l * 1000.0).round() / 1000.0, error_pct: ((l - t) / t * 100.0).round() });
+            out.push(ParamError {
+                subject,
+                param: param.into(),
+                true_value: t,
+                learned: (l * 1000.0).round() / 1000.0,
+                error_pct: ((l - t) / t * 100.0).round(),
+            });
         }
     };
     for z in &truth.zones {
@@ -606,8 +701,20 @@ pub fn param_errors(cfg: &HouseConfig, truth: &HouseConfig, learned: &Learned) -
         }
     }
     if let Some(s) = learned.sensor(ids::LIVING_RAD_SENSOR) {
-        out.push(ParamError { subject: ids::LIVING_RAD_SENSOR.into(), param: "offset".into(), true_value: RAD_SENSOR_A, learned: s.offset.unwrap_or(0.0), error_pct: ((s.offset.unwrap_or(0.0) - RAD_SENSOR_A) / RAD_SENSOR_A * 100.0).round() });
-        out.push(ParamError { subject: ids::LIVING_RAD_SENSOR.into(), param: "bias_gain".into(), true_value: RAD_SENSOR_B, learned: s.bias_gain.unwrap_or(0.0), error_pct: ((s.bias_gain.unwrap_or(0.0) - RAD_SENSOR_B) / RAD_SENSOR_B * 100.0).round() });
+        out.push(ParamError {
+            subject: ids::LIVING_RAD_SENSOR.into(),
+            param: "offset".into(),
+            true_value: RAD_SENSOR_A,
+            learned: s.offset.unwrap_or(0.0),
+            error_pct: ((s.offset.unwrap_or(0.0) - RAD_SENSOR_A) / RAD_SENSOR_A * 100.0).round(),
+        });
+        out.push(ParamError {
+            subject: ids::LIVING_RAD_SENSOR.into(),
+            param: "bias_gain".into(),
+            true_value: RAD_SENSOR_B,
+            learned: s.bias_gain.unwrap_or(0.0),
+            error_pct: ((s.bias_gain.unwrap_or(0.0) - RAD_SENSOR_B) / RAD_SENSOR_B * 100.0).round(),
+        });
     }
     out
 }

@@ -90,14 +90,28 @@ fn global_capabilities_per_role() {
 #[test]
 fn member_scope_deny_wins_and_view_only() {
     let (hub, _d, hall, ..) = home();
-    let p = principal(&hub, Role::Member, Scope { all: true, deny: vec!["light.kid".into(), "switch.*".into()], view_only: vec!["climate.kid".into()], sensitive: vec!["lock".into()], ..Default::default() });
+    let p = principal(
+        &hub,
+        Role::Member,
+        Scope {
+            all: true,
+            deny: vec!["light.kid".into(), "switch.*".into()],
+            view_only: vec!["climate.kid".into()],
+            sensitive: vec!["lock".into()],
+            ..Default::default()
+        },
+    );
     assert!(p.can_view("light.hall") && p.can_control(&hub, "light.hall", "turn_on"));
     assert!(!p.can_view("light.kid"), "deny wins over all");
     assert!(!p.can_view("switch.pump"), "domain deny");
     assert!(p.can_view("climate.kid") && !p.can_control(&hub, "climate.kid", "set_temperature"), "view only");
     assert!(p.can_control(&hub, "lock.front", "unlock"), "granted sensitive domain");
     // Deny wins over the sensitive grant and explicit allows too.
-    let q = principal(&hub, Role::Member, Scope { all: true, entities: vec!["lock.front".into()], deny: vec!["lock.front".into()], sensitive: vec!["lock".into()], ..Default::default() });
+    let q = principal(
+        &hub,
+        Role::Member,
+        Scope { all: true, entities: vec!["lock.front".into()], deny: vec!["lock.front".into()], sensitive: vec!["lock".into()], ..Default::default() },
+    );
     assert!(!q.can_view("lock.front") && !q.can_control(&hub, "lock.front", "lock"));
     let states = p.filter_states(hub.states.all());
     assert!(states.iter().all(|s| s.entity_id != "light.kid" && s.entity_id != "camera.office"));
@@ -109,7 +123,11 @@ fn member_scope_deny_wins_and_view_only() {
 #[test]
 fn restricted_scope_areas_floors_entities_never_sensitive() {
     let (hub, _d, hall, kid, _office) = home();
-    let k = principal(&hub, Role::Restricted, Scope { areas: vec![kid.clone()], entities: vec!["light.hall".into()], sensitive: vec!["lock".into()], all: true, ..Default::default() });
+    let k = principal(
+        &hub,
+        Role::Restricted,
+        Scope { areas: vec![kid.clone()], entities: vec!["light.hall".into()], sensitive: vec!["lock".into()], all: true, ..Default::default() },
+    );
     assert!(!k.all_scope(), "restricted never holds all");
     assert!(k.can_view("light.kid") && k.can_control(&hub, "climate.kid", "set_temperature"));
     assert!(k.can_view("light.hall"), "explicit entity");
@@ -117,7 +135,11 @@ fn restricted_scope_areas_floors_entities_never_sensitive() {
     assert!(!k.can_view("switch.pump"), "no area: only with all / explicit");
     assert!(!k.can_control(&hub, "lock.front", "unlock"), "never sensitive");
     // Explicitly listed lock: visible, still not controllable.
-    let k2 = principal(&hub, Role::Restricted, Scope { entities: vec!["lock.front".into(), "camera.*".into()], sensitive: vec!["lock".into()], ..Default::default() });
+    let k2 = principal(
+        &hub,
+        Role::Restricted,
+        Scope { entities: vec!["lock.front".into(), "camera.*".into()], sensitive: vec!["lock".into()], ..Default::default() },
+    );
     assert!(k2.can_view("lock.front") && !k2.can_control(&hub, "lock.front", "lock"));
     assert!(k2.can_view("camera.office"), "cameras only when listed");
     // Floors expand to their areas (hall + office on the ground floor; the garage cover via its device's area).
@@ -229,7 +251,17 @@ fn permissions_recompile_on_registry_and_user_changes() {
     let (storage, _d2) = crate::core::storage::Storage::temp();
     let auth = crate::auth::Auth::new(storage);
     let u = auth.create_user("kid", "password123", "Kid", false).unwrap();
-    let u = auth.update_user_as(&crate::auth::User { role: Role::Owner, id: "owner".into(), ..u.clone() }, &u.id, &crate::auth::UserEdit { role: Some(Role::Restricted), scope: Some(Scope { areas: vec![kid.clone()], ..Default::default() }), ..Default::default() }).unwrap();
+    let u = auth
+        .update_user_as(
+            &crate::auth::User { role: Role::Owner, id: "owner".into(), ..u.clone() },
+            &u.id,
+            &crate::auth::UserEdit {
+                role: Some(Role::Restricted),
+                scope: Some(Scope { areas: vec![kid.clone()], ..Default::default() }),
+                ..Default::default()
+            },
+        )
+        .unwrap();
     let p = auth.principal(&u, &hub);
     assert!(p.can_view("light.kid") && !p.can_view("light.hall"));
     // Move the hall light into the kid's room: the next principal sees it.
@@ -329,7 +361,11 @@ fn admin_only_entities_refuse_non_admins() {
     hub.states.set("update.bulb_firmware", "on", Default::default(), false, Context::new());
     let m = member(&hub, &[]);
     let admin = principal(&hub, Role::Admin, Scope::for_role(Role::Admin));
-    for (svc, id) in [("switch.turn_on", "switch.zigbee2mqtt_permit_join"), ("homeassistant.turn_on", "switch.zigbee2mqtt_permit_join"), ("update.install", "update.bulb_firmware")] {
+    for (svc, id) in [
+        ("switch.turn_on", "switch.zigbee2mqtt_permit_join"),
+        ("homeassistant.turn_on", "switch.zigbee2mqtt_permit_join"),
+        ("update.install", "update.bulb_firmware"),
+    ] {
         assert!(call(&m, &hub, svc, Target::entities([id.to_string()])).is_err(), "{svc} {id}");
         assert!(call(&admin, &hub, svc, Target::entities([id.to_string()])).is_ok());
         assert!(m.can_view(id), "still visible");

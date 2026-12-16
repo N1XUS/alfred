@@ -71,7 +71,9 @@ impl Default for Config {
 impl Config {
     pub fn node(&self, q: &str) -> Option<&NodeCfg> {
         let k = slugify(q);
-        self.nodes.iter().find(|n| n.id == q || n.id == k || slugify(&n.name) == k || n.score_entity.as_deref() == Some(q) || n.motion_entity.as_deref() == Some(q))
+        self.nodes
+            .iter()
+            .find(|n| n.id == q || n.id == k || slugify(&n.name) == k || n.score_entity.as_deref() == Some(q) || n.motion_entity.as_deref() == Some(q))
     }
 }
 
@@ -158,7 +160,8 @@ pub fn parse_csi_payload(p: &str) -> (Option<f64>, Option<bool>, Option<String>)
     }
     let Ok(v) = serde_json::from_str::<Value>(p) else { return (None, None, None) };
     let score = ["score", "movement", "motion_score"].iter().find_map(|k| v.get(*k).and_then(|x| x.as_f64().or_else(|| x.as_str()?.parse().ok())));
-    let motion = ["motion", "detected"].iter().find_map(|k| v.get(*k).and_then(|x| x.as_bool().or_else(|| x.as_str().map(|s| matches!(s, "on" | "ON" | "true" | "1")))));
+    let motion =
+        ["motion", "detected"].iter().find_map(|k| v.get(*k).and_then(|x| x.as_bool().or_else(|| x.as_str().map(|s| matches!(s, "on" | "ON" | "true" | "1")))));
     let room = v.get("room").and_then(Value::as_str).map(str::to_owned);
     (score, motion, room)
 }
@@ -213,7 +216,8 @@ impl Runtime {
     }
 
     pub fn save_baselines(&self) {
-        let b: BTreeMap<String, Baseline> = self.live.lock().nodes.iter().filter(|(_, n)| n.baseline.samples > 0).map(|(k, n)| (k.clone(), n.baseline.clone())).collect();
+        let b: BTreeMap<String, Baseline> =
+            self.live.lock().nodes.iter().filter(|(_, n)| n.baseline.samples > 0).map(|(k, n)| (k.clone(), n.baseline.clone())).collect();
         if let Err(e) = self.hub.storage.set(K_BASELINES, &b) {
             tracing::warn!("wifi_sensing: saving baselines: {e:#}");
         }
@@ -240,7 +244,8 @@ impl Runtime {
             let device = ent.as_ref().and_then(|e| e.device_id.clone()).and_then(|d| self.hub.registry.device(&d));
             let motion = device.as_ref().and_then(|d| {
                 let sib = self.hub.registry.entities_of_device(&d.id);
-                let mut c: Vec<String> = sib.into_iter().filter(|e| e.starts_with("binary_sensor.") && e.contains("motion") && !used.contains(e.as_str())).collect();
+                let mut c: Vec<String> =
+                    sib.into_iter().filter(|e| e.starts_with("binary_sensor.") && e.contains("motion") && !used.contains(e.as_str())).collect();
                 c.sort();
                 c.into_iter().next()
             });
@@ -568,7 +573,10 @@ impl Runtime {
         type RoomEval = (String, Vec<Evidence>, Option<f64>, Vec<String>);
         let mut results: Vec<RoomEval> = vec![];
         for (area, nodes) in &by_area {
-            let states: Vec<State> = area_index.get(area).map(|v| v.iter().filter(|e| !node_entities.contains(*e)).filter_map(|e| self.hub.states.get(e)).collect()).unwrap_or_default();
+            let states: Vec<State> = area_index
+                .get(area)
+                .map(|v| v.iter().filter(|e| !node_entities.contains(*e)).filter_map(|e| self.hub.states.get(e)).collect())
+                .unwrap_or_default();
             let mut evs = evidence::area_evidence(&states, &jumps, &p, now);
             let mut score: Option<f64> = None;
             {
@@ -647,8 +655,16 @@ impl Runtime {
     fn ensure_entities(&self, area: &str) -> (String, String, String, bool) {
         let name = self.area_name(area);
         let slug = slugify(area);
-        let occ = self.hub.registry.get_or_create_entity(PLATFORM, Some(&format!("room:{area}:occupancy")), &format!("binary_sensor.{slug}_occupancy"), None, Some(area.to_owned())).entity_id;
-        let score = self.hub.registry.get_or_create_entity(PLATFORM, Some(&format!("room:{area}:motion_score")), &format!("sensor.{slug}_motion_score"), None, Some(area.to_owned())).entity_id;
+        let occ = self
+            .hub
+            .registry
+            .get_or_create_entity(PLATFORM, Some(&format!("room:{area}:occupancy")), &format!("binary_sensor.{slug}_occupancy"), None, Some(area.to_owned()))
+            .entity_id;
+        let score = self
+            .hub
+            .registry
+            .get_or_create_entity(PLATFORM, Some(&format!("room:{area}:motion_score")), &format!("sensor.{slug}_motion_score"), None, Some(area.to_owned()))
+            .entity_id;
         let sleep = matches!(self.room_kind(area).as_deref(), Some("bedroom" | "kids" | "nursery" | "guest"));
         (occ, score, name, sleep)
     }
@@ -771,7 +787,10 @@ impl Runtime {
             let (area, _) = self.node_area(n);
             let pl = placed(&ents);
             if let Some(a) = area.or_else(|| pl.as_ref().and_then(|p| p.3.clone())) {
-                out.insert(n.id.clone(), ReceiverLoc { area: a, floor: pl.as_ref().and_then(|p| p.0.clone()), x: pl.as_ref().map(|p| p.1), y: pl.as_ref().map(|p| p.2) });
+                out.insert(
+                    n.id.clone(),
+                    ReceiverLoc { area: a, floor: pl.as_ref().and_then(|p| p.0.clone()), x: pl.as_ref().map(|p| p.1), y: pl.as_ref().map(|p| p.2) },
+                );
             }
         }
         // BLE scanners (ESPHome proxies): scanner.address → hub device.
@@ -781,15 +800,27 @@ impl Runtime {
             let Some(d) = devices.iter().find(|d| d.identifiers.iter().any(|i| norm_mac(i) == addr)) else { continue };
             let ents = self.hub.registry.entities_of_device(&d.id);
             let pl = placed(&ents);
-            let area = d.area_id.clone().or_else(|| pl.as_ref().and_then(|p| p.3.clone())).or_else(|| ents.iter().find_map(|e| self.hub.registry.entity_area(e)));
+            let area =
+                d.area_id.clone().or_else(|| pl.as_ref().and_then(|p| p.3.clone())).or_else(|| ents.iter().find_map(|e| self.hub.registry.entity_area(e)));
             if let Some(a) = area {
-                out.insert(s.id.clone(), ReceiverLoc { area: a, floor: pl.as_ref().and_then(|p| p.0.clone()), x: pl.as_ref().map(|p| p.1), y: pl.as_ref().map(|p| p.2) });
+                out.insert(
+                    s.id.clone(),
+                    ReceiverLoc { area: a, floor: pl.as_ref().and_then(|p| p.0.clone()), x: pl.as_ref().map(|p| p.1), y: pl.as_ref().map(|p| p.2) },
+                );
             }
         }
         for (id, a) in &cfg.receivers {
             let area = self.resolve_area(a).unwrap_or_else(|| a.clone());
             let prev = out.remove(id);
-            out.insert(id.clone(), ReceiverLoc { area, floor: prev.as_ref().and_then(|p| p.floor.clone()), x: prev.as_ref().and_then(|p| p.x), y: prev.as_ref().and_then(|p| p.y) });
+            out.insert(
+                id.clone(),
+                ReceiverLoc {
+                    area,
+                    floor: prev.as_ref().and_then(|p| p.floor.clone()),
+                    x: prev.as_ref().and_then(|p| p.x),
+                    y: prev.as_ref().and_then(|p| p.y),
+                },
+            );
         }
         out
     }
@@ -938,5 +969,3 @@ pub fn explain(r: &RoomState) -> String {
     }
     s
 }
-
-

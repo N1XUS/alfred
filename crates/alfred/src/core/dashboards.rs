@@ -12,7 +12,8 @@ use anyhow::{anyhow, bail, Result};
 use serde_json::{Map, Value};
 
 /// Names the HTML spec reserves (they contain a hyphen but are not custom elements).
-const RESERVED: &[&str] = &["annotation-xml", "color-profile", "font-face", "font-face-src", "font-face-uri", "font-face-format", "font-face-name", "missing-glyph"];
+const RESERVED: &[&str] =
+    &["annotation-xml", "color-profile", "font-face", "font-face-src", "font-face-uri", "font-face-format", "font-face-name", "missing-glyph"];
 
 /// View layouts: `masonry` (default: cards flow), `sections` (a grid of sections on a 12-column grid), `panel` (the
 /// first card, full width). HA's `sidebar` and `custom:` views render as masonry.
@@ -550,7 +551,8 @@ mod tests {
         assert!(!valid_custom_tag("1-card"));
         assert!(!valid_custom_tag("font-face"));
         assert!(!valid_custom_tag("my-card<script>"));
-        let ok = json!({ "views": [{ "title": "Home", "cards": [{ "type": "tile", "entities": [] }, { "type": "custom:weather-card", "anything": { "x": 1 } }] }] });
+        let ok =
+            json!({ "views": [{ "title": "Home", "cards": [{ "type": "tile", "entities": [] }, { "type": "custom:weather-card", "anything": { "x": 1 } }] }] });
         validate(&ok).unwrap();
         let bad = json!({ "views": [{ "cards": [{ "type": "custom:Weather" }] }] });
         assert!(validate(&bad).unwrap_err().to_string().contains("views[0].cards[0]"));
@@ -592,7 +594,8 @@ mod tests {
     #[test]
     fn grid_options_bounds() {
         let card = |g: Value| json!({ "views": [{ "type": "sections", "sections": [{ "cards": [{ "type": "tile", "grid_options": g }] }] }] });
-        for ok in [json!({}), json!({ "columns": 1 }), json!({ "columns": 12 }), json!({ "columns": "full" }), json!({ "rows": 12 }), json!({ "rows": "auto" })] {
+        for ok in [json!({}), json!({ "columns": 1 }), json!({ "columns": 12 }), json!({ "columns": "full" }), json!({ "rows": 12 }), json!({ "rows": "auto" })]
+        {
             validate(&card(ok)).unwrap();
         }
         for (bad, at) in [

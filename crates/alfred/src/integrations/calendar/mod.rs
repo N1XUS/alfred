@@ -145,7 +145,10 @@ pub trait Source: Send + Sync {
 
 /// Instances overlapping [from, to), sorted by start.
 pub fn instances(events: &[CalEvent], from: DateTime<Utc>, to: DateTime<Utc>, tz: Tz) -> Vec<Instance> {
-    let mut v: Vec<Instance> = events.iter().flat_map(|e| ics::expand(e, from, to, tz, 1000).into_iter().map(move |(s, en)| Instance { event: e.clone(), start: s, end: en })).collect();
+    let mut v: Vec<Instance> = events
+        .iter()
+        .flat_map(|e| ics::expand(e, from, to, tz, 1000).into_iter().map(move |(s, en)| Instance { event: e.clone(), start: s, end: en }))
+        .collect();
     v.sort_by_key(|i| (i.start.utc(tz), i.end.utc(tz)));
     v
 }
@@ -335,7 +338,16 @@ impl Calendar {
                     ics::parse_rrule(r, tz)?;
                 }
                 let uid = self.source.new_uid();
-                let ev = CalEvent { uid: uid.clone(), summary, start, end, description: text(d, "description").flatten(), location: text(d, "location").flatten(), rrule, exdates: vec![] };
+                let ev = CalEvent {
+                    uid: uid.clone(),
+                    summary,
+                    start,
+                    end,
+                    description: text(d, "description").flatten(),
+                    location: text(d, "location").flatten(),
+                    rrule,
+                    exdates: vec![],
+                };
                 self.source.put(ev).await?;
                 Ok(json!({ "uid": uid }))
             }
@@ -452,7 +464,14 @@ mod tests {
         assert_eq!(attr(&h, "calendar.family", "message"), json!("Cooking"));
         assert_eq!(attr(&h, "calendar.family", "location"), json!("Kitchen"));
 
-        let r = call(&h, "calendar", "get_events", json!({"entity_id": "calendar.family", "duration": {"days": 3}, "start_date_time": fmt(now - Duration::hours(1))})).await.unwrap();
+        let r = call(
+            &h,
+            "calendar",
+            "get_events",
+            json!({"entity_id": "calendar.family", "duration": {"days": 3}, "start_date_time": fmt(now - Duration::hours(1))}),
+        )
+        .await
+        .unwrap();
         let evs = r.response["calendar.family"]["events"].as_array().unwrap().clone();
         assert_eq!(evs.iter().map(|e| e["summary"].as_str().unwrap()).collect::<Vec<_>>(), ["Cooking", "Bins"]);
 

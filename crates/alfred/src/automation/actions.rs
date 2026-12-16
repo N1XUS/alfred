@@ -46,7 +46,17 @@ pub struct Trace {
 
 impl Trace {
     pub fn new(trigger: Value) -> Self {
-        Self { run_id: ulid::Ulid::new().to_string(), started: Utc::now(), finished: None, trigger, steps: vec![], error: None, outcome: "running".into(), variables: Map::new(), conversation_response: None }
+        Self {
+            run_id: ulid::Ulid::new().to_string(),
+            started: Utc::now(),
+            finished: None,
+            trigger,
+            steps: vec![],
+            error: None,
+            outcome: "running".into(),
+            variables: Map::new(),
+            conversation_response: None,
+        }
     }
 }
 
@@ -172,7 +182,13 @@ const MAX_STEPS: usize = 500;
 /// HA device actions (`device_id` + `domain` + `type`, as used by blueprints) mapped to
 /// service calls: `notify` → the device's `notify.mobile_app_<name>` (else `notify.notify`),
 /// `turn_on` / `turn_off` / `toggle` → the entity's (or the device's) service.
-fn device_action(hub: &Arc<Hub>, o: &Map<String, Value>, kind: &str, dev_id: &str, vars: &Map<String, Value>) -> Result<(String, String, Target, Map<String, Value>)> {
+fn device_action(
+    hub: &Arc<Hub>,
+    o: &Map<String, Value>,
+    kind: &str,
+    dev_id: &str,
+    vars: &Map<String, Value>,
+) -> Result<(String, String, Target, Map<String, Value>)> {
     let mut data = Map::new();
     match kind {
         "notify" => {
@@ -181,7 +197,12 @@ fn device_action(hub: &Arc<Hub>, o: &Map<String, Value>, kind: &str, dev_id: &st
                     data.insert(k.into(), template::render_json(hub, v, vars)?);
                 }
             }
-            let svc = hub.registry.device(dev_id).map(|d| format!("mobile_app_{}", crate::core::slugify(&d.name))).filter(|s| hub.services.has("notify", s)).unwrap_or_else(|| "notify".into());
+            let svc = hub
+                .registry
+                .device(dev_id)
+                .map(|d| format!("mobile_app_{}", crate::core::slugify(&d.name)))
+                .filter(|s| hub.services.has("notify", s))
+                .unwrap_or_else(|| "notify".into());
             Ok(("notify".into(), svc, Target::default(), data))
         }
         _ if o.contains_key("entity_id") => {
@@ -193,7 +214,11 @@ fn device_action(hub: &Arc<Hub>, o: &Map<String, Value>, kind: &str, dev_id: &st
             let entity = o.get("entity_id").map(|e| template::render_json(hub, e, vars)).transpose()?;
             let ids = entity.as_ref().map(crate::core::value_to_list).unwrap_or_default();
             let domain = ids.first().and_then(|e| e.split_once('.')).map(|(d, _)| d.to_owned()).unwrap_or_else(|| "homeassistant".into());
-            let target = if ids.is_empty() { Target { device_id: vec![dev_id.to_owned()], ..Default::default() } } else { Target { entity_id: ids, ..Default::default() } };
+            let target = if ids.is_empty() {
+                Target { device_id: vec![dev_id.to_owned()], ..Default::default() }
+            } else {
+                Target { entity_id: ids, ..Default::default() }
+            };
             Ok((domain, kind.to_owned(), target, data))
         }
         other => bail!("device action type '{other}' is not supported"),
@@ -263,7 +288,8 @@ impl Runner {
     /// A command on one of `ids` after `cutoff` that this run did not send.
     fn newer_command(&self, ids: &[String], cutoff: DateTime<Utc>) -> Option<(String, crate::core::Command)> {
         let own = self.own.lock();
-        let mine = |c: &Context| c.id == self.context.id || own.contains(&c.id) || c.parent_id.as_ref().is_some_and(|p| *p == self.context.id || own.contains(p));
+        let mine =
+            |c: &Context| c.id == self.context.id || own.contains(&c.id) || c.parent_id.as_ref().is_some_and(|p| *p == self.context.id || own.contains(p));
         ids.iter().find_map(|id| self.hub.last_command(id).filter(|c| c.at > cutoff && !mine(&c.context)).map(|c| (id.clone(), c)))
     }
 
@@ -277,7 +303,8 @@ impl Runner {
     /// Attach the variables an action changed to its own step (only when that step is the
     /// latest one, i.e. a leaf action; blocks like `if` / `choose` leave it to their children).
     fn note_changes(&self, path: &str, before: &Map<String, Value>, after: &Map<String, Value>) {
-        let changed: Map<String, Value> = after.iter().filter(|(k, v)| k.as_str() != "repeat" && before.get(*k) != Some(*v)).map(|(k, v)| (k.clone(), v.clone())).collect();
+        let changed: Map<String, Value> =
+            after.iter().filter(|(k, v)| k.as_str() != "repeat" && before.get(*k) != Some(*v)).map(|(k, v)| (k.clone(), v.clone())).collect();
         if changed.is_empty() {
             return;
         }
@@ -341,7 +368,11 @@ impl Runner {
             if let Some(var) = o.get("response_variable").and_then(Value::as_str) {
                 vars.insert(var.to_owned(), res.response.clone());
             }
-            self.step(p, json!({ "service": svc, "changed": res.changed_states.iter().map(|s| format!("{}={}", s.entity_id, s.state)).collect::<Vec<_>>() }), None);
+            self.step(
+                p,
+                json!({ "service": svc, "changed": res.changed_states.iter().map(|s| format!("{}={}", s.entity_id, s.state)).collect::<Vec<_>>() }),
+                None,
+            );
             return Ok(Flow::Continue);
         }
 
@@ -621,17 +652,24 @@ impl Runner {
         let mut topics = super::engine::TriggerTopics::default();
         for t in &parsed {
             match t {
-                super::model::Trigger::Time { .. } | super::model::Trigger::TimePattern { .. } | super::model::Trigger::Sun { .. } | super::model::Trigger::Calendar { .. } | super::model::Trigger::Start => bail!("wait_for_trigger supports state, numeric_state, event, webhook, mqtt and template triggers"),
+                super::model::Trigger::Time { .. }
+                | super::model::Trigger::TimePattern { .. }
+                | super::model::Trigger::Sun { .. }
+                | super::model::Trigger::Calendar { .. }
+                | super::model::Trigger::Start => bail!("wait_for_trigger supports state, numeric_state, event, webhook, mqtt and template triggers"),
                 super::model::Trigger::Mqtt { topic, .. } => topics.add(topic),
                 _ => {}
             }
         }
         // Entities each trigger reads (state changes of others are skipped early).
         let refs: Vec<_> = parsed.iter().map(super::engine::trigger_entities).collect();
-        let mut last: Vec<bool> = parsed.iter().map(|t| match t {
-            super::model::Trigger::Template { value_template, .. } => template::render_bool(hub, value_template, &Map::new()).unwrap_or(false),
-            _ => false,
-        }).collect();
+        let mut last: Vec<bool> = parsed
+            .iter()
+            .map(|t| match t {
+                super::model::Trigger::Template { value_template, .. } => template::render_bool(hub, value_template, &Map::new()).unwrap_or(false),
+                _ => false,
+            })
+            .collect();
         let mut rx = hub.bus.subscribe();
         let start = std::time::Instant::now();
         let wait = async {
@@ -648,7 +686,9 @@ impl Runner {
                         let mut rx2 = hub.bus.subscribe();
                         let changed = tokio::time::timeout(d, async {
                             while let Some(e) = recv(&mut rx2).await {
-                                if e.state_change().is_some_and(|c| c.entity_id == eid && c.old_state.as_ref().map(|s| &s.state) != c.new_state.as_ref().map(|s| &s.state)) {
+                                if e.state_change()
+                                    .is_some_and(|c| c.entity_id == eid && c.old_state.as_ref().map(|s| &s.state) != c.new_state.as_ref().map(|s| &s.state))
+                                {
                                     return;
                                 }
                             }

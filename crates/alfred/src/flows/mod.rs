@@ -242,7 +242,17 @@ fn valid_id(s: &str) -> bool {
 
 impl FlowResult {
     pub fn form(step_id: &str, schema: Value) -> Self {
-        Self::Form { step_id: step_id.into(), schema, errors: Map::new(), description: None, placeholders: Map::new(), last_step: None, i18n: None, title: None, total_steps: None }
+        Self::Form {
+            step_id: step_id.into(),
+            schema,
+            errors: Map::new(),
+            description: None,
+            placeholders: Map::new(),
+            last_step: None,
+            i18n: None,
+            title: None,
+            total_steps: None,
+        }
     }
     /// A menu of built-in (translated) options: label = the English text, key in `i18n.options.<id>`.
     pub fn menu(step_id: &str, options: Vec<(&str, Msg)>) -> Self {
@@ -302,7 +312,11 @@ impl FlowResult {
     }
     pub fn with_description(mut self, text: impl Into<String>) -> Self {
         match &mut self {
-            Self::Form { description, .. } | Self::Menu { description, .. } | Self::Progress { description, .. } | Self::External { description, .. } | Self::Abort { description, .. } => {
+            Self::Form { description, .. }
+            | Self::Menu { description, .. }
+            | Self::Progress { description, .. }
+            | Self::External { description, .. }
+            | Self::Abort { description, .. } => {
                 *description = Some(text.into());
             }
             Self::CreateEntry { .. } => {}
@@ -353,7 +367,9 @@ impl FlowResult {
         }
         match self {
             Self::Form { schema, .. } if !schema.is_object() => bail!("form schema must be a JSON object"),
-            Self::Menu { options, .. } if options.is_empty() || options.iter().any(|o| !valid_id(&o.id)) => bail!("menu needs options with ids of a-z, 0-9, _ -"),
+            Self::Menu { options, .. } if options.is_empty() || options.iter().any(|o| !valid_id(&o.id)) => {
+                bail!("menu needs options with ids of a-z, 0-9, _ -")
+            }
             Self::External { url, .. } if !(url.starts_with("https://") || url.starts_with("http://")) => bail!("external step url must be http(s)"),
             Self::CreateEntry { title, .. } if title.trim().is_empty() || title.len() > 200 => bail!("entry title must be 1-200 chars"),
             Self::Abort { reason, .. } if reason.is_empty() || reason.len() > 200 => bail!("abort reason must be 1-200 chars"),
@@ -400,14 +416,26 @@ impl FlowCtx {
 
 /// `schema` restricted to `keys` (their `required` kept).
 pub fn sub_schema(schema: &Value, keys: &[String]) -> Value {
-    let props: Map<String, Value> = schema.get("properties").and_then(Value::as_object).map(|p| p.iter().filter(|(k, _)| keys.contains(k)).map(|(k, v)| (k.clone(), v.clone())).collect()).unwrap_or_default();
-    let required: Vec<Value> = schema.get("required").and_then(Value::as_array).map(|r| r.iter().filter(|k| k.as_str().is_some_and(|k| keys.iter().any(|x| x == k))).cloned().collect()).unwrap_or_default();
+    let props: Map<String, Value> = schema
+        .get("properties")
+        .and_then(Value::as_object)
+        .map(|p| p.iter().filter(|(k, _)| keys.contains(k)).map(|(k, v)| (k.clone(), v.clone())).collect())
+        .unwrap_or_default();
+    let required: Vec<Value> = schema
+        .get("required")
+        .and_then(Value::as_array)
+        .map(|r| r.iter().filter(|k| k.as_str().is_some_and(|k| keys.iter().any(|x| x == k))).cloned().collect())
+        .unwrap_or_default();
     json!({ "type": "object", "required": required, "properties": props })
 }
 
 /// Secret (`format: password`) properties of an options schema.
 pub fn secret_props(schema: &Value) -> Vec<String> {
-    schema.get("properties").and_then(Value::as_object).map(|p| p.iter().filter(|(_, v)| v.get("format").and_then(Value::as_str) == Some("password")).map(|(k, _)| k.clone()).collect()).unwrap_or_default()
+    schema
+        .get("properties")
+        .and_then(Value::as_object)
+        .map(|p| p.iter().filter(|(_, v)| v.get("format").and_then(Value::as_str) == Some("password")).map(|(k, _)| k.clone()).collect())
+        .unwrap_or_default()
 }
 
 /// How a flow's steps are answered.
@@ -642,7 +670,14 @@ impl FlowManager {
         integrations.attach_plugins(&plugins);
         Arc::new_cyclic(|me: &Weak<FlowManager>| {
             plugins.attach_flows(me.clone());
-            Self { integrations, plugins, flows: Mutex::new(HashMap::new()), finished: Mutex::new(HashMap::new()), tokens: Mutex::new(HashMap::new()), me: me.clone() }
+            Self {
+                integrations,
+                plugins,
+                flows: Mutex::new(HashMap::new()),
+                finished: Mutex::new(HashMap::new()),
+                tokens: Mutex::new(HashMap::new()),
+                me: me.clone(),
+            }
         })
     }
 
@@ -826,7 +861,9 @@ impl FlowManager {
             Handler::Builtin(i) if i.single_instance() && !self.existing(&handler, &domain).is_empty() => {
                 Some(FlowResult::abort("single_instance_allowed").with_msg(Msg::new("flows.abort.single_instance_allowed")))
             }
-            Handler::Builtin(i) if i.oauth2().is_some() && !i.config_flow() => Some(FlowResult::abort("use_oauth_connect").with_msg(Msg::new("flows.abort.use_oauth_connect").p("name", i.name()))),
+            Handler::Builtin(i) if i.oauth2().is_some() && !i.config_flow() => {
+                Some(FlowResult::abort("use_oauth_connect").with_msg(Msg::new("flows.abort.use_oauth_connect").p("name", i.name())))
+            }
             Handler::Plugin(pid) => self.plugins.flow_precheck(pid).err().map(plugin_not_ready),
             _ => None,
         };
@@ -914,7 +951,8 @@ impl FlowManager {
             bail!("sign-in does not belong to this flow");
         }
         self.tokens.lock().insert(flow_id.to_owned(), (domain.to_owned(), token));
-        let waiting = matches!(&g.result, FlowResult::External { step_id, .. } | FlowResult::Form { step_id, .. } if step_id == OAUTH_STEP || step_id == OAUTH_APP_STEP);
+        let waiting =
+            matches!(&g.result, FlowResult::External { step_id, .. } | FlowResult::Form { step_id, .. } if step_id == OAUTH_STEP || step_id == OAUTH_APP_STEP);
         if !waiting {
             return Ok(g.view(g.result.clone()));
         }
@@ -993,7 +1031,8 @@ impl FlowManager {
         let sub = sub_schema(&schema, &keys);
         let Some(input) = input else {
             // Options start from the current values (secrets redacted); reauth from empty fields.
-            let mut cur: Map<String, Value> = if reauth { Map::new() } else { entry.options.iter().filter(|(k, _)| keys.contains(k)).map(|(k, v)| (k.clone(), v.clone())).collect() };
+            let mut cur: Map<String, Value> =
+                if reauth { Map::new() } else { entry.options.iter().filter(|(k, _)| keys.contains(k)).map(|(k, v)| (k.clone(), v.clone())).collect() };
             crate::api::redact_options(&mut cur, Some(&schema));
             let text = crate::i18n::Msg::new(if reauth { "flows.reauth.description" } else { "flows.options.description" }).p("title", entry.title.clone());
             return Ok(FlowResult::form(&flow.source, schema_with_defaults(&sub, &cur)).last_step().with_msg(text));
@@ -1030,7 +1069,9 @@ impl FlowManager {
         if step_id == OAUTH_APP_STEP {
             let Some(input) = input.as_ref() else { return Ok(app_form()) };
             let get = |k: &str| input.get(k).and_then(Value::as_str).unwrap_or_default().trim().to_owned();
-            if let Err(e) = oauth2::set_credential(&hub, &flow.domain, &oauth2::AppCredential { client_id: get("client_id"), client_secret: get("client_secret") }) {
+            if let Err(e) =
+                oauth2::set_credential(&hub, &flow.domain, &oauth2::AppCredential { client_id: get("client_id"), client_secret: get("client_secret") })
+            {
                 return Ok(app_form().with_error("base", format!("{e:#}")));
             }
         }
@@ -1045,7 +1086,13 @@ impl FlowManager {
         }
         let (url, _) = oauth2::authorize_flow(&hub, &flow.domain, &spec, &flow.id, &redirect)?;
         let host = url::Url::parse(&url).ok().and_then(|u| u.host_str().map(str::to_owned)).unwrap_or_default();
-        let text = if step_id == OAUTH_STEP && input.is_some() { crate::i18n::Msg::new("flows.oauth.retry") } else { crate::i18n::Msg::new("flows.oauth.description") }.p("host", host).p("name", name.clone());
+        let text = if step_id == OAUTH_STEP && input.is_some() {
+            crate::i18n::Msg::new("flows.oauth.retry")
+        } else {
+            crate::i18n::Msg::new("flows.oauth.description")
+        }
+        .p("host", host)
+        .p("name", name.clone());
         Ok(FlowResult::External { step_id: OAUTH_STEP.into(), url, description: None, i18n: None }.with_msg(text))
     }
 

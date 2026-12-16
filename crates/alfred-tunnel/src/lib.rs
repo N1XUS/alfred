@@ -115,11 +115,7 @@ pub async fn run(cfg: TunnelConfig, status: watch::Sender<TunnelStatus>) {
 
 /// Like [`run`], also publishing the hub's public URL as advertised by the relay
 /// (`X-Alfred-Public-Url` on the tunnel handshake) once connected.
-pub async fn run_with_public_url(
-    cfg: TunnelConfig,
-    status: watch::Sender<TunnelStatus>,
-    public_url: watch::Sender<Option<String>>,
-) {
+pub async fn run_with_public_url(cfg: TunnelConfig, status: watch::Sender<TunnelStatus>, public_url: watch::Sender<Option<String>>) {
     let client = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .no_proxy()
@@ -172,31 +168,19 @@ async fn session(
 ) -> anyhow::Result<()> {
     let url = tunnel_url(&cfg.relay_url)?;
     let mut req = url.as_str().into_client_request().context("invalid relay url")?;
-    req.headers_mut()
-        .insert(proto::HUB_ID_HEADER, HeaderValue::from_str(&cfg.hub_id).context("invalid hub_id")?);
-    req.headers_mut().insert(
-        proto::HUB_SECRET_HEADER,
-        HeaderValue::from_str(&cfg.hub_secret).context("invalid hub_secret")?,
-    );
+    req.headers_mut().insert(proto::HUB_ID_HEADER, HeaderValue::from_str(&cfg.hub_id).context("invalid hub_id")?);
+    req.headers_mut().insert(proto::HUB_SECRET_HEADER, HeaderValue::from_str(&cfg.hub_secret).context("invalid hub_secret")?);
     if let Some(t) = cfg.registration_token.as_deref().filter(|t| !t.is_empty()) {
-        req.headers_mut().insert(
-            proto::REGISTRATION_TOKEN_HEADER,
-            HeaderValue::from_str(t).context("invalid registration token")?,
-        );
+        req.headers_mut().insert(proto::REGISTRATION_TOKEN_HEADER, HeaderValue::from_str(t).context("invalid registration token")?);
     }
     // A 16 MiB request body is ~22 MiB once base64'd into one JSON frame.
-    let ws_cfg = tungstenite::protocol::WebSocketConfig::default()
-        .max_frame_size(Some(TUNNEL_MAX_MESSAGE))
-        .max_message_size(Some(TUNNEL_MAX_MESSAGE));
+    let ws_cfg = tungstenite::protocol::WebSocketConfig::default().max_frame_size(Some(TUNNEL_MAX_MESSAGE)).max_message_size(Some(TUNNEL_MAX_MESSAGE));
     let (ws, resp) = match tokio_tungstenite::connect_async_with_config(req, Some(ws_cfg), false).await {
         Ok(ok) => ok,
         Err(tungstenite::Error::Http(resp)) => {
             let code = resp.status();
-            let msg: String = resp
-                .body()
-                .as_deref()
-                .map(|b| String::from_utf8_lossy(b).chars().filter(|c| !c.is_control()).take(200).collect())
-                .unwrap_or_default();
+            let msg: String =
+                resp.body().as_deref().map(|b| String::from_utf8_lossy(b).chars().filter(|c| !c.is_control()).take(200).collect()).unwrap_or_default();
             if code == 403 {
                 if msg.is_empty() {
                     bail!("relay rejected hub credentials (HTTP 403): hub id taken with a different secret");
@@ -340,29 +324,14 @@ async fn handle_frame(ctx: &Arc<Ctx>, f: Frame) {
 }
 
 fn header_list(h: &reqwest::header::HeaderMap) -> Headers {
-    h.iter()
-        .filter(|(k, _)| !is_hop_by_hop(k.as_str()))
-        .map(|(k, v)| (k.as_str().to_string(), String::from_utf8_lossy(v.as_bytes()).into_owned()))
-        .collect()
+    h.iter().filter(|(k, _)| !is_hop_by_hop(k.as_str())).map(|(k, v)| (k.as_str().to_string(), String::from_utf8_lossy(v.as_bytes()).into_owned())).collect()
 }
 
 fn error_res(id: u64, status: u16, msg: &str) -> Frame {
-    Frame::Res {
-        id,
-        status,
-        headers: vec![("content-type".into(), "text/plain; charset=utf-8".into())],
-        body: Some(b64_encode(msg.as_bytes())),
-    }
+    Frame::Res { id, status, headers: vec![("content-type".into(), "text/plain; charset=utf-8".into())], body: Some(b64_encode(msg.as_bytes())) }
 }
 
-async fn http_request(
-    ctx: &Ctx,
-    id: u64,
-    method: String,
-    path: String,
-    headers: Headers,
-    body: Option<String>,
-) {
+async fn http_request(ctx: &Ctx, id: u64, method: String, path: String, headers: Headers, body: Option<String>) {
     let Ok(method) = reqwest::Method::from_bytes(method.as_bytes()) else {
         ctx.send(error_res(id, 400, "invalid method")).await;
         return;
@@ -408,12 +377,7 @@ async fn http_request(
 
     if !streaming {
         let frame = match res.bytes().await {
-            Ok(b) => Frame::Res {
-                id,
-                status,
-                headers,
-                body: (!b.is_empty()).then(|| b64_encode(&b)),
-            },
+            Ok(b) => Frame::Res { id, status, headers, body: (!b.is_empty()).then(|| b64_encode(&b)) },
             Err(e) => error_res(id, 502, &format!("reading hub response: {e}")),
         };
         ctx.send(frame).await;
@@ -442,13 +406,7 @@ async fn http_request(
     ctx.send(Frame::ResEnd { id }).await;
 }
 
-async fn ws_stream(
-    ctx: &Ctx,
-    id: u64,
-    path: String,
-    headers: Headers,
-    mut from_relay: mpsc::Receiver<Message>,
-) {
+async fn ws_stream(ctx: &Ctx, id: u64, path: String, headers: Headers, mut from_relay: mpsc::Receiver<Message>) {
     let url = format!("{}{}", local_ws_base(&ctx.local_base), path);
     let local = async {
         let mut req = url.as_str().into_client_request()?;

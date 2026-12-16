@@ -68,11 +68,16 @@ async fn invites_role_rules_accept_single_use_revoke_and_audit() {
     let (st, _) = post_json(&t, "/api/invites/accept", None, &[], json!({ "code": code, "username": "bob", "password": "password123" }), LAN).await;
     assert_eq!(st, StatusCode::BAD_REQUEST, "username taken");
     // Accepted: signed in as a member with the language picked.
-    let (st, v) = post_json(&t, "/api/invites/accept", None, &[], json!({ "code": code, "username": "ann", "password": "password123", "language": "uk" }), LAN).await;
+    let (st, v) =
+        post_json(&t, "/api/invites/accept", None, &[], json!({ "code": code, "username": "ann", "password": "password123", "language": "uk" }), LAN).await;
     assert_eq!(st, StatusCode::OK, "{v}");
     let tok = v["token"].as_str().unwrap().to_owned();
     let (_, me) = call(&t, "GET", "/api/auth/me", Some(&tok), None, None).await;
-    assert_eq!((me["username"].as_str(), me["name"].as_str(), me["role"].as_str(), me["language"].as_str()), (Some("ann"), Some("Ann"), Some("member"), Some("uk")), "{me}");
+    assert_eq!(
+        (me["username"].as_str(), me["name"].as_str(), me["role"].as_str(), me["language"].as_str()),
+        (Some("ann"), Some("Ann"), Some("member"), Some("uk")),
+        "{me}"
+    );
     // Single use.
     let (st, v) = post_json(&t, "/api/invites/accept", None, &[], json!({ "code": code, "username": "ann2", "password": "password123" }), LAN).await;
     assert_eq!(st, StatusCode::NOT_FOUND, "{v}");
@@ -101,7 +106,10 @@ async fn invites_role_rules_accept_single_use_revoke_and_audit() {
     let (_, log) = call(&t, "GET", "/api/audit?limit=200", Some(&t.admin), None, None).await;
     let entries = log["entries"].as_array().cloned().unwrap_or_default();
     let has = |k: &str, o: &str, f: &dyn Fn(&Value) -> bool| entries.iter().any(|e| e["kind"] == k && e["outcome"] == o && f(e));
-    assert!(has("invite_create", "ok", &|e| e["target"] == "Ann" && e["target_id"] == id.as_str() && e["action"].as_str().unwrap().contains("role member")), "{log}");
+    assert!(
+        has("invite_create", "ok", &|e| e["target"] == "Ann" && e["target_id"] == id.as_str() && e["action"].as_str().unwrap().contains("role member")),
+        "{log}"
+    );
     assert!(has("invite_create", "denied", &|e| e["action"] == "role admin"), "{log}");
     assert!(has("invite_accept", "ok", &|e| e["user"] == "Ann" && e["target_id"] == id.as_str()), "{log}");
     assert!(has("invite_accept", "failed", &|e| e["reason"] == "invalid, expired or revoked invite"), "{log}");
@@ -129,11 +137,17 @@ async fn invite_url_prefers_the_remote_address() {
 #[tokio::test]
 async fn accept_is_rate_limited_and_route_safe() {
     let t = setup();
-    let (_, r) = post_json(&t, "/api/invites", Some(&t.admin), &[("origin", "javascript:alert(1)")], json!({ "name": "<img src=x onerror=alert(1)>" }), LAN).await;
+    let (_, r) =
+        post_json(&t, "/api/invites", Some(&t.admin), &[("origin", "javascript:alert(1)")], json!({ "name": "<img src=x onerror=alert(1)>" }), LAN).await;
     let code = r["code"].as_str().unwrap().to_owned();
     assert!(r["url"].is_null(), "a non-http origin is never used: {r}");
     // Names come back as JSON data, untouched; the page renders them as text.
-    let req = Request::builder().method("POST").uri("/api/invites/check").header("content-type", "application/json").body(Body::from(json!({ "code": code }).to_string())).unwrap();
+    let req = Request::builder()
+        .method("POST")
+        .uri("/api/invites/check")
+        .header("content-type", "application/json")
+        .body(Body::from(json!({ "code": code }).to_string()))
+        .unwrap();
     let res = t.app.clone().oneshot(req).await.unwrap();
     assert_eq!(res.status(), StatusCode::OK);
     assert!(res.headers()["content-type"].to_str().unwrap().starts_with("application/json"));
@@ -151,7 +165,8 @@ async fn accept_is_rate_limited_and_route_safe() {
     let attacker = "10.2.2.2:5000";
     let mut last = StatusCode::OK;
     for i in 0..25 {
-        let (st, _) = post_json(&t, "/api/invites/accept", None, &[], json!({ "code": format!("{i:064x}"), "username": "x", "password": "password123" }), attacker).await;
+        let (st, _) =
+            post_json(&t, "/api/invites/accept", None, &[], json!({ "code": format!("{i:064x}"), "username": "x", "password": "password123" }), attacker).await;
         last = st;
     }
     assert_eq!(last, StatusCode::TOO_MANY_REQUESTS);
@@ -207,7 +222,13 @@ async fn restore_before_onboarding_needs_the_setup_code_exactly_when_onboarding_
     let (st, v) = call_raw(&t, "POST", RESTORE, None, &[OCTET, ("x-alfred-setup-code", "0000-0000-0000")], archive(), LAN).await;
     assert_eq!((st, v["i18n"]["message"].as_str()), (StatusCode::FORBIDDEN, Some("onboarding.error.setup_code")), "{v}");
     // A proxy / tunnel on this machine is remote too.
-    for (h, val) in [("x-forwarded-for", "203.0.113.9"), ("forwarded", "for=203.0.113.9"), ("x-real-ip", "203.0.113.9"), ("x-alfred-via", "relay"), ("cf-connecting-ip", "203.0.113.9")] {
+    for (h, val) in [
+        ("x-forwarded-for", "203.0.113.9"),
+        ("forwarded", "for=203.0.113.9"),
+        ("x-real-ip", "203.0.113.9"),
+        ("x-alfred-via", "relay"),
+        ("cf-connecting-ip", "203.0.113.9"),
+    ] {
         let (st, _) = call_raw(&t, "POST", RESTORE, None, &[OCTET, (h, val)], archive(), "127.0.0.1:5000").await;
         assert_eq!(st, StatusCode::FORBIDDEN, "{h}");
     }
@@ -244,7 +265,8 @@ async fn wrong_setup_codes_are_throttled() {
     }
     assert_eq!(last, StatusCode::TOO_MANY_REQUESTS);
     // Onboarding shares the throttle.
-    let (st, _) = call(&t, "POST", "/api/onboarding", None, Some(json!({ "username": "o", "password": "password123", "setup_code": "x" })), Some("10.4.4.4:5000")).await;
+    let (st, _) =
+        call(&t, "POST", "/api/onboarding", None, Some(json!({ "username": "o", "password": "password123", "setup_code": "x" })), Some("10.4.4.4:5000")).await;
     assert_eq!(st, StatusCode::TOO_MANY_REQUESTS);
     assert!(t.state.auth.needs_onboarding());
 }
@@ -285,7 +307,8 @@ async fn restore_before_onboarding_caps_the_size_and_checks_the_archive() {
 async fn onboarding_language_becomes_the_owners_and_the_hubs() {
     let t = setup_with(false);
     let local = Some("127.0.0.1:5000");
-    let (st, _) = call(&t, "POST", "/api/onboarding", None, Some(json!({ "username": "owner", "password": "password123", "language": "klingon" })), local).await;
+    let (st, _) =
+        call(&t, "POST", "/api/onboarding", None, Some(json!({ "username": "owner", "password": "password123", "language": "klingon" })), local).await;
     assert_eq!(st, StatusCode::BAD_REQUEST);
     assert!(t.state.auth.needs_onboarding(), "a rejected request does not create the account");
     let (st, v) = call(&t, "POST", "/api/onboarding", None, Some(json!({ "username": "owner", "password": "password123", "language": "he" })), local).await;

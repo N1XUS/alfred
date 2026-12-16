@@ -60,7 +60,10 @@ async fn services_on_off_snapshot_and_streaming_state() {
     let call = |svc: &str, data: Value| {
         let hub = hub.clone();
         let svc = svc.to_owned();
-        async move { hub.call_service("camera", &svc, crate::core::Target::entities(["camera.yard"]), data.as_object().cloned().unwrap_or_default(), Context::new()).await }
+        async move {
+            hub.call_service("camera", &svc, crate::core::Target::entities(["camera.yard"]), data.as_object().cloned().unwrap_or_default(), Context::new())
+                .await
+        }
     };
     let r = call("snapshot", json!({"filename": "snaps/{object_id}.jpg"})).await.unwrap();
     let path = dir.path().join("media/snaps/yard.jpg");
@@ -111,7 +114,10 @@ fn media_paths() {
 #[tokio::test]
 async fn first_chunk_skips_empty_and_detects_silence() {
     use futures::StreamExt;
-    let up = |chunks: Vec<&'static [u8]>| Upstream { content_type: "multipart/x-mixed-replace".into(), body: futures::stream::iter(chunks.into_iter().map(|c| Ok(Bytes::from_static(c)))).boxed() };
+    let up = |chunks: Vec<&'static [u8]>| Upstream {
+        content_type: "multipart/x-mixed-replace".into(),
+        body: futures::stream::iter(chunks.into_iter().map(|c| Ok(Bytes::from_static(c)))).boxed(),
+    };
     // go2rtc's empty 200 for an H264 source
     assert!(super::first_chunk(up(vec![])).await.is_none());
     assert!(super::first_chunk(up(vec![b"", b""])).await.is_none());

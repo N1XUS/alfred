@@ -41,7 +41,11 @@ async fn zones_crud_and_states() {
     assert!(l.iter().any(|z| z["entity_id"] == "zone.work"), "{l:?}");
 
     // Bad input.
-    for bad in [json!({ "name": "", "latitude": 1, "longitude": 1 }), json!({ "name": "x", "latitude": 91, "longitude": 1 }), json!({ "name": "x", "latitude": 1, "longitude": 1, "radius": 0 })] {
+    for bad in [
+        json!({ "name": "", "latitude": 1, "longitude": 1 }),
+        json!({ "name": "x", "latitude": 91, "longitude": 1 }),
+        json!({ "name": "x", "latitude": 1, "longitude": 1, "radius": 0 }),
+    ] {
         let (st, _) = call(&t, "POST", "/api/zones", Some(&t.admin), Some(bad), None).await;
         assert_eq!(st, StatusCode::BAD_REQUEST);
     }
@@ -76,10 +80,19 @@ async fn home_radius_and_map_tiles() {
     assert_eq!(st, StatusCode::OK, "{c}");
     assert_eq!(c["map_tiles"]["enabled"], true);
     for bad in ["http://tiles.example/{z}/{x}/{y}.png", "https://tiles.example/{z}/{x}.png", "javascript:alert(1)//{z}{x}{y}"] {
-        let (st, _) = call(&t, "PATCH", "/api/config", Some(&t.admin), Some(json!({ "map_tiles": { "enabled": true, "url": bad, "attribution": "x" } })), None).await;
+        let (st, _) =
+            call(&t, "PATCH", "/api/config", Some(&t.admin), Some(json!({ "map_tiles": { "enabled": true, "url": bad, "attribution": "x" } })), None).await;
         assert_eq!(st, StatusCode::BAD_REQUEST, "{bad}");
     }
-    let (st, _) = call(&t, "PATCH", "/api/config", Some(&t.admin), Some(json!({ "map_tiles": { "enabled": true, "url": "https://t.example/{z}/{x}/{y}", "attribution": " " } })), None).await;
+    let (st, _) = call(
+        &t,
+        "PATCH",
+        "/api/config",
+        Some(&t.admin),
+        Some(json!({ "map_tiles": { "enabled": true, "url": "https://t.example/{z}/{x}/{y}", "attribution": " " } })),
+        None,
+    )
+    .await;
     assert_eq!(st, StatusCode::BAD_REQUEST);
 }
 
@@ -102,7 +115,15 @@ async fn geocode_opt_in_proxy() {
 
     let body = r#"[{"lat":"44.43","lon":"26.10","name":"Piața Unirii","display_name":"Piața Unirii, Bucharest, Romania","addresstype":"square","boundingbox":["44.42","44.44","26.09","26.11"]}]"#;
     let (url, seen) = crate::geocode::testing::fake(200, body, std::time::Duration::ZERO).await;
-    let (st, c) = call(&t, "PATCH", "/api/config", Some(&t.admin), Some(json!({ "geocoding": { "enabled": true, "url": format!("{url}/"), "allow_local": true } })), None).await;
+    let (st, c) = call(
+        &t,
+        "PATCH",
+        "/api/config",
+        Some(&t.admin),
+        Some(json!({ "geocoding": { "enabled": true, "url": format!("{url}/"), "allow_local": true } })),
+        None,
+    )
+    .await;
     assert_eq!(st, StatusCode::OK, "{c}");
     assert_eq!(c["geocoding"]["url"], url, "trailing slash trimmed");
 

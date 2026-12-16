@@ -187,7 +187,11 @@ impl Client {
 
 pub struct RainBird;
 
-const META: Meta = Meta::new(DOMAIN, "Rain Bird", "Rain Bird irrigation controllers with the LNK WiFi module (local network): zones, rain sensor, rain delay, and skipping watering when rain is forecast");
+const META: Meta = Meta::new(
+    DOMAIN,
+    "Rain Bird",
+    "Rain Bird irrigation controllers with the LNK WiFi module (local network): zones, rain sensor, rain delay, and skipping watering when rain is forecast",
+);
 
 #[async_trait]
 impl Integration for RainBird {
@@ -240,10 +244,21 @@ impl Integration for RainBird {
             water_price: ctx.opt_f64("water_price").unwrap_or(0.0).max(0.0),
             weather: ctx.opt_str("weather_entity").filter(|w| !w.is_empty()),
         };
-        let ctl = Arc::new(Controller { hub: ctx.hub.clone(), client, name: name.clone(), key: format!("rainbird/{}/skip", ctx.entry.entry_id), opts, ids: Mutex::new(Ids::default()), last: Mutex::new(None) });
+        let ctl = Arc::new(Controller {
+            hub: ctx.hub.clone(),
+            client,
+            name: name.clone(),
+            key: format!("rainbird/{}/skip", ctx.entry.entry_id),
+            opts,
+            ids: Mutex::new(Ids::default()),
+            last: Mutex::new(None),
+        });
         let owner: Arc<dyn EntityOwner> = Arc::new(Owner(ctl.clone()));
         let mut ids = Ids {
-            zones: zones.iter().map(|z| (*z, ctx.add_entity(&format!("zone_{z}"), "switch", &format!("{name} Zone {z}"), Some(device.clone()), None, Some(owner.clone())))).collect(),
+            zones: zones
+                .iter()
+                .map(|z| (*z, ctx.add_entity(&format!("zone_{z}"), "switch", &format!("{name} Zone {z}"), Some(device.clone()), None, Some(owner.clone()))))
+                .collect(),
             rain: ctx.add_entity("rain_sensor", "binary_sensor", &format!("{name} Rain sensor"), Some(device.clone()), None, None),
             delay: String::new(),
         };
@@ -368,10 +383,18 @@ impl Controller {
         };
         let on = |b: bool| if b { "on" } else { "off" }.to_owned();
         for (z, id) in &ids.zones {
-            put(id, s.as_ref().map(|s| on(s.active.contains(z))), json!({"friendly_name": format!("{} Zone {z}", self.name), "zone": z, "duration": self.opts.default_minutes, "icon": "mdi:sprinkler-variant"}));
+            put(
+                id,
+                s.as_ref().map(|s| on(s.active.contains(z))),
+                json!({"friendly_name": format!("{} Zone {z}", self.name), "zone": z, "duration": self.opts.default_minutes, "icon": "mdi:sprinkler-variant"}),
+            );
         }
         put(&ids.rain, s.as_ref().map(|s| on(s.rain)), json!({"friendly_name": format!("{} Rain sensor", self.name), "device_class": "moisture"}));
-        put(&ids.delay, s.as_ref().map(|s| s.delay.to_string()), json!({"friendly_name": format!("{} Rain delay", self.name), "min": 0, "max": MAX_DELAY_DAYS, "step": 1, "mode": "box", "unit_of_measurement": "d", "icon": "mdi:weather-rainy"}));
+        put(
+            &ids.delay,
+            s.as_ref().map(|s| s.delay.to_string()),
+            json!({"friendly_name": format!("{} Rain delay", self.name), "min": 0, "max": MAX_DELAY_DAYS, "step": 1, "mode": "box", "unit_of_measurement": "d", "icon": "mdi:weather-rainy"}),
+        );
         drop(ids);
         *self.last.lock() = s;
     }
@@ -385,7 +408,12 @@ impl Controller {
         let list = r.response.get(&entity)?.get("forecast")?.as_array()?.clone();
         let mm = list
             .iter()
-            .filter(|f| f.get("datetime").and_then(Value::as_str).and_then(|t| DateTime::parse_from_rfc3339(t).ok()).is_some_and(|t| t >= now - CDuration::minutes(30) && t < now + CDuration::hours(24)))
+            .filter(|f| {
+                f.get("datetime")
+                    .and_then(Value::as_str)
+                    .and_then(|t| DateTime::parse_from_rfc3339(t).ok())
+                    .is_some_and(|t| t >= now - CDuration::minutes(30) && t < now + CDuration::hours(24))
+            })
             .filter_map(|f| f.get("precipitation").and_then(Value::as_f64))
             .sum();
         Some(mm)
@@ -429,7 +457,15 @@ impl Controller {
             }
         }
         let text = crate::brief::text::Text::new("moves.irrigation.skipped").fixed("mm", mm, 0);
-        let m = Move { domain: "irrigation".into(), subject: self.name.clone(), from: now, to: now + CDuration::hours(24), text: text.en(), saved, i18n: Some(text.json()) };
+        let m = Move {
+            domain: "irrigation".into(),
+            subject: self.name.clone(),
+            from: now,
+            to: now + CDuration::hours(24),
+            text: text.en(),
+            saved,
+            i18n: Some(text.json()),
+        };
         if let Err(e) = crate::moves::record_all(&self.hub, &[m], now) {
             tracing::warn!("rainbird: logging move: {e:#}");
         }

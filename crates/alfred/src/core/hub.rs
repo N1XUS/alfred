@@ -459,10 +459,8 @@ impl Hub {
     #[allow(clippy::too_many_arguments)]
     pub fn register_service_access(&self, access: Access, domain: &str, service: &str, name: &str, description: &str, fields: Value, f: ServiceFn) {
         let fields = fields.as_object().cloned().unwrap_or_default();
-        self.services.register(
-            ServiceDesc { domain: domain.into(), service: service.into(), name: name.into(), description: description.into(), fields, access },
-            f,
-        );
+        self.services
+            .register(ServiceDesc { domain: domain.into(), service: service.into(), name: name.into(), description: description.into(), fields, access }, f);
         self.bus.fire(Event::new(EVENT_SERVICE_REGISTERED, json!({"domain": domain, "service": service}), Context::new()));
     }
 
@@ -528,19 +526,30 @@ impl Hub {
         })
     }
 
-    async fn call_service_inner(self: &Arc<Self>, domain: &str, service: &str, mut target: Target, mut data: Map<String, Value>, context: Context, actor: Option<Arc<crate::auth::Actor>>) -> Result<CallResult> {
+    async fn call_service_inner(
+        self: &Arc<Self>,
+        domain: &str,
+        service: &str,
+        mut target: Target,
+        mut data: Map<String, Value>,
+        context: Context,
+        actor: Option<Arc<crate::auth::Actor>>,
+    ) -> Result<CallResult> {
         take_target(&mut target, &mut data);
         let has_target = !target.is_empty();
         let entity_ids = self.resolve_target(&target);
-        self.bus.fire(Event::new(
-            EVENT_CALL_SERVICE,
-            json!({ "domain": domain, "service": service, "service_data": data, "target": target }),
-            context.clone(),
-        ));
+        self.bus.fire(Event::new(EVENT_CALL_SERVICE, json!({ "domain": domain, "service": service, "service_data": data, "target": target }), context.clone()));
 
         // Explicit handler wins.
         if let Some(h) = self.services.handler(domain, service) {
-            let call = ServiceCall { domain: domain.into(), service: service.into(), entity_ids: entity_ids.clone(), data, context: context.clone(), actor: actor.clone() };
+            let call = ServiceCall {
+                domain: domain.into(),
+                service: service.into(),
+                entity_ids: entity_ids.clone(),
+                data,
+                context: context.clone(),
+                actor: actor.clone(),
+            };
             let response = h(self.clone(), call).await?;
             return Ok(self.result(domain, service, &entity_ids, &context, response));
         }
@@ -601,7 +610,15 @@ impl Hub {
     }
 
     /// Route an entity service to the owners of the entities.
-    async fn route(self: &Arc<Self>, domain: &str, service: &str, entity_ids: Vec<String>, data: Map<String, Value>, context: Context, actor: &Option<Arc<crate::auth::Actor>>) -> Result<Value> {
+    async fn route(
+        self: &Arc<Self>,
+        domain: &str,
+        service: &str,
+        entity_ids: Vec<String>,
+        data: Map<String, Value>,
+        context: Context,
+        actor: &Option<Arc<crate::auth::Actor>>,
+    ) -> Result<Value> {
         let mut groups: Vec<(Arc<dyn EntityOwner>, Vec<String>)> = Vec::new();
         let mut missing = Vec::new();
         for id in entity_ids {
@@ -627,7 +644,14 @@ impl Hub {
             tracing::warn!("{domain}.{service}: skipped {}", missing.join(", "));
         }
         let futs = groups.into_iter().map(|(owner, ids)| {
-            let call = ServiceCall { domain: domain.into(), service: service.into(), entity_ids: ids, data: data.clone(), context: context.clone(), actor: actor.clone() };
+            let call = ServiceCall {
+                domain: domain.into(),
+                service: service.into(),
+                entity_ids: ids,
+                data: data.clone(),
+                context: context.clone(),
+                actor: actor.clone(),
+            };
             let hub = self.clone();
             async move { owner.handle_service(hub, call).await }
         });

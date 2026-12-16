@@ -368,7 +368,9 @@ async fn install_with(st: &Settings, config_dir: &Path, need_helper: bool, max: 
     if !newer(&m.version, VERSION) {
         return Err(crate::i18n::error(Msg::new("update.error.up_to_date").p("version", VERSION).p("latest", m.version.clone())));
     }
-    let a = a.ok_or_else(|| crate::i18n::error(Msg::new("update.error.no_build").p("version", m.version.clone()).p("arch", arch().unwrap_or(std::env::consts::ARCH))))?;
+    let a = a.ok_or_else(|| {
+        crate::i18n::error(Msg::new("update.error.no_build").p("version", m.version.clone()).p("arch", arch().unwrap_or(std::env::consts::ARCH)))
+    })?;
     ensure!(!a.file.contains('/') && !a.file.contains(".."), "bad asset name in the manifest");
     // Never more than the signed size: a feed that sends extra bytes is cut off early.
     let max = max.min(usize::try_from(a.size).unwrap_or(usize::MAX).saturating_add(1));
@@ -688,7 +690,10 @@ mod tests {
 
     fn manifest(version: &str, tarball: &[u8]) -> Vec<u8> {
         let mut assets = BTreeMap::new();
-        assets.insert(arch().unwrap_or("x86_64").to_owned(), Asset { file: "alfred-linux.tar.gz".into(), sha256: hex::encode(sha2::Sha256::digest(tarball)), size: tarball.len() as u64 });
+        assets.insert(
+            arch().unwrap_or("x86_64").to_owned(),
+            Asset { file: "alfred-linux.tar.gz".into(), sha256: hex::encode(sha2::Sha256::digest(tarball)), size: tarball.len() as u64 },
+        );
         serde_json::to_vec(&Manifest { version: version.into(), published: None, notes: Some("Faster".into()), assets }).unwrap()
     }
 
@@ -702,31 +707,45 @@ mod tests {
         let st = |feed: String| Settings { feed: Some(feed), public_key: Some(public.clone()), check: true };
 
         // Signed, newer, matching: staged.
-        let feed = serve(vec![("release.json", good.clone()), ("release.json.sig", sign(&secret, &good).unwrap().into_bytes()), ("alfred-linux.tar.gz", tarball.clone())]).await;
+        let feed = serve(vec![
+            ("release.json", good.clone()),
+            ("release.json.sig", sign(&secret, &good).unwrap().into_bytes()),
+            ("alfred-linux.tar.gz", tarball.clone()),
+        ])
+        .await;
         assert_eq!(install_from(&st(feed), dir.path(), false).await.unwrap(), "99.0.0");
         assert_eq!(std::fs::read(&staged).unwrap(), fake_elf());
         std::fs::remove_file(&staged).unwrap();
 
         // Signed by someone else.
         let (evil, _) = keygen();
-        let feed = serve(vec![("release.json", good.clone()), ("release.json.sig", sign(&evil, &good).unwrap().into_bytes()), ("alfred-linux.tar.gz", tarball.clone())]).await;
+        let feed = serve(vec![
+            ("release.json", good.clone()),
+            ("release.json.sig", sign(&evil, &good).unwrap().into_bytes()),
+            ("alfred-linux.tar.gz", tarball.clone()),
+        ])
+        .await;
         assert!(install_from(&st(feed), dir.path(), false).await.unwrap_err().to_string().contains("signature does not match"));
 
         // Correctly signed, but the archive was swapped.
         let other = archive(b"\x7fELF-not-the-same");
-        let feed = serve(vec![("release.json", good.clone()), ("release.json.sig", sign(&secret, &good).unwrap().into_bytes()), ("alfred-linux.tar.gz", other)]).await;
+        let feed =
+            serve(vec![("release.json", good.clone()), ("release.json.sig", sign(&secret, &good).unwrap().into_bytes()), ("alfred-linux.tar.gz", other)]).await;
         assert!(install_from(&st(feed), dir.path(), false).await.is_err());
 
         // An old signed release (downgrade / replay).
         let old = manifest("0.0.1", &tarball);
-        let feed = serve(vec![("release.json", old.clone()), ("release.json.sig", sign(&secret, &old).unwrap().into_bytes()), ("alfred-linux.tar.gz", tarball)]).await;
+        let feed =
+            serve(vec![("release.json", old.clone()), ("release.json.sig", sign(&secret, &old).unwrap().into_bytes()), ("alfred-linux.tar.gz", tarball)]).await;
         assert!(install_from(&st(feed), dir.path(), false).await.unwrap_err().to_string().contains("up to date"));
         assert!(!staged.exists());
     }
 
     /// Files left in `<config>/update/` besides a staged `alfred`.
     fn leftovers(config: &Path) -> Vec<String> {
-        std::fs::read_dir(config.join("update")).map(|d| d.filter_map(|e| e.ok()).map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| n != "alfred").collect()).unwrap_or_default()
+        std::fs::read_dir(config.join("update"))
+            .map(|d| d.filter_map(|e| e.ok()).map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| n != "alfred").collect())
+            .unwrap_or_default()
     }
 
     /// The archive streams to a temp file (hashed on the way, capped), never whole in memory (#52).
@@ -749,18 +768,29 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let big: Vec<u8> = vec![0u8; 256 * 1024];
         let app = axum::Router::new()
-            .route("/release.json", axum::routing::get({
-                let g = good.clone();
-                move || async move { g.clone() }
-            }))
-            .route("/release.json.sig", axum::routing::get({
-                let s = sig.clone();
-                move || async move { s.clone() }
-            }))
-            .route("/alfred-linux.tar.gz", axum::routing::get(move || {
-                let big = big.clone();
-                async move { axum::body::Body::from_stream(futures::stream::iter(big.chunks(8192).map(|c| Ok::<_, std::io::Error>(c.to_vec())).collect::<Vec<_>>())) }
-            }));
+            .route(
+                "/release.json",
+                axum::routing::get({
+                    let g = good.clone();
+                    move || async move { g.clone() }
+                }),
+            )
+            .route(
+                "/release.json.sig",
+                axum::routing::get({
+                    let s = sig.clone();
+                    move || async move { s.clone() }
+                }),
+            )
+            .route(
+                "/alfred-linux.tar.gz",
+                axum::routing::get(move || {
+                    let big = big.clone();
+                    async move {
+                        axum::body::Body::from_stream(futures::stream::iter(big.chunks(8192).map(|c| Ok::<_, std::io::Error>(c.to_vec())).collect::<Vec<_>>()))
+                    }
+                }),
+            );
         let feed2 = crate::testkit::serve_url(app).await;
         let e = install_with(&st(feed2), dir.path(), false, 64 * 1024).await.unwrap_err();
         assert_eq!(crate::i18n::msg_of(&e).map(|m| m.key), Some("update.error.too_large"), "{e:#}");

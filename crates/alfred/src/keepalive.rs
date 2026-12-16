@@ -101,7 +101,8 @@ fn now_s() -> u64 {
 /// update (or a rollback) is a different build with a fresh count.
 fn build_id() -> String {
     let meta = std::env::current_exe().and_then(std::fs::metadata);
-    let (len, mtime) = meta.map(|m| (m.len(), m.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0))).unwrap_or((0, 0));
+    let (len, mtime) =
+        meta.map(|m| (m.len(), m.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0))).unwrap_or((0, 0));
     format!("{}:{len}:{mtime}", env!("CARGO_PKG_VERSION"))
 }
 
@@ -201,7 +202,12 @@ pub fn install_panic_hook(dir: &Path) {
     let prev = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         let place = info.location().map(|l| format!(" at {}:{}", l.file(), l.line())).unwrap_or_default();
-        let msg = info.payload().downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| info.payload().downcast_ref::<String>().cloned()).unwrap_or_else(|| "panic".into());
+        let msg = info
+            .payload()
+            .downcast_ref::<&str>()
+            .map(|s| s.to_string())
+            .or_else(|| info.payload().downcast_ref::<String>().cloned())
+            .unwrap_or_else(|| "panic".into());
         let thread = std::thread::current().name().unwrap_or("unnamed").to_owned();
         write_crash(&dir, &format!("Panic in thread {thread}{place}: {msg}"));
         prev(info);

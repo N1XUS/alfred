@@ -48,7 +48,11 @@ impl Object {
 fn object(e: &Element) -> Object {
     let resources = e
         .children_named("res")
-        .map(|r| Res { url: r.text.trim().to_owned(), protocol_info: r.attr("protocolInfo").unwrap_or("").to_owned(), duration: r.attr("duration").map(str::to_owned) })
+        .map(|r| Res {
+            url: r.text.trim().to_owned(),
+            protocol_info: r.attr("protocolInfo").unwrap_or("").to_owned(),
+            duration: r.attr("duration").map(str::to_owned),
+        })
         .collect();
     Object {
         id: e.attr("id").unwrap_or("").to_owned(),

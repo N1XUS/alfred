@@ -75,7 +75,15 @@ fn play_ids() {
 #[test]
 fn state_mapping() {
     let f = mf::PAUSE | mf::BROWSE_MEDIA;
-    let mut st = KState { on: true, player: Some((1, "video".into())), item: result_of(ITEM_EPISODE)["item"].clone(), props: result_of(PROPS), volume: Some(60.0), muted: Some(false), app: Some("Kodi".into()) };
+    let mut st = KState {
+        on: true,
+        player: Some((1, "video".into())),
+        item: result_of(ITEM_EPISODE)["item"].clone(),
+        props: result_of(PROPS),
+        volume: Some(60.0),
+        muted: Some(false),
+        app: Some("Kodi".into()),
+    };
     let (s, a, pos, thumb) = media_attrs(&st, "Kodi", f);
     assert_eq!(s, "playing");
     assert_eq!(a["media_title"], "The Second One");
@@ -114,7 +122,14 @@ fn state_mapping() {
 fn discovery_matchers() {
     use crate::discovery::matchers::{match_mdns, MdnsRecord, Owner};
     let owners = vec![(Owner { domain: DOMAIN.into(), name: "Kodi".into(), kind: "builtin" }, Kodi.discovery())];
-    let mut rec = MdnsRecord { service_type: "_xbmc-jsonrpc-h._tcp.local.".into(), instance: "Kodi (LibreELEC)".into(), hostname: "libreelec.local.".into(), host: "192.168.1.50".into(), port: 8080, txt: Default::default() };
+    let mut rec = MdnsRecord {
+        service_type: "_xbmc-jsonrpc-h._tcp.local.".into(),
+        instance: "Kodi (LibreELEC)".into(),
+        hostname: "libreelec.local.".into(),
+        host: "192.168.1.50".into(),
+        port: 8080,
+        txt: Default::default(),
+    };
     rec.txt.insert("uuid".into(), "0b6d-11".into());
     let f = match_mdns(&owners, &rec);
     assert_eq!(f.len(), 1);
@@ -321,7 +336,9 @@ async fn websocket_notifications_control_and_browse() {
     assert_eq!(sent(&f, "Player.Stop")[0]["params"], json!({"playerid": 1}));
     call(&hub, "media_player", "play_media", json!({"entity_id": MP, "media_content_id": "kodi://movie/12", "media_content_type": "movie"})).await.unwrap();
     call(&hub, "media_player", "play_media", json!({"entity_id": MP, "media_content_id": "42", "media_content_type": "episode"})).await.unwrap();
-    call(&hub, "media_player", "play_media", json!({"entity_id": MP, "media_content_id": "http://example.invalid/stream.mp3", "media_content_type": "music"})).await.unwrap();
+    call(&hub, "media_player", "play_media", json!({"entity_id": MP, "media_content_id": "http://example.invalid/stream.mp3", "media_content_type": "music"}))
+        .await
+        .unwrap();
     let opens: Vec<Value> = sent(&f, "Player.Open").iter().map(|v| v["params"]["item"].clone()).collect();
     assert_eq!(opens, [json!({"movieid": 12}), json!({"episodeid": 42}), json!({"file": "http://example.invalid/stream.mp3"})]);
     assert!(call(&hub, "media_player", "play_media", json!({"entity_id": MP, "media_content_id": "nonsense"})).await.is_err());
@@ -373,7 +390,10 @@ async fn http_fallback_and_unreachable() {
     let http = fake_http(f.clone()).await;
     let closed = format!("ws://127.0.0.1:{}/jsonrpc", free_port().await);
     let (hub, _d) = new_hub();
-    let mut ctx = SetupCtx::new(hub.clone(), entry(json!({"host": "127.0.0.1", "username": "kodi", "password": "pw", "_test_ws_url": closed, "_test_http_url": http, "_test_poll_ms": 100})));
+    let mut ctx = SetupCtx::new(
+        hub.clone(),
+        entry(json!({"host": "127.0.0.1", "username": "kodi", "password": "pw", "_test_ws_url": closed, "_test_http_url": http, "_test_poll_ms": 100})),
+    );
     Kodi.setup(&mut ctx).await.unwrap();
     wait_for(|| state(&hub) == "playing").await;
     assert!(hub.states.get(MP).unwrap().attributes["supported_features"].as_u64().unwrap() & mf::TURN_OFF == 0);

@@ -99,7 +99,12 @@ impl Auth {
             .failures
             .lock()
             .iter()
-            .map(|(k, (n, last))| Blocked { key: k.clone(), failures: *n, last_failure: *last, retry_in: (*last + backoff(*n, Self::free_for(k)) - now).num_seconds().max(0) })
+            .map(|(k, (n, last))| Blocked {
+                key: k.clone(),
+                failures: *n,
+                last_failure: *last,
+                retry_in: (*last + backoff(*n, Self::free_for(k)) - now).num_seconds().max(0),
+            })
             // Per-account counters show only while they hold sign-ins back.
             .filter(|b| b.retry_in > 0 || (!b.key.starts_with("user|") && now - b.last_failure < Duration::hours(24)))
             .collect();
@@ -126,7 +131,8 @@ impl Auth {
                 // Still full (distributed attack): keep the throttle bounded by
                 // dropping the oldest sources; per-user keys stay, so rotating
                 // addresses does not reset a targeted account's throttle.
-                let mut by_age: Vec<(String, DateTime<Utc>)> = f.iter().filter(|(k, _)| !k.starts_with("user|")).map(|(k, (_, last))| (k.clone(), *last)).collect();
+                let mut by_age: Vec<(String, DateTime<Utc>)> =
+                    f.iter().filter(|(k, _)| !k.starts_with("user|")).map(|(k, (_, last))| (k.clone(), *last)).collect();
                 by_age.sort_by_key(|(_, last)| *last);
                 for (k, _) in by_age.into_iter().take(MAX_FAILURE_KEYS / 2) {
                     f.remove(&k);
@@ -146,7 +152,10 @@ impl Auth {
         let username = username.trim().to_lowercase();
         let pair = format!("{client}|{username}");
         let per_user = format!("user|{username}");
-        let wait = self.wait_secs(&pair, FREE_FAILURES_PAIR).max(self.wait_secs(client, FREE_FAILURES_IP)).max(self.wait_secs(&per_user, FREE_FAILURES_USER).min(USER_BACKOFF_MAX_SECS));
+        let wait = self
+            .wait_secs(&pair, FREE_FAILURES_PAIR)
+            .max(self.wait_secs(client, FREE_FAILURES_IP))
+            .max(self.wait_secs(&per_user, FREE_FAILURES_USER).min(USER_BACKOFF_MAX_SECS));
         if wait > 0 {
             bail!("too many failed attempts, try again in {wait} s");
         }
@@ -175,7 +184,10 @@ impl Auth {
             let mut c = self.challenges.lock();
             let now = Utc::now();
             c.retain(|_, ch| ch.expires > now);
-            c.insert(hash_token(&challenge), Challenge { user_id: user.id.clone(), client: client.to_owned(), expires: now + Duration::seconds(MFA_CHALLENGE_SECS), attempts: 0 });
+            c.insert(
+                hash_token(&challenge),
+                Challenge { user_id: user.id.clone(), client: client.to_owned(), expires: now + Duration::seconds(MFA_CHALLENGE_SECS), attempts: 0 },
+            );
             return Ok(Login::Mfa(challenge));
         }
         let token = self.issue(&user.id, "Login", TokenKind::Session)?;

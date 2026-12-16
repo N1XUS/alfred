@@ -14,7 +14,6 @@ use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 use std::time::Duration;
 
-
 pub const REGIONS: &[&str] = &["eu", "eu-w", "us", "us-e", "cn", "in", "sg"];
 
 /// OpenAPI base URL for a data-center region (tinytuya `setregion`).
@@ -60,7 +59,12 @@ pub struct Cloud {
 impl Cloud {
     /// `base`: region URL (or a test server).
     pub async fn login(base: &str, client_id: &str, secret: &str) -> Result<Self> {
-        let mut c = Self { base: base.trim_end_matches('/').to_owned(), client_id: client_id.trim().to_owned(), secret: secret.trim().to_owned(), token: String::new() };
+        let mut c = Self {
+            base: base.trim_end_matches('/').to_owned(),
+            client_id: client_id.trim().to_owned(),
+            secret: secret.trim().to_owned(),
+            token: String::new(),
+        };
         let r = c.get("/v1.0/token", &[("grant_type", "1".into())]).await?;
         c.token = r["access_token"].as_str().filter(|s| !s.is_empty()).ok_or_else(|| anyhow!("token response without access_token"))?.to_owned();
         Ok(c)
@@ -70,7 +74,13 @@ impl Cloud {
         let pq = path_with_query(path, query);
         let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
         let sig = sign(&self.client_id, &self.secret, &self.token, t, "GET", &pq, "");
-        let mut rb = crate::integrations::public_http().get(format!("{}{pq}", self.base)).timeout(Duration::from_secs(15)).header("client_id", &self.client_id).header("sign", sig).header("t", t.to_string()).header("sign_method", "HMAC-SHA256");
+        let mut rb = crate::integrations::public_http()
+            .get(format!("{}{pq}", self.base))
+            .timeout(Duration::from_secs(15))
+            .header("client_id", &self.client_id)
+            .header("sign", sig)
+            .header("t", t.to_string())
+            .header("sign_method", "HMAC-SHA256");
         if !self.token.is_empty() {
             rb = rb.header("access_token", &self.token);
         }
@@ -126,7 +136,14 @@ impl Cloud {
         }
         let mut out: Vec<Value> = vec![];
         for uid in uids {
-            for d in self.paged("/v1.3/iot-03/devices", vec![("page_size", "75".into()), ("source_type", "tuyaUser".into()), ("source_id", uid.clone())], &["list", "devices"]).await? {
+            for d in self
+                .paged(
+                    "/v1.3/iot-03/devices",
+                    vec![("page_size", "75".into()), ("source_type", "tuyaUser".into()), ("source_id", uid.clone())],
+                    &["list", "devices"],
+                )
+                .await?
+            {
                 if !out.iter().any(|o| o["id"] == d["id"]) {
                     out.push(d);
                 }
@@ -168,7 +185,16 @@ pub fn to_option(d: &Value) -> Option<Map<String, Value>> {
     let s = |k: &str| d[k].as_str().filter(|x| !x.is_empty()).map(|x| json!(x));
     let mut m = Map::new();
     m.insert("device_id".into(), json!(id));
-    for (dst, src) in [("local_key", "local_key"), ("name", "name"), ("category", "category"), ("product_id", "product_id"), ("product_name", "product_name"), ("node_id", "node_id"), ("uuid", "uuid"), ("mac", "mac")] {
+    for (dst, src) in [
+        ("local_key", "local_key"),
+        ("name", "name"),
+        ("category", "category"),
+        ("product_id", "product_id"),
+        ("product_name", "product_name"),
+        ("node_id", "node_id"),
+        ("uuid", "uuid"),
+        ("mac", "mac"),
+    ] {
         if let Some(v) = s(src) {
             m.insert(dst.into(), v);
         }

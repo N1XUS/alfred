@@ -228,7 +228,15 @@ mod tests {
 
     fn mv(from: i64, to: i64, subject: &str, eur: f64) -> Move {
         let t0 = DateTime::from_timestamp(1_800_000_000, 0).unwrap();
-        Move { domain: "heating".into(), subject: subject.into(), from: t0 + Duration::minutes(from), to: t0 + Duration::minutes(to), text: format!("{subject} on"), saved: vec![Amount::money(eur, "€")], i18n: None }
+        Move {
+            domain: "heating".into(),
+            subject: subject.into(),
+            from: t0 + Duration::minutes(from),
+            to: t0 + Duration::minutes(to),
+            text: format!("{subject} on"),
+            saved: vec![Amount::money(eur, "€")],
+            i18n: None,
+        }
     }
 
     #[test]

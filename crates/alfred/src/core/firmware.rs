@@ -228,7 +228,13 @@ mod tests {
     use crate::testkit::hub;
 
     fn fw(i: &str, l: &str) -> Firmware {
-        Firmware { installed: Some(i.into()), latest: Some(l.into()), title: Some("Plug firmware".into()), features: feat::INSTALL | feat::PROGRESS, ..Default::default() }
+        Firmware {
+            installed: Some(i.into()),
+            latest: Some(l.into()),
+            title: Some("Plug firmware".into()),
+            features: feat::INSTALL | feat::PROGRESS,
+            ..Default::default()
+        }
     }
 
     #[test]

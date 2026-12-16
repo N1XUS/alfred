@@ -57,7 +57,13 @@ pub struct Issue {
 
 impl Issue {
     fn new(level: &str, msg: Text, floor: Option<&str>, room: Option<&str>) -> Self {
-        Self { level: level.into(), message: msg.en(), floor_id: floor.map(str::to_owned), room_id: room.map(str::to_owned), i18n: text::fields(&[("message", &msg)]) }
+        Self {
+            level: level.into(),
+            message: msg.en(),
+            floor_id: floor.map(str::to_owned),
+            room_id: room.map(str::to_owned),
+            i18n: text::fields(&[("message", &msg)]),
+        }
     }
     fn error(msg: Text, floor: Option<&str>, room: Option<&str>) -> Self {
         Self::new("error", msg, floor, room)
@@ -337,7 +343,11 @@ pub fn normalize(plan: &mut HousePlan) -> Vec<Issue> {
             for j in i + 1..f.rooms.len() {
                 let o = geom::intersection_area(&f.rooms[i].polygon, &f.rooms[j].polygon);
                 if o > OVERLAP_TOL {
-                    issues.push(Issue::error(Text::new("house.issue.overlap").p("a", f.rooms[i].name.clone()).p("b", f.rooms[j].name.clone()).fixed("area", o, 2), Some(&fid), Some(&f.rooms[i].id)));
+                    issues.push(Issue::error(
+                        Text::new("house.issue.overlap").p("a", f.rooms[i].name.clone()).p("b", f.rooms[j].name.clone()).fixed("area", o, 2),
+                        Some(&fid),
+                        Some(&f.rooms[i].id),
+                    ));
                 }
             }
         }
@@ -543,7 +553,8 @@ fn covered_by(poly: &[Pt], f: &Floor) -> f64 {
     let indoor: Vec<&Vec<Pt>> = f.rooms.iter().filter(|x| !x.outdoor()).map(|x| &x.polygon).chain(f.stairs.iter().map(|s| &s.polygon)).collect();
     let b = geom::bbox(indoor.iter().flat_map(|p| p.iter().copied()));
     let boxed = vec![[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]];
-    let filled: f64 = f.rooms.iter().filter(|x| !x.outdoor()).map(|x| geom::area(&x.polygon)).sum::<f64>() + f.stairs.iter().map(|s| geom::area(&s.polygon)).sum::<f64>();
+    let filled: f64 =
+        f.rooms.iter().filter(|x| !x.outdoor()).map(|x| geom::area(&x.polygon)).sum::<f64>() + f.stairs.iter().map(|s| geom::area(&s.polygon)).sum::<f64>();
     if !indoor.is_empty() && filled >= 0.85 * (b[2] - b[0]) * (b[3] - b[1]) {
         geom::intersection_area(poly, &boxed)
     } else {
@@ -585,7 +596,14 @@ pub fn derive(plan: &HousePlan) -> Derived {
                             cover.push((lo, hi));
                             if i < j {
                                 let (pa, pb) = (geom::lerp(a, b, lo), geom::lerp(a, b, hi));
-                                walls.push(Wall { a: pa, b: pb, exterior: false, rooms: vec![r.id.clone(), o.id.clone()], orientation: None, normal: outward_normal(&r.polygon, a, b) });
+                                walls.push(Wall {
+                                    a: pa,
+                                    b: pb,
+                                    exterior: false,
+                                    rooms: vec![r.id.clone(), o.id.clone()],
+                                    orientation: None,
+                                    normal: outward_normal(&r.polygon, a, b),
+                                });
                             }
                         }
                     }
@@ -868,7 +886,14 @@ pub(crate) fn derive_emitter(f: &Floor, e: &Emitter) -> DEmitter {
         .or_else(|| e.polygon.as_ref().and_then(|p| f.rooms.iter().find(|r| geom::contains(&r.polygon, geom::centroid(p)))))
         .or_else(|| {
             // Radiators sit on walls: take the room whose outline is closest.
-            e.at.and_then(|p| f.rooms.iter().map(|r| (geom::edges(&r.polygon).map(|(a, b)| geom::seg_dist(p, a, b).0).fold(f64::MAX, f64::min), r)).filter(|x| x.0 < 0.5).min_by(|a, b| a.0.total_cmp(&b.0)).map(|x| x.1))
+            e.at.and_then(|p| {
+                f.rooms
+                    .iter()
+                    .map(|r| (geom::edges(&r.polygon).map(|(a, b)| geom::seg_dist(p, a, b).0).fold(f64::MAX, f64::min), r))
+                    .filter(|x| x.0 < 0.5)
+                    .min_by(|a, b| a.0.total_cmp(&b.0))
+                    .map(|x| x.1)
+            })
         });
     let (mut at, mut angle) = (e.at, 0.0);
     let mut coverage = 0.0;
@@ -893,7 +918,11 @@ pub(crate) fn derive_emitter(f: &Floor, e: &Emitter) -> DEmitter {
                             auto_len = Some(len);
                             let (lo, hi) = (s0 + len / 2.0, s1 - len / 2.0);
                             let c = if hi > lo { (t * l).clamp(lo, hi) } else { (s0 + s1) / 2.0 };
-                            if l > 0.0 { (c / l).clamp(0.0, 1.0) } else { 0.5 }
+                            if l > 0.0 {
+                                (c / l).clamp(0.0, 1.0)
+                            } else {
+                                0.5
+                            }
                         }
                         _ => t,
                     };

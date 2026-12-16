@@ -109,7 +109,11 @@ async fn scan_with(target: SocketAddr, listen_port: u16, wait: Duration) -> Resu
             continue;
         }
         let mac = protocol::mac_of(&i.device);
-        let mut f = ScanFound::new(format!("Govee {}", i.sku), ip).model(Some(i.sku.clone())).mac(mac.clone()).option("device_id", json!(i.device)).option("model", json!(i.sku));
+        let mut f = ScanFound::new(format!("Govee {}", i.sku), ip)
+            .model(Some(i.sku.clone()))
+            .mac(mac.clone())
+            .option("device_id", json!(i.device))
+            .option("model", json!(i.sku));
         if let Some(m) = mac {
             f = f.option("mac", json!(m));
         }
@@ -205,7 +209,11 @@ impl EntityOwner for Owner {
 async fn resolve(host: &str) -> Result<(SocketAddr, bool)> {
     let explicit = host.rsplit_once(':').is_some_and(|(_, p)| p.parse::<u16>().is_ok());
     let hp = if explicit { host.to_owned() } else { format!("{host}:{CONTROL_PORT}") };
-    let a = tokio::net::lookup_host(&hp).await.map_err(|e| anyhow!("cannot resolve {host}: {e}"))?.find(SocketAddr::is_ipv4).ok_or_else(|| anyhow!("{host} has no IPv4 address"))?;
+    let a = tokio::net::lookup_host(&hp)
+        .await
+        .map_err(|e| anyhow!("cannot resolve {host}: {e}"))?
+        .find(SocketAddr::is_ipv4)
+        .ok_or_else(|| anyhow!("{host} has no IPv4 address"))?;
     Ok((a, explicit))
 }
 
@@ -290,12 +298,35 @@ impl Integration for GoveeLightLocal {
         let uid = device_id.clone().unwrap_or_else(|| ctl.ip().to_string());
         let mac = device_id.as_deref().and_then(protocol::mac_of);
         let title = ctx.entry.title.trim();
-        let name = ctx.opt_str("name").unwrap_or_else(|| if title.is_empty() || title == self.name() { format!("Govee {}", sku.as_deref().unwrap_or(&host)) } else { title.to_owned() });
+        let name = ctx.opt_str("name").unwrap_or_else(|| {
+            if title.is_empty() || title == self.name() {
+                format!("Govee {}", sku.as_deref().unwrap_or(&host))
+            } else {
+                title.to_owned()
+            }
+        });
         let mut identifiers = vec![uid.clone()];
         identifiers.extend(mac);
-        let device = Device { id: format!("govee_{}", crate::core::slugify(&uid)), name: name.clone(), manufacturer: Some("Govee".into()), model: sku, sw_version: sw, identifiers, ..Default::default() };
+        let device = Device {
+            id: format!("govee_{}", crate::core::slugify(&uid)),
+            name: name.clone(),
+            manufacturer: Some("Govee".into()),
+            model: sku,
+            sw_version: sw,
+            identifiers,
+            ..Default::default()
+        };
         let entity_id = ctx.add_entity(&uid, "light", &name, Some(device), None, None);
-        let dev = Arc::new(Dev { hub: ctx.hub.clone(), host: host.clone(), ctl, listener: l, name, entity_id, st: Mutex::new(status), avail: Availability::new(format!("govee {host}")) });
+        let dev = Arc::new(Dev {
+            hub: ctx.hub.clone(),
+            host: host.clone(),
+            ctl,
+            listener: l,
+            name,
+            entity_id,
+            st: Mutex::new(status),
+            avail: Availability::new(format!("govee {host}")),
+        });
         ctx.hub.services.set_owner(&dev.entity_id, Arc::new(Owner(dev.clone())));
         dev.publish();
         tracing::info!("govee {host}: {}", dev.name);

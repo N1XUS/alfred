@@ -3,8 +3,8 @@
 
 use super::device::{rewrite_xaddr, OnvifDevice};
 use super::soap::NS_EVENTS;
-use crate::util::xml::Element;
 use crate::core::{Attributes, Context, Hub, STATE_UNAVAILABLE};
+use crate::util::xml::Element;
 use anyhow::{anyhow, Result};
 use once_cell::sync::Lazy;
 use parking_lot::Mutex;
@@ -34,7 +34,8 @@ fn strip_topic(t: &str) -> String {
 }
 
 fn simple_items(e: Option<&Element>) -> Vec<(String, String)> {
-    e.map(|e| e.find_all("SimpleItem").into_iter().filter_map(|i| Some((i.attr("Name")?.to_owned(), i.attr("Value").unwrap_or("").to_owned()))).collect()).unwrap_or_default()
+    e.map(|e| e.find_all("SimpleItem").into_iter().filter_map(|i| Some((i.attr("Name")?.to_owned(), i.attr("Value").unwrap_or("").to_owned()))).collect())
+        .unwrap_or_default()
 }
 
 /// Notifications in a PullMessagesResponse (or a Notify body).
@@ -132,7 +133,10 @@ pub fn map_event(n: &Notification) -> Vec<EventSensor> {
             return vec![EventSensor { key: key_for(""), name: (*name).into(), device_class: class, on: truthy(v) }];
         }
     }
-    ITEMS.iter().filter_map(|(item, name, class)| data(item).map(|v| EventSensor { key: key_for(item), name: (*name).into(), device_class: class, on: truthy(v) })).collect()
+    ITEMS
+        .iter()
+        .filter_map(|(item, name, class)| data(item).map(|v| EventSensor { key: key_for(item), name: (*name).into(), device_class: class, on: truthy(v) }))
+        .collect()
 }
 
 /// Publishes event binary sensors; marks them unavailable when dropped (entry unloaded).
@@ -224,8 +228,10 @@ impl Subscription {
     pub async fn create(device: &Arc<OnvifDevice>) -> Result<Self> {
         let url = device.services.events.clone().ok_or_else(|| anyhow!("no event service"))?;
         let action = format!("{NS_EVENTS}/EventPortType/CreatePullPointSubscriptionRequest");
-        let with_time =
-            format!("<tev:CreatePullPointSubscription><tev:InitialTerminationTime>PT{}S</tev:InitialTerminationTime></tev:CreatePullPointSubscription>", TERMINATION.as_secs());
+        let with_time = format!(
+            "<tev:CreatePullPointSubscription><tev:InitialTerminationTime>PT{}S</tev:InitialTerminationTime></tev:CreatePullPointSubscription>",
+            TERMINATION.as_secs()
+        );
         let resp = match device.soap.call_wsa(&url, &action, &with_time, Duration::from_secs(10)).await {
             Ok(r) => r,
             // Some devices reject a relative InitialTerminationTime.
@@ -237,8 +243,10 @@ impl Subscription {
     }
 
     pub async fn pull(&self) -> Result<Vec<Notification>> {
-        let body = format!("<tev:PullMessages><tev:Timeout>{PULL_TIMEOUT}</tev:Timeout><tev:MessageLimit>{MESSAGE_LIMIT}</tev:MessageLimit></tev:PullMessages>");
-        let r = self.device.soap.call_wsa(&self.address, &format!("{NS_EVENTS}/PullPointSubscription/PullMessagesRequest"), &body, Duration::from_secs(20)).await?;
+        let body =
+            format!("<tev:PullMessages><tev:Timeout>{PULL_TIMEOUT}</tev:Timeout><tev:MessageLimit>{MESSAGE_LIMIT}</tev:MessageLimit></tev:PullMessages>");
+        let r =
+            self.device.soap.call_wsa(&self.address, &format!("{NS_EVENTS}/PullPointSubscription/PullMessagesRequest"), &body, Duration::from_secs(20)).await?;
         Ok(parse_notifications(&r))
     }
 

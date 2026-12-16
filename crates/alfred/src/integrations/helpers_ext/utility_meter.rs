@@ -93,7 +93,15 @@ impl Integration for UtilityMeter {
         let select = (!tariffs.is_empty()).then(|| ctx.add_entity("tariff", "select", &name, None, None, None));
         let hub = ctx.hub.clone();
         let key = format!("utility_meter/{}", ctx.entry.entry_id);
-        let rt = Arc::new(Rt { hub: hub.clone(), owner: format!("utility_meter:{}", ctx.entry.entry_id), key, name, cfg, select, inner: Mutex::new(Inner { meters, last_valid: None, tariff: 0, dirty: false }) });
+        let rt = Arc::new(Rt {
+            hub: hub.clone(),
+            owner: format!("utility_meter:{}", ctx.entry.entry_id),
+            key,
+            name,
+            cfg,
+            select,
+            inner: Mutex::new(Inner { meters, last_valid: None, tariff: 0, dirty: false }),
+        });
         rt.restore();
         for m in rt.inner.lock().meters.iter() {
             hub.services.set_owner(&m.id, rt.clone());
@@ -101,8 +109,22 @@ impl Integration for UtilityMeter {
         if let Some(s) = &rt.select {
             hub.services.set_owner(s, rt.clone());
         }
-        register_forwarding_service(&hub, "utility_meter", "reset", "Reset", "Reset a utility meter (all its tariffs when targeting the tariff select)", json!({}));
-        register_forwarding_service(&hub, "utility_meter", "calibrate", "Calibrate", "Set a utility meter sensor to a value", json!({"value": {"description": "New meter value", "required": true}}));
+        register_forwarding_service(
+            &hub,
+            "utility_meter",
+            "reset",
+            "Reset",
+            "Reset a utility meter (all its tariffs when targeting the tariff select)",
+            json!({}),
+        );
+        register_forwarding_service(
+            &hub,
+            "utility_meter",
+            "calibrate",
+            "Calibrate",
+            "Set a utility meter sensor to a value",
+            json!({"value": {"description": "New meter value", "required": true}}),
+        );
 
         // Count from the current source value (or what changed while we were down).
         let now = Utc::now();
@@ -121,7 +143,10 @@ impl Integration for UtilityMeter {
             let mut save = tokio::time::interval_at(tokio::time::Instant::now() + SAVE_EVERY, SAVE_EVERY);
             loop {
                 let next = rt.next_reset(Utc::now());
-                let wait = next.map(|n| (n - Utc::now()).to_std().unwrap_or_default()).unwrap_or(std::time::Duration::from_secs(3600)).min(std::time::Duration::from_secs(3600));
+                let wait = next
+                    .map(|n| (n - Utc::now()).to_std().unwrap_or_default())
+                    .unwrap_or(std::time::Duration::from_secs(3600))
+                    .min(std::time::Duration::from_secs(3600));
                 tokio::select! {
                     _ = tokio::time::sleep(wait) => {
                         let now = Utc::now();
@@ -474,14 +499,23 @@ mod tests {
     }
 
     fn src(h: &Hub, v: &str) {
-        h.states.set("sensor.grid", v, json!({"unit_of_measurement": "kWh", "device_class": "energy", "state_class": "total_increasing"}).as_object().cloned().unwrap(), false, Context::new());
+        h.states.set(
+            "sensor.grid",
+            v,
+            json!({"unit_of_measurement": "kWh", "device_class": "energy", "state_class": "total_increasing"}).as_object().cloned().unwrap(),
+            false,
+            Context::new(),
+        );
     }
 
     #[tokio::test]
     async fn counts_with_tariffs_and_resets() {
         let (h, _d) = hub();
         src(&h, "100");
-        let _c = setup(&h, &UtilityMeter, "utility_meter", "u1", json!({"name": "Energy", "source": "sensor.grid", "cycle": "daily", "tariffs": "peak, offpeak"})).await.unwrap();
+        let _c =
+            setup(&h, &UtilityMeter, "utility_meter", "u1", json!({"name": "Energy", "source": "sensor.grid", "cycle": "daily", "tariffs": "peak, offpeak"}))
+                .await
+                .unwrap();
         assert_eq!(state(&h, "sensor.energy_peak"), "0");
         assert_eq!(state(&h, "select.energy"), "peak");
         assert_eq!(attr(&h, "sensor.energy_peak", "unit_of_measurement"), json!("kWh"));

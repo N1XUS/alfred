@@ -78,11 +78,17 @@ fn command_bodies() {
     let mut d = parse_json(&fixture()).unwrap();
     (d.presets, d.playlists) = parse_presets(&presets());
     let m = |v: Value| v.as_object().cloned().unwrap();
-    assert_eq!(command(&d, Key::Main, "turn_on", &m(json!({"brightness": 200, "rgb_color": [255, 0, 0], "transition": 1.5}))).unwrap(), json!({"on": true, "bri": 200, "tt": 15, "seg": [{"id": 0, "col": [[255, 0, 0]]}], "v": true}));
+    assert_eq!(
+        command(&d, Key::Main, "turn_on", &m(json!({"brightness": 200, "rgb_color": [255, 0, 0], "transition": 1.5}))).unwrap(),
+        json!({"on": true, "bri": 200, "tt": 15, "seg": [{"id": 0, "col": [[255, 0, 0]]}], "v": true})
+    );
     assert_eq!(command(&d, Key::Main, "turn_off", &Map::new()).unwrap(), json!({"on": false, "v": true}));
     assert_eq!(command(&d, Key::Main, "turn_on", &m(json!({"effect": "breathe"}))).unwrap()["seg"], json!([{"id": 0, "fx": 2}]));
     assert!(command(&d, Key::Main, "turn_on", &m(json!({"effect": "Nope"}))).is_err());
-    assert_eq!(command(&d, Key::Segment(1), "turn_on", &m(json!({"brightness_pct": 100}))).unwrap(), json!({"on": true, "seg": [{"id": 1, "on": true, "bri": 255}], "v": true}));
+    assert_eq!(
+        command(&d, Key::Segment(1), "turn_on", &m(json!({"brightness_pct": 100}))).unwrap(),
+        json!({"on": true, "seg": [{"id": 1, "on": true, "bri": 255}], "v": true})
+    );
     assert_eq!(command(&d, Key::Segment(1), "turn_off", &Map::new()).unwrap(), json!({"seg": [{"id": 1, "on": false}], "v": true}));
     assert_eq!(command(&d, Key::Preset, "select_option", &m(json!({"option": "Warm"}))).unwrap(), json!({"ps": 1, "v": true}));
     assert_eq!(command(&d, Key::Playlist, "select_option", &m(json!({"option": "Evening"}))).unwrap()["ps"], 3);
@@ -185,7 +191,13 @@ async fn wait_for(f: impl Fn() -> bool) {
 use crate::testkit::hub;
 
 fn entry(host: &str) -> ConfigEntry {
-    ConfigEntry { entry_id: "w".into(), domain: "wled".into(), title: "WLED".into(), options: json!({"host": host, "update_check": false, "keepalive": 0.5}).as_object().cloned().unwrap(), enabled: true }
+    ConfigEntry {
+        entry_id: "w".into(),
+        domain: "wled".into(),
+        title: "WLED".into(),
+        options: json!({"host": host, "update_check": false, "keepalive": 0.5}).as_object().cloned().unwrap(),
+        enabled: true,
+    }
 }
 
 #[tokio::test]
@@ -251,7 +263,8 @@ async fn unreachable_setup_fails() {
 fn mdns_matcher() {
     use crate::discovery::matchers::{match_mdns, MdnsRecord, Owner};
     let owners = vec![(Owner { domain: "wled".into(), name: "WLED".into(), kind: "builtin" }, Wled.discovery())];
-    let mut rec = MdnsRecord { service_type: "_wled._tcp.local.".into(), instance: "wled-desk".into(), host: "192.168.1.60".into(), port: 80, ..Default::default() };
+    let mut rec =
+        MdnsRecord { service_type: "_wled._tcp.local.".into(), instance: "wled-desk".into(), host: "192.168.1.60".into(), port: 80, ..Default::default() };
     rec.txt.insert("mac".into(), "a8032a1b2c3d".into());
     let f = match_mdns(&owners, &rec);
     assert_eq!(f.len(), 1);

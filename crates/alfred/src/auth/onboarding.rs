@@ -108,7 +108,13 @@ impl Auth {
                 bail!("invalid setup code (run `sudo alfred setup-code` on the hub, or check its log)");
             }
         }
-        let u = self.create_user_unlocked(&NewUser { username: username.into(), password: password.into(), name: name.into(), role: Some(Role::Owner), ..Default::default() })?;
+        let u = self.create_user_unlocked(&NewUser {
+            username: username.into(),
+            password: password.into(),
+            name: name.into(),
+            role: Some(Role::Owner),
+            ..Default::default()
+        })?;
         *self.setup_code.lock() = None;
         self.remove_setup_code_file();
         Ok(u)

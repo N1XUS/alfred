@@ -20,7 +20,19 @@ const MAX_SERIES: usize = 4;
 
 /// Tools whose results may carry an answer card.
 pub fn handles(name: &str) -> bool {
-    matches!(name, "get_state" | "get_entities" | "search" | "get_device" | "get_history" | "get_statistics" | "list_updates" | "presence_status" | "get_diagnostics" | "call_service")
+    matches!(
+        name,
+        "get_state"
+            | "get_entities"
+            | "search"
+            | "get_device"
+            | "get_history"
+            | "get_statistics"
+            | "list_updates"
+            | "presence_status"
+            | "get_diagnostics"
+            | "call_service"
+    )
 }
 
 /// Add the read hint of tool `name` to its result `out` (object results only; the model-facing JSON only gains `ui_hint`).
@@ -71,11 +83,13 @@ pub fn read_hint(hub: &Hub, grant: &Grant, name: &str, args: &Value, out: &Value
             Some(json!({ "kind": "chart", "source": "statistics", "entity_ids": ids, "period": period, "start": start.to_rfc3339(), "end": end.to_rfc3339() }))
         }
         "list_updates" => {
-            let ids: Vec<&str> = out["updates"].as_array()?.iter().filter_map(|u| u["entity_id"].as_str()).filter(|id| visible(id)).take(MAX_FIRMWARE).collect();
+            let ids: Vec<&str> =
+                out["updates"].as_array()?.iter().filter_map(|u| u["entity_id"].as_str()).filter(|id| visible(id)).take(MAX_FIRMWARE).collect();
             (!ids.is_empty()).then(|| json!({ "kind": "firmware", "entity_ids": ids }))
         }
         "presence_status" => {
-            let ids: Vec<&str> = out["persons"].as_array()?.iter().filter_map(|p| p["entity_id"].as_str()).filter(|id| visible(id)).take(MAX_ENTITIES).collect();
+            let ids: Vec<&str> =
+                out["persons"].as_array()?.iter().filter_map(|p| p["entity_id"].as_str()).filter(|id| visible(id)).take(MAX_ENTITIES).collect();
             (!ids.is_empty()).then(|| json!({ "kind": "location", "entity_ids": ids }))
         }
         "get_diagnostics" => {
@@ -102,7 +116,9 @@ pub fn entity_hint(hub: &Hub, id: &str) -> Option<Value> {
         "calendar" => json!({ "kind": "agenda", "entity_id": id }),
         "person" | "device_tracker" => json!({ "kind": "location", "entity_ids": [id] }),
         "update" => json!({ "kind": "firmware", "entity_ids": [id] }),
-        "sensor" if st.as_ref().is_some_and(|s| s.attributes.get("raw_today").and_then(Value::as_array).is_some_and(|a| !a.is_empty())) => json!({ "kind": "prices", "entity_id": id }),
+        "sensor" if st.as_ref().is_some_and(|s| s.attributes.get("raw_today").and_then(Value::as_array).is_some_and(|a| !a.is_empty())) => {
+            json!({ "kind": "prices", "entity_id": id })
+        }
         _ => json!({ "kind": "entities", "entities": [{ "entity_id": id, "name": st.map(|s| s.name()).unwrap_or_else(|| id.to_owned()) }] }),
     })
 }

@@ -189,7 +189,15 @@ pub struct SensorSpec {
 /// `energy` and `domain`, and keep the slots fresh from `feed`.
 pub fn start(ctx: &mut SetupCtx, domain: &'static str, spec: SensorSpec, feed: Arc<dyn Feed>) -> Result<Arc<Prices>> {
     let id = ctx.add_entity("price", "sensor", &spec.name, None, None, None);
-    let src = Arc::new(Prices { hub: ctx.hub.clone(), id, name: spec.name, currency: spec.currency, attribution: spec.attribution, extra: spec.extra, slots: Mutex::new(vec![]) });
+    let src = Arc::new(Prices {
+        hub: ctx.hub.clone(),
+        id,
+        name: spec.name,
+        currency: spec.currency,
+        attribution: spec.attribution,
+        extra: spec.extra,
+        slots: Mutex::new(vec![]),
+    });
     let key = format!("{domain}/{}", ctx.entry.entry_id);
     *src.slots.lock() = load_cached(&ctx.hub, &key, &ctx.entry.options);
     let options = ctx.entry.options.clone();
@@ -220,7 +228,8 @@ pub fn start(ctx: &mut SetupCtx, domain: &'static str, spec: SensorSpec, feed: A
             // Wake at the next quarter hour (price boundaries are 15, 30 or 60 min).
             let now = Utc::now();
             let next = 15 - (now.minute() % 15);
-            let wait = if cfg!(test) { std::time::Duration::from_millis(50) } else { std::time::Duration::from_secs(next as u64 * 60 - now.second() as u64 + 1) };
+            let wait =
+                if cfg!(test) { std::time::Duration::from_millis(50) } else { std::time::Duration::from_secs(next as u64 * 60 - now.second() as u64 + 1) };
             tokio::time::sleep(wait).await;
         }
     });
@@ -289,12 +298,16 @@ pub(crate) fn register_services(hub: &Arc<Hub>, domain: &str) {
         crate::service_fn!(|hub, call| {
             let p = source(&call)?;
             let tz = hub.core_config().tz();
-            let minutes = call.data.get("duration").and_then(|v| v.as_f64().or_else(|| v.as_str()?.parse().ok())).ok_or_else(|| anyhow!("duration (minutes) required"))? as i64;
+            let minutes =
+                call.data.get("duration").and_then(|v| v.as_f64().or_else(|| v.as_str()?.parse().ok())).ok_or_else(|| anyhow!("duration (minutes) required"))?
+                    as i64;
             let slots = p.slots.lock().clone();
             let from = parse_when(&call, "from", tz)?.unwrap_or_else(Utc::now);
             let to = parse_when(&call, "to", tz)?.or_else(|| slots.last().map(|s| s.end)).ok_or_else(|| anyhow!("no prices known yet"))?;
             match cheapest_window(&slots, minutes, from, to) {
-                Some((s, e, avg)) => Ok(json!({ "entity_id": p.id, "start": s.to_rfc3339(), "end": e.to_rfc3339(), "average": avg, "unit": format!("{}/kWh", p.currency) })),
+                Some((s, e, avg)) => {
+                    Ok(json!({ "entity_id": p.id, "start": s.to_rfc3339(), "end": e.to_rfc3339(), "average": avg, "unit": format!("{}/kWh", p.currency) }))
+                }
                 None => bail!("no {minutes}-minute window with known prices between {from} and {to}"),
             }
         }),

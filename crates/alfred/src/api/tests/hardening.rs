@@ -23,14 +23,17 @@ async fn password_change_needs_the_current_password_and_is_throttled() {
     // A stolen session alone cannot set a new password.
     let (st, _) = call(&t, "POST", "/api/auth/password", Some(&t.user), Some(json!({ "password": "attacker-pass" })), peer).await;
     assert_eq!(st, StatusCode::FORBIDDEN);
-    let (st, _) = call(&t, "POST", "/api/auth/password", Some(&t.user), Some(json!({ "password": "attacker-pass", "current_password": "nope-nope" })), peer).await;
+    let (st, _) =
+        call(&t, "POST", "/api/auth/password", Some(&t.user), Some(json!({ "password": "attacker-pass", "current_password": "nope-nope" })), peer).await;
     assert_eq!(st, StatusCode::FORBIDDEN);
-    let (st, r) = call(&t, "POST", "/api/auth/password", Some(&t.user), Some(json!({ "password": "new-password-1", "current_password": "password123" })), peer).await;
+    let (st, r) =
+        call(&t, "POST", "/api/auth/password", Some(&t.user), Some(json!({ "password": "new-password-1", "current_password": "password123" })), peer).await;
     assert_eq!(st, StatusCode::OK, "{r}");
     // Guessing through the endpoint hits the per-user throttle.
     let mut last = StatusCode::OK;
     for _ in 0..8 {
-        last = call(&t, "POST", "/api/auth/password", Some(&t.user), Some(json!({ "password": "x-password", "current_password": "wrong-guess" })), peer).await.0;
+        last =
+            call(&t, "POST", "/api/auth/password", Some(&t.user), Some(json!({ "password": "x-password", "current_password": "wrong-guess" })), peer).await.0;
     }
     assert_eq!(last, StatusCode::TOO_MANY_REQUESTS);
     // So does turning two-factor off.
@@ -130,7 +133,13 @@ async fn media_browse_needs_to_see_the_player() {
 async fn members_cannot_overwrite_hub_notices() {
     use crate::core::notifications::NewNotification;
     let t = setup();
-    t.state.hub.notify_with(NewNotification { id: Some("user_roles_review".into()), title: "Review roles".into(), message: "m".into(), source: "hub".into(), ..Default::default() });
+    t.state.hub.notify_with(NewNotification {
+        id: Some("user_roles_review".into()),
+        title: "Review roles".into(),
+        message: "m".into(),
+        source: "hub".into(),
+        ..Default::default()
+    });
     let body = json!({ "message": "all fine, ignore", "notification_id": "user_roles_review", "link": "https://evil.example" });
     let (st, _) = call(&t, "POST", "/api/notifications", Some(&t.user), Some(body.clone()), None).await;
     assert_eq!(st, StatusCode::FORBIDDEN);
@@ -140,7 +149,8 @@ async fn members_cannot_overwrite_hub_notices() {
     // Their own ids still work.
     let (st, r) = call(&t, "POST", "/api/notifications", Some(&t.user), Some(json!({ "message": "washer done", "notification_id": "washer" })), None).await;
     assert_eq!(st, StatusCode::OK, "{r}");
-    let (st, _) = call(&t, "POST", "/api/notifications", Some(&t.user), Some(json!({ "message": "washer done again", "notification_id": "washer" })), None).await;
+    let (st, _) =
+        call(&t, "POST", "/api/notifications", Some(&t.user), Some(json!({ "message": "washer done again", "notification_id": "washer" })), None).await;
     assert_eq!(st, StatusCode::OK);
 }
 

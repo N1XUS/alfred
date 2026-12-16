@@ -385,7 +385,11 @@ fn layout_heat_source(plan: &house::HousePlan, kind: &str) -> Option<house::Heat
     let specs: Vec<FloorSpec> = plan
         .floors
         .iter()
-        .map(|f| FloorSpec { name: f.name.clone(), level: f.level, rooms: f.rooms.iter().map(|r| RoomSpec { name: r.name.clone(), kind: r.kind.clone() }).collect() })
+        .map(|f| FloorSpec {
+            name: f.name.clone(),
+            level: f.level,
+            rooms: f.rooms.iter().map(|r| RoomSpec { name: r.name.clone(), kind: r.kind.clone() }).collect(),
+        })
         .collect();
     let built = layout::build(&specs, None, Some(kind)).ok()?;
     let hs = built.heat_source?;
@@ -556,7 +560,11 @@ async fn view(hub: &Arc<Hub>, iv: &Interview, ctx: Context) -> Value {
         }
         "ideas" => {
             let items = ideas(hub, ctx).await;
-            let (q, h) = if items.is_empty() { ("interview.ideas.question_none", "interview.ideas.hint_none") } else { ("interview.ideas.question", "interview.ideas.hint") };
+            let (q, h) = if items.is_empty() {
+                ("interview.ideas.question_none", "interview.ideas.hint_none")
+            } else {
+                ("interview.ideas.question", "interview.ideas.hint")
+            };
             set(&mut v, texts(Msg::new(q), Msg::new(h), None));
             set(&mut v, json!({ "kind": "ideas", "items": items }));
         }
@@ -591,7 +599,14 @@ fn summary(hub: &Hub, iv: &Interview) -> Value {
 // ---------------------------------------------------------------- answers
 
 fn rooms_from(a: &Answer) -> Vec<RoomSpec> {
-    let mut out: Vec<RoomSpec> = a.choices.clone().unwrap_or_default().into_iter().filter(|c| !c.trim().is_empty()).map(|c| RoomSpec { kind: Some(layout::kind_of(&c).to_owned()), name: c.trim().to_owned() }).collect();
+    let mut out: Vec<RoomSpec> = a
+        .choices
+        .clone()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|c| !c.trim().is_empty())
+        .map(|c| RoomSpec { kind: Some(layout::kind_of(&c).to_owned()), name: c.trim().to_owned() })
+        .collect();
     if let Some(t) = a.text.as_deref() {
         for r in layout::parse_rooms(t) {
             if !out.iter().any(|o| o.name.eq_ignore_ascii_case(&r.name)) {
@@ -621,7 +636,12 @@ fn forget_lost_rooms(iv: &mut Interview) {
 }
 
 fn one_choice(a: &Answer) -> Option<String> {
-    a.choice.clone().or_else(|| a.choices.as_ref().and_then(|c| c.first().cloned())).or_else(|| a.text.clone()).map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty())
+    a.choice
+        .clone()
+        .or_else(|| a.choices.as_ref().and_then(|c| c.first().cloned()))
+        .or_else(|| a.text.clone())
+        .map(|s| s.trim().to_lowercase())
+        .filter(|s| !s.is_empty())
 }
 
 async fn apply_answer(hub: &Arc<Hub>, iv: &mut Interview, a: &Answer, ctx: Context) -> Result<()> {
@@ -920,7 +940,15 @@ pub fn register_services(hub: &Arc<Hub>) {
     let reg = |svc: &str, name: &str, desc: &str, fields: Value, op: fn(Arc<Hub>, crate::core::ServiceCall) -> Fut| {
         // Reading the interview is for everyone; answering it rebuilds the house plan.
         let access = if svc == "get" { crate::core::Access::Control } else { crate::core::Access::Admin };
-        hub.register_service_access(access, "onboarding", svc, name, desc, fields, Arc::new(move |hub: Arc<Hub>, call: crate::core::ServiceCall| op(hub, call)));
+        hub.register_service_access(
+            access,
+            "onboarding",
+            svc,
+            name,
+            desc,
+            fields,
+            Arc::new(move |hub: Arc<Hub>, call: crate::core::ServiceCall| op(hub, call)),
+        );
     };
     reg(
         "get",
@@ -953,7 +981,9 @@ pub fn register_services(hub: &Arc<Hub>) {
             })
         },
     );
-    reg("back", "Back in setup interview", "Go back to the previous setup question.", json!({}), |hub, call| Box::pin(async move { back(&hub, call.context.clone()).await }));
+    reg("back", "Back in setup interview", "Go back to the previous setup question.", json!({}), |hub, call| {
+        Box::pin(async move { back(&hub, call.context.clone()).await })
+    });
     reg(
         "skip",
         "Skip setup step",

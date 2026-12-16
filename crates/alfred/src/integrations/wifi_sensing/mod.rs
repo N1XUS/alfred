@@ -23,7 +23,9 @@ pub const DOMAIN: &str = "wifi_sensing";
 
 pub struct WifiSensing;
 
-const META: Meta = Meta::new(DOMAIN, "Wi-Fi sensing", "Room presence from Wi-Fi motion sensing (ESP32 CSI nodes) and device placement from signal strength").single().auto_setup();
+const META: Meta = Meta::new(DOMAIN, "Wi-Fi sensing", "Room presence from Wi-Fi motion sensing (ESP32 CSI nodes) and device placement from signal strength")
+    .single()
+    .auto_setup();
 
 #[async_trait]
 impl Integration for WifiSensing {

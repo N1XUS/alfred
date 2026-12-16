@@ -24,7 +24,14 @@ fn admin_service(t: &T) -> Arc<AtomicUsize> {
     let n = Arc::new(AtomicUsize::new(0));
     let n2 = n.clone();
     t.state.hub.services.register(
-        crate::core::ServiceDesc { domain: "test".into(), service: "admin_thing".into(), name: "Admin thing".into(), description: String::new(), fields: Default::default(), access: crate::core::Access::Admin },
+        crate::core::ServiceDesc {
+            domain: "test".into(),
+            service: "admin_thing".into(),
+            name: "Admin thing".into(),
+            description: String::new(),
+            fields: Default::default(),
+            access: crate::core::Access::Admin,
+        },
         Arc::new(move |_hub, _call| {
             let n = n2.clone();
             Box::pin(async move {
@@ -77,7 +84,10 @@ async fn member_is_stopped_at_an_admin_step_admin_is_not() {
     assert_eq!((state(&t, "light.hall").as_str(), calls.load(Ordering::SeqCst), state(&t, "light.kid").as_str()), ("on", 0, "off"));
     let tr = last_trace(&t, "script.chores");
     assert_eq!(tr["outcome"], "error", "{tr}");
-    assert!(tr["steps"].as_array().unwrap().iter().any(|s| s["path"] == "sequence/1" && s["error"].as_str().is_some_and(|e| e.contains("test.admin_thing"))), "{tr}");
+    assert!(
+        tr["steps"].as_array().unwrap().iter().any(|s| s["path"] == "sequence/1" && s["error"].as_str().is_some_and(|e| e.contains("test.admin_thing"))),
+        "{tr}"
+    );
     // The same script by an admin runs every step.
     let (st, r) = call(&t, "POST", "/api/scripts/chores/run", Some(&t.admin), Some(json!({})), None).await;
     assert_eq!(st, StatusCode::OK, "{r}");
@@ -134,7 +144,15 @@ async fn restricted_users_cannot_reach_sensitive_or_hidden_entities_through_runs
     assert_eq!(state(&t, "lock.front"), "locked");
     // A scene with an entity kid cannot see: refused as a whole, nothing applied.
     t.state.hub.states.set("light.kid", "off", Default::default(), false, crate::core::Context::new());
-    let (st, r) = call(&t, "POST", "/api/scenes", Some(&t.admin), Some(json!({ "id": "evening", "name": "Evening", "entities": { "light.kid": "on", "lock.front": "unlocked" } })), None).await;
+    let (st, r) = call(
+        &t,
+        "POST",
+        "/api/scenes",
+        Some(&t.admin),
+        Some(json!({ "id": "evening", "name": "Evening", "entities": { "light.kid": "on", "lock.front": "unlocked" } })),
+        None,
+    )
+    .await;
     assert_eq!(st, StatusCode::OK, "{r}");
     let (st, r) = call(&t, "POST", "/api/services/scene/turn_on", Some(&kid), Some(json!({ "entity_id": "scene.evening" })), None).await;
     assert_eq!(st, StatusCode::FORBIDDEN, "{r}");
@@ -173,7 +191,9 @@ async fn sensitive_steps_from_away_need_step_up() {
     let (st, r) = call_relay(&t, "POST", "/api/services/script/turn_on", Some(&t.admin), Some(json!({ "entity_id": "script.open_up" }))).await;
     assert_eq!((st, r["code"].as_str()), (StatusCode::UNAUTHORIZED, Some("step_up_required")), "{r}");
     // Scenes too.
-    let (st, _) = call(&t, "POST", "/api/scenes", Some(&t.admin), Some(json!({ "id": "welcome", "name": "Welcome", "entities": { "lock.front": "unlocked" } })), None).await;
+    let (st, _) =
+        call(&t, "POST", "/api/scenes", Some(&t.admin), Some(json!({ "id": "welcome", "name": "Welcome", "entities": { "lock.front": "unlocked" } })), None)
+            .await;
     assert_eq!(st, StatusCode::OK);
     let (st, r) = call_relay(&t, "POST", "/api/services/scene/turn_on", Some(&t.admin), Some(json!({ "entity_id": "scene.welcome" }))).await;
     assert_eq!((st, r["code"].as_str()), (StatusCode::UNAUTHORIZED, Some("step_up_required")), "{r}");

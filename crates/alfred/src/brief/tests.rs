@@ -153,7 +153,21 @@ fn plain_language() {
     assert_eq!(change_text(&c("cover", "open", "closed", "")), "Closed Living room");
     assert_eq!(change_text(&c("light", "on", "on", "")), "Adjusted Living room");
     assert_eq!(change_text(&c("switch", "off", "on", "")), "Turned on Living room");
-    let e = |changes: Vec<Change>| Entry { id: "x".into(), at: Utc::now(), automation: "automation.a".into(), name: "A".into(), why: String::new(), why_i18n: None, learned: false, changes, undone: None, reverted: None, by: String::new(), user_id: None, request: None };
+    let e = |changes: Vec<Change>| Entry {
+        id: "x".into(),
+        at: Utc::now(),
+        automation: "automation.a".into(),
+        name: "A".into(),
+        why: String::new(),
+        why_i18n: None,
+        learned: false,
+        changes,
+        undone: None,
+        reverted: None,
+        by: String::new(),
+        user_id: None,
+        request: None,
+    };
     let mut lamp = c("light", "off", "on", "");
     lamp.name = "Floor lamp".into();
     let mut spots = c("light", "off", "on", "");
@@ -347,10 +361,22 @@ async fn smart_moves_from_any_feature_show_with_the_best_one_in_words() {
     use crate::moves::{Amount, Move};
     let (hub, _engine, brief, _d) = setup().await;
     let now = Utc::now();
-    let mv = |domain: &str, subject: &str, saved: Vec<Amount>| Move { domain: domain.into(), subject: subject.into(), from: now - Duration::minutes(1), to: now + Duration::hours(2), text: "why".into(), saved, i18n: None };
+    let mv = |domain: &str, subject: &str, saved: Vec<Amount>| Move {
+        domain: domain.into(),
+        subject: subject.into(),
+        from: now - Duration::minutes(1),
+        to: now + Duration::hours(2),
+        text: "why".into(),
+        saved,
+        i18n: None,
+    };
     crate::moves::record_all(
         &hub,
-        &[mv("heating", "Floor 1 underfloor", vec![Amount::money(0.4, "€")]), mv("ev", "Garage", vec![Amount::money(1.8, "€")]), mv("irrigation", "Lawn", vec![Amount::new(120.0, "L")])],
+        &[
+            mv("heating", "Floor 1 underfloor", vec![Amount::money(0.4, "€")]),
+            mv("ev", "Garage", vec![Amount::money(1.8, "€")]),
+            mv("irrigation", "Lawn", vec![Amount::new(120.0, "L")]),
+        ],
         now,
     )
     .unwrap();

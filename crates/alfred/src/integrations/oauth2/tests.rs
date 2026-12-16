@@ -29,7 +29,10 @@ async fn token_endpoint(State(s): State<Arc<Server>>, Form(f): Form<HashMap<Stri
             axum::Json(serde_json::json!({"access_token": format!("a{n}"), "refresh_token": "r1", "expires_in": 3600, "token_type": "Bearer"})).into_response()
         }
         (Some("refresh_token"), _, Some("r1")) => axum::Json(serde_json::json!({"access_token": format!("a{n}"), "expires_in": 3600})).into_response(),
-        (Some("refresh_token"), _, Some("dead")) => (StatusCode::BAD_REQUEST, axum::Json(serde_json::json!({"error": "invalid_grant", "error_description": "Token has been expired or revoked."}))).into_response(),
+        (Some("refresh_token"), _, Some("dead")) => {
+            (StatusCode::BAD_REQUEST, axum::Json(serde_json::json!({"error": "invalid_grant", "error_description": "Token has been expired or revoked."})))
+                .into_response()
+        }
         _ => (StatusCode::BAD_REQUEST, axum::Json(serde_json::json!({"error": "invalid_request"}))).into_response(),
     }
 }

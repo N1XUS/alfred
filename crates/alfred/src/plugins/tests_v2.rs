@@ -139,7 +139,10 @@ async fn v2_plugin_entries_flows_entities_diagnostics() {
     assert_eq!(hub.registry.entity("sensor.legacy_temp").unwrap().unique_id.as_deref(), Some(format!("{e1}:temp").as_str()), "legacy entity adopted");
     let t = hub.states.get("sensor.legacy_temp").unwrap_or_else(|| panic!("{:?}", hub.states.all().iter().map(|s| s.entity_id.clone()).collect::<Vec<_>>()));
     assert_eq!(t.state, "30", "schema default applied to entry options");
-    assert_eq!((t.attributes["device_class"].as_str(), t.attributes["unit_of_measurement"].as_str(), t.attributes["state_class"].as_str()), (Some("temperature"), Some("°C"), Some("measurement")));
+    assert_eq!(
+        (t.attributes["device_class"].as_str(), t.attributes["unit_of_measurement"].as_str(), t.attributes["state_class"].as_str()),
+        (Some("temperature"), Some("°C"), Some("measurement"))
+    );
     assert_eq!(t.attributes["friendly_name"], "Acme h1 Temperature");
     let rssi = hub.registry.entity("sensor.acme_h1_signal").unwrap();
     assert!(rssi.disabled, "disabled_by_default");
@@ -289,7 +292,12 @@ async fn incompatible_plugins_are_listed_not_started() {
     let (s, d) = Storage::temp();
     let hub = Hub::new(s, d.path().to_owned()).unwrap();
     install(d.path(), "future", "id = \"future\"\nname = \"Future\"\ncommand = [\"python3\", \"main.py\"]\napi = \"9\"\n", "raise SystemExit(1)\n");
-    install(d.path(), "newer", "id = \"newer\"\nname = \"Newer\"\ncommand = [\"python3\", \"main.py\"]\napi = \"2\"\nmin_hub = \"99.0\"\n", "raise SystemExit(1)\n");
+    install(
+        d.path(),
+        "newer",
+        "id = \"newer\"\nname = \"Newer\"\ncommand = [\"python3\", \"main.py\"]\napi = \"2\"\nmin_hub = \"99.0\"\n",
+        "raise SystemExit(1)\n",
+    );
     let mgr = PluginManager::new(hub.clone());
     mgr.start().await;
     for (id, needle) in [("future", "plugin API 9"), ("newer", "needs Alfred 99.0")] {
@@ -345,7 +353,9 @@ async fn provider() -> (Arc<Provider>, String) {
         let ok = match (f.get("grant_type").map(String::as_str), f.get("code").map(String::as_str), f.get("refresh_token").map(String::as_str)) {
             (Some("authorization_code"), Some("good"), _) => f.get("code_verifier").is_some_and(|v| v.len() == 64),
             (Some("refresh_token"), _, Some("r1")) => true,
-            (Some("refresh_token"), _, Some("dead")) => return (axum::http::StatusCode::BAD_REQUEST, axum::Json(json!({"error": "invalid_grant"}))).into_response(),
+            (Some("refresh_token"), _, Some("dead")) => {
+                return (axum::http::StatusCode::BAD_REQUEST, axum::Json(json!({"error": "invalid_grant"}))).into_response()
+            }
             _ => false,
         };
         if !ok {
@@ -493,7 +503,11 @@ async fn oauth2_plugin_signs_in_through_the_hub() {
     assert_eq!(issue.fix.as_ref().unwrap()["href"], format!("#/integrations?reauth={eid}"));
     let v = fm.start_entry(&eid, "reauth", Some(redirect.clone())).await.unwrap();
     let FlowResult::External { url, .. } = &v.result else { panic!("{v:?}") };
-    let crate::integrations::oauth2::Completed::Flow { flow_id, domain, token } = crate::integrations::oauth2::complete_any(&im, &state_of(url), "good", spec_of(&fm)).await.unwrap() else { panic!() };
+    let crate::integrations::oauth2::Completed::Flow { flow_id, domain, token } =
+        crate::integrations::oauth2::complete_any(&im, &state_of(url), "good", spec_of(&fm)).await.unwrap()
+    else {
+        panic!()
+    };
     fm.oauth_done(&flow_id, &domain, token).await.unwrap();
     let fin = fm.get(&v.flow_id).await.unwrap();
     let st = fin.entry.unwrap_or_else(|| panic!("{:?}", fin.result));

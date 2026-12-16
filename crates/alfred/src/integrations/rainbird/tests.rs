@@ -126,7 +126,15 @@ async fn rain_in_the_forecast_skips_the_day_once_and_logs_the_water_saved() {
     let (base, st) = controller().await;
     let (h, _d) = hub();
     weather(&h, 0.5); // 12 mm in 24 h
-    let _c = setup(&h, &RainBird, DOMAIN, "r1", json!({"host": "192.0.2.40", "password": PW, "name": "Garden", "x_base_url": base, "litres_per_day": 800, "water_price": 2.5})).await.unwrap();
+    let _c = setup(
+        &h,
+        &RainBird,
+        DOMAIN,
+        "r1",
+        json!({"host": "192.0.2.40", "password": PW, "name": "Garden", "x_base_url": base, "litres_per_day": 800, "water_price": 2.5}),
+    )
+    .await
+    .unwrap();
     let ctl = {
         // The controller behind the zone switches.
         let o = h.services.owner("switch.garden_zone_1").unwrap();
@@ -170,14 +178,25 @@ async fn a_dry_forecast_leaves_watering_alone() {
 /// A second controller handle on the same mock and hub (same entities), for driving `rain_skip` by hand.
 async fn ctl_of(h: &Arc<Hub>, base: &str) -> Arc<Controller> {
     let zone = |z: u32| (z, format!("switch.garden_zone_{z}"));
-    let opts = |mm: f64| Opts { default_minutes: 6, skip_rain_mm: mm, check_at: NaiveTime::from_hms_opt(5, 0, 0).unwrap(), litres_per_day: 800.0, water_price: 2.5, weather: None };
+    let opts = |mm: f64| Opts {
+        default_minutes: 6,
+        skip_rain_mm: mm,
+        check_at: NaiveTime::from_hms_opt(5, 0, 0).unwrap(),
+        litres_per_day: 800.0,
+        water_price: 2.5,
+        weather: None,
+    };
     let c = Arc::new(Controller {
         hub: h.clone(),
         client: Client::new(format!("{base}/stick"), PW.into()).unwrap(),
         name: "Garden".into(),
         key: "rainbird/test/skip".into(),
         opts: opts(5.0),
-        ids: Mutex::new(Ids { zones: [1, 2, 3, 5].map(zone).to_vec(), rain: "binary_sensor.garden_rain_sensor".into(), delay: "number.garden_rain_delay".into() }),
+        ids: Mutex::new(Ids {
+            zones: [1, 2, 3, 5].map(zone).to_vec(),
+            rain: "binary_sensor.garden_rain_sensor".into(),
+            delay: "number.garden_rain_delay".into(),
+        }),
         last: Mutex::new(None),
     });
     c.refresh().await;

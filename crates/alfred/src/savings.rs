@@ -297,7 +297,11 @@ pub fn report(days: &[Day], today: NaiveDate, n: i64, period: &str) -> Value {
         let s = (h_base - h_cost).max(0.0);
         let moves = doms.get("heating").map_or(0, |m| m.count);
         let label = domain_label("heating");
-        let text = Said::new(Msg::new("energy.savings.heating_text").p("cost", amount_text(&Amount::money(h_cost, h_unit.clone()))).p("baseline", amount_text(&Amount::money(h_base, h_unit.clone()))));
+        let text = Said::new(
+            Msg::new("energy.savings.heating_text")
+                .p("cost", amount_text(&Amount::money(h_cost, h_unit.clone())))
+                .p("baseline", amount_text(&Amount::money(h_base, h_unit.clone()))),
+        );
         by_domain.push(json!({"domain": "heating", "label": label.en, "money": r2(s), "saved": [Amount::money(r2(s), h_unit.clone())], "count": moves,
             "cost": r2(h_cost), "baseline": r2(h_base), "kwh": r2(h_kwh),
             "text": text.en, "i18n": Said::fields(&[("label", &label), ("text", &text)])}));
@@ -312,7 +316,11 @@ pub fn report(days: &[Day], today: NaiveDate, n: i64, period: &str) -> Value {
         }
         let t = amounts_text(&v);
         let label = domain_label(k);
-        let text = if t.is_empty() { Said::new(Msg::new("energy.savings.moves").p("n", m.count)) } else { Said::new(Msg::new("energy.savings.moves_saved").p("n", m.count).p("amounts", t.clone())) };
+        let text = if t.is_empty() {
+            Said::new(Msg::new("energy.savings.moves").p("n", m.count))
+        } else {
+            Said::new(Msg::new("energy.savings.moves_saved").p("n", m.count).p("amounts", t.clone()))
+        };
         by_domain.push(json!({"domain": k, "label": label.en, "money": r2(money_of(&v)), "saved": v, "count": m.count,
             "text": text.en, "i18n": Said::fields(&[("label", &label), ("text", &text)])}));
         if !t.is_empty() {
@@ -388,8 +396,17 @@ pub fn setpoint_tips(days: &[Day], today: NaiveDate) -> Vec<Tip> {
         }
         let money = |x: f64| amounts_text(&[Amount::money(x, unit.clone())]);
         let title = Said::new(Msg::new("energy.tip.setpoint.title").p("name", name.clone()));
-        let why = Msg::new("energy.tip.setpoint.why").p("name", name.clone()).p("cost", money(cost)).p("target", (target * 10.0).round() / 10.0).p("outdoor", outdoor.round()).p("days", v.len()).p("delta", delta.round());
-        let why = Said::with_en(why, &[("target", json!(format!("{target:.1}"))), ("outdoor", json!(format!("{outdoor:.0}"))), ("delta", json!(format!("{delta:.0}")))]);
+        let why = Msg::new("energy.tip.setpoint.why")
+            .p("name", name.clone())
+            .p("cost", money(cost))
+            .p("target", (target * 10.0).round() / 10.0)
+            .p("outdoor", outdoor.round())
+            .p("days", v.len())
+            .p("delta", delta.round());
+        let why = Said::with_en(
+            why,
+            &[("target", json!(format!("{target:.1}"))), ("outdoor", json!(format!("{outdoor:.0}"))), ("delta", json!(format!("{delta:.0}")))],
+        );
         let ask = Said::new(Msg::new("energy.tip.setpoint.ask").p("name", name.clone()));
         out.push(Tip {
             id: format!("setpoint:{id}"),
@@ -422,7 +439,13 @@ pub fn ev_tip(switch: &str, name: &str, slots: &[crate::integrations::prices::Sl
     }
     let monthly = gain * EV_KW * EV_HOURS * EV_CHARGES_PER_MONTH;
     let title = Said::new(Msg::new("energy.tip.ev.title").p("name", name));
-    let why = Msg::new("energy.tip.ev.why").p("cheap", r2(w)).p("avg", r2(avg)).p("unit", money).p("hours", EV_HOURS).p("charges", EV_CHARGES_PER_MONTH).p("kw", EV_KW);
+    let why = Msg::new("energy.tip.ev.why")
+        .p("cheap", r2(w))
+        .p("avg", r2(avg))
+        .p("unit", money)
+        .p("hours", EV_HOURS)
+        .p("charges", EV_CHARGES_PER_MONTH)
+        .p("kw", EV_KW);
     let why = Said::with_en(why, &[("cheap", json!(format!("{w:.2}"))), ("avg", json!(format!("{avg:.2}")))]);
     Some(Tip {
         id: format!("ev:{switch}"),
@@ -454,7 +477,8 @@ pub fn sample(hub: &Hub, now: DateTime<Utc>) -> Result<()> {
     if let Some(rt) = crate::integrations::heating::runtime() {
         fold_heating(&mut day, &rt.status());
     }
-    let midnight = date.and_hms_opt(0, 0, 0).and_then(|t| t.and_local_timezone(tz).earliest()).map(|t| t.with_timezone(&Utc)).unwrap_or(now - Duration::hours(24));
+    let midnight =
+        date.and_hms_opt(0, 0, 0).and_then(|t| t.and_local_timezone(tz).earliest()).map(|t| t.with_timezone(&Utc)).unwrap_or(now - Duration::hours(24));
     fold_moves(&mut day, &crate::moves::between(hub, midnight, now + Duration::minutes(1), None));
     upsert(&mut days, day);
     hub.storage.set(K_DAYS, &days)
@@ -478,7 +502,15 @@ pub fn rule_tips(hub: &Hub, now: DateTime<Utc>) -> Vec<Tip> {
     let today = now.with_timezone(&hub.core_config().tz()).date_naive();
     let mut out = setpoint_tips(&load(hub), today);
     // Chargers with a status sensor that smart charging does not handle yet.
-    let configured: Vec<String> = hub.storage.get::<Vec<crate::smart_charge::Charger>>(crate::smart_charge::K_CONFIG).ok().flatten().unwrap_or_default().into_iter().map(|c| c.switch).collect();
+    let configured: Vec<String> = hub
+        .storage
+        .get::<Vec<crate::smart_charge::Charger>>(crate::smart_charge::K_CONFIG)
+        .ok()
+        .flatten()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|c| c.switch)
+        .collect();
     let prices = std::cell::OnceCell::new();
     for s in hub.states.domain("switch") {
         let id = s.entity_id.as_str();
@@ -486,7 +518,12 @@ pub fn rule_tips(hub: &Hub, now: DateTime<Utc>) -> Vec<Tip> {
         if configured.iter().any(|c| c == id) || hub.states.get(&format!("sensor.{base}_status")).is_none() {
             continue;
         }
-        let name = s.attributes.get("friendly_name").and_then(Value::as_str).map(|n| n.trim_end_matches(" Charging").to_owned()).unwrap_or_else(|| base.replace('_', " "));
+        let name = s
+            .attributes
+            .get("friendly_name")
+            .and_then(Value::as_str)
+            .map(|n| n.trim_end_matches(" Charging").to_owned())
+            .unwrap_or_else(|| base.replace('_', " "));
         if let Some((slots, money)) = prices.get_or_init(|| crate::smart_charge::price_slots(hub, None, now)) {
             out.extend(ev_tip(id, &name, slots, money, now));
         }
@@ -516,7 +553,16 @@ pub fn waste_tips(hub: &Hub, now: DateTime<Utc>) -> Vec<Tip> {
         .into_iter()
         .map(|o| {
             let (title, why, action) = waste::describe_said(&o, auto_away);
-            Tip { id: o.id.clone(), kind: "waste".into(), i18n: Said::fields(&[("title", &title), ("why", &why)]), title: title.en, why: why.en, monthly: Some(o.monthly), unit: o.unit.clone(), action }
+            Tip {
+                id: o.id.clone(),
+                kind: "waste".into(),
+                i18n: Said::fields(&[("title", &title), ("why", &why)]),
+                title: title.en,
+                why: why.en,
+                monthly: Some(o.monthly),
+                unit: o.unit.clone(),
+                action,
+            }
         })
         .collect()
 }
@@ -604,7 +650,12 @@ pub fn register_services(hub: &Arc<Hub>) {
             "id": { "description": "Tip id from savings.report", "required": true, "example": "setpoint:living" },
             "days": { "description": "How long to hide it (default 30)", "example": 30 }
         }),
-        crate::service_fn!(|hub, call| dismiss(&hub, call.get_str("id").ok_or_else(|| anyhow!("id required"))?, call.get_f64("days").unwrap_or(DISMISS_DAYS), Utc::now())),
+        crate::service_fn!(|hub, call| dismiss(
+            &hub,
+            call.get_str("id").ok_or_else(|| anyhow!("id required"))?,
+            call.get_f64("days").unwrap_or(DISMISS_DAYS),
+            Utc::now()
+        )),
     );
 }
 

@@ -61,10 +61,7 @@ struct Args {
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "alfred_relay=info,alfred_tunnel=info".into()),
-        )
+        .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "alfred_relay=info,alfred_tunnel=info".into()))
         .init();
     let args = Args::parse();
 
@@ -117,29 +114,17 @@ async fn main() -> anyhow::Result<()> {
 }
 
 #[cfg(feature = "tls")]
-async fn serve_tls(
-    addr: SocketAddr,
-    relay: std::sync::Arc<Relay>,
-    cert: PathBuf,
-    key: PathBuf,
-) -> anyhow::Result<()> {
+async fn serve_tls(addr: SocketAddr, relay: std::sync::Arc<Relay>, cert: PathBuf, key: PathBuf) -> anyhow::Result<()> {
     // ring is already in the tree via the tunnel crate (pure Rust/asm, cross-compiles to
     // ARM); deliberately not pulling aws-lc. ring lacks PQ key exchange, hence deprecated.
     #[allow(deprecated)]
     let _ = rustls::crypto::ring::default_provider().install_default();
     let tls = axum_server::tls_rustls::RustlsConfig::from_pem_file(cert, key).await?;
-    axum_server::bind_rustls(addr, tls)
-        .serve(alfred_relay::router(relay).into_make_service_with_connect_info::<SocketAddr>())
-        .await?;
+    axum_server::bind_rustls(addr, tls).serve(alfred_relay::router(relay).into_make_service_with_connect_info::<SocketAddr>()).await?;
     Ok(())
 }
 
 #[cfg(not(feature = "tls"))]
-async fn serve_tls(
-    _addr: SocketAddr,
-    _relay: std::sync::Arc<Relay>,
-    _cert: PathBuf,
-    _key: PathBuf,
-) -> anyhow::Result<()> {
+async fn serve_tls(_addr: SocketAddr, _relay: std::sync::Arc<Relay>, _cert: PathBuf, _key: PathBuf) -> anyhow::Result<()> {
     anyhow::bail!("--tls-cert/--tls-key require building with `--features tls`; or terminate TLS in a reverse proxy")
 }

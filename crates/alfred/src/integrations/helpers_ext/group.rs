@@ -74,7 +74,8 @@ impl Integration for Group {
 
 pub struct MinMax;
 
-const MIN_MAX_META: Meta = Meta::new("min_max", "Combine sensors (min/max/mean)", "A sensor with the minimum, maximum, mean, median, last, range or sum of other sensors");
+const MIN_MAX_META: Meta =
+    Meta::new("min_max", "Combine sensors (min/max/mean)", "A sensor with the minimum, maximum, mean, median, last, range or sum of other sensors");
 
 #[async_trait]
 impl Integration for MinMax {
@@ -136,7 +137,14 @@ fn start(ctx: &mut SetupCtx, uid: &str, domain: &str, members: Vec<String>, cfg:
     if members.contains(&id) {
         bail!("a group can't contain itself");
     }
-    let rt = Arc::new(Rt { hub: ctx.hub.clone(), id: id.clone(), owner: format!("group:{}", ctx.entry.entry_id), members: members.clone(), base: base_attrs(&name, ctx.opt_str("icon")), cfg });
+    let rt = Arc::new(Rt {
+        hub: ctx.hub.clone(),
+        id: id.clone(),
+        owner: format!("group:{}", ctx.entry.entry_id),
+        members: members.clone(),
+        base: base_attrs(&name, ctx.opt_str("icon")),
+        cfg,
+    });
     if controllable {
         ctx.hub.services.set_owner(&id, rt.clone());
     }
@@ -385,7 +393,8 @@ mod tests {
         let (h, _d) = hub();
         virtual_entity(&h, "switch.a", "on", json!({}));
         virtual_entity(&h, "switch.b", "off", json!({}));
-        let _c = setup(&h, &Group, "group", "g1", json!({"group_type": "switch", "name": "Both", "entities": "switch.a, switch.b", "all": true})).await.unwrap();
+        let _c =
+            setup(&h, &Group, "group", "g1", json!({"group_type": "switch", "name": "Both", "entities": "switch.a, switch.b", "all": true})).await.unwrap();
         assert_eq!(state(&h, "switch.both"), "off");
         set(&h, "switch.b", "on");
         wait_for(|| state(&h, "switch.both") == "on", "all on").await;
@@ -409,12 +418,36 @@ mod tests {
         for (id, v) in [("sensor.t1", "20"), ("sensor.t2", "22.5"), ("sensor.t3", "unavailable")] {
             h.states.set(id, v, json!({"unit_of_measurement": "°C", "device_class": "temperature"}).as_object().cloned().unwrap(), false, Context::new());
         }
-        let _a = setup(&h, &Group, "group", "g1", json!({"group_type": "sensor", "name": "Avg", "entities": ["sensor.t1", "sensor.t2", "sensor.t3"], "type": "mean"})).await.unwrap();
+        let _a = setup(
+            &h,
+            &Group,
+            "group",
+            "g1",
+            json!({"group_type": "sensor", "name": "Avg", "entities": ["sensor.t1", "sensor.t2", "sensor.t3"], "type": "mean"}),
+        )
+        .await
+        .unwrap();
         assert_eq!(state(&h, "sensor.avg"), "unknown", "non-numeric member without ignore_non_numeric");
-        let _b = setup(&h, &Group, "group", "g2", json!({"group_type": "sensor", "name": "Avg2", "entities": ["sensor.t1", "sensor.t2", "sensor.t3"], "type": "mean", "ignore_non_numeric": true})).await.unwrap();
+        let _b = setup(
+            &h,
+            &Group,
+            "group",
+            "g2",
+            json!({"group_type": "sensor", "name": "Avg2", "entities": ["sensor.t1", "sensor.t2", "sensor.t3"], "type": "mean", "ignore_non_numeric": true}),
+        )
+        .await
+        .unwrap();
         assert_eq!(state(&h, "sensor.avg2"), "21.25");
         assert_eq!(attr(&h, "sensor.avg2", "unit_of_measurement"), json!("°C"));
-        let _m = setup(&h, &MinMax, "min_max", "m1", json!({"name": "Warmest", "entity_ids": ["sensor.t1", "sensor.t2", "sensor.t3"], "type": "max", "round_digits": 0})).await.unwrap();
+        let _m = setup(
+            &h,
+            &MinMax,
+            "min_max",
+            "m1",
+            json!({"name": "Warmest", "entity_ids": ["sensor.t1", "sensor.t2", "sensor.t3"], "type": "max", "round_digits": 0}),
+        )
+        .await
+        .unwrap();
         assert_eq!(state(&h, "sensor.warmest"), "23");
         assert_eq!(attr(&h, "sensor.warmest", "max_entity_id"), json!("sensor.t2"));
         set(&h, "sensor.t3", "30.4");
@@ -424,7 +457,14 @@ mod tests {
 
     #[test]
     fn aggregates() {
-        let mk = |id: &str| State { entity_id: id.into(), state: "0".into(), attributes: Default::default(), last_changed: chrono::Utc::now(), last_updated: chrono::Utc::now(), context: Context::new() };
+        let mk = |id: &str| State {
+            entity_id: id.into(),
+            state: "0".into(),
+            attributes: Default::default(),
+            last_changed: chrono::Utc::now(),
+            last_updated: chrono::Utc::now(),
+            context: Context::new(),
+        };
         let (a, b, c) = (mk("sensor.a"), mk("sensor.b"), mk("sensor.c"));
         let v = [(&a, 1.0), (&b, 4.0), (&c, 7.0)];
         assert_eq!(aggregate("median", &v).0, 4.0);

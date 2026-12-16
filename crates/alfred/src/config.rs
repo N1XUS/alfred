@@ -84,13 +84,30 @@ pub struct RecorderFileConfig {
 
 impl Default for FileConfig {
     fn default() -> Self {
-        Self { http: HttpConfig::default(), recorder: RecorderFileConfig::default(), log: "info".into(), ui_dir: None, discovery: Default::default(), blueprints: Default::default(), voice: Default::default(), update: Default::default() }
+        Self {
+            http: HttpConfig::default(),
+            recorder: RecorderFileConfig::default(),
+            log: "info".into(),
+            ui_dir: None,
+            discovery: Default::default(),
+            blueprints: Default::default(),
+            voice: Default::default(),
+            update: Default::default(),
+        }
     }
 }
 
 impl Default for HttpConfig {
     fn default() -> Self {
-        Self { bind: "0.0.0.0".into(), port: 8123, trusted_proxies: vec!["127.0.0.1".into(), "::1".into()], cors_origins: vec![], https_port: 8443, https_hosts: vec![], tunnel_port: 8124 }
+        Self {
+            bind: "0.0.0.0".into(),
+            port: 8123,
+            trusted_proxies: vec!["127.0.0.1".into(), "::1".into()],
+            cors_origins: vec![],
+            https_port: 8443,
+            https_hosts: vec![],
+            tunnel_port: 8124,
+        }
     }
 }
 

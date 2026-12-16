@@ -50,7 +50,10 @@ async fn token(State(m): State<Arc<Mock>>, Form(f): Form<HashMap<String, String>
         *n += 1;
         *m.access.lock() = format!("a{n}");
         *m.refresh.lock() = format!("r{n}");
-        axum::Json(json!({"access_token": format!("a{n}"), "refresh_token": format!("r{n}"), "expires_in": 599, "token_type": "bearer", "scope": "offline_access"})).into_response()
+        axum::Json(
+            json!({"access_token": format!("a{n}"), "refresh_token": format!("r{n}"), "expires_in": 599, "token_type": "bearer", "scope": "offline_access"}),
+        )
+        .into_response()
     };
     match f.get("grant_type").map(String::as_str) {
         Some("urn:ietf:params:oauth:grant-type:device_code") if f.get("device_code").map(String::as_str) == Some("dev1") => {
@@ -102,7 +105,8 @@ async fn zones(State(m): State<Arc<Mock>>, h: HeaderMap, Path(home): Path<i64>) 
 }
 
 fn zone_state(m: &Mock, id: i64) -> Value {
-    let (inside, power, window) = if id == 1 { (20.5, 0, Value::Null) } else { (17.0, 40, json!({"detectedTime": "2026-12-08T10:00:00Z", "durationInSeconds": 900})) };
+    let (inside, power, window) =
+        if id == 1 { (20.5, 0, Value::Null) } else { (17.0, 40, json!({"detectedTime": "2026-12-08T10:00:00Z", "durationInSeconds": 900})) };
     let presence = m.presence.lock().clone();
     let mut s = json!({
         "tadoMode": if presence.is_empty() { "HOME" } else { presence.as_str() },
@@ -260,7 +264,10 @@ async fn device_flow_zones_commands_rotation() {
     // Setpoint = overlay until the next schedule block.
     let (method, path, body) = last_call(&mock);
     assert_eq!((method.as_str(), path.as_str()), ("PUT", "zones/1/overlay"));
-    assert_eq!(body, json!({"setting": {"type": "HEATING", "power": "ON", "temperature": {"celsius": 21.3}}, "termination": {"typeSkillBasedApp": "NEXT_TIME_BLOCK"}}));
+    assert_eq!(
+        body,
+        json!({"setting": {"type": "HEATING", "power": "ON", "temperature": {"celsius": 21.3}}, "termination": {"typeSkillBasedApp": "NEXT_TIME_BLOCK"}})
+    );
     assert_eq!(state(&h, "climate.living_room"), "heat");
     assert_eq!(attr(&h, "climate.living_room", "temperature"), json!(21.3));
 

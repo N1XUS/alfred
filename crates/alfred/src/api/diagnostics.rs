@@ -21,7 +21,15 @@ pub fn routes() -> Router<AppState> {
 pub(super) fn attachment(kind: &str, id: &str, v: &Value) -> Response {
     let body = serde_json::to_string_pretty(v).unwrap_or_default();
     let name = diagnostics::filename(kind, id);
-    ([(header::CONTENT_TYPE, "application/json".to_owned()), (header::CONTENT_DISPOSITION, format!("attachment; filename=\"{name}\"")), (header::CACHE_CONTROL, "no-store".to_owned())], body).into_response()
+    (
+        [
+            (header::CONTENT_TYPE, "application/json".to_owned()),
+            (header::CONTENT_DISPOSITION, format!("attachment; filename=\"{name}\"")),
+            (header::CACHE_CONTROL, "no-store".to_owned()),
+        ],
+        body,
+    )
+        .into_response()
 }
 
 async fn hub(State(s): State<AppState>, Admin(a): Admin) -> ApiResult<Response> {
@@ -30,7 +38,8 @@ async fn hub(State(s): State<AppState>, Admin(a): Admin) -> ApiResult<Response> 
     let v = tokio::task::spawn_blocking(move || {
         let mut file = serde_json::to_value(&st.cfg).unwrap_or_default();
         diagnostics::redact(&mut file, None, &[]);
-        let extras = diagnostics::HubExtras { file_config: Some(file), remote: Some(diagnostics::remote_summary(&st.remote.info())), auth: Some(st.auth.clone()) };
+        let extras =
+            diagnostics::HubExtras { file_config: Some(file), remote: Some(diagnostics::remote_summary(&st.remote.info())), auth: Some(st.auth.clone()) };
         diagnostics::hub(&st.hub, &st.engine, &st.integrations, extras)
     })
     .await
@@ -47,7 +56,10 @@ async fn config_entry(State(s): State<AppState>, Admin(a): Admin, Path(entry_id)
 
 async fn device(State(s): State<AppState>, Admin(a): Admin, Path(device_id): Path<String>) -> ApiResult<Response> {
     let (hub, engine, im, id) = (s.hub.clone(), s.engine.clone(), s.integrations.clone(), device_id.clone());
-    let v = tokio::task::spawn_blocking(move || diagnostics::device(&hub, &engine, &im, &id)).await.map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?.ok_or_else(|| not_found("device"))?;
+    let v = tokio::task::spawn_blocking(move || diagnostics::device(&hub, &engine, &im, &id))
+        .await
+        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .ok_or_else(|| not_found("device"))?;
     tracing::info!("diagnostics: device {device_id} downloaded by {}", a.username);
     Ok(attachment("device", &device_id, &v))
 }

@@ -189,7 +189,11 @@ impl Voice {
             hub: Arc::downgrade(hub),
             providers: RwLock::new(Voice::get(hub).providers.read().clone()),
             assistant: RwLock::new(Some(ai)),
-            tts_cache: TtsCache::new(hub.config_dir.join("tts_cache"), cfg.tts_cache_mb.max(1) * 1024 * 1024, Duration::from_secs(cfg.tts_url_ttl_secs.clamp(30, 86400))),
+            tts_cache: TtsCache::new(
+                hub.config_dir.join("tts_cache"),
+                cfg.tts_cache_mb.max(1) * 1024 * 1024,
+                Duration::from_secs(cfg.tts_url_ttl_secs.clamp(30, 86400)),
+            ),
             settings: RwLock::new(Settings { internal_url: cfg.internal_url.clone().filter(|u| !u.is_empty()), http_port }),
             grammar: grammar::Grammar::new(dir),
         });

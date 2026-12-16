@@ -431,7 +431,9 @@ impl Camera {
             }
             "record" => {
                 let filename = call.data.get("filename").and_then(Value::as_str).ok_or_else(|| anyhow!("filename is required"))?;
-                let duration = call.data.get("duration").and_then(|v| v.as_f64().or_else(|| v.as_str()?.parse().ok())).unwrap_or(30.0).clamp(1.0, MAX_RECORD_SECS as f64) as u64;
+                let duration =
+                    call.data.get("duration").and_then(|v| v.as_f64().or_else(|| v.as_str()?.parse().ok())).unwrap_or(30.0).clamp(1.0, MAX_RECORD_SECS as f64)
+                        as u64;
                 let path = media_path(&hub, filename, &self.entity_id)?;
                 let (g, name) = self.go2rtc_stream().await?.ok_or_else(|| anyhow!("recording needs the go2rtc integration and a stream source"))?;
                 let up = g.record(&name, duration).await?;

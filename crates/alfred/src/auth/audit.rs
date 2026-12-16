@@ -62,8 +62,33 @@ pub mod kind {
     pub const RESET: &str = "factory_reset";
 
     pub const ALL: &[&str] = &[
-        SIGN_IN, SIGN_OUT, TOKEN_CREATE, TOKEN_REVOKE, PASSWORD_CHANGE, MFA_CHANGE, LINK_CREATE, LINK_REDEEM, LINK_REVOKE, USER_CREATE, USER_UPDATE, USER_DELETE, GUEST_CLEANUP, OWNERSHIP, GRANT_ADD, GRANT_REMOVE,
-        GRANT_EXPIRED, SERVICE, APPROVAL, CAMERA, STEP_UP, DENIED, SETTINGS, RESET, INVITE_CREATE, INVITE_ACCEPT, INVITE_REVOKE,
+        SIGN_IN,
+        SIGN_OUT,
+        TOKEN_CREATE,
+        TOKEN_REVOKE,
+        PASSWORD_CHANGE,
+        MFA_CHANGE,
+        LINK_CREATE,
+        LINK_REDEEM,
+        LINK_REVOKE,
+        USER_CREATE,
+        USER_UPDATE,
+        USER_DELETE,
+        GUEST_CLEANUP,
+        OWNERSHIP,
+        GRANT_ADD,
+        GRANT_REMOVE,
+        GRANT_EXPIRED,
+        SERVICE,
+        APPROVAL,
+        CAMERA,
+        STEP_UP,
+        DENIED,
+        SETTINGS,
+        RESET,
+        INVITE_CREATE,
+        INVITE_ACCEPT,
+        INVITE_REVOKE,
     ];
 }
 
@@ -144,7 +169,21 @@ pub fn clean(s: &str) -> String {
 
 impl AccessEntry {
     pub fn new(kind: &str, outcome: Outcome) -> Self {
-        AccessEntry { id: String::new(), at: Utc::now(), kind: kind.into(), outcome, user_id: None, user: None, source: None, ip: None, surface: None, target: None, target_id: None, action: None, reason: None }
+        AccessEntry {
+            id: String::new(),
+            at: Utc::now(),
+            kind: kind.into(),
+            outcome,
+            user_id: None,
+            user: None,
+            source: None,
+            ip: None,
+            surface: None,
+            target: None,
+            target_id: None,
+            action: None,
+            reason: None,
+        }
     }
     pub fn user(mut self, u: &super::User) -> Self {
         self.user_id = Some(u.id.clone());
@@ -216,7 +255,13 @@ pub struct AccessLog {
 
 impl AccessLog {
     pub fn new(storage: Storage) -> Self {
-        AccessLog { storage, pending: Mutex::new(vec![]), limited: Mutex::new(HashMap::new()), days: AtomicU32::new(DEFAULT_DAYS), ids: Mutex::new(ulid::Generator::new()) }
+        AccessLog {
+            storage,
+            pending: Mutex::new(vec![]),
+            limited: Mutex::new(HashMap::new()),
+            days: AtomicU32::new(DEFAULT_DAYS),
+            ids: Mutex::new(ulid::Generator::new()),
+        }
     }
 
     pub fn set_retention_days(&self, days: u32) {
@@ -348,7 +393,9 @@ mod tests {
         let (s, _d) = Storage::temp();
         let log = AccessLog::new(s.clone());
         for i in 0..5 {
-            log.record(AccessEntry::new(kind::SIGN_IN, if i % 2 == 0 { Outcome::Ok } else { Outcome::Failed }).who(Some("u1"), Some("Bob")).target(format!("t{i}")));
+            log.record(
+                AccessEntry::new(kind::SIGN_IN, if i % 2 == 0 { Outcome::Ok } else { Outcome::Failed }).who(Some("u1"), Some("Bob")).target(format!("t{i}")),
+            );
         }
         assert!(s.keys(K_ACCESS).unwrap().is_empty(), "buffered, not written per event");
         let (page, next) = log.list(&Query { limit: Some(2), ..Default::default() });

@@ -13,7 +13,8 @@ use serde_json::{json, Value};
 use std::future::Future;
 use std::sync::Arc;
 
-pub const ADMIN_ONLY: &[&str] = &["calibrate", "set_room", "update_node", "add_node", "remove_node", "set_settings", "accept_placement", "reject_placement", "set_receiver"];
+pub const ADMIN_ONLY: &[&str] =
+    &["calibrate", "set_room", "update_node", "add_node", "remove_node", "set_settings", "accept_placement", "reject_placement", "set_receiver"];
 
 fn reg<F, Fut>(ctx: &mut SetupCtx, rt: &Arc<Runtime>, service: &str, name: &str, desc: &str, fields: Value, f: F)
 where
@@ -52,12 +53,15 @@ fn num(desc: &str) -> Value {
 
 fn node_id(rt: &Runtime, call: &ServiceCall) -> Result<NodeCfg> {
     let cfg = rt.config();
-    let q = s(call, "node").or_else(|| call.entity_ids.first().cloned()).ok_or_else(|| anyhow!("node required (one of: {})", cfg.nodes.iter().map(|n| n.id.as_str()).collect::<Vec<_>>().join(", ")))?;
+    let q = s(call, "node")
+        .or_else(|| call.entity_ids.first().cloned())
+        .ok_or_else(|| anyhow!("node required (one of: {})", cfg.nodes.iter().map(|n| n.id.as_str()).collect::<Vec<_>>().join(", ")))?;
     cfg.node(&q).cloned().ok_or_else(|| anyhow!("unknown node '{q}' (one of: {})", cfg.nodes.iter().map(|n| n.id.as_str()).collect::<Vec<_>>().join(", ")))
 }
 
 fn area(rt: &Runtime, q: &str) -> Result<String> {
-    rt.resolve_area(q).ok_or_else(|| anyhow!("unknown room '{q}' (rooms: {})", rt.hub.registry.areas().iter().map(|a| a.id.as_str()).collect::<Vec<_>>().join(", ")))
+    rt.resolve_area(q)
+        .ok_or_else(|| anyhow!("unknown room '{q}' (rooms: {})", rt.hub.registry.areas().iter().map(|a| a.id.as_str()).collect::<Vec<_>>().join(", ")))
 }
 
 /// `list_nodes` response.
@@ -65,7 +69,8 @@ pub fn list(rt: &Runtime) -> Value {
     let now = Utc::now();
     let cfg = rt.config();
     let nodes: Vec<Value> = cfg.nodes.iter().map(|n| rt.node_view(n, now)).collect();
-    let candidates: Vec<Value> = rt.discover().iter().map(|n| json!({"id": n.id, "name": n.name, "score_entity": n.score_entity, "motion_entity": n.motion_entity})).collect();
+    let candidates: Vec<Value> =
+        rt.discover().iter().map(|n| json!({"id": n.id, "name": n.name, "score_entity": n.score_entity, "motion_entity": n.motion_entity})).collect();
     let mut hints = vec![];
     if nodes.is_empty() {
         hints.push("No Wi-Fi sensing nodes yet. Flash an ESP32 with the ESPHome template from docs/wifi-sensing.md (one per room), add it to Alfred like any ESPHome device, and it is picked up automatically.".to_owned());
@@ -187,7 +192,9 @@ pub fn register(ctx: &mut SetupCtx, rt: &Arc<Runtime>) {
                 }
                 match call.data.get("threshold") {
                     Some(Value::Null) => x.threshold = None,
-                    Some(v) => x.threshold = Some(v.as_f64().or_else(|| v.as_str()?.parse().ok()).ok_or_else(|| anyhow!("threshold must be a number or null"))?),
+                    Some(v) => {
+                        x.threshold = Some(v.as_f64().or_else(|| v.as_str()?.parse().ok()).ok_or_else(|| anyhow!("threshold must be a number or null"))?)
+                    }
                     None => {}
                 }
                 Ok(())

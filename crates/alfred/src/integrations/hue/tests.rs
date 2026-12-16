@@ -225,7 +225,10 @@ fn parses_scenes() {
     });
     let s = parse_scenes(&groups, &scenes);
     assert_eq!(s.len(), 2);
-    assert_eq!((s[0].name.as_str(), s[0].group_name.as_str(), s[0].group_type, s[0].lights.clone()), ("Relax", "Living room", "room", vec!["1".to_owned(), "2".to_owned()]));
+    assert_eq!(
+        (s[0].name.as_str(), s[0].group_name.as_str(), s[0].group_type, s[0].lights.clone()),
+        ("Relax", "Living room", "room", vec!["1".to_owned(), "2".to_owned()])
+    );
     assert_eq!((s[1].id.as_str(), s[1].group_type, s[1].lights.clone()), ("s2", "zone", vec!["2".to_owned()]));
 }
 
@@ -290,7 +293,9 @@ mod fake {
             "/api/user1/groups" => json!({"1": {"name": "Living room", "type": "Room", "lights": ["1", "2"]}}),
             "/api/user1/scenes" => json!({"abc123": {"name": "Relax", "type": "GroupScene", "group": "1", "lights": ["1", "2"]}}),
             "/clip/v2/resource/light" if s.v2 => super::v2_fixture(),
-            "/api/user1/config" => json!({"name": "Hue Bridge", "modelid": "BSB002", "bridgeid": "001788FFFE000001", "swversion": "1967054020", "apiversion": "1.67.0", "zigbeechannel": 25, "whitelist": {"user1": {"name": "alfred#hub"}}}),
+            "/api/user1/config" => {
+                json!({"name": "Hue Bridge", "modelid": "BSB002", "bridgeid": "001788FFFE000001", "swversion": "1967054020", "apiversion": "1.67.0", "zigbeechannel": 25, "whitelist": {"user1": {"name": "alfred#hub"}}})
+            }
             p if p.starts_with("/api/") && p.ends_with("/lights") => json!([{"error": {"type": 1, "address": "/lights", "description": "unauthorized user"}}]),
             _ => return (axum::http::StatusCode::NOT_FOUND, "{}".into()),
         };
@@ -512,7 +517,14 @@ async fn gradient_read_back_set_and_eventstream() {
     assert_eq!(a["gradient_mode"], "interpolated_palette");
     assert!(!hub.states.get("light.bulb").unwrap().attributes.contains_key("gradient"));
 
-    call(&hub, "hue", "set_gradient", json!({"entity_id": "light.strip", "colors": [[255, 0, 0], [255, 160, 0], [0, 0, 255]], "mode": "interpolated_palette_mirrored"})).await.unwrap();
+    call(
+        &hub,
+        "hue",
+        "set_gradient",
+        json!({"entity_id": "light.strip", "colors": [[255, 0, 0], [255, 160, 0], [0, 0, 255]], "mode": "interpolated_palette_mirrored"}),
+    )
+    .await
+    .unwrap();
     let (p, b) = last(&log);
     assert_eq!(p, "/clip/v2/resource/light/aaaa-1");
     assert_eq!(b["gradient"]["mode"], "interpolated_palette_mirrored");

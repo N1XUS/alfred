@@ -45,9 +45,15 @@ struct SavingsQuery {
 }
 
 /// `GET /api/savings?period=month`: what Alfred saved and tips for saving more (`crate::savings`).
-async fn savings(State(s): State<AppState>, CurrentUser(u): CurrentUser, axum::extract::Query(q): axum::extract::Query<SavingsQuery>) -> ApiResult<Json<Value>> {
+async fn savings(
+    State(s): State<AppState>,
+    CurrentUser(u): CurrentUser,
+    axum::extract::Query(q): axum::extract::Query<SavingsQuery>,
+) -> ApiResult<Json<Value>> {
     whole_home(&s, &u)?;
-    crate::savings::view(&s.hub, q.period.as_deref().unwrap_or("week"), chrono::Utc::now()).map(Json).map_err(|e| ApiError(StatusCode::BAD_REQUEST, format!("{e:#}")))
+    crate::savings::view(&s.hub, q.period.as_deref().unwrap_or("week"), chrono::Utc::now())
+        .map(Json)
+        .map_err(|e| ApiError(StatusCode::BAD_REQUEST, format!("{e:#}")))
 }
 
 async fn set_evening(State(s): State<AppState>, Admin(u): Admin, Json(b): Json<Map<String, Value>>) -> ApiResult<Json<Value>> {

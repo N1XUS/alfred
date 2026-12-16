@@ -124,7 +124,12 @@ pub fn builder(allow_local: bool) -> reqwest::ClientBuilder {
 
 /// A guarded client with an overall `timeout` (fallback client: same guard, no redirects).
 pub fn client(allow_local: bool, timeout: Duration) -> reqwest::Client {
-    let fallback = reqwest::Client::builder().no_proxy().dns_resolver(Arc::new(Resolver { allow_local })).redirect(reqwest::redirect::Policy::none()).timeout(timeout).connect_timeout(timeout.min(Duration::from_secs(10)));
+    let fallback = reqwest::Client::builder()
+        .no_proxy()
+        .dns_resolver(Arc::new(Resolver { allow_local }))
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(timeout)
+        .connect_timeout(timeout.min(Duration::from_secs(10)));
     crate::integrations::http_client_or(builder(allow_local).timeout(timeout).connect_timeout(timeout.min(Duration::from_secs(10))), fallback)
 }
 
@@ -218,7 +223,9 @@ mod tests {
     #[test]
     fn ip_policy() {
         let ip = |s: &str| s.parse::<IpAddr>().unwrap();
-        for never in ["169.254.169.254", "169.254.1.1", "0.0.0.0", "::", "fe80::1", "224.0.0.1", "255.255.255.255", "::ffff:169.254.169.254", "2002:a9fe:a9fe::1"] {
+        for never in
+            ["169.254.169.254", "169.254.1.1", "0.0.0.0", "::", "fe80::1", "224.0.0.1", "255.255.255.255", "::ffff:169.254.169.254", "2002:a9fe:a9fe::1"]
+        {
             assert!(!ip_allowed(ip(never), true), "{never} with allow_local");
             assert!(!ip_allowed(ip(never), false), "{never}");
         }
@@ -272,7 +279,8 @@ mod tests {
         let ok = client(true, Duration::from_secs(5)).get(format!("http://localhost:{port}/")).send().await.unwrap();
         assert_eq!(ok.status(), 200);
         // A redirect to the metadata service is refused even with local addresses allowed.
-        let redir = server("HTTP/1.1 302 Found\r\nLocation: http://169.254.169.254/latest/meta-data/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".into()).await;
+        let redir =
+            server("HTTP/1.1 302 Found\r\nLocation: http://169.254.169.254/latest/meta-data/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".into()).await;
         let e = client(true, Duration::from_secs(5)).get(format!("http://127.0.0.1:{redir}/")).send().await.unwrap_err();
         assert!(e.is_redirect(), "{e:?}");
     }

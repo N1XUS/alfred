@@ -242,7 +242,8 @@ fn parse_objects(b: &[u8], u: &mut Update) -> Result<(), ParseError> {
             Text | Raw => {
                 let n = take(1, &mut i)?[0] as usize;
                 let v = take(n, &mut i)?;
-                let (key, kind, val) = if matches!(o, Text) { ("text", kind::TEXT, json!(String::from_utf8_lossy(v))) } else { ("raw", kind::RAW, json!(hex::encode(v))) };
+                let (key, kind, val) =
+                    if matches!(o, Text) { ("text", kind::TEXT, json!(String::from_utf8_lossy(v))) } else { ("raw", kind::RAW, json!(hex::encode(v))) };
                 sensors.push((key, kind, val, 0));
             }
             Button => buttons.push(button_event(take(1, &mut i)?[0])),

@@ -44,7 +44,11 @@ impl User {
         self.expires_at.is_some_and(|e| e <= Utc::now())
     }
     pub fn display_name(&self) -> String {
-        if self.name.is_empty() { self.username.clone() } else { self.name.clone() }
+        if self.name.is_empty() {
+            self.username.clone()
+        } else {
+            self.name.clone()
+        }
     }
 }
 
@@ -86,7 +90,21 @@ impl From<Stored> for User {
     fn from(s: Stored) -> Self {
         let role = s.role();
         let scope = s.scope.unwrap_or_else(|| Scope::for_role(role));
-        User { id: s.id, username: s.username, name: s.name, role, is_admin: role.is_admin(), scope, local_only: s.local_only, expires_at: s.expires_at, password_hash: s.password_hash, mfa: s.totp.is_some(), totp: s.totp, language: s.language, appearance: s.appearance }
+        User {
+            id: s.id,
+            username: s.username,
+            name: s.name,
+            role,
+            is_admin: role.is_admin(),
+            scope,
+            local_only: s.local_only,
+            expires_at: s.expires_at,
+            password_hash: s.password_hash,
+            mfa: s.totp.is_some(),
+            totp: s.totp,
+            language: s.language,
+            appearance: s.appearance,
+        }
     }
 }
 

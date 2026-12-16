@@ -56,7 +56,12 @@ pub(super) struct OnboardReq {
     language: Option<String>,
 }
 
-pub(super) async fn onboard(State(s): State<AppState>, ip: ClientIp, headers: axum::http::HeaderMap, Json(r): Json<OnboardReq>) -> Result<Json<Value>, MsgApiError> {
+pub(super) async fn onboard(
+    State(s): State<AppState>,
+    ip: ClientIp,
+    headers: axum::http::HeaderMap,
+    Json(r): Json<OnboardReq>,
+) -> Result<Json<Value>, MsgApiError> {
     if !s.auth.needs_onboarding() {
         return Err(ApiError(StatusCode::FORBIDDEN, "already onboarded".into()).into());
     }
@@ -130,7 +135,9 @@ pub(super) async fn login(State(s): State<AppState>, req: ReqCtx, Json(r): Json<
     let ip = req.ip.clone();
     let username = r.username.trim().to_lowercase();
     // Argon2 is CPU heavy (esp. on a Pi): keep it off the async workers.
-    let res = tokio::task::spawn_blocking(move || auth.login(&r.username, &r.password, &ip, trusted)).await.map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let res = tokio::task::spawn_blocking(move || auth.login(&r.username, &r.password, &ip, trusted))
+        .await
+        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     match res {
         Ok(Login::Token(token, user)) => {
             s.auth.audit.record(req.entry(kind::SIGN_IN, Outcome::Ok).user(&user).action(if trusted { "password (home network)" } else { "password" }));
@@ -140,7 +147,11 @@ pub(super) async fn login(State(s): State<AppState>, req: ReqCtx, Json(r): Json<
         Err(e) => {
             // Name the account only when it exists (a password typed into the user field stays out of the log).
             let known = s.auth.users().into_iter().find(|u| u.username == username);
-            let e2 = req.entry(kind::SIGN_IN, Outcome::Failed).action("password").reason(if e.to_string().contains("too many") { "too many attempts" } else { "wrong username or password" });
+            let e2 = req.entry(kind::SIGN_IN, Outcome::Failed).action("password").reason(if e.to_string().contains("too many") {
+                "too many attempts"
+            } else {
+                "wrong username or password"
+            });
             s.auth.audit.record(match &known {
                 Some(u) => e2.user(u),
                 None => e2.target("unknown account"),
@@ -171,7 +182,13 @@ pub(super) async fn login_mfa(State(s): State<AppState>, req: ReqCtx, Json(r): J
         }
         Err(e) => {
             let m = e.to_string();
-            let reason = if m.contains("too many") { "too many attempts" } else if m.contains("expired") { "sign-in expired" } else { "wrong two-factor code" };
+            let reason = if m.contains("too many") {
+                "too many attempts"
+            } else if m.contains("expired") {
+                "sign-in expired"
+            } else {
+                "wrong two-factor code"
+            };
             let entry = req.entry(kind::SIGN_IN, Outcome::Failed).action("two-factor").reason(reason);
             s.auth.audit.record(match &pending {
                 Some(u) => entry.user(u),
@@ -211,8 +228,11 @@ pub(super) async fn mfa_recovery_codes(State(s): State<AppState>, u: CurrentUser
 pub(super) async fn mfa_disable(State(s): State<AppState>, u: CurrentUser, req: ReqCtx, Json(r): Json<PasswordReq>) -> ApiResult<Json<Value>> {
     let auth = s.auth.clone();
     let (id, ip) = (u.0.id.clone(), req.ip.clone());
-    let res = tokio::task::spawn_blocking(move || auth.mfa_disable(&id, &r.password, &ip)).await.map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    let entry = req.entry(kind::MFA_CHANGE, if res.is_ok() { Outcome::Ok } else { Outcome::Failed }).user(&u.0).target(u.0.display_name()).action("two-factor off");
+    let res = tokio::task::spawn_blocking(move || auth.mfa_disable(&id, &r.password, &ip))
+        .await
+        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let entry =
+        req.entry(kind::MFA_CHANGE, if res.is_ok() { Outcome::Ok } else { Outcome::Failed }).user(&u.0).target(u.0.display_name()).action("two-factor off");
     s.auth.audit.record(if res.is_err() { entry.reason("wrong password") } else { entry });
     res?;
     Ok(Json(json!({})))
@@ -243,7 +263,13 @@ pub(super) struct TrustedNetworksReq {
     networks: Vec<String>,
 }
 
-pub(super) async fn put_trusted_networks(State(s): State<AppState>, _a: Admin, ClientIp(ip): ClientIp, headers: axum::http::HeaderMap, Json(r): Json<TrustedNetworksReq>) -> ApiResult<Json<Value>> {
+pub(super) async fn put_trusted_networks(
+    State(s): State<AppState>,
+    _a: Admin,
+    ClientIp(ip): ClientIp,
+    headers: axum::http::HeaderMap,
+    Json(r): Json<TrustedNetworksReq>,
+) -> ApiResult<Json<Value>> {
     s.auth.set_trusted_networks(r.networks)?;
     Ok(Json(trusted_networks_view(&s, &ip, &headers)))
 }
@@ -375,7 +401,13 @@ pub(super) async fn change_password(State(s): State<AppState>, u: CurrentUser, r
     if let Err(e) = res {
         let msg = e.to_string();
         if msg.contains("wrong password") || msg.contains("too many") {
-            s.auth.audit.record(req.entry(kind::PASSWORD_CHANGE, Outcome::Failed).user(&u.0).target(u.0.display_name()).action("own password").reason(if msg.contains("too many") { "too many attempts" } else { "wrong current password" }));
+            s.auth.audit.record(
+                req.entry(kind::PASSWORD_CHANGE, Outcome::Failed)
+                    .user(&u.0)
+                    .target(u.0.display_name())
+                    .action("own password")
+                    .reason(if msg.contains("too many") { "too many attempts" } else { "wrong current password" }),
+            );
             return Err(ApiError(if msg.contains("too many") { StatusCode::TOO_MANY_REQUESTS } else { StatusCode::FORBIDDEN }, msg));
         }
         return Err(e.into());
@@ -409,7 +441,10 @@ pub(super) struct NameReq {
 pub(super) async fn create_token(State(s): State<AppState>, u: CurrentUser, req: ReqCtx, Json(r): Json<NameReq>) -> ApiResult<Json<Value>> {
     // Restricted users and guests get no tokens (a token would outlive a guest link's revocation).
     if u.0.role <= crate::auth::Role::Restricted {
-        s.auth.audit.record_limited(&format!("{}|token", u.0.id), req.entry(kind::TOKEN_CREATE, Outcome::Denied).user(&u.0).reason("this account cannot create access tokens"));
+        s.auth.audit.record_limited(
+            &format!("{}|token", u.0.id),
+            req.entry(kind::TOKEN_CREATE, Outcome::Denied).user(&u.0).reason("this account cannot create access tokens"),
+        );
         return Err(ApiError(StatusCode::FORBIDDEN, "this account cannot create access tokens".into()));
     }
     let name = if r.name.trim().is_empty() { "Token".to_owned() } else { r.name };
@@ -437,7 +472,8 @@ pub(super) async fn list_users(State(s): State<AppState>, _a: Admin) -> Json<Val
 pub(super) async fn create_user(State(s): State<AppState>, Admin(a): Admin, req: ReqCtx, Json(r): Json<crate::auth::NewUser>) -> ApiResult<Json<Value>> {
     let auth = s.auth.clone();
     let actor = a.clone();
-    let res = tokio::task::spawn_blocking(move || auth.create_user_as(&actor, &r)).await.map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let res =
+        tokio::task::spawn_blocking(move || auth.create_user_as(&actor, &r)).await.map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     let u = match res {
         Ok(u) => u,
         Err(e) => {
@@ -520,12 +556,20 @@ pub(super) fn user_diff(before: &crate::auth::User, after: &crate::auth::User, p
     }
 }
 
-pub(super) async fn update_user(State(s): State<AppState>, Admin(a): Admin, req: ReqCtx, Path(id): Path<String>, Json(r): Json<crate::auth::UserEdit>) -> ApiResult<Json<Value>> {
+pub(super) async fn update_user(
+    State(s): State<AppState>,
+    Admin(a): Admin,
+    req: ReqCtx,
+    Path(id): Path<String>,
+    Json(r): Json<crate::auth::UserEdit>,
+) -> ApiResult<Json<Value>> {
     let before = s.auth.user(&id);
     let password = r.password.is_some();
     let auth = s.auth.clone();
     let actor = a.clone();
-    let res = tokio::task::spawn_blocking(move || auth.update_user_as(&actor, &id, &r)).await.map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let res = tokio::task::spawn_blocking(move || auth.update_user_as(&actor, &id, &r))
+        .await
+        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     let u = match res {
         Ok(u) => u,
         Err(e) => {
@@ -550,7 +594,9 @@ pub(super) async fn delete_user(State(s): State<AppState>, Admin(a): Admin, req:
         return Err(e.into());
     }
     if let Some(t) = target {
-        s.auth.audit.record(req.entry(kind::USER_DELETE, Outcome::Ok).user(&a).target(t.display_name()).target_id(&t.id).action(format!("role {}", t.role.as_str())));
+        s.auth
+            .audit
+            .record(req.entry(kind::USER_DELETE, Outcome::Ok).user(&a).target(t.display_name()).target_id(&t.id).action(format!("role {}", t.role.as_str())));
     }
     Ok(Json(json!({})))
 }
@@ -558,6 +604,8 @@ pub(super) async fn delete_user(State(s): State<AppState>, Admin(a): Admin, req:
 /// Owner: hand ownership to an admin (the caller becomes an admin).
 pub(super) async fn transfer_ownership(State(s): State<AppState>, Owner(o): Owner, req: ReqCtx, Path(id): Path<String>) -> ApiResult<Json<Value>> {
     let to = s.auth.transfer_ownership(&o, &id)?;
-    s.auth.audit.record(req.entry(kind::OWNERSHIP, Outcome::Ok).user(&o).target(to.display_name()).target_id(&to.id).action("new owner; previous owner is now an admin"));
+    s.auth.audit.record(
+        req.entry(kind::OWNERSHIP, Outcome::Ok).user(&o).target(to.display_name()).target_id(&to.id).action("new owner; previous owner is now an admin"),
+    );
     Ok(Json(json!(to)))
 }

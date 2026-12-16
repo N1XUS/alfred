@@ -15,7 +15,10 @@ fn json_lines() {
     let v: Value = serde_json::from_str(l.trim()).unwrap();
     assert_eq!(v, json!({"id": 1, "method": "set_power", "params": ["on", "smooth", 500]}));
     assert_eq!(decode("{\"id\":1, \"result\":[\"ok\"]}\r\n"), Some(Msg::Reply { id: 1, result: Ok(vec![json!("ok")]) }));
-    assert_eq!(decode("{\"id\":2, \"error\":{\"code\":-1, \"message\":\"unsupported method\"}}"), Some(Msg::Reply { id: 2, result: Err("unsupported method".into()) }));
+    assert_eq!(
+        decode("{\"id\":2, \"error\":{\"code\":-1, \"message\":\"unsupported method\"}}"),
+        Some(Msg::Reply { id: 2, result: Err("unsupported method".into()) })
+    );
     let Some(Msg::Props(p)) = decode("{\"method\":\"props\",\"params\":{\"main_power\":\"on\",\"bright\":10,\"ct\":\"4000\"}}") else { panic!() };
     assert_eq!((p["power"].as_str(), p["bright"].as_str(), p["ct"].as_str()), ("on", "10", "4000"));
     assert_eq!(decode("garbage"), None);
@@ -26,7 +29,10 @@ fn json_lines() {
 #[test]
 fn adverts() {
     let a = parse_advert(NOTIFY).unwrap();
-    assert_eq!((a.id.as_str(), a.host.as_str(), a.port, a.model.as_str(), a.fw_ver.as_str(), a.name.as_str()), ("0x000000000015243f", "192.168.1.239", 55443, "color", "18", "my_bulb"));
+    assert_eq!(
+        (a.id.as_str(), a.host.as_str(), a.port, a.model.as_str(), a.fw_ver.as_str(), a.name.as_str()),
+        ("0x000000000015243f", "192.168.1.239", 55443, "color", "18", "my_bulb")
+    );
     assert_eq!(a.max_age, Some(3600));
     assert!(a.support.contains(&"set_ct_abx".to_owned()));
     let reply = NOTIFY.replace("NOTIFY * HTTP/1.1", "HTTP/1.1 200 OK").replace("55443", "1234");
@@ -78,7 +84,11 @@ impl Fake {
 }
 
 async fn fake(props: &[(&str, &str)]) -> (String, Arc<Fake>) {
-    let f = Arc::new(Fake { props: Mutex::new(props.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()), calls: Default::default(), push: broadcast::channel(16).0 });
+    let f = Arc::new(Fake {
+        props: Mutex::new(props.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()),
+        calls: Default::default(),
+        push: broadcast::channel(16).0,
+    });
     let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = l.local_addr().unwrap().to_string();
     let f2 = f.clone();
@@ -121,7 +131,8 @@ async fn fake(props: &[(&str, &str)]) -> (String, Arc<Fake>) {
 use crate::testkit::hub;
 
 async fn setup(h: &Arc<Hub>, opts: Value) -> Result<()> {
-    let entry = ConfigEntry { entry_id: "e".into(), domain: "yeelight".into(), title: "Yeelight".into(), options: opts.as_object().cloned().unwrap(), enabled: true };
+    let entry =
+        ConfigEntry { entry_id: "e".into(), domain: "yeelight".into(), title: "Yeelight".into(), options: opts.as_object().cloned().unwrap(), enabled: true };
     Yeelight.setup(&mut SetupCtx::new(h.clone(), entry)).await
 }
 
@@ -143,7 +154,18 @@ async fn call(h: &Arc<Hub>, domain: &str, svc: &str, id: &str, data: Value) {
 
 #[tokio::test]
 async fn color_bulb_end_to_end() {
-    let (addr, f) = fake(&[("power", "on"), ("bright", "50"), ("ct", "4000"), ("rgb", "16711680"), ("hue", "0"), ("sat", "100"), ("color_mode", "2"), ("flowing", "0"), ("name", "Desk")]).await;
+    let (addr, f) = fake(&[
+        ("power", "on"),
+        ("bright", "50"),
+        ("ct", "4000"),
+        ("rgb", "16711680"),
+        ("hue", "0"),
+        ("sat", "100"),
+        ("color_mode", "2"),
+        ("flowing", "0"),
+        ("name", "Desk"),
+    ])
+    .await;
     let (h, _d) = hub();
     setup(&h, json!({"host": addr, "model": "color4", "device_id": "0x000000000015243F", "fw_ver": "26", "scan_interval": 3600})).await.unwrap();
     let lights = h.states.domain("light");
@@ -152,7 +174,10 @@ async fn color_bulb_end_to_end() {
     let id = lights[0].entity_id.clone();
     let s = &lights[0];
     assert_eq!((s.state.as_str(), s.attributes["friendly_name"].clone()), ("on", json!("Desk")));
-    assert_eq!((s.attributes["color_mode"].clone(), s.attributes["color_temp_kelvin"].clone(), s.attributes["brightness"].clone()), (json!("color_temp"), json!(4000), json!(128)));
+    assert_eq!(
+        (s.attributes["color_mode"].clone(), s.attributes["color_temp_kelvin"].clone(), s.attributes["brightness"].clone()),
+        (json!("color_temp"), json!(4000), json!(128))
+    );
     assert!(s.attributes["effect_list"].as_array().unwrap().contains(&json!("Disco")));
     assert_eq!(s.attributes["min_color_temp_kelvin"], 1700);
     let dev = h.registry.devices().into_iter().find(|d| d.platform == "yeelight").unwrap();
@@ -161,7 +186,10 @@ async fn color_bulb_end_to_end() {
     call(&h, "light", "turn_on", &id, json!({"brightness_pct": 30, "hs_color": [120, 50], "transition": 1})).await;
     assert_eq!(f.calls(), vec!["set_hsv [120,50,\"smooth\",1000]", "set_bright [30,\"smooth\",1000]"]);
     let s = h.states.get(&id).unwrap();
-    assert_eq!((s.attributes["color_mode"].clone(), s.attributes["hs_color"].clone(), s.attributes["brightness"].clone()), (json!("hs"), json!([120.0, 50.0]), json!(77)));
+    assert_eq!(
+        (s.attributes["color_mode"].clone(), s.attributes["hs_color"].clone(), s.attributes["brightness"].clone()),
+        (json!("hs"), json!([120.0, 50.0]), json!(77))
+    );
 
     // Bulb pushes a change (e.g. the wall app turned it off).
     f.push.send("{\"method\":\"props\",\"params\":{\"power\":\"off\"}}\r\n".into()).unwrap();
@@ -184,7 +212,19 @@ async fn color_bulb_end_to_end() {
 
 #[tokio::test]
 async fn ceiling_with_ambilight_and_nightlight() {
-    let (addr, f) = fake(&[("power", "on"), ("bright", "80"), ("ct", "3000"), ("color_mode", "2"), ("nl_br", "10"), ("active_mode", "1"), ("bg_power", "on"), ("bg_bright", "40"), ("bg_rgb", "255"), ("bg_lmode", "1")]).await;
+    let (addr, f) = fake(&[
+        ("power", "on"),
+        ("bright", "80"),
+        ("ct", "3000"),
+        ("color_mode", "2"),
+        ("nl_br", "10"),
+        ("active_mode", "1"),
+        ("bg_power", "on"),
+        ("bg_bright", "40"),
+        ("bg_rgb", "255"),
+        ("bg_lmode", "1"),
+    ])
+    .await;
     let (h, _d) = hub();
     setup(&h, json!({"host": addr, "name": "Ceiling", "scan_interval": 3600})).await.unwrap();
     let main = wait_state(&h, "light.ceiling", 1, |_| true).await;

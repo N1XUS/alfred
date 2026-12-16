@@ -41,7 +41,8 @@ async fn list(State(s): State<AppState>, u: CurrentUser, Query(q): Query<Q>) -> 
     let bad = |m: String| ApiError(StatusCode::BAD_REQUEST, m);
     let window = match (&q.start, &q.end) {
         (Some(a), Some(b)) => {
-            let (a, b) = (parse_datetime(&json!(a), tz).map_err(|e| bad(format!("start: {e}")))?, parse_datetime(&json!(b), tz).map_err(|e| bad(format!("end: {e}")))?);
+            let (a, b) =
+                (parse_datetime(&json!(a), tz).map_err(|e| bad(format!("start: {e}")))?, parse_datetime(&json!(b), tz).map_err(|e| bad(format!("end: {e}")))?);
             if b <= a {
                 return Err(bad("end must be after start".into()));
             }

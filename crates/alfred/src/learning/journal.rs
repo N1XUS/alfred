@@ -76,8 +76,34 @@ pub fn from_t(t: u32) -> DateTime<Utc> {
 
 /// Fixed state codes; other strings are interned from 64 upwards.
 pub const KNOWN_STATES: &[&str] = &[
-    "off", "on", "unavailable", "unknown", "home", "not_home", "open", "closed", "playing", "paused", "idle", "standby", "locked", "unlocked", "heat", "cool",
-    "auto", "armed_away", "armed_home", "disarmed", "triggered", "opening", "closing", "buffering", "armed_night", "heat_cool", "dry", "fan_only",
+    "off",
+    "on",
+    "unavailable",
+    "unknown",
+    "home",
+    "not_home",
+    "open",
+    "closed",
+    "playing",
+    "paused",
+    "idle",
+    "standby",
+    "locked",
+    "unlocked",
+    "heat",
+    "cool",
+    "auto",
+    "armed_away",
+    "armed_home",
+    "disarmed",
+    "triggered",
+    "opening",
+    "closing",
+    "buffering",
+    "armed_night",
+    "heat_cool",
+    "dry",
+    "fan_only",
 ];
 pub const ST_OFF: u16 = 0;
 pub const ST_ON: u16 = 1;

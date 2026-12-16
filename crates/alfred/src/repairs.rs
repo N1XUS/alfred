@@ -106,15 +106,25 @@ fn integrations_issues(im: &IntegrationManager, out: &mut Vec<Issue>) {
         match st.state {
             // Reconnect opens the entry's reauth flow (same id, entities and devices kept).
             "reauth_required" => {
-                let desc = Msg::new("repairs.reauth.description").p("rejected", if st.error.is_some() { "yes" } else { "no" }).p("error", st.error.clone().unwrap_or_default());
-                out.push(Issue::msg(format!("integration:{}", e.entry_id), Severity::Error, Msg::new("repairs.reauth.title").p("title", title.clone()), desc).fix(link(&format!("#/integrations?reauth={}", e.entry_id), "repairs.fix.reconnect")));
+                let desc = Msg::new("repairs.reauth.description")
+                    .p("rejected", if st.error.is_some() { "yes" } else { "no" })
+                    .p("error", st.error.clone().unwrap_or_default());
+                out.push(
+                    Issue::msg(format!("integration:{}", e.entry_id), Severity::Error, Msg::new("repairs.reauth.title").p("title", title.clone()), desc)
+                        .fix(link(&format!("#/integrations?reauth={}", e.entry_id), "repairs.fix.reconnect")),
+                );
             }
             "failed" => {
-                let mut desc = Msg::new("repairs.failed.description").p("error", st.error.clone().unwrap_or_default()).p("retry", if retry.is_some() { "yes" } else { "no" });
+                let mut desc = Msg::new("repairs.failed.description")
+                    .p("error", st.error.clone().unwrap_or_default())
+                    .p("retry", if retry.is_some() { "yes" } else { "no" });
                 if let Some((n, s)) = retry {
                     desc = desc.p("unit", if s < 90 { "s" } else { "min" }).p("wait", if s < 90 { s } else { s / 60 }).p("attempt", n + 1);
                 }
-                out.push(Issue::msg(format!("integration:{}", e.entry_id), Severity::Error, Msg::new("repairs.failed.title").p("title", title.clone()), desc).fix(fix_btn("retry", Msg::new("repairs.fix.retry"), json!({ "entry_id": e.entry_id }))));
+                out.push(
+                    Issue::msg(format!("integration:{}", e.entry_id), Severity::Error, Msg::new("repairs.failed.title").p("title", title.clone()), desc)
+                        .fix(fix_btn("retry", Msg::new("repairs.fix.retry"), json!({ "entry_id": e.entry_id }))),
+                );
             }
             _ => {}
         }
@@ -146,7 +156,12 @@ fn offline_issues(hub: &Hub, im: Option<&IntegrationManager>, now: DateTime<Utc>
         g.1 = g.1.min(s.last_changed);
     }
     for (key, (entities, since, device)) in groups {
-        let name = device.as_deref().and_then(|d| hub.registry.device(d)).map(|d| d.name).unwrap_or_else(|| hub.states.get(&entities[0]).and_then(|s| s.attributes.get("friendly_name").and_then(Value::as_str).map(str::to_owned)).unwrap_or_else(|| entities[0].clone()));
+        let name = device.as_deref().and_then(|d| hub.registry.device(d)).map(|d| d.name).unwrap_or_else(|| {
+            hub.states
+                .get(&entities[0])
+                .and_then(|s| s.attributes.get("friendly_name").and_then(Value::as_str).map(str::to_owned))
+                .unwrap_or_else(|| entities[0].clone())
+        });
         let desc = Msg::new("repairs.offline.description").p("since", iso(since)).p("count", entities.len());
         let mut i = Issue::msg(format!("offline:{key}"), Severity::Warning, Msg::new("repairs.offline.title").p("name", name), desc);
         i.fix = Some(match &device {
@@ -171,9 +186,19 @@ fn battery_issues(hub: &Hub, out: &mut Vec<Issue>) {
         };
         let Some(level) = low else { continue };
         let device = hub.registry.entity(&s.entity_id).and_then(|r| r.device_id);
-        let name = device.as_deref().and_then(|d| hub.registry.device(d)).map(|d| d.name).or_else(|| s.attributes.get("friendly_name").and_then(Value::as_str).map(str::to_owned)).unwrap_or_else(|| s.entity_id.clone());
+        let name = device
+            .as_deref()
+            .and_then(|d| hub.registry.device(d))
+            .map(|d| d.name)
+            .or_else(|| s.attributes.get("friendly_name").and_then(Value::as_str).map(str::to_owned))
+            .unwrap_or_else(|| s.entity_id.clone());
         let level: Value = if level.is_nan() { "low".into() } else { json!(level.round() as i64) };
-        let mut i = Issue::msg(format!("battery:{}", s.entity_id), Severity::Warning, Msg::new("repairs.battery.title").p("name", name).p("level", level), Msg::new("repairs.battery.description"));
+        let mut i = Issue::msg(
+            format!("battery:{}", s.entity_id),
+            Severity::Warning,
+            Msg::new("repairs.battery.title").p("name", name).p("level", level),
+            Msg::new("repairs.battery.description"),
+        );
         i.entities = vec![s.entity_id.clone()];
         i.fix = Some(match device {
             Some(d) => fix_btn("device", Msg::new("repairs.fix.open_device"), json!({ "device_id": d })),
@@ -189,11 +214,27 @@ fn backup_issues(hub: &Hub, now: DateTime<Utc>, out: &mut Vec<Issue>) {
     let fix = link("#/settings/system/backups", "repairs.fix.backup_settings");
     let failed = st.last_error.is_some() && st.last_attempt.is_some_and(|a| st.last_ok.is_none_or(|ok| a > ok));
     if failed {
-        out.push(Issue::msg("backup:failed", Severity::Error, Msg::new("repairs.backup_failed.title"), Msg::new("repairs.backup_failed.description").p("error", st.last_error.clone().unwrap_or_default())).fix(fix.clone()));
+        out.push(
+            Issue::msg(
+                "backup:failed",
+                Severity::Error,
+                Msg::new("repairs.backup_failed.title"),
+                Msg::new("repairs.backup_failed.description").p("error", st.last_error.clone().unwrap_or_default()),
+            )
+            .fix(fix.clone()),
+        );
         return;
     }
     if !st.warnings.is_empty() {
-        out.push(Issue::msg("backup:copy", Severity::Warning, Msg::new("repairs.backup_copy.title"), Msg::new("repairs.backup_copy.description").p("warnings", st.warnings.join("; "))).fix(fix.clone()));
+        out.push(
+            Issue::msg(
+                "backup:copy",
+                Severity::Warning,
+                Msg::new("repairs.backup_copy.title"),
+                Msg::new("repairs.backup_copy.description").p("warnings", st.warnings.join("; ")),
+            )
+            .fix(fix.clone()),
+        );
     }
     let max_age = match (c.enabled, &c.every) {
         (true, backups::Every::Daily) => Duration::days(2),
@@ -201,9 +242,22 @@ fn backup_issues(hub: &Hub, now: DateTime<Utc>, out: &mut Vec<Issue>) {
         (false, _) => Duration::days(30),
     };
     match st.last_ok {
-        None if !c.enabled => out.push(Issue::msg("backup:none", Severity::Info, Msg::new("repairs.backup_none.title"), Msg::new("repairs.backup_none.description")).fix(fix.clone())),
-        Some(t) if now - t > max_age && c.enabled => out.push(Issue::msg("backup:stale", Severity::Warning, Msg::new("repairs.backup_overdue.title"), Msg::new("repairs.backup_overdue.description").p("at", iso(t))).fix(fix.clone())),
-        Some(t) if now - t > max_age => out.push(Issue::msg("backup:stale", Severity::Info, Msg::new("repairs.backup_old.title"), Msg::new("repairs.backup_old.description").p("at", iso(t))).fix(fix.clone())),
+        None if !c.enabled => out.push(
+            Issue::msg("backup:none", Severity::Info, Msg::new("repairs.backup_none.title"), Msg::new("repairs.backup_none.description")).fix(fix.clone()),
+        ),
+        Some(t) if now - t > max_age && c.enabled => out.push(
+            Issue::msg(
+                "backup:stale",
+                Severity::Warning,
+                Msg::new("repairs.backup_overdue.title"),
+                Msg::new("repairs.backup_overdue.description").p("at", iso(t)),
+            )
+            .fix(fix.clone()),
+        ),
+        Some(t) if now - t > max_age => out.push(
+            Issue::msg("backup:stale", Severity::Info, Msg::new("repairs.backup_old.title"), Msg::new("repairs.backup_old.description").p("at", iso(t)))
+                .fix(fix.clone()),
+        ),
         _ => {}
     }
 }
@@ -229,16 +283,34 @@ pub fn disk_space(_path: &std::path::Path) -> Option<(u64, u64)> {
 
 fn system_issues(hub: &Hub, now: DateTime<Utc>, out: &mut Vec<Issue>) {
     if let Some(sm) = crate::keepalive::safe_mode() {
-        out.push(Issue::msg("system:safe_mode", Severity::Error, Msg::new("repairs.safe_mode.title"), Msg::new("system.safe_mode.repair").p("forced", if sm.forced { "yes" } else { "no" }).p("n", sm.failed_starts)).fix(link("#/settings/system", "repairs.fix.open")));
+        out.push(
+            Issue::msg(
+                "system:safe_mode",
+                Severity::Error,
+                Msg::new("repairs.safe_mode.title"),
+                Msg::new("system.safe_mode.repair").p("forced", if sm.forced { "yes" } else { "no" }).p("n", sm.failed_starts),
+            )
+            .fix(link("#/settings/system", "repairs.fix.open")),
+        );
     }
     if let Some(o) = crate::core::reset::last_outcome(&hub.config_dir) {
         if !o.ok {
             out.push(
-                Issue::msg("system:reset", Severity::Error, Msg::new("repairs.reset_failed.title"), Msg::new("repairs.reset_failed.description").p("reason", o.error.unwrap_or_default()))
-                    .fix(link("#/settings/system/reset", "repairs.fix.try_again")),
+                Issue::msg(
+                    "system:reset",
+                    Severity::Error,
+                    Msg::new("repairs.reset_failed.title"),
+                    Msg::new("repairs.reset_failed.description").p("reason", o.error.unwrap_or_default()),
+                )
+                .fix(link("#/settings/system/reset", "repairs.fix.try_again")),
             );
         } else if !o.warnings.is_empty() {
-            out.push(Issue::msg("system:reset", Severity::Warning, Msg::new("repairs.reset_leftovers.title"), Msg::new("repairs.reset_leftovers.description").p("files", o.warnings.join("; "))));
+            out.push(Issue::msg(
+                "system:reset",
+                Severity::Warning,
+                Msg::new("repairs.reset_leftovers.title"),
+                Msg::new("repairs.reset_leftovers.description").p("files", o.warnings.join("; ")),
+            ));
         } else if let Some(until) = o.copy_until {
             out.push(Issue::msg(
                 "system:reset",
@@ -249,22 +321,36 @@ fn system_issues(hub: &Hub, now: DateTime<Utc>, out: &mut Vec<Issue>) {
         }
     }
     if hub.core_config().location_unset() {
-        out.push(Issue::msg("system:location", Severity::Warning, Msg::new("repairs.location.title"), Msg::new("repairs.location.description")).fix(link("#/settings/general", "repairs.fix.set_location")));
+        out.push(
+            Issue::msg("system:location", Severity::Warning, Msg::new("repairs.location.title"), Msg::new("repairs.location.description"))
+                .fix(link("#/settings/general", "repairs.fix.set_location")),
+        );
     }
     if let Some(error) = crate::discovery::mdns::unavailable() {
         out.push(Issue::msg("discovery:mdns", Severity::Warning, Msg::new("repairs.mdns.title"), Msg::new("repairs.mdns.description").p("error", error)));
     }
     if now.year() < 2025 {
-        out.push(Issue::msg("system:clock", Severity::Error, Msg::new("repairs.clock.title"), Msg::new("repairs.clock.description").p("now", now.format("%Y-%m-%d %H:%M").to_string())));
+        out.push(Issue::msg(
+            "system:clock",
+            Severity::Error,
+            Msg::new("repairs.clock.title"),
+            Msg::new("repairs.clock.description").p("now", now.format("%Y-%m-%d %H:%M").to_string()),
+        ));
     }
     if let Some((free, total)) = disk_space(&hub.config_dir) {
         let gb = |b: u64| (b as f64 / 1e8).round() / 10.0;
         let pct = free as f64 * 100.0 / total.max(1) as f64;
         let desc = Msg::new("repairs.disk.description").p("free", gb(free)).p("total", gb(total)).p("pct", pct.round());
         if free < 200_000_000 || pct < 3.0 {
-            out.push(Issue::msg("system:disk", Severity::Error, Msg::new("repairs.disk_full.title"), desc).fix(link("#/settings/system/backups", "repairs.fix.backups")));
+            out.push(
+                Issue::msg("system:disk", Severity::Error, Msg::new("repairs.disk_full.title"), desc)
+                    .fix(link("#/settings/system/backups", "repairs.fix.backups")),
+            );
         } else if free < 1_000_000_000 || pct < 10.0 {
-            out.push(Issue::msg("system:disk", Severity::Warning, Msg::new("repairs.disk_filling.title"), desc).fix(link("#/settings/system/backups", "repairs.fix.backups")));
+            out.push(
+                Issue::msg("system:disk", Severity::Warning, Msg::new("repairs.disk_filling.title"), desc)
+                    .fix(link("#/settings/system/backups", "repairs.fix.backups")),
+            );
         }
     }
 }
@@ -273,8 +359,13 @@ fn system_issues(hub: &Hub, now: DateTime<Utc>, out: &mut Vec<Issue>) {
 fn update_issues(out: &mut Vec<Issue>) {
     if let Some(a) = crate::update::available() {
         out.push(
-            Issue::msg(format!("system:update:{}", a.version), Severity::Info, Msg::new("repairs.update.title").p("version", a.version.clone()), Msg::new("repairs.update.description").p("current", crate::update::VERSION))
-                .fix(link("#/settings/system/update", "repairs.fix.update")),
+            Issue::msg(
+                format!("system:update:{}", a.version),
+                Severity::Info,
+                Msg::new("repairs.update.title").p("version", a.version.clone()),
+                Msg::new("repairs.update.description").p("current", crate::update::VERSION),
+            )
+            .fix(link("#/settings/system/update", "repairs.fix.update")),
         );
     }
 }
@@ -304,8 +395,14 @@ fn automation_issues(engine: &Engine, now: DateTime<Utc>, out: &mut Vec<Issue>) 
             continue;
         }
         let name = if a.alias.is_empty() { a.id.clone() } else { a.alias.clone() };
-        let desc = Msg::new("repairs.automation.description").p("at", iso(t.started)).p("has_error", if t.error.is_some() { "yes" } else { "no" }).p("error", t.error.unwrap_or_default());
-        out.push(Issue::msg(format!("automation:{}", a.id), Severity::Warning, Msg::new("repairs.automation.title").p("name", name), desc).fix(link(&format!("#/automations/edit/{}", a.id), "repairs.fix.open_automation")));
+        let desc = Msg::new("repairs.automation.description")
+            .p("at", iso(t.started))
+            .p("has_error", if t.error.is_some() { "yes" } else { "no" })
+            .p("error", t.error.unwrap_or_default());
+        out.push(
+            Issue::msg(format!("automation:{}", a.id), Severity::Warning, Msg::new("repairs.automation.title").p("name", name), desc)
+                .fix(link(&format!("#/automations/edit/{}", a.id), "repairs.fix.open_automation")),
+        );
     }
 }
 
@@ -324,15 +421,26 @@ fn login_issues(auth: &Auth, out: &mut Vec<Issue>) {
     if mfa {
         sources.push("two-factor codes".into());
     }
-    let desc = Msg::new("auth.logins.description").p("ips", ips.join(", ")).p("has_ips", if ips.is_empty() { "no" } else { "yes" }).p("mfa", if mfa { "yes" } else { "no" });
-    out.push(Issue::msg(format!("security:logins:{}", sources.join(",")), Severity::Warning, Msg::new("repairs.logins.title"), desc).fix(link("#/settings/security", "repairs.fix.review")));
+    let desc = Msg::new("auth.logins.description")
+        .p("ips", ips.join(", "))
+        .p("has_ips", if ips.is_empty() { "no" } else { "yes" })
+        .p("mfa", if mfa { "yes" } else { "no" });
+    out.push(
+        Issue::msg(format!("security:logins:{}", sources.join(",")), Severity::Warning, Msg::new("repairs.logins.title"), desc)
+            .fix(link("#/settings/security", "repairs.fix.review")),
+    );
 }
 
 /// Cloudflare Tunnel enabled but not connected for a while.
 fn tunnel_issues(hub: &Hub, now: DateTime<Utc>, out: &mut Vec<Issue>) {
     let Some((status, err, since)) = crate::remote::cloudflare::down_for_long(hub, now) else { return };
-    let desc = Msg::new("repairs.tunnel.description").p("status", status.clone()).p("since", iso(since)).p("has_error", if err.is_some() { "yes" } else { "no" }).p("error", err.unwrap_or_default());
-    let mut i = Issue::msg(format!("remote:cloudflare:{status}"), Severity::Warning, Msg::new("repairs.tunnel.title"), desc).fix(link("#/settings/remote", "repairs.fix.remote_settings"));
+    let desc = Msg::new("repairs.tunnel.description")
+        .p("status", status.clone())
+        .p("since", iso(since))
+        .p("has_error", if err.is_some() { "yes" } else { "no" })
+        .p("error", err.unwrap_or_default());
+    let mut i = Issue::msg(format!("remote:cloudflare:{status}"), Severity::Warning, Msg::new("repairs.tunnel.title"), desc)
+        .fix(link("#/settings/remote", "repairs.fix.remote_settings"));
     i.entities = vec![crate::remote::cloudflare::ENTITY.to_owned()];
     out.push(i);
 }

@@ -16,7 +16,9 @@ pub const PORT: u16 = 1900;
 const MAX_DESC_CACHE: usize = 256;
 
 pub fn msearch(st: &str, mx: u8) -> String {
-    format!("M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: {mx}\r\nST: {st}\r\nUSER-AGENT: Alfred/1 UPnP/1.1 Alfred/1\r\n\r\n")
+    format!(
+        "M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: {mx}\r\nST: {st}\r\nUSER-AGENT: Alfred/1 UPnP/1.1 Alfred/1\r\n\r\n"
+    )
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -180,7 +182,15 @@ pub async fn run(d: Arc<Discovery>) {
     }
 }
 
-async fn handle(d: &Discovery, http: &reqwest::Client, cache: &mut HashMap<String, BTreeMap<String, String>>, usn_keys: &mut HashMap<String, Vec<String>>, data: &[u8], from: SocketAddr, ttl_floor: Duration) {
+async fn handle(
+    d: &Discovery,
+    http: &reqwest::Client,
+    cache: &mut HashMap<String, BTreeMap<String, String>>,
+    usn_keys: &mut HashMap<String, Vec<String>>,
+    data: &[u8],
+    from: SocketAddr,
+    ttl_floor: Duration,
+) {
     let Some((kind, headers)) = parse(data) else { return };
     let SocketAddr::V4(from) = from else { return };
     let mut rec = SsdpRecord { host: from.ip().to_string(), headers, description: BTreeMap::new() };

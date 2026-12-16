@@ -59,7 +59,17 @@ pub const SUB_CHANNEL: &str = "sub:channel";
 pub const SUB_CHANNELS: &str = "sub:channels";
 
 /// Known sound outputs (`changeSoundOutput` values).
-pub const SOUND_OUTPUTS: &[&str] = &["tv_speaker", "external_arc", "external_optical", "bt_soundbar", "headphone", "lineout", "tv_external_speaker", "tv_speaker_headphone", "external_speaker"];
+pub const SOUND_OUTPUTS: &[&str] = &[
+    "tv_speaker",
+    "external_arc",
+    "external_optical",
+    "bt_soundbar",
+    "headphone",
+    "lineout",
+    "tv_external_speaker",
+    "tv_speaker_headphone",
+    "external_speaker",
+];
 
 const SIGNATURE: &str = "eyJhbGdvcml0aG0iOiJSU0EtU0hBMjU2Iiwia2V5SWQiOiJ0ZXN0LXNpZ25pbmctY2VydCIsInNpZ25hdHVyZVZlcnNpb24iOjF9.hrVRgjCwXVvE2OOSpDZ58hR+59aFNwYDyjQgKk3auukd7pcegmE2CzPCa0bJ0ZsRAcKkCTJrWo5iDzNhMBWRyaMOv5zWSrthlf7G128qvIlpMT0YNY+n/FaOHE73uLrS/g7swl3/qH/BGFG2Hu4RlL48eb3lLKqTt2xKHdCs6Cd4RMfJPYnzgvI4BNrFUKsjkcu+WD4OO2A27Pq1n50cMchmcaXadJhGrOqH5YmHdOCj5NSHzJYrsW0HPlpuAx/ECMeIZYDh6RMqaFM2DXzdKX9NmmyqzJ3o/0lkk/N97gfVRLW5hA29yeAwaCViZNCP8iC9aO0q9fQojoa7NQnAtw==";
 
@@ -170,10 +180,62 @@ pub fn button_frame(name: &str) -> String {
 
 /// Pointer-socket button names (webOS `networkinput` buttons).
 pub const BUTTONS: &[&str] = &[
-    "UP", "DOWN", "LEFT", "RIGHT", "ENTER", "BACK", "EXIT", "HOME", "MENU", "QMENU", "INFO", "DASH", "GUIDE", "LIST", "MYAPPS", "RECENT",
-    "RED", "GREEN", "YELLOW", "BLUE", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "ASTERISK", "CC", "VOLUMEUP", "VOLUMEDOWN",
-    "MUTE", "CHANNELUP", "CHANNELDOWN", "PLAY", "PAUSE", "STOP", "REWIND", "FASTFORWARD", "RECORD", "SCREEN_REMOTE", "AD", "SAP",
-    "3D_MODE", "PROGRAM", "TELETEXT", "TEXTOPTION", "LIVE_ZOOM", "MAGNIFIER_ZOOM", "AMAZON", "NETFLIX", "INPUT", "POWER",
+    "UP",
+    "DOWN",
+    "LEFT",
+    "RIGHT",
+    "ENTER",
+    "BACK",
+    "EXIT",
+    "HOME",
+    "MENU",
+    "QMENU",
+    "INFO",
+    "DASH",
+    "GUIDE",
+    "LIST",
+    "MYAPPS",
+    "RECENT",
+    "RED",
+    "GREEN",
+    "YELLOW",
+    "BLUE",
+    "0",
+    "1",
+    "2",
+    "3",
+    "4",
+    "5",
+    "6",
+    "7",
+    "8",
+    "9",
+    "ASTERISK",
+    "CC",
+    "VOLUMEUP",
+    "VOLUMEDOWN",
+    "MUTE",
+    "CHANNELUP",
+    "CHANNELDOWN",
+    "PLAY",
+    "PAUSE",
+    "STOP",
+    "REWIND",
+    "FASTFORWARD",
+    "RECORD",
+    "SCREEN_REMOTE",
+    "AD",
+    "SAP",
+    "3D_MODE",
+    "PROGRAM",
+    "TELETEXT",
+    "TEXTOPTION",
+    "LIVE_ZOOM",
+    "MAGNIFIER_ZOOM",
+    "AMAZON",
+    "NETFLIX",
+    "INPUT",
+    "POWER",
 ];
 
 /// Map a command (`ok`, `volume_up`, `KEY_UP`, `ENTER` …) to a pointer button.
@@ -278,7 +340,8 @@ impl TvState {
             }
             "sub:apps" => {
                 if let Some(lps) = p["launchPoints"].as_array() {
-                    self.apps = lps.iter().filter_map(|a| Some((a["id"].as_str()?.to_owned(), a["title"].as_str().unwrap_or(a["id"].as_str()?).to_owned()))).collect();
+                    self.apps =
+                        lps.iter().filter_map(|a| Some((a["id"].as_str()?.to_owned(), a["title"].as_str().unwrap_or(a["id"].as_str()?).to_owned()))).collect();
                 } else if let (Some(ch), Some(id)) = (p["change"].as_str(), p["id"].as_str()) {
                     if ch == "removed" {
                         self.apps.remove(id);
@@ -303,14 +366,22 @@ impl TvState {
                 self.channel = if p["returnValue"].as_bool() == Some(false) {
                     None
                 } else {
-                    p["channelId"].as_str().map(|id| (id.to_owned(), p["channelNumber"].as_str().unwrap_or("").to_owned(), p["channelName"].as_str().unwrap_or("").to_owned()))
+                    p["channelId"]
+                        .as_str()
+                        .map(|id| (id.to_owned(), p["channelNumber"].as_str().unwrap_or("").to_owned(), p["channelName"].as_str().unwrap_or("").to_owned()))
                 };
             }
             SUB_CHANNELS => {
                 if let Some(cs) = p["channelList"].as_array() {
                     self.channels = cs
                         .iter()
-                        .filter_map(|c| Some((c["channelId"].as_str()?.to_owned(), c["channelNumber"].as_str().unwrap_or("").to_owned(), c["channelName"].as_str().unwrap_or("").to_owned())))
+                        .filter_map(|c| {
+                            Some((
+                                c["channelId"].as_str()?.to_owned(),
+                                c["channelNumber"].as_str().unwrap_or("").to_owned(),
+                                c["channelName"].as_str().unwrap_or("").to_owned(),
+                            ))
+                        })
                         .collect();
                 }
             }
@@ -359,7 +430,11 @@ impl TvState {
 
     /// Find a channel by id, number or name.
     pub fn find_channel(&self, q: &str) -> Option<&(String, String, String)> {
-        self.channels.iter().find(|c| c.0 == q).or_else(|| self.channels.iter().find(|c| c.1 == q)).or_else(|| self.channels.iter().find(|c| c.2.eq_ignore_ascii_case(q)))
+        self.channels
+            .iter()
+            .find(|c| c.0 == q)
+            .or_else(|| self.channels.iter().find(|c| c.1 == q))
+            .or_else(|| self.channels.iter().find(|c| c.2.eq_ignore_ascii_case(q)))
     }
 
     pub fn is_live_tv(&self) -> bool {
@@ -368,7 +443,19 @@ impl TvState {
 }
 
 pub fn supported_features(can_turn_on: bool) -> u64 {
-    let mut f = mf::TURN_OFF | mf::VOLUME_SET | mf::VOLUME_MUTE | mf::VOLUME_STEP | mf::SELECT_SOURCE | mf::PLAY | mf::PAUSE | mf::STOP | mf::NEXT_TRACK | mf::PREVIOUS_TRACK | mf::PLAY_MEDIA | mf::SELECT_SOUND_MODE | mf::BROWSE_MEDIA;
+    let mut f = mf::TURN_OFF
+        | mf::VOLUME_SET
+        | mf::VOLUME_MUTE
+        | mf::VOLUME_STEP
+        | mf::SELECT_SOURCE
+        | mf::PLAY
+        | mf::PAUSE
+        | mf::STOP
+        | mf::NEXT_TRACK
+        | mf::PREVIOUS_TRACK
+        | mf::PLAY_MEDIA
+        | mf::SELECT_SOUND_MODE
+        | mf::BROWSE_MEDIA;
     if can_turn_on {
         f |= mf::TURN_ON;
     }

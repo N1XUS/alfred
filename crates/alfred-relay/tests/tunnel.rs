@@ -127,12 +127,7 @@ async fn start_relay_with(domain: Option<&str>, f: impl FnOnce(&mut RelayConfig)
     (addr, relay)
 }
 
-fn start_tunnel(
-    relay: SocketAddr,
-    hub: SocketAddr,
-    hub_id: &str,
-    secret: &str,
-) -> (tokio::task::JoinHandle<()>, watch::Receiver<TunnelStatus>) {
+fn start_tunnel(relay: SocketAddr, hub: SocketAddr, hub_id: &str, secret: &str) -> (tokio::task::JoinHandle<()>, watch::Receiver<TunnelStatus>) {
     let (t, rx, _) = start_tunnel_full(relay, hub, hub_id, secret, None);
     (t, rx)
 }
@@ -157,11 +152,7 @@ fn start_tunnel_full(
 }
 
 async fn wait_status(rx: &mut watch::Receiver<TunnelStatus>, pred: impl Fn(&TunnelStatus) -> bool) -> TunnelStatus {
-    tokio::time::timeout(Duration::from_secs(10), rx.wait_for(|s| pred(s)))
-        .await
-        .expect("timed out waiting for tunnel status")
-        .unwrap()
-        .clone()
+    tokio::time::timeout(Duration::from_secs(10), rx.wait_for(|s| pred(s))).await.expect("timed out waiting for tunnel status").unwrap().clone()
 }
 
 /// Fake hub + relay + connected tunnel. Returns relay addr and hub id.
@@ -181,11 +172,7 @@ fn client() -> reqwest::Client {
 #[tokio::test]
 async fn json_get_roundtrip() {
     let (relay, hub_id, _t) = setup().await;
-    let res = client()
-        .get(format!("http://{relay}/h/{hub_id}/api/hello?name=alfred"))
-        .send()
-        .await
-        .unwrap();
+    let res = client().get(format!("http://{relay}/h/{hub_id}/api/hello?name=alfred")).send().await.unwrap();
     assert_eq!(res.status(), 200);
     assert_eq!(res.headers()["content-type"], "application/json");
     let v: serde_json::Value = res.json().await.unwrap();
@@ -231,11 +218,7 @@ async fn post_body_roundtrip() {
 async fn sse_chunks_arrive_incrementally() {
     let (relay, hub_id, _t) = setup().await;
     let started = Instant::now();
-    let res = client()
-        .get(format!("http://{relay}/h/{hub_id}/api/events"))
-        .send()
-        .await
-        .unwrap();
+    let res = client().get(format!("http://{relay}/h/{hub_id}/api/events")).send().await.unwrap();
     assert_eq!(res.status(), 200);
     assert!(res.headers()["content-type"].to_str().unwrap().starts_with("text/event-stream"));
     let mut stream = res.bytes_stream();
@@ -257,9 +240,7 @@ async fn sse_chunks_arrive_incrementally() {
 #[tokio::test]
 async fn websocket_echo() {
     let (relay, hub_id, _t) = setup().await;
-    let (mut ws, _) = tokio_tungstenite::connect_async(format!("ws://{relay}/h/{hub_id}/api/websocket"))
-        .await
-        .unwrap();
+    let (mut ws, _) = tokio_tungstenite::connect_async(format!("ws://{relay}/h/{hub_id}/api/websocket")).await.unwrap();
     ws.send(Message::text("hi")).await.unwrap();
     let m = tokio::time::timeout(Duration::from_secs(5), ws.next()).await.unwrap().unwrap().unwrap();
     assert_eq!(m, Message::text("echo: hi"));
@@ -316,15 +297,8 @@ async fn redirect_offline_and_subdomain() {
     assert_eq!(res.headers()["location"], format!("https://{hub_id}.relay.test:{}/api/hello?a=1", relay.port()));
 
     // Subdomain mode: Host <hub_id>.relay.test, no prefix.
-    let v: serde_json::Value = client()
-        .get(format!("http://{relay}/api/hello?name=sub"))
-        .header("host", format!("{hub_id}.relay.test"))
-        .send()
-        .await
-        .unwrap()
-        .json()
-        .await
-        .unwrap();
+    let v: serde_json::Value =
+        client().get(format!("http://{relay}/api/hello?name=sub")).header("host", format!("{hub_id}.relay.test")).send().await.unwrap().json().await.unwrap();
     assert_eq!(v["hello"], "sub");
 
     // Relay's own pages.

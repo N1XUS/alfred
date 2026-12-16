@@ -5,11 +5,11 @@ use super::device::*;
 use super::discovery::*;
 use super::events::*;
 use super::soap::*;
-use crate::util::xml;
 use super::*;
 use crate::core::{Context, Target};
 use crate::integrations::digest::{parse_params, DigestChallenge};
 use crate::integrations::ConfigEntry;
+use crate::util::xml;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 fn env(body: &str) -> String {
@@ -180,7 +180,10 @@ fn parses_device_responses() {
     assert_eq!((p[1].token.as_str(), p[1].ptz), ("Profile_2", false));
     assert_eq!(p[1].video.as_ref().unwrap().width, 640);
 
-    assert_eq!(parse_media_uri(&body(&env(STREAM_URI))).as_deref(), Some("rtsp://127.0.0.1:554/Streaming/Channels/101?transportmode=unicast&profile=Profile_1"));
+    assert_eq!(
+        parse_media_uri(&body(&env(STREAM_URI))).as_deref(),
+        Some("rtsp://127.0.0.1:554/Streaming/Channels/101?transportmode=unicast&profile=Profile_1")
+    );
     assert_eq!(parse_media_uri(&body(&env(&snapshot_uri("http://192.168.1.64")))).as_deref(), Some("http://192.168.1.64/onvif-http/snapshot?Profile_1"));
 
     let pr = parse_presets(&body(&env(PRESETS)));
@@ -336,7 +339,9 @@ fn token_ok(body: &str) -> bool {
     let Ok(doc) = xml::parse(body) else {
         return false;
     };
-    let (Some(user), Some(pw), Some(nonce), Some(created)) = (doc.find_text("Username"), doc.find_text("Password"), doc.find_text("Nonce"), doc.find_text("Created")) else {
+    let (Some(user), Some(pw), Some(nonce), Some(created)) =
+        (doc.find_text("Username"), doc.find_text("Password"), doc.find_text("Nonce"), doc.find_text("Created"))
+    else {
         return false;
     };
     use base64::Engine;
@@ -494,7 +499,10 @@ async fn loopback_setup_camera_ptz_and_events() {
     assert_eq!(dev.sw_version.as_deref(), Some("V5.6.15 build 200925"));
 
     let cam = camera::get(&hub, "camera.driveway").unwrap();
-    assert_eq!(cam.source.stream_source().as_deref(), Some("rtsp://admin:pa%20ss%3Cword%3E@127.0.0.1:554/Streaming/Channels/101?transportmode=unicast&profile=Profile_1"));
+    assert_eq!(
+        cam.source.stream_source().as_deref(),
+        Some("rtsp://admin:pa%20ss%3Cword%3E@127.0.0.1:554/Streaming/Channels/101?transportmode=unicast&profile=Profile_1")
+    );
     let img = cam.image().await.unwrap();
     assert_eq!(img.content_type, "image/jpeg");
     assert!(img.bytes.starts_with(b"\xff\xd8"));
@@ -518,7 +526,8 @@ async fn loopback_setup_camera_ptz_and_events() {
     assert!(wait_for(|| m.bodies("Stop").len() == 2).await, "auto stop");
     // Default RelativeMove, GotoPreset, bad input.
     call(json!({"tilt": "down"})).await.unwrap();
-    assert!(m.bodies("RelativeMove")[0].contains(r#"<tptz:Translation><tt:PanTilt x="0" y="-0.1"/></tptz:Translation><tptz:Speed><tt:PanTilt x="0.5" y="0.5"/></tptz:Speed>"#));
+    assert!(m.bodies("RelativeMove")[0]
+        .contains(r#"<tptz:Translation><tt:PanTilt x="0" y="-0.1"/></tptz:Translation><tptz:Speed><tt:PanTilt x="0.5" y="0.5"/></tptz:Speed>"#));
     call(json!({"move_mode": "GotoPreset", "preset": "2"})).await.unwrap();
     assert!(m.bodies("GotoPreset")[0].contains("<tptz:PresetToken>2</tptz:PresetToken>"));
     assert!(call(json!({"move_mode": "GotoPreset"})).await.is_err());
@@ -563,7 +572,12 @@ async fn loopback_digest_auth_all_profiles_and_bad_password() {
     let sub = hub.states.get("camera.driveway_substream").expect("second profile camera");
     assert_eq!(sub.attributes["onvif_profile"], json!("Profile_2"));
     assert!(sub.attributes.get("ptz").is_none());
-    assert!(hub.call_service("onvif", "ptz", Target::entities(["camera.driveway_substream"]), Default::default(), Context::new()).await.unwrap_err().to_string().contains("PTZ"));
+    assert!(hub
+        .call_service("onvif", "ptz", Target::entities(["camera.driveway_substream"]), Default::default(), Context::new())
+        .await
+        .unwrap_err()
+        .to_string()
+        .contains("PTZ"));
     drop(ctx);
 
     let m2 = mock(false).await;

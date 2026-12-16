@@ -29,11 +29,15 @@ pub enum Hum {
 pub enum Family {
     Plug(Plug),
     /// Legacy `get_prop` purifiers; `idle`: has the Idle mode.
-    Purifier { idle: bool },
+    Purifier {
+        idle: bool,
+    },
     /// MiOT purifiers sharing the 3H (mb3) spec.
     PurifierMiot,
     /// Roborock; index into [`FAN_TABLES`].
-    Vacuum { fan: usize },
+    Vacuum {
+        fan: usize,
+    },
     Humidifier(Hum),
 }
 
@@ -90,7 +94,9 @@ impl Family {
     /// Requests for one poll: (method, params).
     pub fn poll_requests(self) -> Vec<(&'static str, Value)> {
         match self {
-            Family::PurifierMiot => vec![("get_properties", Value::Array(MIOT_PURIFIER.iter().map(|(did, s, p)| json!({"did": did, "siid": s, "piid": p})).collect()))],
+            Family::PurifierMiot => {
+                vec![("get_properties", Value::Array(MIOT_PURIFIER.iter().map(|(did, s, p)| json!({"did": did, "siid": s, "piid": p})).collect()))]
+            }
             Family::Vacuum { .. } => vec![("get_status", json!([]))],
             Family::Plug(Plug::V3) => vec![("get_prop", json!(self.props())), ("get_power", json!([]))],
             _ => vec![("get_prop", json!(self.props()))],
@@ -133,7 +139,8 @@ impl Family {
 }
 
 /// MiOT purifier (3H spec): did, siid, piid.
-pub const MIOT_PURIFIER: [(&str, u8, u8); 7] = [("power", 2, 2), ("mode", 2, 5), ("humidity", 3, 7), ("aqi", 3, 6), ("temperature", 3, 8), ("filter1_life", 4, 3), ("favorite_level", 10, 10)];
+pub const MIOT_PURIFIER: [(&str, u8, u8); 7] =
+    [("power", 2, 2), ("mode", 2, 5), ("humidity", 3, 7), ("aqi", 3, 6), ("temperature", 3, 8), ("filter1_life", 4, 3), ("favorite_level", 10, 10)];
 const MIOT_MODES: [&str; 4] = ["Auto", "Silent", "Favorite", "Fan"];
 
 /// Roborock fan speed presets (python-miio FanspeedV2 / V1 / V3).
@@ -253,7 +260,13 @@ pub fn readings(f: Family, st: &Map<String, Value>) -> Vec<Reading> {
             sensor("power", "Power", "power", num("load_power"), 1);
             let main = on(st.get(if matches!(p, Plug::V1 | Plug::V3) { "on" } else { "power" }));
             if let Some(b) = main {
-                out.push(Reading { key: "switch", domain: "switch", name: "", state: onoff(b), attrs: json!({"device_class": "outlet"}).as_object().cloned().unwrap_or_default() });
+                out.push(Reading {
+                    key: "switch",
+                    domain: "switch",
+                    name: "",
+                    state: onoff(b),
+                    attrs: json!({"device_class": "outlet"}).as_object().cloned().unwrap_or_default(),
+                });
             }
             if let Some(b) = on(st.get("usb_on")) {
                 out.push(Reading { key: "usb", domain: "switch", name: "USB", state: onoff(b), attrs: Attributes::new() });
@@ -443,7 +456,11 @@ pub fn command(f: Family, key: &str, service: &str, data: &Map<String, Value>, s
                     Some(n) => n,
                     None => {
                         let w = want.as_str().unwrap_or_default();
-                        table.iter().find(|x| x.0.eq_ignore_ascii_case(w)).map(|x| x.1).ok_or_else(|| anyhow!("unknown fan speed {w:?} (available: {})", table.iter().map(|x| x.0).collect::<Vec<_>>().join(", ")))?
+                        table
+                            .iter()
+                            .find(|x| x.0.eq_ignore_ascii_case(w))
+                            .map(|x| x.1)
+                            .ok_or_else(|| anyhow!("unknown fan speed {w:?} (available: {})", table.iter().map(|x| x.0).collect::<Vec<_>>().join(", ")))?
                     }
                 };
                 call("set_custom_mode", json!([v]));

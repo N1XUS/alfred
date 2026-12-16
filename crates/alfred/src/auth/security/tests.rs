@@ -7,7 +7,19 @@ fn auth() -> (Auth, tempfile::TempDir, User, User) {
     let (s, d) = Storage::temp();
     let a = Auth::new(s);
     let owner = a.onboard("owner", "password123", "Owner", None, true).unwrap();
-    let bob = a.create_user_as(&owner, &NewUser { username: "bob".into(), password: "password123".into(), name: "Bob".into(), role: Some(Role::Member), scope: Some(Scope { all: true, ..Default::default() }), ..Default::default() }).unwrap();
+    let bob = a
+        .create_user_as(
+            &owner,
+            &NewUser {
+                username: "bob".into(),
+                password: "password123".into(),
+                name: "Bob".into(),
+                role: Some(Role::Member),
+                scope: Some(Scope { all: true, ..Default::default() }),
+                ..Default::default()
+            },
+        )
+        .unwrap();
     (a, d, owner, bob)
 }
 
@@ -84,7 +96,9 @@ fn step_up_is_throttled() {
 fn temporary_grants_widen_until_they_end_and_are_removed_by_the_timer_sweep() {
     let (a, _d, owner, bob) = auth();
     // Restricted kid with one room.
-    let kid = a.create_user_as(&owner, &NewUser { username: "kid".into(), password: "password123".into(), role: Some(Role::Restricted), ..Default::default() }).unwrap();
+    let kid = a
+        .create_user_as(&owner, &NewUser { username: "kid".into(), password: "password123".into(), role: Some(Role::Restricted), ..Default::default() })
+        .unwrap();
     let p = |u: &User| crate::auth::perm::Permissions::compile(u.role, &a.user(&u.id).unwrap().scope, None);
     assert!(!p(&kid).view("light.tv"));
     let new = |kind, value: &str, hours: f64| NewGrant { kind, value: value.into(), expires_at: None, hours: Some(hours), note: String::new() };
@@ -105,7 +119,12 @@ fn temporary_grants_widen_until_they_end_and_are_removed_by_the_timer_sweep() {
     let (_, _) = a.add_grant(&owner, &bob.id, &new(TempKind::Sensitive, "lock", 1.0)).unwrap();
     assert!(p(&bob).control("lock.front", "unlock", None));
     // A scope edit keeps them.
-    a.update_user_as(&owner, &kid.id, &crate::auth::UserEdit { scope: Some(Scope { entities: vec!["light.desk".into()], ..Default::default() }), ..Default::default() }).unwrap();
+    a.update_user_as(
+        &owner,
+        &kid.id,
+        &crate::auth::UserEdit { scope: Some(Scope { entities: vec!["light.desk".into()], ..Default::default() }), ..Default::default() },
+    )
+    .unwrap();
     assert_eq!(a.user(&kid.id).unwrap().scope.temporary.len(), 2);
     // Expired grants are ignored when compiling, even before the sweep.
     let mut u = a.user(&kid.id).unwrap();
@@ -132,8 +151,11 @@ fn temporary_grants_widen_until_they_end_and_are_removed_by_the_timer_sweep() {
 fn cached_permissions_rebuild_when_a_grant_ends() {
     let (a, _d, owner, _bob) = auth();
     let (hub, _hd) = crate::testkit::hub();
-    let kid = a.create_user_as(&owner, &NewUser { username: "kid".into(), password: "password123".into(), role: Some(Role::Restricted), ..Default::default() }).unwrap();
-    a.add_grant(&owner, &kid.id, &NewGrant { kind: TempKind::Entity, value: "light.tv".into(), expires_at: None, hours: Some(1.0), note: String::new() }).unwrap();
+    let kid = a
+        .create_user_as(&owner, &NewUser { username: "kid".into(), password: "password123".into(), role: Some(Role::Restricted), ..Default::default() })
+        .unwrap();
+    a.add_grant(&owner, &kid.id, &NewGrant { kind: TempKind::Entity, value: "light.tv".into(), expires_at: None, hours: Some(1.0), note: String::new() })
+        .unwrap();
     let u = a.user(&kid.id).unwrap();
     assert!(a.principal(&u, &hub).can_view("light.tv"));
     // Same user record (as a long-lived connection holds it), the grant ends.

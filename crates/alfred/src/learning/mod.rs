@@ -83,7 +83,15 @@ fn parse_nightly(s: &str) -> Result<chrono::NaiveTime> {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { enabled: true, exclude_entities: vec![], exclude_areas: vec![], history_days: days(), suggestions: true, notify_anomalies: true, nightly_at: nightly() }
+        Self {
+            enabled: true,
+            exclude_entities: vec![],
+            exclude_areas: vec![],
+            history_days: days(),
+            suggestions: true,
+            notify_anomalies: true,
+            nightly_at: nightly(),
+        }
     }
 }
 
@@ -350,7 +358,14 @@ impl Learning {
             let Ok(pts) = self.hub.storage.history(id, start, end, 50_000) else { continue };
             let mut prev: Option<String> = None;
             for p in pts {
-                let st = State { entity_id: id.clone(), state: p.state.clone(), attributes: p.attributes, last_changed: p.last_changed, last_updated: p.last_changed, context: Context::default() };
+                let st = State {
+                    entity_id: id.clone(),
+                    state: p.state.clone(),
+                    attributes: p.attributes,
+                    last_changed: p.last_changed,
+                    last_updated: p.last_changed,
+                    context: Context::default(),
+                };
                 let v = value_of(info.role, &st);
                 if prev.as_deref() == Some(p.state.as_str()) && !info.role.is_numeric() && info.role != Role::Light {
                     continue;
@@ -639,7 +654,10 @@ impl Learning {
                 continue;
             }
             n.insert(a.key.clone(), now);
-            self.hub.notify_msg(crate::i18n::Msg::new("notify.noticed.title").p("title", a.title.clone()), crate::i18n::Msg::new("notify.noticed.message").p("explanation", a.explanation.clone()));
+            self.hub.notify_msg(
+                crate::i18n::Msg::new("notify.noticed.title").p("title", a.title.clone()),
+                crate::i18n::Msg::new("notify.noticed.message").p("explanation", a.explanation.clone()),
+            );
         }
     }
 
@@ -684,7 +702,9 @@ impl Learning {
     /// Run the nightly batch now (training + suggestion mining). Returns stats.
     pub async fn retrain(&self) -> Result<Value> {
         // A run already in flight (startup bootstrap, nightly): wait for it, then retrain.
-        let guard = tokio::time::timeout(Duration::from_secs(60), self.batch_lock.clone().lock_owned()).await.map_err(|_| anyhow!("a training run is already in progress"))?;
+        let guard = tokio::time::timeout(Duration::from_secs(60), self.batch_lock.clone().lock_owned())
+            .await
+            .map_err(|_| anyhow!("a training run is already in progress"))?;
         self.retrain_inner(guard).await
     }
 
@@ -772,7 +792,13 @@ impl Learning {
     // ------------------------------------------------------------ suggestions API
 
     pub fn accept(&self, id: &str, alias: Option<&str>) -> Result<Value> {
-        let s = self.suggestions.lock().iter().find(|s| s.id == id).cloned().ok_or_else(|| anyhow!("no suggestion with id '{id}' (call learning.get_suggestions for current ids)"))?;
+        let s = self
+            .suggestions
+            .lock()
+            .iter()
+            .find(|s| s.id == id)
+            .cloned()
+            .ok_or_else(|| anyhow!("no suggestion with id '{id}' (call learning.get_suggestions for current ids)"))?;
         if s.state == "accepted" {
             bail!("suggestion '{id}' was already accepted as automation {}", s.automation_id.unwrap_or_default());
         }
@@ -798,7 +824,9 @@ impl Learning {
             let _ = self.hub.storage.set(K_FEEDBACK, &*f);
         }
         self.refresh_watch();
-        Ok(json!({ "automation_id": saved.id, "entity_id": format!("automation.{}", slugify(&saved.id)), "alias": saved.alias, "message": format!("Created automation '{}'. Alfred will watch whether you undo what it does and tell you if it needs adjusting.", saved.alias) }))
+        Ok(
+            json!({ "automation_id": saved.id, "entity_id": format!("automation.{}", slugify(&saved.id)), "alias": saved.alias, "message": format!("Created automation '{}'. Alfred will watch whether you undo what it does and tell you if it needs adjusting.", saved.alias) }),
+        )
     }
 
     pub fn dismiss(&self, id: &str, snooze_days: Option<f64>) -> Result<Value> {
@@ -908,7 +936,14 @@ impl Learning {
             });
             out["routines"] = json!(trained.routines.iter().map(|r| train::describe_routine(r, &trained)).collect::<Vec<_>>());
         } else if entity_id.ends_with("_occupied") {
-            let area = st.attributes.get("learned_from").and_then(Value::as_array).and_then(|a| a.first()).and_then(Value::as_str).and_then(|e| topo.info(e)).and_then(|i| i.area.clone());
+            let area = st
+                .attributes
+                .get("learned_from")
+                .and_then(Value::as_array)
+                .and_then(|a| a.first())
+                .and_then(Value::as_str)
+                .and_then(|e| topo.info(e))
+                .and_then(|i| i.area.clone());
             if let Some(a) = area {
                 out["factors"] = json!({ "area": a, "hold_time_s": trained.hold_s.get(&a), "sensor_weights": st.attributes.get("sensor_weights"), "how": "Each sensor adds evidence with a weight learned from how often it fires together with motion in the same room; evidence halves every learned hold time. With one person home, occupancy follows the most recent room." });
             }
@@ -1030,7 +1065,9 @@ impl Learning {
         }
         self.published.lock().clear();
         self.tick_and_publish();
-        Ok(json!({ "ok": true, "deleted_keys": keys.len(), "message": "All learned data (event journal, models, suggestions, feedback) was deleted. Settings were kept. Learning starts again from now." }))
+        Ok(
+            json!({ "ok": true, "deleted_keys": keys.len(), "message": "All learned data (event journal, models, suggestions, feedback) was deleted. Settings were kept. Learning starts again from now." }),
+        )
     }
 
     pub fn update_settings(&self, data: &Map<String, Value>) -> Result<Value> {
@@ -1106,7 +1143,11 @@ impl Learning {
             let me = self.me.clone();
             // Reading suggestions / routines is for everyone; accepting (creates an
             // automation), settings and resets are admin-only (the default).
-            let access = if matches!(svc, "get_suggestions" | "explain_entity" | "routines" | "anomalies" | "pending_summary" | "explain_automation") { crate::core::Access::Control } else { crate::core::Access::Admin };
+            let access = if matches!(svc, "get_suggestions" | "explain_entity" | "routines" | "anomalies" | "pending_summary" | "explain_automation") {
+                crate::core::Access::Control
+            } else {
+                crate::core::Access::Admin
+            };
             self.hub.register_service_access(
                 access,
                 "learning",

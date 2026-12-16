@@ -94,11 +94,17 @@ impl Conn {
 
 /// TLS connect + reader / writer tasks. Incoming messages go to `events`.
 async fn connect(host: &str, port: u16) -> Result<(Arc<Conn>, mpsc::UnboundedReceiver<CastMessage>, Vec<tokio::task::JoinHandle<()>>)> {
-    let tcp = tokio::time::timeout(CONNECT_TIMEOUT, tokio::net::TcpStream::connect((host, port))).await.map_err(|_| anyhow!("connection timed out"))?.map_err(|e| anyhow!("io: {}", e.kind()))?;
+    let tcp = tokio::time::timeout(CONNECT_TIMEOUT, tokio::net::TcpStream::connect((host, port)))
+        .await
+        .map_err(|_| anyhow!("connection timed out"))?
+        .map_err(|e| anyhow!("io: {}", e.kind()))?;
     let _ = tcp.set_nodelay(true);
     let cfg = tvcommon::insecure_tls()?;
     let name = rustls::pki_types::ServerName::try_from(host.to_owned()).map_err(|_| anyhow!("invalid host"))?;
-    let tls = tokio::time::timeout(CONNECT_TIMEOUT, tokio_rustls::TlsConnector::from(cfg).connect(name, tcp)).await.map_err(|_| anyhow!("tls handshake timed out"))?.map_err(|_| anyhow!("tls handshake failed"))?;
+    let tls = tokio::time::timeout(CONNECT_TIMEOUT, tokio_rustls::TlsConnector::from(cfg).connect(name, tcp))
+        .await
+        .map_err(|_| anyhow!("tls handshake timed out"))?
+        .map_err(|_| anyhow!("tls handshake failed"))?;
     let (mut rd, mut wr) = tokio::io::split(tls);
     let (tx, mut wrx) = mpsc::unbounded_channel::<CastMessage>();
     let (etx, erx) = mpsc::unbounded_channel();
@@ -152,7 +158,18 @@ struct Player {
 }
 
 fn features() -> u64 {
-    mf::PAUSE | mf::SEEK | mf::VOLUME_SET | mf::VOLUME_MUTE | mf::VOLUME_STEP | mf::PREVIOUS_TRACK | mf::NEXT_TRACK | mf::TURN_ON | mf::TURN_OFF | mf::PLAY_MEDIA | mf::STOP | mf::PLAY
+    mf::PAUSE
+        | mf::SEEK
+        | mf::VOLUME_SET
+        | mf::VOLUME_MUTE
+        | mf::VOLUME_STEP
+        | mf::PREVIOUS_TRACK
+        | mf::NEXT_TRACK
+        | mf::TURN_ON
+        | mf::TURN_OFF
+        | mf::PLAY_MEDIA
+        | mf::STOP
+        | mf::PLAY
 }
 
 impl Player {
@@ -165,7 +182,16 @@ impl Player {
         let mut a = Attributes::new();
         a.insert("friendly_name".into(), json!(self.name));
         a.insert("supported_features".into(), json!(features()));
-        a.insert("cast_type".into(), json!(if self.is_group { "group" } else if self.model.as_deref().is_some_and(|m| m.contains("Home") || m.contains("Nest") || m.contains("Audio")) { "audio" } else { "cast" }));
+        a.insert(
+            "cast_type".into(),
+            json!(if self.is_group {
+                "group"
+            } else if self.model.as_deref().is_some_and(|m| m.contains("Home") || m.contains("Nest") || m.contains("Audio")) {
+                "audio"
+            } else {
+                "cast"
+            }),
+        );
         if let Some(m) = &self.model {
             a.insert("model".into(), json!(m));
         }
@@ -408,7 +434,9 @@ impl Player {
                 self.media_cmd(json!({"type": if playing { "PAUSE" } else { "PLAY" }})).await?
             }
             "media_stop" => self.media_cmd(json!({"type": "STOP"})).await?,
-            "media_seek" => self.media_cmd(json!({"type": "SEEK", "currentTime": num("seek_position").ok_or_else(|| anyhow!("seek_position is required"))?})).await?,
+            "media_seek" => {
+                self.media_cmd(json!({"type": "SEEK", "currentTime": num("seek_position").ok_or_else(|| anyhow!("seek_position is required"))?})).await?
+            }
             "media_next_track" => self.media_cmd(json!({"type": "QUEUE_UPDATE", "jump": 1})).await?,
             "media_previous_track" => self.media_cmd(json!({"type": "QUEUE_UPDATE", "jump": -1})).await?,
             "volume_set" => self.volume(json!({"level": num("volume_level").ok_or_else(|| anyhow!("volume_level is required"))?.clamp(0.0, 1.0)})).await?,
@@ -417,7 +445,10 @@ impl Player {
                 let d = if service == "volume_up" { 0.05 } else { -0.05 };
                 self.volume(json!({"level": (cur + d).clamp(0.0, 1.0)})).await?
             }
-            "volume_mute" => self.volume(json!({"muted": data.get("is_volume_muted").and_then(Value::as_bool).ok_or_else(|| anyhow!("is_volume_muted is required"))?})).await?,
+            "volume_mute" => {
+                self.volume(json!({"muted": data.get("is_volume_muted").and_then(Value::as_bool).ok_or_else(|| anyhow!("is_volume_muted is required"))?}))
+                    .await?
+            }
             "turn_on" => drop(self.launch(DEFAULT_MEDIA_RECEIVER).await?),
             "turn_off" => {
                 let c = self.conn()?;
@@ -461,7 +492,11 @@ impl EntityOwner for Owner {
 
 pub struct Cast;
 
-const META: Meta = Meta::new(DOMAIN, "Google Cast", "Chromecasts, Google / Nest speakers and displays, Cast-enabled TVs and Cast groups: playback, volume, apps, play URLs, media sources and text-to-speech.");
+const META: Meta = Meta::new(
+    DOMAIN,
+    "Google Cast",
+    "Chromecasts, Google / Nest speakers and displays, Cast-enabled TVs and Cast groups: playback, volume, apps, play URLs, media sources and text-to-speech.",
+);
 
 #[async_trait]
 impl Integration for Cast {
@@ -474,7 +509,13 @@ impl Integration for Cast {
         for (k, v) in [("host", "{host}"), ("port", "{port}"), ("name", "{txt:fn}"), ("uuid", "{txt:id}"), ("model", "{txt:md}")] {
             p.insert(k.to_owned(), v.to_owned());
         }
-        let mdns = vec![MdnsMatcher { service_type: "_googlecast._tcp".into(), unique_id: Some("{txt:id|name}".into()), title: Some("{txt:fn|name}".into()), prefill: p, ..Default::default() }];
+        let mdns = vec![MdnsMatcher {
+            service_type: "_googlecast._tcp".into(),
+            unique_id: Some("{txt:id|name}".into()),
+            title: Some("{txt:fn|name}".into()),
+            prefill: p,
+            ..Default::default()
+        }];
         crate::discovery::Matchers { mdns, ..Default::default() }
     }
     fn config_schema(&self) -> Value {

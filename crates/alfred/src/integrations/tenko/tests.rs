@@ -35,7 +35,8 @@ async fn server(smart: bool) -> (String, S) {
         }
     };
     let state_v1 = json!({"SN": "demo", "VER": "4.3w1.1", "AT": "15.4", "HE1": "On", "HE2": "Off", "WFT": "23.4", "RWFT": "19.0", "PMP": "Off", "PRS": "2.35", "STAT": {"days": "30", "kWt": "791"}, "POW": 15});
-    let state_smart = json!({"SN": "pine", "VER": "v0.63", "AT": "27", "WFT": "23.6", "RWFT": "0", "PMP": ["On", ["NC"]], "PRS": "2.8", "STAT": 276, "POW": 0, "DSTAT": 23});
+    let state_smart =
+        json!({"SN": "pine", "VER": "v0.63", "AT": "27", "WFT": "23.6", "RWFT": "0", "PMP": ["On", ["NC"]], "PRS": "2.8", "STAT": 276, "POW": 0, "DSTAT": 23});
     let get_v1 = move |State(s): State<S>, h: HeaderMap, Path(p): Path<String>| {
         let state_v1 = state_v1.clone();
         async move {
@@ -62,7 +63,12 @@ async fn server(smart: bool) -> (String, S) {
             if !m.smart {
                 return (axum::http::StatusCode::NOT_FOUND, axum::Json(json!({})));
             }
-            (axum::http::StatusCode::OK, axum::Json(json!({"state": state_smart, "settings": {}, "charts": {"USE": m.use_, "COT": m.cot, "VALTYPE": "float"}, "user_data": {}, "weather": {}})))
+            (
+                axum::http::StatusCode::OK,
+                axum::Json(
+                    json!({"state": state_smart, "settings": {}, "charts": {"USE": m.use_, "COT": m.cot, "VALTYPE": "float"}, "user_data": {}, "weather": {}}),
+                ),
+            )
         }
     };
     let write = |State(s): State<S>, h: HeaderMap, Path(p): Path<String>, axum::Json(b): axum::Json<Value>| async move {

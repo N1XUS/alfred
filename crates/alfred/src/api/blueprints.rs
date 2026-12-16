@@ -84,7 +84,9 @@ async fn import(State(s): State<AppState>, _a: Admin, Json(r): Json<ImportReq>) 
     }
     let saved = s.engine.blueprints.save(&bp, r.overwrite)?;
     let errors = if exists { s.engine.reload_blueprint_users(&saved.domain, &saved.path) } else { vec![] };
-    Ok(Json(json!({ "blueprint": with_users(&s, &saved, true), "saved": true, "errors": errors.into_iter().map(|(id, e)| json!({ "id": id, "error": e })).collect::<Vec<_>>() })))
+    Ok(Json(
+        json!({ "blueprint": with_users(&s, &saved, true), "saved": true, "errors": errors.into_iter().map(|(id, e)| json!({ "id": id, "error": e })).collect::<Vec<_>>() }),
+    ))
 }
 
 #[derive(Deserialize)]
@@ -104,7 +106,9 @@ async fn reimport(State(s): State<AppState>, _a: Admin, Json(r): Json<RefReq>) -
     }
     let saved = s.engine.blueprints.save(&bp, true)?;
     let errors = s.engine.reload_blueprint_users(&saved.domain, &saved.path);
-    Ok(Json(json!({ "blueprint": with_users(&s, &saved, true), "saved": true, "errors": errors.into_iter().map(|(id, e)| json!({ "id": id, "error": e })).collect::<Vec<_>>() })))
+    Ok(Json(
+        json!({ "blueprint": with_users(&s, &saved, true), "saved": true, "errors": errors.into_iter().map(|(id, e)| json!({ "id": id, "error": e })).collect::<Vec<_>>() }),
+    ))
 }
 
 async fn delete(State(s): State<AppState>, _a: Admin, Path((domain, path)): Path<(String, String)>) -> ApiResult<Json<Value>> {
@@ -138,10 +142,37 @@ async fn validate(State(s): State<AppState>, _u: CurrentUser, Json(r): Json<Vali
     check_domain(&r.domain)?;
     let ub = Some(UseBlueprint { path: r.path.clone(), input: r.input });
     let res = if r.domain == "automation" {
-        let a = Automation { id: "preview".into(), alias: "Preview".into(), description: String::new(), enabled: true, mode: Default::default(), max: None, max_exceeded: None, triggers: vec![], conditions: vec![], actions: vec![], variables: Default::default(), trigger_variables: Default::default(), last_triggered: None, use_blueprint: ub, recovery: Default::default() };
+        let a = Automation {
+            id: "preview".into(),
+            alias: "Preview".into(),
+            description: String::new(),
+            enabled: true,
+            mode: Default::default(),
+            max: None,
+            max_exceeded: None,
+            triggers: vec![],
+            conditions: vec![],
+            actions: vec![],
+            variables: Default::default(),
+            trigger_variables: Default::default(),
+            last_triggered: None,
+            use_blueprint: ub,
+            recovery: Default::default(),
+        };
         s.engine.resolve(&a).and_then(|x| crate::automation::model::validate(&x).map(|_| json!(x)))
     } else {
-        let sc = Script { id: "preview".into(), alias: "Preview".into(), icon: None, description: String::new(), mode: Default::default(), max: None, max_exceeded: None, sequence: vec![], fields: Default::default(), use_blueprint: ub };
+        let sc = Script {
+            id: "preview".into(),
+            alias: "Preview".into(),
+            icon: None,
+            description: String::new(),
+            mode: Default::default(),
+            max: None,
+            max_exceeded: None,
+            sequence: vec![],
+            fields: Default::default(),
+            use_blueprint: ub,
+        };
         s.engine.resolve_script(&sc).and_then(|x| crate::automation::model::validate_actions(&x.sequence, "step").map(|_| json!(x)))
     };
     Ok(Json(match res {

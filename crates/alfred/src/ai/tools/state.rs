@@ -9,7 +9,24 @@ use serde_json::{json, Map, Value};
 use std::sync::Arc;
 
 const NAMES: &[&str] = &[
-    "get_entities", "get_state", "get_device", "device_automations", "get_history", "get_logbook", "get_statistics", "search", "list_updates", "list_areas", "list_services", "list_automations", "get_automation", "render_template", "list_scripts", "list_scenes", "call_service", "run_script",
+    "get_entities",
+    "get_state",
+    "get_device",
+    "device_automations",
+    "get_history",
+    "get_logbook",
+    "get_statistics",
+    "search",
+    "list_updates",
+    "list_areas",
+    "list_services",
+    "list_automations",
+    "get_automation",
+    "render_template",
+    "list_scripts",
+    "list_scenes",
+    "call_service",
+    "run_script",
     "activate_scene",
 ];
 
@@ -20,7 +37,11 @@ pub fn handles(name: &str) -> bool {
 /// The target and data of a `call_service`-shaped argument object (ids in `data`
 /// merged into the target), exactly as [`call_service`] runs it.
 pub fn call_target(args: &Value) -> (Target, Map<String, Value>) {
-    let mut target = Target { entity_id: value_to_list(args.get("entity_id").unwrap_or(&Value::Null)), area_id: value_to_list(args.get("area_id").unwrap_or(&Value::Null)), device_id: value_to_list(args.get("device_id").unwrap_or(&Value::Null)) };
+    let mut target = Target {
+        entity_id: value_to_list(args.get("entity_id").unwrap_or(&Value::Null)),
+        area_id: value_to_list(args.get("area_id").unwrap_or(&Value::Null)),
+        device_id: value_to_list(args.get("device_id").unwrap_or(&Value::Null)),
+    };
     let mut data = obj_arg(args, "data");
     crate::core::hub::take_target(&mut target, &mut data);
     (target, data)
@@ -63,7 +84,11 @@ pub async fn run(t: &Arc<Toolbox>, grant: &Grant, name: &str, args: &Value) -> R
                 .filter(|st| area.as_deref().is_none_or(|a| hub.registry.entity_area(&st.entity_id).as_deref() == Some(a)))
                 .filter(|st| state.as_deref().is_none_or(|x| st.state == x))
                 .filter(|st| {
-                    q.as_deref().is_none_or(|q| st.entity_id.contains(q) || st.name().to_lowercase().contains(q) || hub.registry.entity(&st.entity_id).is_some_and(|e| e.aliases.iter().any(|a| a.to_lowercase().contains(q))))
+                    q.as_deref().is_none_or(|q| {
+                        st.entity_id.contains(q)
+                            || st.name().to_lowercase().contains(q)
+                            || hub.registry.entity(&st.entity_id).is_some_and(|e| e.aliases.iter().any(|a| a.to_lowercase().contains(q)))
+                    })
                 })
                 .collect();
             let rows: Vec<Value> = matched.iter().take(limit).map(|st| entity_row(hub, st)).collect();
@@ -174,7 +199,8 @@ pub async fn run(t: &Arc<Toolbox>, grant: &Grant, name: &str, args: &Value) -> R
             for id in &ids {
                 check_visible(t, grant, id)?;
             }
-            let period = crate::core::statistics::Period::parse(s("period").as_deref().unwrap_or("hour")).ok_or_else(|| anyhow!("period must be {}", crate::core::statistics::PERIODS))?;
+            let period = crate::core::statistics::Period::parse(s("period").as_deref().unwrap_or("hour"))
+                .ok_or_else(|| anyhow!("period must be {}", crate::core::statistics::PERIODS))?;
             let days = args.get("days").and_then(Value::as_f64).unwrap_or(7.0).clamp(0.1, 400.0);
             let end = Utc::now();
             let start = end - chrono::Duration::minutes((days * 1440.0) as i64);
@@ -192,7 +218,15 @@ pub async fn run(t: &Arc<Toolbox>, grant: &Grant, name: &str, args: &Value) -> R
             let hit = |x: &str| x.to_lowercase().contains(&q);
             let mut out = Map::new();
             if want("entity") {
-                let v: Vec<Value> = hub.states.all().iter().filter(|st| grant.allows(hub, &st.entity_id)).filter(|st| hit(&st.entity_id) || hit(&st.name())).take(50).map(|st| entity_row(hub, st)).collect();
+                let v: Vec<Value> = hub
+                    .states
+                    .all()
+                    .iter()
+                    .filter(|st| grant.allows(hub, &st.entity_id))
+                    .filter(|st| hit(&st.entity_id) || hit(&st.name()))
+                    .take(50)
+                    .map(|st| entity_row(hub, st))
+                    .collect();
                 out.insert("entities".into(), json!(v));
             }
             if !grant.narrowed() {
@@ -204,35 +238,77 @@ pub async fn run(t: &Arc<Toolbox>, grant: &Grant, name: &str, args: &Value) -> R
                     out.insert("areas".into(), json!(hub.registry.areas().into_iter().filter(|a| hit(&a.name) || hit(&a.id)).collect::<Vec<_>>()));
                 }
                 if want("automation") {
-                    out.insert("automations".into(), json!(t.engine.list().into_iter().filter(|a| hit(&a.alias) || hit(&a.id) || hit(&a.description)).map(|a| json!({ "id": a.id, "alias": a.alias, "enabled": a.enabled })).collect::<Vec<_>>()));
+                    out.insert(
+                        "automations".into(),
+                        json!(t
+                            .engine
+                            .list()
+                            .into_iter()
+                            .filter(|a| hit(&a.alias) || hit(&a.id) || hit(&a.description))
+                            .map(|a| json!({ "id": a.id, "alias": a.alias, "enabled": a.enabled }))
+                            .collect::<Vec<_>>()),
+                    );
                 }
                 if want("script") {
-                    out.insert("scripts".into(), json!(t.engine.scripts().into_iter().filter(|x| hit(&x.alias) || hit(&x.id)).map(|x| json!({ "id": x.id, "alias": x.alias })).collect::<Vec<_>>()));
+                    out.insert(
+                        "scripts".into(),
+                        json!(t
+                            .engine
+                            .scripts()
+                            .into_iter()
+                            .filter(|x| hit(&x.alias) || hit(&x.id))
+                            .map(|x| json!({ "id": x.id, "alias": x.alias }))
+                            .collect::<Vec<_>>()),
+                    );
                 }
                 if want("scene") {
-                    out.insert("scenes".into(), json!(t.engine.scenes().into_iter().filter(|x| hit(&x.name) || hit(&x.id)).map(|x| json!({ "id": x.id, "name": x.name })).collect::<Vec<_>>()));
+                    out.insert(
+                        "scenes".into(),
+                        json!(t
+                            .engine
+                            .scenes()
+                            .into_iter()
+                            .filter(|x| hit(&x.name) || hit(&x.id))
+                            .map(|x| json!({ "id": x.id, "name": x.name }))
+                            .collect::<Vec<_>>()),
+                    );
                 }
             }
             Ok(Value::Object(out))
         }
         "list_updates" => {
             let all = args.get("all").and_then(Value::as_bool).unwrap_or(false);
-            let rows: Vec<Value> = crate::core::firmware::list(hub, &|id| grant.allows(hub, id)).into_iter().filter(|u| all || u["available"] == json!(true) || u["in_progress"] != json!(false)).collect();
+            let rows: Vec<Value> = crate::core::firmware::list(hub, &|id| grant.allows(hub, id))
+                .into_iter()
+                .filter(|u| all || u["available"] == json!(true) || u["in_progress"] != json!(false))
+                .collect();
             Ok(json!({ "updates": rows, "count": rows.len() }))
         }
         "list_areas" => {
             let mut areas = hub.registry.areas();
             if grant.narrowed() {
-                let seen: std::collections::HashSet<String> = hub.registry.entities().iter().filter(|e| grant.allows(hub, &e.entity_id)).filter_map(|e| hub.registry.entity_area(&e.entity_id)).collect();
+                let seen: std::collections::HashSet<String> =
+                    hub.registry.entities().iter().filter(|e| grant.allows(hub, &e.entity_id)).filter_map(|e| hub.registry.entity_area(&e.entity_id)).collect();
                 areas.retain(|a| seen.contains(&a.id));
             }
             Ok(json!({ "areas": areas, "floors": super::labels::floors(hub), "labels": super::labels::labels(hub) }))
         }
         "list_services" => {
             let d = s("domain");
-            Ok(json!(hub.describe_services().into_iter().filter(|x| d.as_deref().is_none_or(|d| x.domain == d)).map(|x| json!({ "service": format!("{}.{}", x.domain, x.service), "description": x.description, "fields": x.fields })).collect::<Vec<_>>()))
+            Ok(json!(hub
+                .describe_services()
+                .into_iter()
+                .filter(|x| d.as_deref().is_none_or(|d| x.domain == d))
+                .map(|x| json!({ "service": format!("{}.{}", x.domain, x.service), "description": x.description, "fields": x.fields }))
+                .collect::<Vec<_>>()))
         }
-        "list_automations" => Ok(json!(t.engine.list().iter().filter(|a| grant.allows(hub, &format!("automation.{}", crate::core::slugify(&a.id)))).map(|a| json!({ "id": a.id, "alias": a.alias, "enabled": a.enabled, "last_triggered": a.last_triggered })).collect::<Vec<_>>())),
+        "list_automations" => Ok(json!(t
+            .engine
+            .list()
+            .iter()
+            .filter(|a| grant.allows(hub, &format!("automation.{}", crate::core::slugify(&a.id))))
+            .map(|a| json!({ "id": a.id, "alias": a.alias, "enabled": a.enabled, "last_triggered": a.last_triggered }))
+            .collect::<Vec<_>>())),
         "get_automation" => {
             let id = s("id").unwrap_or_default();
             check_visible(t, grant, &format!("automation.{}", crate::core::slugify(&id)))?;
@@ -245,7 +321,13 @@ pub async fn run(t: &Arc<Toolbox>, grant: &Grant, name: &str, args: &Value) -> R
         "render_template" if grant.restricted() => bail!("render_template is not available to tokens with an entity / area allowlist"),
         // Templates see only what the user may view.
         "render_template" => Ok(json!(crate::template::render_untrusted(hub, s("template").unwrap_or_default(), Map::new(), grant.who.clone()).await?)),
-        "list_scripts" => Ok(json!(t.engine.scripts().iter().filter(|x| grant.allows(hub, &format!("script.{}", x.id))).map(|x| json!({ "id": x.id, "alias": x.alias, "description": x.description, "fields": x.fields })).collect::<Vec<_>>())),
+        "list_scripts" => Ok(json!(t
+            .engine
+            .scripts()
+            .iter()
+            .filter(|x| grant.allows(hub, &format!("script.{}", x.id)))
+            .map(|x| json!({ "id": x.id, "alias": x.alias, "description": x.description, "fields": x.fields }))
+            .collect::<Vec<_>>())),
         "list_scenes" => {
             let mut scenes = t.engine.scenes();
             scenes.retain(|x| grant.allows(hub, &format!("scene.{}", x.id)));
@@ -301,7 +383,12 @@ async fn call_service(t: &Arc<Toolbox>, grant: &Grant, args: &Value) -> Result<V
         crate::api::audit_agent_call(&auth, hub, grant.who.as_ref(), grant.source.name(), &domain, &service, &target, err.as_deref());
     }
     let r = r?;
-    let states: Vec<Value> = r.changed_states.iter().filter(|s| grant.allows(hub, &s.entity_id)).map(|s| json!({ "entity_id": s.entity_id, "name": s.name(), "state": s.state })).collect();
+    let states: Vec<Value> = r
+        .changed_states
+        .iter()
+        .filter(|s| grant.allows(hub, &s.entity_id))
+        .map(|s| json!({ "entity_id": s.entity_id, "name": s.name(), "state": s.state }))
+        .collect();
     let mut response = r.response;
     // A service may suggest its own chat card (`response.ui_hint`); lift it to the tool result.
     let svc_hint = response.as_object_mut().and_then(|o| o.remove("ui_hint"));

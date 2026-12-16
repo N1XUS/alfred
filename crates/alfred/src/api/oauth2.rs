@@ -22,6 +22,7 @@
 
 use super::{Admin, ApiError, ApiResult, AppState};
 use crate::integrations::oauth2;
+use crate::util::html_escape as esc;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::Html;
@@ -29,7 +30,6 @@ use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
-use crate::util::html_escape as esc;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -102,7 +102,8 @@ async fn set_credential(State(s): State<AppState>, _a: Admin, Path(domain): Path
         Some(x) => x,
         None => oauth2::credential(&s.hub, &domain).filter(|c| c.client_id == r.client_id.trim()).map(|c| c.client_secret).unwrap_or_default(),
     };
-    oauth2::set_credential(&s.hub, &domain, &oauth2::AppCredential { client_id: r.client_id, client_secret: secret }).map_err(|e| ApiError(StatusCode::BAD_REQUEST, format!("{e:#}")))?;
+    oauth2::set_credential(&s.hub, &domain, &oauth2::AppCredential { client_id: r.client_id, client_secret: secret })
+        .map_err(|e| ApiError(StatusCode::BAD_REQUEST, format!("{e:#}")))?;
     Ok(Json(json!({})))
 }
 
@@ -138,7 +139,8 @@ async fn authorize(State(s): State<AppState>, _a: Admin, Path(domain): Path<Stri
     let spec = spec_for(&s, &domain)?;
     let options = r.options.unwrap_or_default();
     check_target(&s, &domain, r.entry_id.as_ref(), &options)?;
-    let (url, _) = oauth2::authorize(&s.hub, &domain, &spec, r.entry_id, r.title.unwrap_or_default(), options, &r.redirect_uri).map_err(|e| ApiError(StatusCode::BAD_REQUEST, format!("{e:#}")))?;
+    let (url, _) = oauth2::authorize(&s.hub, &domain, &spec, r.entry_id, r.title.unwrap_or_default(), options, &r.redirect_uri)
+        .map_err(|e| ApiError(StatusCode::BAD_REQUEST, format!("{e:#}")))?;
     Ok(Json(json!({ "url": url })))
 }
 
@@ -199,7 +201,9 @@ async fn device_start(State(s): State<AppState>, _a: Admin, Path(domain): Path<S
     let spec = spec_for(&s, &domain)?;
     let options = r.options.unwrap_or_default();
     check_target(&s, &domain, r.entry_id.as_ref(), &options)?;
-    let d = oauth2::device_start(&s.hub, &domain, &spec, r.entry_id, r.title.unwrap_or_default(), options).await.map_err(|e| ApiError(StatusCode::BAD_REQUEST, format!("{e:#}")))?;
+    let d = oauth2::device_start(&s.hub, &domain, &spec, r.entry_id, r.title.unwrap_or_default(), options)
+        .await
+        .map_err(|e| ApiError(StatusCode::BAD_REQUEST, format!("{e:#}")))?;
     Ok(Json(json!(d)))
 }
 

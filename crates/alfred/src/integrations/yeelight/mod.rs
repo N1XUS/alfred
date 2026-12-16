@@ -344,7 +344,8 @@ impl EntityOwner for Owner {
 
 pub struct Yeelight;
 
-const META: Meta = Meta::new("yeelight", "Yeelight", "Yeelight bulbs, strips and ceiling lamps over the LAN (enable \"LAN Control\" in the Yeelight app)").scan();
+const META: Meta =
+    Meta::new("yeelight", "Yeelight", "Yeelight bulbs, strips and ceiling lamps over the LAN (enable \"LAN Control\" in the Yeelight app)").scan();
 
 #[async_trait]
 impl Integration for Yeelight {

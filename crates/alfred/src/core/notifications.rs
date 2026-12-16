@@ -130,7 +130,8 @@ fn clip(s: &str, max: usize) -> String {
 
 /// Only UI routes and web links: no `javascript:` / `data:` in a clickable link.
 fn safe_link(link: Option<String>) -> Option<String> {
-    link.map(|l| l.trim().to_owned()).filter(|l| l.starts_with("#/") || l.starts_with("https://") || l.starts_with("http://") || (l.starts_with('/') && !l.starts_with("//")))
+    link.map(|l| l.trim().to_owned())
+        .filter(|l| l.starts_with("#/") || l.starts_with("https://") || l.starts_with("http://") || (l.starts_with('/') && !l.starts_with("//")))
 }
 
 impl Notifications {
@@ -179,7 +180,19 @@ impl Notifications {
                     _ => ulid::Ulid::new().to_string().to_lowercase(),
                 },
             };
-            let created = Notification { notification_id: id, title, message, created_at: now, read: false, source: n.source, link: safe_link(n.link), audience: n.audience, read_by: vec![], hidden_for: vec![], i18n: n.i18n };
+            let created = Notification {
+                notification_id: id,
+                title,
+                message,
+                created_at: now,
+                read: false,
+                source: n.source,
+                link: safe_link(n.link),
+                audience: n.audience,
+                read_by: vec![],
+                hidden_for: vec![],
+                i18n: n.i18n,
+            };
             items.insert(0, created.clone());
             items.truncate(MAX_NOTIFICATIONS);
             created
@@ -304,7 +317,15 @@ mod tests {
     use super::*;
 
     fn new(title: &str, message: &str, id: Option<&str>) -> NewNotification {
-        NewNotification { id: id.map(str::to_owned), title: title.into(), message: message.into(), source: "test".into(), link: None, audience: Audience::All, i18n: None }
+        NewNotification {
+            id: id.map(str::to_owned),
+            title: title.into(),
+            message: message.into(),
+            source: "test".into(),
+            link: None,
+            audience: Audience::All,
+            i18n: None,
+        }
     }
 
     #[test]
@@ -334,7 +355,9 @@ mod tests {
         assert_eq!(n.dismiss_all_for(admin), 3, "admin removes shared and own personal notices");
         assert!(n.list().is_empty());
         // Markers persist; old records without them load.
-        storage.set(K_NOTIFICATIONS, &serde_json::json!([{ "notification_id": "x", "title": "t", "message": "m", "created_at": "2026-01-01T00:00:00Z" }])).unwrap();
+        storage
+            .set(K_NOTIFICATIONS, &serde_json::json!([{ "notification_id": "x", "title": "t", "message": "m", "created_at": "2026-01-01T00:00:00Z" }]))
+            .unwrap();
         let again = Notifications::load(storage, EventBus::new());
         assert_eq!(again.list_for(anna).len(), 1);
         assert_eq!(again.list()[0].audience, Audience::All);

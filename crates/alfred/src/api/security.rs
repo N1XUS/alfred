@@ -92,7 +92,11 @@ impl IntoResponse for Gate {
         match &self {
             Gate::Forbidden(m) => ApiError(StatusCode::FORBIDDEN, m.clone()).into_response(),
             Gate::Refused(m) => super::MsgApiError::msg(StatusCode::FORBIDDEN, m.clone()).into_response(),
-            Gate::StepUp { .. } => (StatusCode::UNAUTHORIZED, Json(json!({ "error": "step_up_required", "code": "step_up_required", "message": self.message(), "step_up": self.challenge() }))).into_response(),
+            Gate::StepUp { .. } => (
+                StatusCode::UNAUTHORIZED,
+                Json(json!({ "error": "step_up_required", "code": "step_up_required", "message": self.message(), "step_up": self.challenge() })),
+            )
+                .into_response(),
         }
     }
 }
@@ -112,7 +116,8 @@ pub fn needs_step_up(app: &App, relay: bool, token: Option<&str>) -> bool {
 /// automation runs): their permissions, and from away without a fresh step-up the
 /// challenge that step-up actions get ([`crate::auth::Actor`]).
 pub fn actor(app: &App, who: &Principal, user: &User, req: &ReqCtx) -> std::sync::Arc<crate::auth::Actor> {
-    let need = needs_step_up(app, req.relay, req.token.as_deref()).then(|| crate::auth::actor::StepUpNeed { minutes: app.auth.security().step_up_minutes, methods: step_up_methods(user) });
+    let need = needs_step_up(app, req.relay, req.token.as_deref())
+        .then(|| crate::auth::actor::StepUpNeed { minutes: app.auth.security().step_up_minutes, methods: step_up_methods(user) });
     std::sync::Arc::new(crate::auth::Actor::new(who.clone().with_remote(req.relay)).with_step_up(need))
 }
 
@@ -137,12 +142,25 @@ pub fn run_failed(e: anyhow::Error) -> Response {
 /// Gate a service call (REST / WS): permission check (refusals logged, rate-limited),
 /// then step-up from away. Returns the entities whose action is logged after the call.
 #[allow(clippy::too_many_arguments)]
-pub fn gate_call(app: &App, who: &Principal, user: &User, req: &ReqCtx, surface: &str, domain: &str, service: &str, target: &Target, data: &Map<String, Value>) -> Result<Vec<String>, Gate> {
+pub fn gate_call(
+    app: &App,
+    who: &Principal,
+    user: &User,
+    req: &ReqCtx,
+    surface: &str,
+    domain: &str,
+    service: &str,
+    target: &Target,
+    data: &Map<String, Value>,
+) -> Result<Vec<String>, Gate> {
     let svc = format!("{domain}.{service}");
     // Refusals with a hub message first (the same rule is in `check_call` for other surfaces).
     if !who.is_admin() {
         if let Err(m) = crate::mobile::sender_check(&app.hub, who.user_id.as_deref(), domain, service, data) {
-            app.auth.audit.record_limited(&format!("{}|svc|{svc}", user.id), req.entry(kind::SERVICE, Outcome::Denied).user(user).surface(surface).action(&svc).reason(m.en()));
+            app.auth.audit.record_limited(
+                &format!("{}|svc|{svc}", user.id),
+                req.entry(kind::SERVICE, Outcome::Denied).user(user).surface(surface).action(&svc).reason(m.en()),
+            );
             return Err(Gate::Refused(m));
         }
     }
@@ -157,7 +175,10 @@ pub fn gate_call(app: &App, who: &Principal, user: &User, req: &ReqCtx, surface:
     }
     let step = crate::auth::perm::step_up_targets(&app.hub, domain, service, target);
     if !step.is_empty() && needs_step_up(app, req.relay, req.token.as_deref()) {
-        app.auth.audit.record_limited(&format!("{}|stepup|{svc}", user.id), req.entry(kind::STEP_UP, Outcome::Denied).user(user).surface(surface).action(&svc).target(&step[0]).reason("step-up required from away"));
+        app.auth.audit.record_limited(
+            &format!("{}|stepup|{svc}", user.id),
+            req.entry(kind::STEP_UP, Outcome::Denied).user(user).surface(surface).action(&svc).target(&step[0]).reason("step-up required from away"),
+        );
         return Err(step_up_challenge(app, user, svc));
     }
     Ok(crate::auth::perm::audited_targets(&app.hub, domain, service, target))
@@ -167,7 +188,12 @@ pub fn gate_call(app: &App, who: &Principal, user: &User, req: &ReqCtx, surface:
 #[allow(clippy::too_many_arguments)]
 pub fn audit_call(app: &App, user: &User, req: &ReqCtx, surface: &str, domain: &str, service: &str, targets: &[String], err: Option<&str>) {
     for t in targets.iter().take(10) {
-        let mut e = req.entry(kind::SERVICE, if err.is_some() { Outcome::Failed } else { Outcome::Ok }).user(user).surface(surface).action(format!("{domain}.{service}")).target(t);
+        let mut e = req
+            .entry(kind::SERVICE, if err.is_some() { Outcome::Failed } else { Outcome::Ok })
+            .user(user)
+            .surface(surface)
+            .action(format!("{domain}.{service}"))
+            .target(t);
         if let Some(m) = err {
             e = e.reason(m);
         }
@@ -178,10 +204,22 @@ pub fn audit_call(app: &App, user: &User, req: &ReqCtx, surface: &str, domain: &
 /// Log an agent's (assistant / MCP) sensitive device action, for one access log of
 /// every surface (the agent audit keeps its own detailed record).
 #[allow(clippy::too_many_arguments)]
-pub fn audit_agent_call(auth: &crate::auth::Auth, hub: &Hub, who: Option<&Principal>, surface: &str, domain: &str, service: &str, target: &Target, err: Option<&str>) {
+pub fn audit_agent_call(
+    auth: &crate::auth::Auth,
+    hub: &Hub,
+    who: Option<&Principal>,
+    surface: &str,
+    domain: &str,
+    service: &str,
+    target: &Target,
+    err: Option<&str>,
+) {
     let targets = crate::auth::perm::audited_targets(hub, domain, service, target);
     for t in targets.iter().take(10) {
-        let mut e = AccessEntry::new(kind::SERVICE, if err.is_some() { Outcome::Failed } else { Outcome::Ok }).surface(surface).action(format!("{domain}.{service}")).target(t);
+        let mut e = AccessEntry::new(kind::SERVICE, if err.is_some() { Outcome::Failed } else { Outcome::Ok })
+            .surface(surface)
+            .action(format!("{domain}.{service}"))
+            .target(t);
         if let Some(p) = who {
             e = e.who(p.user_id.as_deref(), Some(&p.name));
             e.source = Some(if p.remote { "relay" } else { "local" }.into());
@@ -228,7 +266,12 @@ async fn put_security(State(s): State<AppState>, Admin(a): Admin, req: ReqCtx, J
     }
     if old.history_hours != new.history_hours {
         let h = &new.history_hours;
-        changed.push(format!("history: members {}, restricted {} h, guests {} h", h.member.map_or("unlimited".into(), |m| format!("{m} h")), h.restricted, h.guest));
+        changed.push(format!(
+            "history: members {}, restricted {} h, guests {} h",
+            h.member.map_or("unlimited".into(), |m| format!("{m} h")),
+            h.restricted,
+            h.guest
+        ));
     }
     if old.guest_cleanup_days != new.guest_cleanup_days {
         changed.push(format!("guest cleanup after {} days", new.guest_cleanup_days));
@@ -265,7 +308,9 @@ async fn step_up(State(s): State<AppState>, CurrentUser(u): CurrentUser, req: Re
     let method = if r.password.as_deref().is_some_and(|p| !p.is_empty()) { "password" } else { "authenticator code" };
     let auth = s.auth.clone();
     let (uid, ip) = (u.id.clone(), req.ip.clone());
-    let res = tokio::task::spawn_blocking(move || auth.step_up(&uid, &token, r.password.as_deref(), r.code.as_deref(), &ip)).await.map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let res = tokio::task::spawn_blocking(move || auth.step_up(&uid, &token, r.password.as_deref(), r.code.as_deref(), &ip))
+        .await
+        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     match res {
         Ok(until) => {
             s.auth.audit.record(req.entry(kind::STEP_UP, Outcome::Ok).user(&u).action(method));
@@ -273,7 +318,11 @@ async fn step_up(State(s): State<AppState>, CurrentUser(u): CurrentUser, req: Re
         }
         Err(e) => {
             let m = format!("{e:#}");
-            s.auth.audit.record(req.entry(kind::STEP_UP, Outcome::Failed).user(&u).action(method).reason(if e.downcast_ref::<StepUpFailed>().is_some() { "wrong password or code" } else { m.as_str() }));
+            s.auth.audit.record(req.entry(kind::STEP_UP, Outcome::Failed).user(&u).action(method).reason(if e.downcast_ref::<StepUpFailed>().is_some() {
+                "wrong password or code"
+            } else {
+                m.as_str()
+            }));
             // Not 401: a wrong password must not sign the app out.
             let status = if m.contains("too many") { StatusCode::TOO_MANY_REQUESTS } else { StatusCode::BAD_REQUEST };
             Err(ApiError(status, m))
@@ -286,7 +335,9 @@ async fn step_up(State(s): State<AppState>, CurrentUser(u): CurrentUser, req: Re
 async fn add_grant(State(s): State<AppState>, Admin(a): Admin, req: ReqCtx, Path(id): Path<String>, Json(r): Json<NewGrant>) -> ApiResult<Json<Value>> {
     let auth = s.auth.clone();
     let actor = a.clone();
-    let (u, g) = tokio::task::spawn_blocking(move || auth.add_grant(&actor, &id, &r)).await.map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))??;
+    let (u, g) = tokio::task::spawn_blocking(move || auth.add_grant(&actor, &id, &r))
+        .await
+        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))??;
     s.auth.audit.record(req.entry(kind::GRANT_ADD, Outcome::Ok).user(&a).target(u.display_name()).target_id(&u.id).action(grant_label(&g)));
     Ok(Json(json!({ "user": u, "grant": g })))
 }

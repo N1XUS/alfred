@@ -154,7 +154,11 @@ fn area_check(v: &Value) -> String {
     let Some(fit) = area_fit(v) else { return String::new() };
     let mut lines = vec![];
     if !is_px(v) && (fit - 1.0).abs() > 0.1 {
-        lines.push(format!("Overall, rooms are drawn {:.0}% {} than their written areas: check the scale.", (fit - 1.0).abs() * 100.0, if fit > 1.0 { "larger" } else { "smaller" }));
+        lines.push(format!(
+            "Overall, rooms are drawn {:.0}% {} than their written areas: check the scale.",
+            (fit - 1.0).abs() * 100.0,
+            if fit > 1.0 { "larger" } else { "smaller" }
+        ));
     }
     for (i, (name, p, w)) in rooms.iter().enumerate() {
         let Some(w) = w else { continue };
@@ -201,7 +205,8 @@ pub async fn extract(model: &dyn VisionModel, media_type: &str, data_b64: &str, 
     for round in 1..=rounds {
         let Ok(r) = render::render(&imp.plan) else { break };
         let legend = r.legend.iter().map(|l| format!("{}: {} ({})", l.n, l.name, l.floor)).collect::<Vec<_>>().join("\n");
-        let drawing = Attachment { name: "hub-drawing.png".into(), media_type: "image/png".into(), data: base64::engine::general_purpose::STANDARD.encode(&r.png) };
+        let drawing =
+            Attachment { name: "hub-drawing.png".into(), media_type: "image/png".into(), data: base64::engine::general_purpose::STANDARD.encode(&r.png) };
         let ask = refine_prompt(&v, &legend, &area_check(&v), hint);
         let text = match model.read(SYSTEM, &ask, &[source.clone(), drawing]).await {
             Ok(t) => t,

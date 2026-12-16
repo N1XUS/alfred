@@ -56,7 +56,9 @@ async fn session(s: AppState, sock: WebSocket, pre: Option<(String, crate::auth:
             send(json!({ "type": "auth_required", "version": s.hub.version })).await;
             let msg = tokio::time::timeout(std::time::Duration::from_secs(10), stream.next()).await;
             let token = match msg {
-                Ok(Some(Ok(Message::Text(t)))) => serde_json::from_str::<Value>(&t).ok().and_then(|v| v.get("access_token").and_then(Value::as_str).map(str::to_owned)),
+                Ok(Some(Ok(Message::Text(t)))) => {
+                    serde_json::from_str::<Value>(&t).ok().and_then(|v| v.get("access_token").and_then(Value::as_str).map(str::to_owned))
+                }
                 _ => None,
             };
             match token.map(|t| s.auth.validate_request(&t, relay).map(|(u, i)| (t, u, i))) {
@@ -172,7 +174,13 @@ async fn session(s: AppState, sock: WebSocket, pre: Option<(String, crate::auth:
                 let mut brx = s.hub.bus.subscribe();
                 let mut viewer = Viewer::new(&s, &user);
                 let vp = viewer.get().clone();
-                let initial: Map<String, Value> = s.hub.location_privacy.redact_all(&vp, vp.filter_states(s.hub.states.all())).into_iter().map(|st| (st.entity_id.clone(), json!(st))).collect();
+                let initial: Map<String, Value> = s
+                    .hub
+                    .location_privacy
+                    .redact_all(&vp, vp.filter_states(s.hub.states.all()))
+                    .into_iter()
+                    .map(|st| (st.entity_id.clone(), json!(st)))
+                    .collect();
                 let hub = s.hub.clone();
                 send(ok(Value::Null)).await;
                 send(json!({ "id": id, "type": "event", "event": { "a": initial } })).await;
@@ -269,9 +277,12 @@ async fn session(s: AppState, sock: WebSocket, pre: Option<(String, crate::auth:
                     let failed = r.as_ref().err().map(|e| format!("{e:#}"));
                     super::security::audit_call(&app, &u2, &req2, "ws", &domain, &service, &audited, failed.as_deref());
                     let m = match r {
-                        Ok(r) => json!({ "id": id, "type": "result", "success": true, "result": { "changed_states": r.changed_states, "response": r.response } }),
+                        Ok(r) => {
+                            json!({ "id": id, "type": "result", "success": true, "result": { "changed_states": r.changed_states, "response": r.response } })
+                        }
                         Err(e) => {
-                            let mut m = json!({ "id": id, "type": "result", "success": false, "error": { "code": "service_error", "message": format!("{e:#}") } });
+                            let mut m =
+                                json!({ "id": id, "type": "result", "success": false, "error": { "code": "service_error", "message": format!("{e:#}") } });
                             if let Some(su) = crate::auth::actor::step_up_of(&e) {
                                 m["error"]["code"] = json!("step_up_required");
                                 m["error"]["step_up"] = json!({ "action": su.action, "window_minutes": su.minutes, "methods": su.methods });
@@ -298,7 +309,14 @@ async fn session(s: AppState, sock: WebSocket, pre: Option<(String, crate::auth:
             }
             "render_template" => {
                 let t = cmd.get("template").and_then(Value::as_str).unwrap_or("").to_owned();
-                match crate::template::render_untrusted(&s.hub, t, cmd.get("variables").and_then(Value::as_object).cloned().unwrap_or_default(), Some(s.principal(&user))).await {
+                match crate::template::render_untrusted(
+                    &s.hub,
+                    t,
+                    cmd.get("variables").and_then(Value::as_object).cloned().unwrap_or_default(),
+                    Some(s.principal(&user)),
+                )
+                .await
+                {
                     Ok(r) => send(ok(json!(r))).await,
                     Err(e) => {
                         let mut m = err("template_error", format!("{e:#}"));
@@ -520,7 +538,10 @@ mod tests {
             }
         }
         // Someone else's private location: redacted copy, shared copy untouched.
-        hub.location_privacy.set_rules(HashMap::from([("device_tracker.ann".to_owned(), crate::core::privacy::Rule { owner: "ann".into(), visibility: crate::core::privacy::Visibility::OnlyMe })]));
+        hub.location_privacy.set_rules(HashMap::from([(
+            "device_tracker.ann".to_owned(),
+            crate::core::privacy::Rule { owner: "ann".into(), visibility: crate::core::privacy::Visibility::OnlyMe },
+        )]));
         let m: Value = serde_json::from_str(&event_message(1, &evs[1], &hub, &admin)).unwrap();
         assert!(m["event"]["data"]["new_state"]["attributes"].get("latitude").is_none());
         assert!(m["event"]["data"]["old_state"]["attributes"].get("latitude").is_none());

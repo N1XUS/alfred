@@ -180,7 +180,12 @@ impl Google {
         let mut items = vec![];
         let mut page: Option<String> = None;
         for _ in 0..MAX_PAGES {
-            let mut q = vec![("singleEvents", "false".to_owned()), ("showDeleted", "true".to_owned()), ("maxResults", "2500".to_owned()), ("timeMin", time_min.clone())];
+            let mut q = vec![
+                ("singleEvents", "false".to_owned()),
+                ("showDeleted", "true".to_owned()),
+                ("maxResults", "2500".to_owned()),
+                ("timeMin", time_min.clone()),
+            ];
             if let Some(p) = &page {
                 q.push(("pageToken", p.clone()));
             }

@@ -88,9 +88,26 @@ impl Auth {
     }
 
     /// Issue a token with an optional restricted grant and explicit expiry.
-    pub fn issue_with(&self, user_id: &str, name: &str, kind: TokenKind, grant: Option<TokenGrant>, expires_at: Option<DateTime<Utc>>) -> Result<(String, TokenInfo)> {
+    pub fn issue_with(
+        &self,
+        user_id: &str,
+        name: &str,
+        kind: TokenKind,
+        grant: Option<TokenGrant>,
+        expires_at: Option<DateTime<Utc>>,
+    ) -> Result<(String, TokenInfo)> {
         let token = random_token();
-        let info = TokenInfo { id: ulid::Ulid::new().to_string().to_lowercase(), user_id: user_id.into(), name: name.into(), expires_at, kind, created_at: Utc::now(), last_used_at: None, grant, link: None };
+        let info = TokenInfo {
+            id: ulid::Ulid::new().to_string().to_lowercase(),
+            user_id: user_id.into(),
+            name: name.into(),
+            expires_at,
+            kind,
+            created_at: Utc::now(),
+            last_used_at: None,
+            grant,
+            link: None,
+        };
         self.storage.set(&format!("{K_TOKEN}{}", hash_token(&token)), &info)?;
         Ok((token, info))
     }
@@ -136,7 +153,12 @@ impl Auth {
     }
 
     pub fn tokens(&self, user_id: &str) -> Vec<TokenInfo> {
-        let mut v: Vec<TokenInfo> = self.tokens_raw().into_iter().map(|(_, t)| t).filter(|t| t.user_id == user_id && !matches!(t.kind, TokenKind::OauthRefresh | TokenKind::Mobile)).collect();
+        let mut v: Vec<TokenInfo> = self
+            .tokens_raw()
+            .into_iter()
+            .map(|(_, t)| t)
+            .filter(|t| t.user_id == user_id && !matches!(t.kind, TokenKind::OauthRefresh | TokenKind::Mobile))
+            .collect();
         v.sort_by_key(|t| std::cmp::Reverse(t.created_at));
         v
     }

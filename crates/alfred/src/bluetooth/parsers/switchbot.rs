@@ -32,13 +32,21 @@ pub fn parse(a: &Advertisement) -> Result<Update, ParseError> {
     let battery = f64::from(svc[2] & 0x7f);
     match model {
         'T' | 'i' | 'w' => {
-            u.model = Some(match model {
-                'T' => "Meter",
-                'i' => "Meter Plus",
-                _ => "Outdoor Meter",
-            }
-            .into());
-            let t = if mfr.len() >= 11 { &mfr[8..11] } else if svc.len() >= 6 { &svc[3..6] } else { return Err(ParseError::Unsupported) };
+            u.model = Some(
+                match model {
+                    'T' => "Meter",
+                    'i' => "Meter Plus",
+                    _ => "Outdoor Meter",
+                }
+                .into(),
+            );
+            let t = if mfr.len() >= 11 {
+                &mfr[8..11]
+            } else if svc.len() >= 6 {
+                &svc[3..6]
+            } else {
+                return Err(ParseError::Unsupported);
+            };
             temp_hum(&mut u, t);
             u.sensor("battery", kind::BATTERY, battery, 0);
         }

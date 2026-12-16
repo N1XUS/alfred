@@ -116,7 +116,11 @@ impl Tv {
             self.request(ssap::TURN_ON_SCREEN, Some(json!({"standbyMode": "active"}))).await?;
             return Ok(());
         }
-        let mac = self.mac.lock().clone().ok_or_else(|| anyhow!("no MAC address known for {}: set one in the integration options to turn it on with Wake-on-LAN", self.name))?;
+        let mac = self
+            .mac
+            .lock()
+            .clone()
+            .ok_or_else(|| anyhow!("no MAC address known for {}: set one in the integration options to turn it on with Wake-on-LAN", self.name))?;
         super::wake_on_lan::send_magic_packet(&mac, self.broadcast.as_deref(), None).await?;
         // Reconnect soon instead of waiting for the backoff.
         self.wake.notify_one();
@@ -201,7 +205,12 @@ impl Tv {
                     // Best effort: media-source ids / media URLs open in the TV's web browser
                     // (no SSAP media-player API). The TV's DLNA renderer (dlna_dmr) is the
                     // better target for TTS and audio.
-                    t if t.starts_with("audio") || t.starts_with("video") || t.starts_with("image") || matches!(t, "music" | "movie" | "tvshow" | "episode" | "provider") || id.starts_with("media-source://") => {
+                    t if t.starts_with("audio")
+                        || t.starts_with("video")
+                        || t.starts_with("image")
+                        || matches!(t, "music" | "movie" | "tvshow" | "episode" | "provider")
+                        || id.starts_with("media-source://") =>
+                    {
                         let toward = self.host.parse().ok();
                         let r = super::media_source::resolve(&self.hub, &id, toward).await?;
                         self.request(ssap::OPEN_URL, Some(json!({ "target": r.url }))).await?;
@@ -223,7 +232,8 @@ impl Tv {
             "apps" => {
                 let mut apps: Vec<(&String, &String)> = st.apps.iter().collect();
                 apps.sort_by_key(|(_, t)| t.to_lowercase());
-                BrowseMedia::dir("Apps", "apps", "apps").with_children(apps.into_iter().map(|(id, t)| BrowseMedia::item(t.clone(), id.clone(), "app", "app")).collect())
+                BrowseMedia::dir("Apps", "apps", "apps")
+                    .with_children(apps.into_iter().map(|(id, t)| BrowseMedia::item(t.clone(), id.clone(), "app", "app")).collect())
             }
             "channels" => BrowseMedia::dir("Channels", "channels", "channels").with_children(
                 st.channels.iter().map(|(id, num, n)| BrowseMedia::item(format!("{num} {n}").trim().to_owned(), id.clone(), "channel", "channel")).collect(),
@@ -453,7 +463,11 @@ async fn route_domain(hub: Arc<Hub>, call: ServiceCall, prefix: &str) -> Result<
     }
     let mut out = Map::new();
     for id in &call.entity_ids {
-        let owner = hub.services.owner(id).filter(|o| o.owner_name().starts_with(prefix)).ok_or_else(|| anyhow!("{id} is not a {} entity", prefix.trim_end_matches(':')))?;
+        let owner = hub
+            .services
+            .owner(id)
+            .filter(|o| o.owner_name().starts_with(prefix))
+            .ok_or_else(|| anyhow!("{id} is not a {} entity", prefix.trim_end_matches(':')))?;
         let r = owner.handle_service(hub.clone(), ServiceCall { entity_ids: vec![id.clone()], ..call.clone() }).await?;
         out.insert(id.clone(), r);
     }
@@ -493,14 +507,24 @@ pub(crate) fn register_services(hub: &Arc<Hub>) {
                 "Send a raw SSAP request to an LG webOS TV and return its response",
                 json!({ "entity_id": target, "command": { "description": "SSAP uri", "example": "system.launcher/open", "required": true }, "payload": { "description": "Request payload (object)", "example": {"target": "https://www.example.com"} } }),
             ),
-            ("button", "Press button", "Press a remote button (pointer socket)", json!({ "entity_id": target, "button": { "description": "Button name", "example": "HOME", "required": true } })),
+            (
+                "button",
+                "Press button",
+                "Press a remote button (pointer socket)",
+                json!({ "entity_id": target, "button": { "description": "Button name", "example": "HOME", "required": true } }),
+            ),
             (
                 "select_sound_output",
                 "Select sound output",
                 "Switch the sound output of an LG webOS TV",
                 json!({ "entity_id": target, "sound_output": { "description": "Sound output", "example": "external_arc", "required": true } }),
             ),
-            ("notify", "Show toast", "Show a toast notification on an LG webOS TV", json!({ "entity_id": target, "message": { "description": "Message", "example": "Dinner is ready", "required": true } })),
+            (
+                "notify",
+                "Show toast",
+                "Show a toast notification on an LG webOS TV",
+                json!({ "entity_id": target, "message": { "description": "Message", "example": "Dinner is ready", "required": true } }),
+            ),
         ],
     );
 }
@@ -519,13 +543,18 @@ pub fn device_for(platform_id: &str, name: &str, manufacturer: &str, model: Opti
 /// Pair with the TV (prompt on screen): returns (client key, model, mac).
 async fn pair(hub: &Arc<Hub>, host: &str, test_url: Option<&str>) -> Result<(String, Option<String>, Option<String>)> {
     let (mut ws, tls) = client::connect(host, test_url).await.map_err(|e| {
-        anyhow!("cannot reach the LG TV at {host} ({e}). Turn the TV on, enable \"LG Connect Apps\" / \"Turn on via Wi-Fi\" in its network settings and try again")
+        anyhow!(
+            "cannot reach the LG TV at {host} ({e}). Turn the TV on, enable \"LG Connect Apps\" / \"Turn on via Wi-Fi\" in its network settings and try again"
+        )
     })?;
     let h = host.to_owned();
     let hub2 = hub.clone();
     let key = client::register(&mut ws, None, client::PAIRING_TIMEOUT, move || {
         tracing::info!("webostv {h}: pairing: accept the connection request on the TV (60 s)");
-        hub2.notify_msg(crate::i18n::Msg::new("integrations.webostv.pairing.title"), crate::i18n::Msg::new("integrations.webostv.pairing.message").p("host", h.clone()));
+        hub2.notify_msg(
+            crate::i18n::Msg::new("integrations.webostv.pairing.title"),
+            crate::i18n::Msg::new("integrations.webostv.pairing.message").p("host", h.clone()),
+        );
     })
     .await?;
     let (c, _ev, io) = Client::start(ws, tls);
@@ -541,7 +570,11 @@ async fn pair(hub: &Arc<Hub>, host: &str, test_url: Option<&str>) -> Result<(Str
     Ok((key, model, mac))
 }
 
-const META: Meta = Meta::new(DOMAIN, "LG webOS TV", "LG webOS smart TVs on the local network (SSAP). After you press Add, accept the connection request on the TV within 60 seconds.");
+const META: Meta = Meta::new(
+    DOMAIN,
+    "LG webOS TV",
+    "LG webOS smart TVs on the local network (SSAP). After you press Add, accept the connection request on the TV within 60 seconds.",
+);
 
 #[async_trait]
 impl Integration for WebOsTv {
@@ -555,8 +588,21 @@ impl Integration for WebOsTv {
         let mut host_uuid: std::collections::BTreeMap<String, String> = prefill("host", "{host}");
         host_uuid.insert("device_uuid".into(), "{uuid}".into());
         let ssdp = vec![
-            SsdpMatcher { st: Some(st.into()), manufacturer: Some("LG Electronics".into()), unique_id: Some("{uuid}".into()), title: Some("{friendly_name|model}".into()), prefill: host_uuid.clone(), ..Default::default() },
-            SsdpMatcher { st: Some(st.into()), unique_id: Some("{uuid}".into()), title: Some("LG webOS TV ({host})".into()), prefill: host_uuid, ..Default::default() },
+            SsdpMatcher {
+                st: Some(st.into()),
+                manufacturer: Some("LG Electronics".into()),
+                unique_id: Some("{uuid}".into()),
+                title: Some("{friendly_name|model}".into()),
+                prefill: host_uuid.clone(),
+                ..Default::default()
+            },
+            SsdpMatcher {
+                st: Some(st.into()),
+                unique_id: Some("{uuid}".into()),
+                title: Some("LG webOS TV ({host})".into()),
+                prefill: host_uuid,
+                ..Default::default()
+            },
         ];
         let mdns = ["LG Electronics", "LG"]
             .iter()

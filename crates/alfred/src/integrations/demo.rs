@@ -340,12 +340,15 @@ pub fn apply_virtual(domain: &str, service: &str, state: &str, attrs: &Attribute
         }
         ("time", "set_value") => {
             let v = data.get("time").and_then(Value::as_str).unwrap_or_default();
-            let t = chrono::NaiveTime::parse_from_str(v, "%H:%M:%S").or_else(|_| chrono::NaiveTime::parse_from_str(v, "%H:%M")).map_err(|_| anyhow::anyhow!("time must be HH:MM:SS"))?;
+            let t = chrono::NaiveTime::parse_from_str(v, "%H:%M:%S")
+                .or_else(|_| chrono::NaiveTime::parse_from_str(v, "%H:%M"))
+                .map_err(|_| anyhow::anyhow!("time must be HH:MM:SS"))?;
             t.format("%H:%M:%S").to_string()
         }
         ("datetime", "set_value") => {
             let v = data.get("datetime").and_then(Value::as_str).unwrap_or_default();
-            let t = chrono::DateTime::parse_from_rfc3339(v).map_err(|_| anyhow::anyhow!("datetime must include a time zone, e.g. 2026-12-24T18:00:00+01:00"))?;
+            let t =
+                chrono::DateTime::parse_from_rfc3339(v).map_err(|_| anyhow::anyhow!("datetime must include a time zone, e.g. 2026-12-24T18:00:00+01:00"))?;
             t.with_timezone(&chrono::Utc).to_rfc3339_opts(chrono::SecondsFormat::Secs, false)
         }
         ("alarm_control_panel", "alarm_arm_home") => "armed_home".into(),
@@ -360,7 +363,11 @@ pub fn apply_virtual(domain: &str, service: &str, state: &str, attrs: &Attribute
 /// light's own color mode (e.g. an xy-only bulb given rgb_color).
 fn color_mode(a: &Attributes, pref: &str) -> Value {
     let modes: Vec<&str> = a.get("supported_color_modes").and_then(Value::as_array).map(|m| m.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
-    json!(if modes.is_empty() || modes.contains(&pref) { pref } else { modes.iter().find(|m| matches!(**m, "rgb" | "xy" | "hs" | "rgbw" | "rgbww")).copied().unwrap_or(pref) })
+    json!(if modes.is_empty() || modes.contains(&pref) {
+        pref
+    } else {
+        modes.iter().find(|m| matches!(**m, "rgb" | "xy" | "hs" | "rgbw" | "rgbww")).copied().unwrap_or(pref)
+    })
 }
 
 /// Value must be one of the list attribute `key` (when the entity has one).
@@ -413,9 +420,27 @@ pub fn virtual_owner(name: &str) -> Arc<dyn crate::core::EntityOwner> {
 
 /// Attributes describing what an entity can do (refreshed on every setup).
 const CAPABILITY_KEYS: &[&str] = &[
-    "supported_features", "supported_color_modes", "min_color_temp_kelvin", "max_color_temp_kelvin", "effect_list", "hvac_modes", "preset_modes", "fan_modes",
-    "swing_modes", "min_temp", "max_temp", "target_temp_step", "min_humidity", "max_humidity", "percentage_step", "source_list", "device_class", "volume_step",
-    "available_modes", "operation_list", "event_types",
+    "supported_features",
+    "supported_color_modes",
+    "min_color_temp_kelvin",
+    "max_color_temp_kelvin",
+    "effect_list",
+    "hvac_modes",
+    "preset_modes",
+    "fan_modes",
+    "swing_modes",
+    "min_temp",
+    "max_temp",
+    "target_temp_step",
+    "min_humidity",
+    "max_humidity",
+    "percentage_step",
+    "source_list",
+    "device_class",
+    "volume_step",
+    "available_modes",
+    "operation_list",
+    "event_types",
 ];
 
 /// Weekday mornings/evenings, weekends all day; 17 °C otherwise.
@@ -518,7 +543,10 @@ fn remote_service(hub: &Arc<Hub>, id: &str, call: &ServiceCall) -> Result<()> {
                 a.insert("commands".into(), Value::Object(all));
                 a.insert("learning".into(), Value::Null);
                 hub.set_state(&id, &cur.state, a, ctx);
-                hub.notify_msg(crate::i18n::Msg::new("integrations.demo.ir_learned.title"), crate::i18n::Msg::new("integrations.demo.ir_learned.message").p("commands", commands.join(", ")).p("device", dev.clone()));
+                hub.notify_msg(
+                    crate::i18n::Msg::new("integrations.demo.ir_learned.title"),
+                    crate::i18n::Msg::new("integrations.demo.ir_learned.message").p("commands", commands.join(", ")).p("device", dev.clone()),
+                );
             });
         }
         _ => {
@@ -556,24 +584,103 @@ impl Integration for Demo {
         let hub = ctx.hub.clone();
         // The demo house floor plan (house model), only when no plan exists yet.
         crate::house::seed_demo(&hub);
-        let dev = |id: &str, name: &str, model: &str| Some(Device { id: format!("demo_{id}"), name: name.into(), manufacturer: Some("Alfred Demo".into()), model: Some(model.into()), ..Default::default() });
+        let dev = |id: &str, name: &str, model: &str| {
+            Some(Device {
+                id: format!("demo_{id}"),
+                name: name.into(),
+                manufacturer: Some("Alfred Demo".into()),
+                model: Some(model.into()),
+                ..Default::default()
+            })
+        };
         use crate::core::features as f;
 
         let defs: Vec<(&str, &str, &str, &str, Option<Device>, &str, Value)> = vec![
-            ("ceiling", "light", "Ceiling Light", "Living Room", dev("ceiling", "Ceiling Light", "RGB bulb"), "on", json!({"brightness": 180, "color_mode": "rgb", "rgb_color": [255, 180, 120], "supported_color_modes": ["rgb", "color_temp"], "min_color_temp_kelvin": 2000, "max_color_temp_kelvin": 6500, "supported_features": f::light::TRANSITION | f::light::FLASH})),
+            (
+                "ceiling",
+                "light",
+                "Ceiling Light",
+                "Living Room",
+                dev("ceiling", "Ceiling Light", "RGB bulb"),
+                "on",
+                json!({"brightness": 180, "color_mode": "rgb", "rgb_color": [255, 180, 120], "supported_color_modes": ["rgb", "color_temp"], "min_color_temp_kelvin": 2000, "max_color_temp_kelvin": 6500, "supported_features": f::light::TRANSITION | f::light::FLASH}),
+            ),
             // Hue-like colour bulb with dynamic effects.
-            ("hue_go", "light", "Hue Go", "Office", dev("hue_go", "Hue Go", "LLC020"), "off", json!({"color_mode": "xy", "xy_color": [0.5, 0.41], "rgb_color": [255, 172, 89], "supported_color_modes": ["xy", "color_temp"], "min_color_temp_kelvin": 2000, "max_color_temp_kelvin": 6535, "effect_list": ["none", "colorloop", "candle", "fire", "prism", "sparkle", "opal", "glisten", "underwater", "cosmos", "sunbeam", "enchant", "sunrise", "sunset"], "effect": "none", "supported_features": f::light::EFFECT | f::light::FLASH | f::light::TRANSITION})),
-            ("floor_lamp", "light", "Floor Lamp", "Living Room", None, "off", json!({"brightness": 0, "supported_color_modes": ["brightness"], "supported_features": f::light::TRANSITION})),
-            ("kitchen", "light", "Kitchen Spots", "Kitchen", None, "off", json!({"brightness": 0, "color_temp_kelvin": 4000, "supported_color_modes": ["color_temp"], "min_color_temp_kelvin": 2700, "max_color_temp_kelvin": 6500, "supported_features": f::light::TRANSITION})),
-            ("bedroom", "light", "Bedside", "Bedroom", None, "off", json!({"brightness": 0, "supported_color_modes": ["brightness"], "supported_features": f::light::TRANSITION})),
+            (
+                "hue_go",
+                "light",
+                "Hue Go",
+                "Office",
+                dev("hue_go", "Hue Go", "LLC020"),
+                "off",
+                json!({"color_mode": "xy", "xy_color": [0.5, 0.41], "rgb_color": [255, 172, 89], "supported_color_modes": ["xy", "color_temp"], "min_color_temp_kelvin": 2000, "max_color_temp_kelvin": 6535, "effect_list": ["none", "colorloop", "candle", "fire", "prism", "sparkle", "opal", "glisten", "underwater", "cosmos", "sunbeam", "enchant", "sunrise", "sunset"], "effect": "none", "supported_features": f::light::EFFECT | f::light::FLASH | f::light::TRANSITION}),
+            ),
+            (
+                "floor_lamp",
+                "light",
+                "Floor Lamp",
+                "Living Room",
+                None,
+                "off",
+                json!({"brightness": 0, "supported_color_modes": ["brightness"], "supported_features": f::light::TRANSITION}),
+            ),
+            (
+                "kitchen",
+                "light",
+                "Kitchen Spots",
+                "Kitchen",
+                None,
+                "off",
+                json!({"brightness": 0, "color_temp_kelvin": 4000, "supported_color_modes": ["color_temp"], "min_color_temp_kelvin": 2700, "max_color_temp_kelvin": 6500, "supported_features": f::light::TRANSITION}),
+            ),
+            (
+                "bedroom",
+                "light",
+                "Bedside",
+                "Bedroom",
+                None,
+                "off",
+                json!({"brightness": 0, "supported_color_modes": ["brightness"], "supported_features": f::light::TRANSITION}),
+            ),
             ("coffee", "switch", "Coffee Machine", "Kitchen", dev("coffee", "Smart Plug", "Plug v2"), "off", json!({"icon": "coffee"})),
-            ("ceiling_fan", "fan", "Ceiling Fan", "Bedroom", None, "off", json!({"percentage": 0, "percentage_step": 25, "preset_modes": ["auto", "smart", "sleep", "nature"], "preset_mode": null, "oscillating": false, "direction": "forward",
-                "supported_features": f::fan::SET_SPEED | f::fan::OSCILLATE | f::fan::DIRECTION | f::fan::PRESET_MODE | f::fan::TURN_ON | f::fan::TURN_OFF})),
-            ("garage", "cover", "Garage Door", "Garage", None, "closed", json!({"current_position": 0, "device_class": "garage", "supported_features": f::cover::OPEN | f::cover::CLOSE | f::cover::STOP})),
-            ("blinds", "cover", "Living Room Blinds", "Living Room", None, "open", json!({"current_position": 100, "current_tilt_position": 50, "device_class": "blind",
-                "supported_features": f::cover::OPEN | f::cover::CLOSE | f::cover::STOP | f::cover::SET_POSITION | f::cover::OPEN_TILT | f::cover::CLOSE_TILT | f::cover::STOP_TILT | f::cover::SET_TILT_POSITION})),
+            (
+                "ceiling_fan",
+                "fan",
+                "Ceiling Fan",
+                "Bedroom",
+                None,
+                "off",
+                json!({"percentage": 0, "percentage_step": 25, "preset_modes": ["auto", "smart", "sleep", "nature"], "preset_mode": null, "oscillating": false, "direction": "forward",
+                "supported_features": f::fan::SET_SPEED | f::fan::OSCILLATE | f::fan::DIRECTION | f::fan::PRESET_MODE | f::fan::TURN_ON | f::fan::TURN_OFF}),
+            ),
+            (
+                "garage",
+                "cover",
+                "Garage Door",
+                "Garage",
+                None,
+                "closed",
+                json!({"current_position": 0, "device_class": "garage", "supported_features": f::cover::OPEN | f::cover::CLOSE | f::cover::STOP}),
+            ),
+            (
+                "blinds",
+                "cover",
+                "Living Room Blinds",
+                "Living Room",
+                None,
+                "open",
+                json!({"current_position": 100, "current_tilt_position": 50, "device_class": "blind",
+                "supported_features": f::cover::OPEN | f::cover::CLOSE | f::cover::STOP | f::cover::SET_POSITION | f::cover::OPEN_TILT | f::cover::CLOSE_TILT | f::cover::STOP_TILT | f::cover::SET_TILT_POSITION}),
+            ),
             // Nest-like thermostat: single target + heat_cool range, presets, fan, swing, humidity.
-            ("thermostat", "climate", "Thermostat", "Living Room", dev("thermostat", "Thermostat", "T-1000"), "heat", json!({
+            (
+                "thermostat",
+                "climate",
+                "Thermostat",
+                "Living Room",
+                dev("thermostat", "Thermostat", "T-1000"),
+                "heat",
+                json!({
                 "temperature": 21.0, "target_temp_low": 19.0, "target_temp_high": 24.0, "current_temperature": 20.4,
                 "hvac_modes": ["off", "heat", "cool", "heat_cool", "auto", "dry", "fan_only"], "hvac_action": "heating",
                 "min_temp": 7, "max_temp": 30, "target_temp_step": 0.5, "unit_of_measurement": "°C",
@@ -581,38 +688,95 @@ impl Integration for Demo {
                 "fan_modes": ["auto", "low", "medium", "high"], "fan_mode": "auto",
                 "swing_modes": ["off", "vertical", "horizontal", "both"], "swing_mode": "off",
                 "current_humidity": 46, "humidity": 45, "min_humidity": 30, "max_humidity": 70,
-                "supported_features": f::climate::TARGET_TEMPERATURE | f::climate::TARGET_TEMPERATURE_RANGE | f::climate::TARGET_HUMIDITY | f::climate::FAN_MODE | f::climate::PRESET_MODE | f::climate::SWING_MODE | f::climate::TURN_ON | f::climate::TURN_OFF})),
+                "supported_features": f::climate::TARGET_TEMPERATURE | f::climate::TARGET_TEMPERATURE_RANGE | f::climate::TARGET_HUMIDITY | f::climate::FAN_MODE | f::climate::PRESET_MODE | f::climate::SWING_MODE | f::climate::TURN_ON | f::climate::TURN_OFF}),
+            ),
             // Radiator valve driven by the hub's weekly schedule (seeded below).
-            ("trv_bedroom", "climate", "Bedroom Radiator", "Bedroom", dev("trv_bedroom", "Bedroom Radiator", "TRV-2"), "heat", json!({
+            (
+                "trv_bedroom",
+                "climate",
+                "Bedroom Radiator",
+                "Bedroom",
+                dev("trv_bedroom", "Bedroom Radiator", "TRV-2"),
+                "heat",
+                json!({
                 "temperature": 19.0, "current_temperature": 18.6, "hvac_modes": ["off", "heat"], "hvac_action": "heating",
                 "min_temp": 5, "max_temp": 30, "target_temp_step": 0.5, "unit_of_measurement": "°C",
                 "preset_modes": ["none", "eco", "comfort", "boost"], "preset_mode": "none",
-                "supported_features": f::climate::TARGET_TEMPERATURE | f::climate::PRESET_MODE | f::climate::TURN_ON | f::climate::TURN_OFF})),
+                "supported_features": f::climate::TARGET_TEMPERATURE | f::climate::PRESET_MODE | f::climate::TURN_ON | f::climate::TURN_OFF}),
+            ),
             ("front_door", "lock", "Front Door", "Hallway", None, "locked", json!({"supported_features": 0})),
-            ("speaker", "media_player", "Kitchen Speaker", "Kitchen", None, "paused", json!({"volume_level": 0.3, "volume_step": 0.05, "is_volume_muted": false, "media_title": "Morning Jazz", "media_artist": "Radio Alfred", "media_content_type": "music",
+            (
+                "speaker",
+                "media_player",
+                "Kitchen Speaker",
+                "Kitchen",
+                None,
+                "paused",
+                json!({"volume_level": 0.3, "volume_step": 0.05, "is_volume_muted": false, "media_title": "Morning Jazz", "media_artist": "Radio Alfred", "media_content_type": "music",
                 "source_list": ["Radio", "Spotify", "AirPlay", "Line in"], "source": "Radio", "shuffle": false, "repeat": "off",
                 "supported_features": f::media_player::PAUSE | f::media_player::PLAY | f::media_player::STOP | f::media_player::VOLUME_SET | f::media_player::VOLUME_MUTE | f::media_player::VOLUME_STEP
                     | f::media_player::PREVIOUS_TRACK | f::media_player::NEXT_TRACK | f::media_player::TURN_ON | f::media_player::TURN_OFF | f::media_player::PLAY_MEDIA
-                    | f::media_player::SELECT_SOURCE | f::media_player::SHUFFLE_SET | f::media_player::REPEAT_SET})),
-            ("ir_remote", "remote", "Demo IR", "Living Room", dev("ir_remote", "IR Blaster", "IR-1"), "on", json!({
+                    | f::media_player::SELECT_SOURCE | f::media_player::SHUFFLE_SET | f::media_player::REPEAT_SET}),
+            ),
+            (
+                "ir_remote",
+                "remote",
+                "Demo IR",
+                "Living Room",
+                dev("ir_remote", "IR Blaster", "IR-1"),
+                "on",
+                json!({
                 "commands": {"tv": ["power", "vol_up", "vol_down", "mute", "ch_up", "ch_down", "input", "ok", "back"], "ac": ["power", "temp_up", "temp_down", "mode", "fan"]},
                 "learning": null, "last_command": null,
-                "supported_features": f::remote::LEARN_COMMAND | f::remote::DELETE_COMMAND})),
-            ("robot_vacuum", "vacuum", "Robot Vacuum", "Living Room", dev("robot_vacuum", "Robot Vacuum", "RV-1"), "docked", json!({
+                "supported_features": f::remote::LEARN_COMMAND | f::remote::DELETE_COMMAND}),
+            ),
+            (
+                "robot_vacuum",
+                "vacuum",
+                "Robot Vacuum",
+                "Living Room",
+                dev("robot_vacuum", "Robot Vacuum", "RV-1"),
+                "docked",
+                json!({
                 "battery_level": 100, "fan_speed": "standard", "fan_speed_list": ["quiet", "standard", "strong", "max"],
                 "supported_features": f::vacuum::START | f::vacuum::PAUSE | f::vacuum::STOP | f::vacuum::RETURN_HOME | f::vacuum::FAN_SPEED
-                    | f::vacuum::BATTERY | f::vacuum::STATE | f::vacuum::LOCATE | f::vacuum::CLEAN_SPOT})),
+                    | f::vacuum::BATTERY | f::vacuum::STATE | f::vacuum::LOCATE | f::vacuum::CLEAN_SPOT}),
+            ),
             ("doorbell", "button", "Doorbell Chime", "Hallway", None, "unknown", json!({})),
             ("doorbell_press", "event", "Doorbell", "Hallway", None, "unknown", json!({"device_class": "doorbell", "event_types": ["ring"]})),
-            ("dehumidifier", "humidifier", "Dehumidifier", "Bedroom", dev("dehumidifier", "Dehumidifier", "DH-20"), "off", json!({
+            (
+                "dehumidifier",
+                "humidifier",
+                "Dehumidifier",
+                "Bedroom",
+                dev("dehumidifier", "Dehumidifier", "DH-20"),
+                "off",
+                json!({
                 "device_class": "dehumidifier", "humidity": 50, "current_humidity": 58, "min_humidity": 30, "max_humidity": 80, "mode": "normal",
-                "available_modes": ["normal", "eco", "sleep", "boost"], "action": "off", "supported_features": f::humidifier::MODES})),
-            ("hot_water", "water_heater", "Hot Water", "Utility", dev("hot_water", "Hot Water Cylinder", "WH-150"), "eco", json!({
+                "available_modes": ["normal", "eco", "sleep", "boost"], "action": "off", "supported_features": f::humidifier::MODES}),
+            ),
+            (
+                "hot_water",
+                "water_heater",
+                "Hot Water",
+                "Utility",
+                dev("hot_water", "Hot Water Cylinder", "WH-150"),
+                "eco",
+                json!({
                 "temperature": 55, "current_temperature": 51.5, "min_temp": 40, "max_temp": 65, "target_temp_step": 0.5, "unit_of_measurement": "°C",
                 "operation_mode": "eco", "operation_list": ["off", "eco", "electric", "heat_pump", "performance"],
-                "supported_features": f::water_heater::TARGET_TEMPERATURE | f::water_heater::OPERATION_MODE | f::water_heater::ON_OFF})),
-            ("mower", "lawn_mower", "Lawn Mower", "Garden", dev("mower", "Robot Mower", "LM-500"), "docked", json!({
-                "supported_features": f::lawn_mower::START_MOWING | f::lawn_mower::PAUSE | f::lawn_mower::DOCK})),
+                "supported_features": f::water_heater::TARGET_TEMPERATURE | f::water_heater::OPERATION_MODE | f::water_heater::ON_OFF}),
+            ),
+            (
+                "mower",
+                "lawn_mower",
+                "Lawn Mower",
+                "Garden",
+                dev("mower", "Robot Mower", "LM-500"),
+                "docked",
+                json!({
+                "supported_features": f::lawn_mower::START_MOWING | f::lawn_mower::PAUSE | f::lawn_mower::DOCK}),
+            ),
             ("scene_mode", "select", "House Mode", "Hallway", None, "home", json!({"options": ["home", "away", "night", "vacation"]})),
             ("target_humidity", "number", "Target Humidity", "Bedroom", None, "45", json!({"min": 30, "max": 70, "step": 1, "unit_of_measurement": "%"})),
         ];
@@ -643,9 +807,27 @@ impl Integration for Demo {
 
         // Sensors (read only) with simulated drift.
         let sensors: Vec<(&str, &str, &str, &str, Value)> = vec![
-            ("temp_living", "Living Room Temperature", "Living Room", "20.6", json!({"unit_of_measurement": "°C", "device_class": "temperature", "state_class": "measurement"})),
-            ("hum_living", "Living Room Humidity", "Living Room", "46", json!({"unit_of_measurement": "%", "device_class": "humidity", "state_class": "measurement"})),
-            ("temp_outside", "Outside Temperature", "Garden", "7.5", json!({"unit_of_measurement": "°C", "device_class": "temperature", "state_class": "measurement"})),
+            (
+                "temp_living",
+                "Living Room Temperature",
+                "Living Room",
+                "20.6",
+                json!({"unit_of_measurement": "°C", "device_class": "temperature", "state_class": "measurement"}),
+            ),
+            (
+                "hum_living",
+                "Living Room Humidity",
+                "Living Room",
+                "46",
+                json!({"unit_of_measurement": "%", "device_class": "humidity", "state_class": "measurement"}),
+            ),
+            (
+                "temp_outside",
+                "Outside Temperature",
+                "Garden",
+                "7.5",
+                json!({"unit_of_measurement": "°C", "device_class": "temperature", "state_class": "measurement"}),
+            ),
             ("power", "Home Power", "Utility", "412", json!({"unit_of_measurement": "W", "device_class": "power", "state_class": "measurement"})),
             ("energy", "Energy Today", "Utility", "6.42", json!({"unit_of_measurement": "kWh", "device_class": "energy", "state_class": "total_increasing"})),
         ];
@@ -686,7 +868,8 @@ impl Integration for Demo {
                     let nv = match i {
                         0 => {
                             // living temp follows thermostat
-                            let target = hub.states.get(&thermostat).and_then(|t| if t.state == "heat" { t.attr_f64("temperature") } else { None }).unwrap_or(18.0);
+                            let target =
+                                hub.states.get(&thermostat).and_then(|t| if t.state == "heat" { t.attr_f64("temperature") } else { None }).unwrap_or(18.0);
                             v + (target - v) * 0.05 + jitter(n + i as u64) * 0.1
                         }
                         1 => (v + jitter(n * 3) * 0.6).clamp(30.0, 70.0),
@@ -751,8 +934,12 @@ mod tests {
         assert_eq!(a["effect"], "candle");
         assert_eq!(a["color_mode"], "xy", "xy-only light reports xy for rgb input");
         assert!(apply_virtual("light", "turn_on", "off", &light, &attrs(json!({"effect": "disco"}))).is_err());
-        let th = attrs(json!({"min_temp": 7, "max_temp": 30, "preset_modes": ["none", "eco"], "fan_modes": ["auto", "low"], "hvac_modes": ["off", "heat", "heat_cool"], "hvac_action": "heating", "min_humidity": 30, "max_humidity": 70}));
-        let (s, a) = apply_virtual("climate", "set_temperature", "heat", &th, &attrs(json!({"target_temp_low": 18, "target_temp_high": 23, "hvac_mode": "heat_cool"}))).unwrap();
+        let th = attrs(
+            json!({"min_temp": 7, "max_temp": 30, "preset_modes": ["none", "eco"], "fan_modes": ["auto", "low"], "hvac_modes": ["off", "heat", "heat_cool"], "hvac_action": "heating", "min_humidity": 30, "max_humidity": 70}),
+        );
+        let (s, a) =
+            apply_virtual("climate", "set_temperature", "heat", &th, &attrs(json!({"target_temp_low": 18, "target_temp_high": 23, "hvac_mode": "heat_cool"})))
+                .unwrap();
         assert_eq!((s.as_str(), a["target_temp_low"].clone(), a["hvac_action"].clone()), ("heat_cool", json!(18.0), json!("idle")));
         assert!(apply_virtual("climate", "set_temperature", "heat", &th, &attrs(json!({"temperature": 40}))).is_err());
         assert_eq!(apply_virtual("climate", "set_preset_mode", "heat", &th, &attrs(json!({"preset_mode": "eco"}))).unwrap().1["preset_mode"], "eco");
@@ -772,7 +959,8 @@ mod tests {
     async fn setup_demo() -> (Arc<Hub>, tempfile::TempDir) {
         let (s, d) = crate::core::storage::Storage::temp();
         let hub = Hub::new(s, d.path().to_owned()).unwrap();
-        let entry = super::super::ConfigEntry { entry_id: "demo1".into(), domain: "demo".into(), title: "Demo".into(), options: Default::default(), enabled: true };
+        let entry =
+            super::super::ConfigEntry { entry_id: "demo1".into(), domain: "demo".into(), title: "Demo".into(), options: Default::default(), enabled: true };
         let mut ctx = SetupCtx::new(hub.clone(), entry);
         Demo.setup(&mut ctx).await.unwrap();
         (hub, d)

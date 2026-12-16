@@ -32,7 +32,12 @@ const FORECAST_HOURLY: u64 = 2;
 
 pub struct Met;
 
-const META: Meta = Meta::new("met", "Weather (met.no)", "Current weather and forecast for home (or another place) from the Norwegian Meteorological Institute; no account needed").auto_setup();
+const META: Meta = Meta::new(
+    "met",
+    "Weather (met.no)",
+    "Current weather and forecast for home (or another place) from the Norwegian Meteorological Institute; no account needed",
+)
+.auto_setup();
 
 #[async_trait]
 impl Integration for Met {
@@ -168,7 +173,12 @@ pub fn parse(body: &str) -> Result<Vec<Step>> {
         let inst = "/data/instant/details/";
         let (symbol, precipitation, precip_hours, prob) = match s("/data/next_1_hours/summary/symbol_code") {
             Some(sym) => (Some(sym), d("/data/next_1_hours/details/precipitation_amount"), 1, d("/data/next_1_hours/details/probability_of_precipitation")),
-            None => (s("/data/next_6_hours/summary/symbol_code"), d("/data/next_6_hours/details/precipitation_amount"), 6, d("/data/next_6_hours/details/probability_of_precipitation")),
+            None => (
+                s("/data/next_6_hours/summary/symbol_code"),
+                d("/data/next_6_hours/details/precipitation_amount"),
+                6,
+                d("/data/next_6_hours/details/probability_of_precipitation"),
+            ),
         };
         out.push(Step {
             time: time.with_timezone(&Utc),
@@ -322,7 +332,9 @@ impl Weather {
         put("cloud_coverage", c.cloud);
         put("dew_point", c.dew_point);
         put("uv_index", c.uv);
-        for (k, v) in [("temperature_unit", "°C"), ("pressure_unit", "hPa"), ("wind_speed_unit", "km/h"), ("precipitation_unit", "mm"), ("attribution", ATTRIBUTION)] {
+        for (k, v) in
+            [("temperature_unit", "°C"), ("pressure_unit", "hPa"), ("wind_speed_unit", "km/h"), ("precipitation_unit", "mm"), ("attribution", ATTRIBUTION)]
+        {
             a.insert(k.into(), json!(v));
         }
         a.insert("supported_features".into(), json!(FORECAST_DAILY | FORECAST_HOURLY));
@@ -368,7 +380,13 @@ mod tests {
         let mut ts = vec![];
         for h in 0..60 {
             let t = start + chrono::Duration::hours(h);
-            let sym = if h < 6 { "clearsky_day" } else if h < 30 { "rain" } else { "heavyrainandthunder" };
+            let sym = if h < 6 {
+                "clearsky_day"
+            } else if h < 30 {
+                "rain"
+            } else {
+                "heavyrainandthunder"
+            };
             ts.push(json!({"time": t.to_rfc3339(), "data": {
                 "instant": {"details": {"air_temperature": 10.0 + (h % 24) as f64 / 4.0, "relative_humidity": 70.0, "air_pressure_at_sea_level": 1012.3, "wind_speed": 5.0, "wind_from_direction": 225.0, "cloud_area_fraction": 40.0}},
                 "next_1_hours": {"summary": {"symbol_code": sym}, "details": {"precipitation_amount": if sym == "rain" { 0.5 } else { 0.0 }}},
@@ -437,7 +455,9 @@ mod tests {
             }
         });
         let (h, _d) = hub();
-        let _c = setup(&h, &Met, "met", "m1", json!({"x_base_url": format!("http://127.0.0.1:{port}/forecast"), "latitude": 52.376543, "longitude": 4.894321})).await.unwrap();
+        let _c = setup(&h, &Met, "met", "m1", json!({"x_base_url": format!("http://127.0.0.1:{port}/forecast"), "latitude": 52.376543, "longitude": 4.894321}))
+            .await
+            .unwrap();
         wait_for(|| state(&h, "weather.forecast_home") != "<none>" && state(&h, "weather.forecast_home") != "unknown", "weather state").await;
         assert_eq!(state(&h, "weather.forecast_home"), "sunny");
         assert_eq!(attr(&h, "weather.forecast_home", "wind_speed_unit"), json!("km/h"));

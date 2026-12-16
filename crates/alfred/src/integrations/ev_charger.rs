@@ -88,8 +88,18 @@ impl Entities {
     }
 
     /// Create the entities (`uid("status")` … as unique ids, `<name> Status` …).
-    pub fn add(&self, ctx: &mut SetupCtx, uid: impl Fn(&str) -> String, name: String, device: crate::core::registry::Device, phases: bool, owner: Arc<dyn EntityOwner>) {
-        let mut add = |k: &str, domain: &str, label: &str, owner: Option<Arc<dyn EntityOwner>>| ctx.add_entity(&uid(k), domain, &format!("{name} {label}"), Some(device.clone()), None, owner);
+    pub fn add(
+        &self,
+        ctx: &mut SetupCtx,
+        uid: impl Fn(&str) -> String,
+        name: String,
+        device: crate::core::registry::Device,
+        phases: bool,
+        owner: Arc<dyn EntityOwner>,
+    ) {
+        let mut add = |k: &str, domain: &str, label: &str, owner: Option<Arc<dyn EntityOwner>>| {
+            ctx.add_entity(&uid(k), domain, &format!("{name} {label}"), Some(device.clone()), None, owner)
+        };
         let ids = Ids {
             status: add("status", "sensor", "Status", None),
             power: add("power", "sensor", "Power", None),
@@ -110,14 +120,27 @@ impl Entities {
             self.put(id, st.map(crate::integrations::demo::fmt_num), available, &format!("{} {label}", ids.name), attrs, extra);
         };
         let none = Map::new();
-        self.put(&ids.status, Some(r.status.to_owned()), available, &format!("{} Status", ids.name), json!({"device_class": "enum", "options": self.statuses, "icon": "mdi:ev-station"}), &r.status_attrs);
+        self.put(
+            &ids.status,
+            Some(r.status.to_owned()),
+            available,
+            &format!("{} Status", ids.name),
+            json!({"device_class": "enum", "options": self.statuses, "icon": "mdi:ev-station"}),
+            &r.status_attrs,
+        );
         put(&ids.power, r.power_w, "Power", json!({"unit_of_measurement": "W", "device_class": "power", "state_class": "measurement"}), &none);
         let energy = json!({"unit_of_measurement": "kWh", "device_class": "energy", "state_class": "total_increasing"});
         put(&ids.session, r.session_kwh, "Session energy", energy.clone(), &none);
         put(&ids.total, r.total_kwh, "Total energy", energy, &none);
         let on = r.charging.map(|on| if on { "on" } else { "off" }.to_owned());
         self.put(&ids.charging, on, available, &format!("{} Charging", ids.name), json!({"icon": "mdi:ev-plug-type2"}), &r.charging_attrs);
-        put(&ids.current, r.current_a, "Charging current", json!({"min": r.current_min, "max": r.current_max, "step": 1, "mode": "slider", "unit_of_measurement": "A", "icon": "mdi:current-ac"}), &r.current_attrs);
+        put(
+            &ids.current,
+            r.current_a,
+            "Charging current",
+            json!({"min": r.current_min, "max": r.current_max, "step": 1, "mode": "slider", "unit_of_measurement": "A", "icon": "mdi:current-ac"}),
+            &r.current_attrs,
+        );
         if let Some(p) = &ids.phases {
             let mode = r.phase_mode.and_then(|m| PHASE_MODES.get(m)).map(|m| m.to_string());
             self.put(p, mode, available, &format!("{} Phase mode", ids.name), json!({"options": PHASE_MODES, "icon": "mdi:sine-wave"}), &none);
@@ -163,7 +186,6 @@ impl Entities {
         bail!("{entity_id} is read-only")
     }
 }
-
 
 /// A vendor's charger: its entities and how it carries out commands.
 #[async_trait]
@@ -231,7 +253,18 @@ mod tests {
         let fake = Arc::new(Fake { ev: Entities::new(h.clone(), &["idle", "charging"]), done: Mutex::new(vec![]) });
         let device = crate::integrations::webostv::device_for("fake", "Car", "Fake", None, "fake_1");
         fake.ev.add(&mut ctx, |k| format!("c_{k}"), "Car".into(), device, true, Arc::new(Owner(fake.clone())));
-        let r = Reading { status: "charging", power_w: Some(7400.0), session_kwh: Some(1.25), total_kwh: Some(10.0), charging: Some(true), current_a: Some(16.0), current_min: 6, current_max: 32.0, phase_mode: Some(2), ..Default::default() };
+        let r = Reading {
+            status: "charging",
+            power_w: Some(7400.0),
+            session_kwh: Some(1.25),
+            total_kwh: Some(10.0),
+            charging: Some(true),
+            current_a: Some(16.0),
+            current_min: 6,
+            current_max: 32.0,
+            phase_mode: Some(2),
+            ..Default::default()
+        };
         fake.ev.publish(&r, true);
         assert_eq!(state(&h, "sensor.car_status"), "charging");
         assert_eq!(attr(&h, "sensor.car_status", "options"), json!(["idle", "charging"]));
@@ -257,7 +290,9 @@ mod tests {
 
         // Unavailable: every entity, attributes kept.
         fake.ev.publish(&r, false);
-        for id in ["sensor.car_status", "sensor.car_power", "sensor.car_total_energy", "switch.car_charging", "number.car_charging_current", "select.car_phase_mode"] {
+        for id in
+            ["sensor.car_status", "sensor.car_power", "sensor.car_total_energy", "switch.car_charging", "number.car_charging_current", "select.car_phase_mode"]
+        {
             assert_eq!(state(&h, id), "unavailable", "{id}");
         }
         assert_eq!(attr(&h, "number.car_charging_current", "max"), json!(32.0));

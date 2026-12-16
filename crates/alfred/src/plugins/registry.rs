@@ -129,7 +129,17 @@ fn bundled_entries() -> Vec<Entry> {
             } else if rt == "node" {
                 tags.push("node".into());
             }
-            Entry { id: m.id, name: m.name, description: m.description, author: Some(m.author).filter(|a| !a.is_empty()), version: m.version, homepage: Some(m.homepage).filter(|h| !h.is_empty()), tags, registry: BUNDLED.into(), ..Default::default() }
+            Entry {
+                id: m.id,
+                name: m.name,
+                description: m.description,
+                author: Some(m.author).filter(|a| !a.is_empty()),
+                version: m.version,
+                homepage: Some(m.homepage).filter(|h| !h.is_empty()),
+                tags,
+                registry: BUNDLED.into(),
+                ..Default::default()
+            }
         })
         .collect()
 }
@@ -172,7 +182,13 @@ async fn fetch_limited(url: &str, max: usize, allow_local: bool) -> Result<Vec<u
         }
     });
     let client = crate::net_guard::builder(allow_local).timeout(Duration::from_secs(60)).redirect(policy).build()?;
-    let mut resp = client.get(url.clone()).header("user-agent", concat!("alfred/", env!("CARGO_PKG_VERSION"))).send().await.map_err(|e| anyhow!("{}", crate::integrations::rest::error_chain(&e)))?.error_for_status()?;
+    let mut resp = client
+        .get(url.clone())
+        .header("user-agent", concat!("alfred/", env!("CARGO_PKG_VERSION")))
+        .send()
+        .await
+        .map_err(|e| anyhow!("{}", crate::integrations::rest::error_chain(&e)))?
+        .error_for_status()?;
     if resp.content_length().is_some_and(|l| l as usize > max) {
         bail!("{url}: response too large");
     }
@@ -259,7 +275,10 @@ impl Registry {
                 Ok(list) => {
                     for mut e in list {
                         // Same id rules as plugin.toml; skip junk rather than failing the whole index.
-                        if e.id.is_empty() || !e.id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_') || (e.repo.is_none() && e.archive_url.is_none()) {
+                        if e.id.is_empty()
+                            || !e.id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+                            || (e.repo.is_none() && e.archive_url.is_none())
+                        {
                             continue;
                         }
                         e.registry = u.clone();
@@ -399,7 +418,11 @@ mod tests {
     /// on this machine (local testing) may point at local addresses.
     #[tokio::test]
     async fn fetches_are_guarded() {
-        for (u, key) in [("https://192.168.1.2/index.json", "net.error.local_blocked"), ("https://[fd00::1]/a.tgz", "net.error.local_blocked"), ("https://169.254.169.254/x", "net.error.never")] {
+        for (u, key) in [
+            ("https://192.168.1.2/index.json", "net.error.local_blocked"),
+            ("https://[fd00::1]/a.tgz", "net.error.local_blocked"),
+            ("https://169.254.169.254/x", "net.error.never"),
+        ] {
             let e = fetch_limited(u, 1024, false).await.unwrap_err();
             assert_eq!(crate::i18n::msg_of(&e).map(|m| m.key), Some(key), "{u}: {e:#}");
         }

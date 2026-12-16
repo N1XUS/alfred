@@ -59,7 +59,18 @@ fn blueprint_automation(args: &Value) -> Result<Option<Automation>> {
 /// `use_blueprint` with domain script: the script to save.
 fn blueprint_script(args: &Value) -> Result<Script> {
     let s = |k: &str| str_arg(args, k).unwrap_or_default();
-    Ok(Script { id: s("id"), alias: s("alias"), icon: None, description: String::new(), mode: Default::default(), max: None, max_exceeded: None, sequence: vec![], fields: Default::default(), use_blueprint: use_blueprint_arg(args)? })
+    Ok(Script {
+        id: s("id"),
+        alias: s("alias"),
+        icon: None,
+        description: String::new(),
+        mode: Default::default(),
+        max: None,
+        max_exceeded: None,
+        sequence: vec![],
+        fields: Default::default(),
+        use_blueprint: use_blueprint_arg(args)?,
+    })
 }
 
 /// Actions a `create_automation` / `save_script` / `use_blueprint` call would
@@ -225,7 +236,15 @@ pub async fn run(t: &Arc<Toolbox>, grant: &Grant, name: &str, args: &Value, ctx:
             if b("dry_run") == Some(true) {
                 return Ok(json!({ "valid": true, "script": resolved }));
             }
-            let id = crate::core::slugify(if sc.id.is_empty() { if sc.alias.is_empty() { "script" } else { &sc.alias } } else { &sc.id });
+            let id = crate::core::slugify(if sc.id.is_empty() {
+                if sc.alias.is_empty() {
+                    "script"
+                } else {
+                    &sc.alias
+                }
+            } else {
+                &sc.id
+            });
             let before = engine.scripts().into_iter().find(|x| x.id == id);
             let saved = engine.save_script(sc)?;
             let summary = format!("{} script \"{}\"", if before.is_none() { "Created" } else { "Updated" }, saved.alias);
@@ -286,7 +305,11 @@ pub async fn run(t: &Arc<Toolbox>, grant: &Grant, name: &str, args: &Value, ctx:
             }
             let saved = engine.blueprints.save(&bp, b("overwrite") == Some(true))?;
             let errors = engine.reload_blueprint_users(&saved.domain, &saved.path);
-            Ok(config_hint(json!({ "blueprint": saved.details(), "saved": true, "errors": errors }), &format!("Imported blueprint {}/{}", saved.domain, saved.path), None))
+            Ok(config_hint(
+                json!({ "blueprint": saved.details(), "saved": true, "errors": errors }),
+                &format!("Imported blueprint {}/{}", saved.domain, saved.path),
+                None,
+            ))
         }
         "use_blueprint" => {
             if let Some(a) = blueprint_automation(args)? {
@@ -322,7 +345,8 @@ pub async fn run(t: &Arc<Toolbox>, grant: &Grant, name: &str, args: &Value, ctx:
                 if only && es.is_empty() {
                     continue;
                 }
-                if q.as_deref().is_some_and(|q| !i.domain().contains(q) && !i.name().to_lowercase().contains(q) && !i.description().to_lowercase().contains(q)) {
+                if q.as_deref().is_some_and(|q| !i.domain().contains(q) && !i.name().to_lowercase().contains(q) && !i.description().to_lowercase().contains(q))
+                {
                     continue;
                 }
                 out.push(json!({ "domain": i.domain(), "name": i.name(), "description": i.description(), "single_instance": i.single_instance(), "scannable": i.can_scan(), "entries": es }));
@@ -337,7 +361,9 @@ pub async fn run(t: &Arc<Toolbox>, grant: &Grant, name: &str, args: &Value, ctx:
             let d = s("domain").unwrap_or_default();
             let i = ext.integrations.get(&d).ok_or_else(|| anyhow!("unknown integration {d}"))?;
             let es: Vec<Value> = ext.integrations.entries().iter().filter(|e| e.domain == d).map(|e| redacted_entry(&ext.integrations, e)).collect();
-            Ok(json!({ "domain": d, "name": i.name(), "description": i.description(), "config_schema": i.config_schema(), "single_instance": i.single_instance(), "scannable": i.can_scan(), "entries": es }))
+            Ok(
+                json!({ "domain": d, "name": i.name(), "description": i.description(), "config_schema": i.config_schema(), "single_instance": i.single_instance(), "scannable": i.can_scan(), "entries": es }),
+            )
         }
         "add_integration" => {
             let d = s("domain").ok_or_else(|| anyhow!("domain required"))?;
@@ -447,7 +473,8 @@ pub async fn run(t: &Arc<Toolbox>, grant: &Grant, name: &str, args: &Value, ctx:
                     types.push(json!({ "type": d, "name": i.name(), "description": i.description(), "schema": if with_schema { Some(i.config_schema()) } else { None } }));
                 }
             }
-            let existing: Vec<Value> = im.entries().iter().filter(|e| e.domain == "helpers" || doms.contains(&e.domain)).map(|e| redacted_entry(im, e)).collect();
+            let existing: Vec<Value> =
+                im.entries().iter().filter(|e| e.domain == "helpers" || doms.contains(&e.domain)).map(|e| redacted_entry(im, e)).collect();
             Ok(json!({ "types": types, "helpers": existing, "note": "Pass include_schemas=true for option schemas." }))
         }
         "create_helper" => {
@@ -546,7 +573,13 @@ pub async fn run(t: &Arc<Toolbox>, grant: &Grant, name: &str, args: &Value, ctx:
         }
         "manage_floor" => {
             let before = super::labels::floors(hub);
-            let r = super::labels::manage_floor(hub, &s("action").unwrap_or_default(), s("id").as_deref(), s("name").as_deref(), args.get("level").and_then(Value::as_i64))?;
+            let r = super::labels::manage_floor(
+                hub,
+                &s("action").unwrap_or_default(),
+                s("id").as_deref(),
+                s("name").as_deref(),
+                args.get("level").and_then(Value::as_i64),
+            )?;
             let summary = format!("Floors: {} {}", s("action").unwrap_or_default(), s("name").or(s("id")).unwrap_or_default());
             let undo = changed(t, grant, name, summary.clone(), Snapshot::Floors { before });
             Ok(config_hint(r, &summary, Some(&undo)))
@@ -554,8 +587,16 @@ pub async fn run(t: &Arc<Toolbox>, grant: &Grant, name: &str, args: &Value, ctx:
         "manage_label" => {
             let before = super::labels::labels(hub);
             let ents: Vec<String> = crate::core::value_to_list(args.get("entity_ids").unwrap_or(&Value::Null));
-            let affected: Vec<String> = if matches!(s("action").as_deref(), Some("delete")) { hub.registry.entities().into_iter().map(|e| e.entity_id).collect() } else { ents.clone() };
-            let ent_before: Vec<(String, Vec<String>)> = affected.iter().map(|e| (e.clone(), super::labels::entity_labels(hub, e))).filter(|(_, l)| !l.is_empty() || ents.contains(&String::new()) || true).collect();
+            let affected: Vec<String> = if matches!(s("action").as_deref(), Some("delete")) {
+                hub.registry.entities().into_iter().map(|e| e.entity_id).collect()
+            } else {
+                ents.clone()
+            };
+            let ent_before: Vec<(String, Vec<String>)> = affected
+                .iter()
+                .map(|e| (e.clone(), super::labels::entity_labels(hub, e)))
+                .filter(|(_, l)| !l.is_empty() || ents.contains(&String::new()) || true)
+                .collect();
             let r = super::labels::manage_label(hub, &s("action").unwrap_or_default(), s("id").as_deref(), s("name").as_deref(), s("color").as_deref(), &ents)?;
             let summary = format!("Labels: {} {}", s("action").unwrap_or_default(), s("name").or(s("id")).unwrap_or_default());
             let undo = changed(t, grant, name, summary.clone(), Snapshot::Labels { before, entities: ent_before });
@@ -693,7 +734,9 @@ pub async fn run(t: &Arc<Toolbox>, grant: &Grant, name: &str, args: &Value, ctx:
             }
             let exp = args.get("expires_days").and_then(Value::as_i64).filter(|d| *d > 0).map(|d| Utc::now() + chrono::Duration::days(d));
             let (tok, info) = auth.issue_with(&uid, &s("name").unwrap_or_else(|| "MCP token".into()), crate::auth::TokenKind::LongLived, Some(g), exp)?;
-            Ok(json!({ "id": info.id, "name": info.name, "scope": scope.as_str(), "token": tok, "note": "Shown once. Give it to the user; do not store it elsewhere.", "ui_hint": { "kind": "config_changed", "summary": format!("Created {} token \"{}\"", scope.as_str(), info.name), "undo_id": null } }))
+            Ok(
+                json!({ "id": info.id, "name": info.name, "scope": scope.as_str(), "token": tok, "note": "Shown once. Give it to the user; do not store it elsewhere.", "ui_hint": { "kind": "config_changed", "summary": format!("Created {} token \"{}\"", scope.as_str(), info.name), "undo_id": null } }),
+            )
         }
         "revoke_token" => {
             let id = s("id").unwrap_or_default();
@@ -710,9 +753,20 @@ pub async fn run(t: &Arc<Toolbox>, grant: &Grant, name: &str, args: &Value, ctx:
                 Some(r) => Some(crate::auth::Role::parse(&r).ok_or_else(|| anyhow::anyhow!("role must be admin, member, restricted or guest"))?),
                 None => None,
             };
-            let new = crate::auth::NewUser { username: s("username").unwrap_or_default(), password: s("password").unwrap_or_default(), name: s("name").unwrap_or_default(), role, is_admin: b("is_admin") == Some(true), ..Default::default() };
+            let new = crate::auth::NewUser {
+                username: s("username").unwrap_or_default(),
+                password: s("password").unwrap_or_default(),
+                name: s("name").unwrap_or_default(),
+                role,
+                is_admin: b("is_admin") == Some(true),
+                ..Default::default()
+            };
             let user = tokio::task::spawn_blocking(move || auth.create_user_as(&actor, &new)).await??;
-            Ok(config_hint(json!({ "id": user.id, "username": user.username, "role": user.role, "is_admin": user.role.is_admin() }), &format!("Created user {}", user.username), None))
+            Ok(config_hint(
+                json!({ "id": user.id, "username": user.username, "role": user.role, "is_admin": user.role.is_admin() }),
+                &format!("Created user {}", user.username),
+                None,
+            ))
         }
         // -------------------------------------------------------------------- system
         "create_backup" => {
@@ -721,7 +775,11 @@ pub async fn run(t: &Arc<Toolbox>, grant: &Grant, name: &str, args: &Value, ctx:
             }
             let i = crate::core::backups::run(hub, false).await?;
             let st = crate::core::backups::status(hub);
-            Ok(config_hint(json!({ "backup": i.name, "size_bytes": i.size_bytes, "encrypted": i.encrypted, "location": ".backups/ in the config dir", "copy_warnings": st.warnings }), &format!("Created backup {}", i.name), None))
+            Ok(config_hint(
+                json!({ "backup": i.name, "size_bytes": i.size_bytes, "encrypted": i.encrypted, "location": ".backups/ in the config dir", "copy_warnings": st.warnings }),
+                &format!("Created backup {}", i.name),
+                None,
+            ))
         }
         "list_backups" => Ok(json!({
             "backups": crate::core::backups::list(hub),
@@ -739,7 +797,11 @@ pub async fn run(t: &Arc<Toolbox>, grant: &Grant, name: &str, args: &Value, ctx:
             }
             crate::core::backups::update_config(hub, &patch)?;
             let pc = crate::core::backups::public_config(hub);
-            let summary = if pc["enabled"] == true { format!("Backups scheduled {} at {}, keeping {}", pc["every"].as_str().unwrap_or("daily"), pc["at"].as_str().unwrap_or(""), pc["keep"]) } else { "Scheduled backups off".to_owned() };
+            let summary = if pc["enabled"] == true {
+                format!("Backups scheduled {} at {}, keeping {}", pc["every"].as_str().unwrap_or("daily"), pc["at"].as_str().unwrap_or(""), pc["keep"])
+            } else {
+                "Scheduled backups off".to_owned()
+            };
             Ok(config_hint(pc, &summary, None))
         }
         "system_health" => {
@@ -747,7 +809,9 @@ pub async fn run(t: &Arc<Toolbox>, grant: &Grant, name: &str, args: &Value, ctx:
             let failed: Vec<Value> = ext.map(|e| e.integrations.entries().iter().map(|x| e.integrations.entry_status(x)).filter(|st| st.state == "failed" || st.state == "reauth_required").map(|st| json!({ "entry_id": st.entry.entry_id, "domain": st.entry.domain, "title": st.entry.title, "state": st.state, "error": st.error })).collect()).unwrap_or_default();
             let states = hub.states.all();
             let unavailable: Vec<&str> = states.iter().filter(|s| s.state == "unavailable").map(|s| s.entity_id.as_str()).take(50).collect();
-            let rss = std::fs::read_to_string("/proc/self/status").ok().and_then(|s| s.lines().find(|l| l.starts_with("VmRSS:")).and_then(|l| l.split_whitespace().nth(1)?.parse::<u64>().ok()));
+            let rss = std::fs::read_to_string("/proc/self/status")
+                .ok()
+                .and_then(|s| s.lines().find(|l| l.starts_with("VmRSS:")).and_then(|l| l.split_whitespace().nth(1)?.parse::<u64>().ok()));
             let repairs = crate::repairs::collect(hub, Some(engine), ext.map(|e| e.integrations.as_ref()), ext.map(|e| e.auth.as_ref()));
             let disk = crate::repairs::disk_space(&hub.config_dir).map(|(free, total)| json!({ "free_bytes": free, "total_bytes": total }));
             Ok(json!({
@@ -780,7 +844,11 @@ pub async fn run(t: &Arc<Toolbox>, grant: &Grant, name: &str, args: &Value, ctx:
                 }
                 _ => {
                     let ext = t.ext()?;
-                    let extras = crate::diagnostics::HubExtras { file_config: None, remote: Some(crate::diagnostics::remote_summary(&ext.remote.info())), auth: Some(ext.auth.clone()) };
+                    let extras = crate::diagnostics::HubExtras {
+                        file_config: None,
+                        remote: Some(crate::diagnostics::remote_summary(&ext.remote.info())),
+                        auth: Some(ext.auth.clone()),
+                    };
                     let (h, e) = (hub.clone(), engine.clone());
                     Ok(tokio::task::spawn_blocking(move || crate::diagnostics::hub(&h, &e, &im, extras)).await?)
                 }
@@ -817,7 +885,9 @@ pub async fn run(t: &Arc<Toolbox>, grant: &Grant, name: &str, args: &Value, ctx:
             Ok(json!({ "restarting": true }))
         }
         // ---------------------------------------------------------------------- undo
-        "list_changes" => Ok(json!(t.undo.list().into_iter().map(|c| json!({ "undo_id": c.id, "at": c.at, "tool": c.tool, "summary": c.summary })).collect::<Vec<_>>())),
+        "list_changes" => {
+            Ok(json!(t.undo.list().into_iter().map(|c| json!({ "undo_id": c.id, "at": c.at, "tool": c.tool, "summary": c.summary })).collect::<Vec<_>>()))
+        }
         "undo_change" => {
             let im = t.ext().ok().map(|e| e.integrations.clone());
             t.undo.undo(hub, engine, im.as_ref(), s("undo_id").as_deref()).await
@@ -833,7 +903,9 @@ fn append_cards(d: &mut Value, cards: &[Value], view: Option<&Value>) -> Result<
         let i = match view {
             None | Some(Value::Null) => 0,
             Some(Value::Number(n)) => n.as_u64().map(|n| n as usize).filter(|n| *n < views.len()).ok_or_else(|| anyhow!("view index out of range"))?,
-            Some(Value::String(t)) => views.iter().position(|v| v.get("title").and_then(Value::as_str) == Some(t)).ok_or_else(|| anyhow!("no view titled \"{t}\""))?,
+            Some(Value::String(t)) => {
+                views.iter().position(|v| v.get("title").and_then(Value::as_str) == Some(t)).ok_or_else(|| anyhow!("no view titled \"{t}\""))?
+            }
             Some(_) => bail!("view: an index or a view title"),
         };
         let v = &mut views[i];

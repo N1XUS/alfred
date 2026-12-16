@@ -117,7 +117,14 @@ async fn open_channel(url: &str, wait: Duration, on_prompt: impl FnOnce()) -> Re
 }
 
 /// Try `wss:8002` (or `ws:8001` first when the TV has no token auth).
-async fn open_any(host: &str, ep: &Endpoints, token: Option<&str>, token_auth: bool, wait: Duration, on_prompt: impl FnOnce() + Clone) -> Result<(Ws, Option<String>)> {
+async fn open_any(
+    host: &str,
+    ep: &Endpoints,
+    token: Option<&str>,
+    token_auth: bool,
+    wait: Duration,
+    on_prompt: impl FnOnce() + Clone,
+) -> Result<(Ws, Option<String>)> {
     if let Some(u) = &ep.ws {
         return open_channel(u, wait, on_prompt).await;
     }
@@ -242,7 +249,8 @@ impl Tv {
             if !proto::safe_app_id(&app.id) {
                 bail!("invalid app id");
             }
-            let (st, _) = super::rest::request("POST", &format!("{}/api/v2/applications/{}", self.ep.rest, app.id), &[], None, true, Some(HTTP_TIMEOUT)).await?;
+            let (st, _) =
+                super::rest::request("POST", &format!("{}/api/v2/applications/{}", self.ep.rest, app.id), &[], None, true, Some(HTTP_TIMEOUT)).await?;
             if !(200..300).contains(&st) {
                 bail!("launching {} failed: HTTP {st}", app.name);
             }
@@ -262,7 +270,8 @@ impl Tv {
         if self.state.lock().is_on() {
             return Ok(());
         }
-        let mac = self.mac().ok_or_else(|| anyhow!("no MAC address known for {}: set one in the integration options to turn it on with Wake-on-LAN", self.name))?;
+        let mac =
+            self.mac().ok_or_else(|| anyhow!("no MAC address known for {}: set one in the integration options to turn it on with Wake-on-LAN", self.name))?;
         super::wake_on_lan::send_magic_packet(&mac, self.broadcast.as_deref(), None).await?;
         self.wake.notify_one();
         Ok(())
@@ -358,7 +367,10 @@ impl Tv {
                 self.publish();
             }
             "volume_set" => {
-                let v = data.get("volume_level").and_then(|v| v.as_f64().or_else(|| v.as_str()?.parse().ok())).ok_or_else(|| anyhow!("volume_level (0-1) is required"))?;
+                let v = data
+                    .get("volume_level")
+                    .and_then(|v| v.as_f64().or_else(|| v.as_str()?.parse().ok()))
+                    .ok_or_else(|| anyhow!("volume_level (0-1) is required"))?;
                 let v = (v.clamp(0.0, 1.0) * 100.0).round();
                 self.soap("SetVolume", &[("Channel", "Master".into()), ("DesiredVolume", format!("{v}"))]).await?;
                 self.state.lock().volume = Some(v);
@@ -569,8 +581,18 @@ pub(crate) fn register_services(hub: &Arc<Hub>) {
         hub,
         DOMAIN,
         &[
-            ("send_key", "Send key", "Send one KEY_* to a Samsung TV", json!({ "entity_id": target, "key": { "description": "Key", "example": "KEY_HOME", "required": true } })),
-            ("launch_app", "Launch app", "Launch an app on a Samsung TV", json!({ "entity_id": target, "app": { "description": "App id or name", "example": "Netflix", "required": true } })),
+            (
+                "send_key",
+                "Send key",
+                "Send one KEY_* to a Samsung TV",
+                json!({ "entity_id": target, "key": { "description": "Key", "example": "KEY_HOME", "required": true } }),
+            ),
+            (
+                "launch_app",
+                "Launch app",
+                "Launch an app on a Samsung TV",
+                json!({ "entity_id": target, "app": { "description": "App id or name", "example": "Netflix", "required": true } }),
+            ),
         ],
     );
 }
@@ -581,14 +603,21 @@ async fn pair(hub: &Arc<Hub>, host: &str, ep: &Endpoints, token_auth: bool) -> R
     let hub2 = hub.clone();
     let (ws, token) = open_any(host, ep, None, token_auth, PAIRING_TIMEOUT, move || {
         tracing::info!("samsungtv {h}: pairing: accept the connection request on the TV (60 s)");
-        hub2.notify_msg(crate::i18n::Msg::new("integrations.samsungtv.pairing.title"), crate::i18n::Msg::new("integrations.samsungtv.pairing.message").p("client", proto::CLIENT_NAME).p("host", h.clone()));
+        hub2.notify_msg(
+            crate::i18n::Msg::new("integrations.samsungtv.pairing.title"),
+            crate::i18n::Msg::new("integrations.samsungtv.pairing.message").p("client", proto::CLIENT_NAME).p("host", h.clone()),
+        );
     })
     .await?;
     drop(ws);
     Ok(token)
 }
 
-const META: Meta = Meta::new(DOMAIN, "Samsung Smart TV", "Samsung Tizen smart TVs (2016+) on the local network. After you press Add, allow Alfred on the TV within 60 seconds.");
+const META: Meta = Meta::new(
+    DOMAIN,
+    "Samsung Smart TV",
+    "Samsung Tizen smart TVs (2016+) on the local network. After you press Add, allow Alfred on the TV within 60 seconds.",
+);
 
 #[async_trait]
 impl Integration for SamsungTv {
@@ -601,7 +630,14 @@ impl Integration for SamsungTv {
         p.insert("device_uuid".into(), "{uuid}".into());
         let st = "urn:samsung.com:device:RemoteControlReceiver:1";
         let ssdp = vec![
-            SsdpMatcher { st: Some(st.into()), manufacturer: Some("Samsung".into()), unique_id: Some("{uuid}".into()), title: Some("{friendly_name|model}".into()), prefill: p.clone(), ..Default::default() },
+            SsdpMatcher {
+                st: Some(st.into()),
+                manufacturer: Some("Samsung".into()),
+                unique_id: Some("{uuid}".into()),
+                title: Some("{friendly_name|model}".into()),
+                prefill: p.clone(),
+                ..Default::default()
+            },
             SsdpMatcher { st: Some(st.into()), unique_id: Some("{uuid}".into()), title: Some("Samsung TV ({host})".into()), prefill: p, ..Default::default() },
         ];
         let mdns = ["Samsung", "Samsung Electronics"]

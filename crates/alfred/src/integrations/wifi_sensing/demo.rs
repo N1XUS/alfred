@@ -92,18 +92,39 @@ pub fn setup(ctx: &mut SetupCtx) {
     let hub = ctx.hub.clone();
     let mut nodes = vec![];
     for (i, (area, name, ..)) in NODES.iter().enumerate() {
-        let dev = Device { id: format!("demo_csi_{area}"), name: format!("{name} CSI Node"), manufacturer: Some("Espressif".into()), model: Some("ESP32-C6 · ESPectre".into()), ..Default::default() };
+        let dev = Device {
+            id: format!("demo_csi_{area}"),
+            name: format!("{name} CSI Node"),
+            manufacturer: Some("Espressif".into()),
+            model: Some("ESP32-C6 · ESPectre".into()),
+            ..Default::default()
+        };
         let score = ctx.add_entity(&format!("csi_{area}_movement"), "sensor", &format!("{name} CSI Movement"), Some(dev.clone()), Some(area), None);
         let motion = ctx.add_entity(&format!("csi_{area}_motion"), "binary_sensor", &format!("{name} CSI Motion"), Some(dev), Some(area), None);
-        hub.set_state(&score, "0.02", attrs(json!({"friendly_name": format!("{name} CSI Movement"), "state_class": "measurement", "icon": "mdi:wifi"})), Context::new());
+        hub.set_state(
+            &score,
+            "0.02",
+            attrs(json!({"friendly_name": format!("{name} CSI Movement"), "state_class": "measurement", "icon": "mdi:wifi"})),
+            Context::new(),
+        );
         hub.set_state(&motion, "off", attrs(json!({"friendly_name": format!("{name} CSI Motion"), "device_class": "motion"})), Context::new());
         nodes.push((i, area.to_string(), score, motion));
     }
     // Two devices nobody placed yet (a BLE thermometer upstairs, a plant sensor in the living room).
-    let unplaced = [("desk_thermo", "Desk Thermometer", "sensor", "21.4", json!({"unit_of_measurement": "°C", "device_class": "temperature"}), ("bed2", "first", 6.2, 2.4)), ("plant", "Plant Sensor", "sensor", "38", json!({"unit_of_measurement": "%", "device_class": "moisture"}), ("living", "ground", 1.4, 11.2))];
+    let unplaced = [
+        ("desk_thermo", "Desk Thermometer", "sensor", "21.4", json!({"unit_of_measurement": "°C", "device_class": "temperature"}), ("bed2", "first", 6.2, 2.4)),
+        ("plant", "Plant Sensor", "sensor", "38", json!({"unit_of_measurement": "%", "device_class": "moisture"}), ("living", "ground", 1.4, 11.2)),
+    ];
     let mut targets = vec![];
     for (uid, name, domain, st, a, truth) in unplaced {
-        let dev = Device { id: format!("demo_ble_{uid}"), name: name.into(), manufacturer: Some("Xiaomi".into()), model: Some("BLE sensor".into()), identifiers: vec![], ..Default::default() };
+        let dev = Device {
+            id: format!("demo_ble_{uid}"),
+            name: name.into(),
+            manufacturer: Some("Xiaomi".into()),
+            model: Some("BLE sensor".into()),
+            identifiers: vec![],
+            ..Default::default()
+        };
         let id = ctx.add_entity(&format!("ble_{uid}"), domain, name, Some(dev), None, None);
         let mut at = attrs(a);
         at.insert("friendly_name".into(), json!(name));
@@ -133,7 +154,8 @@ async fn feed(hub: Arc<Hub>, nodes: Vec<SimNode>, targets: Vec<(String, Spot)>) 
             last_rssi = t;
             let Some(rt) = super::runtime() else { continue };
             let now = Utc::now();
-            let receivers: Vec<(String, Spot)> = NODES.iter().map(|(a, n, f, x, y)| (crate::core::slugify(&format!("{n} CSI Node")), (*a, *f, *x, *y))).collect();
+            let receivers: Vec<(String, Spot)> =
+                NODES.iter().map(|(a, n, f, x, y)| (crate::core::slugify(&format!("{n} CSI Node")), (*a, *f, *x, *y))).collect();
             let subjects = KNOWN.iter().map(|(e, a, f, x, y)| (e.to_string(), (*a, *f, *x, *y))).chain(targets.iter().cloned());
             for (k, (key, truth)) in subjects.enumerate() {
                 for (j, (rid, loc)) in receivers.iter().enumerate() {

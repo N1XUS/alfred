@@ -542,12 +542,9 @@ pub fn train(topo: &Topology, dicts: &Dicts, mut next: impl FnMut(&mut Vec<Ev>) 
         out.activity.push((0..SLOTS).map(|s| ds.iter().filter(|d| d.act[s]).count() as f32 / n).collect());
         out.home.push((0..SLOTS).map(|s| ds.iter().filter(|d| d.home[s]).count() as f32 / n).collect());
         let ndt = ds.len() as u32;
-        for (kind, get) in [
-            ("wake", (|d: &Day| d.wake) as fn(&Day) -> Option<f32>),
-            ("leave", |d: &Day| d.leave),
-            ("return", |d: &Day| d.ret),
-            ("bedtime", |d: &Day| d.bed),
-        ] {
+        for (kind, get) in
+            [("wake", (|d: &Day| d.wake) as fn(&Day) -> Option<f32>), ("leave", |d: &Day| d.leave), ("return", |d: &Day| d.ret), ("bedtime", |d: &Day| d.bed)]
+        {
             let mut v: Vec<f32> = ds.iter().filter_map(|d| get(d)).collect();
             if v.len() < 3 {
                 continue;
@@ -556,7 +553,15 @@ pub fn train(topo: &Topology, dicts: &Dicts, mut next: impl FnMut(&mut Vec<Ev>) 
             let Some((m, mad)) = median_mad(&mut v) else { continue };
             let freq = samples as f32 / ndt.max(1) as f32;
             let conf = (freq.min(1.0) * (1.0 - mad / 60.0).clamp(0.1, 1.0) * (1.0 - (-(samples as f32) / 4.0).exp())).clamp(0.0, 0.99);
-            out.routines.push(Routine { kind: kind.into(), day_type: t, minute: m, spread: mad, confidence: (conf * 100.0).round() / 100.0, samples, days: ndt });
+            out.routines.push(Routine {
+                kind: kind.into(),
+                day_type: t,
+                minute: m,
+                spread: mad,
+                confidence: (conf * 100.0).round() / 100.0,
+                samples,
+                days: ndt,
+            });
         }
     }
 
@@ -688,11 +693,5 @@ pub fn describe_routine(r: &Routine, trained: &Trained) -> String {
     };
     let dt = trained.day_type_name(r.day_type);
     let when = if dt == "every day" { "Every day".to_owned() } else { format!("On {dt}s") };
-    format!(
-        "{when} the household usually {what} around {} (±{} min; seen on {} of {} days)",
-        fmt_minute(r.minute),
-        r.spread.round(),
-        r.samples,
-        r.days
-    )
+    format!("{when} the household usually {what} around {} (±{} min; seen on {} of {} days)", fmt_minute(r.minute), r.spread.round(), r.samples, r.days)
 }

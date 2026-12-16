@@ -343,13 +343,18 @@ async fn anthropic(cfg: &ProviderCfg, system: &str, messages: &mut Vec<Value>, t
 
 async fn openai(cfg: &ProviderCfg, system: &str, messages: &mut Vec<Value>, tools: &[ToolSpec]) -> Result<Turn> {
     let base = if cfg.base_url.is_empty() {
-        if cfg.kind == "ollama" { "http://127.0.0.1:11434/v1" } else { "https://api.openai.com/v1" }
+        if cfg.kind == "ollama" {
+            "http://127.0.0.1:11434/v1"
+        } else {
+            "https://api.openai.com/v1"
+        }
     } else {
         cfg.base_url.trim_end_matches('/')
     };
     let mut msgs = vec![json!({ "role": "system", "content": system })];
     msgs.extend(messages.iter().cloned());
-    let tools_json: Vec<Value> = tools.iter().map(|t| json!({ "type": "function", "function": { "name": t.name, "description": t.description, "parameters": t.schema } })).collect();
+    let tools_json: Vec<Value> =
+        tools.iter().map(|t| json!({ "type": "function", "function": { "name": t.name, "description": t.description, "parameters": t.schema } })).collect();
     let body = json!({ "model": cfg.model, "messages": msgs, "tools": tools_json });
     let mut req = cfg.http(base, Duration::from_secs(300))?.post(format!("{base}/chat/completions")).json(&body);
     if let Some(k) = &cfg.api_key {
@@ -402,7 +407,11 @@ pub fn parse_anthropic_models(v: &Value) -> Vec<ModelInfo> {
                     let name = m.get("display_name").and_then(Value::as_str).unwrap_or(&id).to_owned();
                     let caps = m.pointer("/capabilities/effort");
                     let efforts = if caps.and_then(|c| c.pointer("/supported")).and_then(Value::as_bool) == Some(true) {
-                        EFFORTS.iter().filter(|e| caps.and_then(|c| c.get(**e)).and_then(|x| x.get("supported")).and_then(Value::as_bool) == Some(true)).map(|e| (*e).to_owned()).collect()
+                        EFFORTS
+                            .iter()
+                            .filter(|e| caps.and_then(|c| c.get(**e)).and_then(|x| x.get("supported")).and_then(Value::as_bool) == Some(true))
+                            .map(|e| (*e).to_owned())
+                            .collect()
                     } else {
                         vec![]
                     };
@@ -443,7 +452,8 @@ pub async fn list_models(cfg: &ProviderCfg) -> Result<Vec<ModelInfo>> {
             let mut out = vec![];
             let mut after: Option<String> = None;
             for _ in 0..10 {
-                let mut req = client.get(format!("{base}/v1/models")).query(&[("limit", "100")]).header("x-api-key", key).header("anthropic-version", "2026-10-21");
+                let mut req =
+                    client.get(format!("{base}/v1/models")).query(&[("limit", "100")]).header("x-api-key", key).header("anthropic-version", "2026-10-21");
                 if let Some(a) = &after {
                     req = req.query(&[("after_id", a.as_str())]);
                 }
@@ -463,7 +473,11 @@ pub async fn list_models(cfg: &ProviderCfg) -> Result<Vec<ModelInfo>> {
         }
         "openai" | "ollama" => {
             let base = if cfg.base_url.is_empty() {
-                if cfg.kind == "ollama" { "http://127.0.0.1:11434/v1" } else { "https://api.openai.com/v1" }
+                if cfg.kind == "ollama" {
+                    "http://127.0.0.1:11434/v1"
+                } else {
+                    "https://api.openai.com/v1"
+                }
             } else {
                 cfg.base_url.trim_end_matches('/')
             };

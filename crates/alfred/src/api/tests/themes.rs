@@ -4,7 +4,13 @@
 use super::*;
 
 async fn put_text(t: &T, uri: &str, token: &str, text: &str) -> (StatusCode, Value) {
-    let req = Request::builder().method("PUT").uri(uri).header("authorization", format!("Bearer {token}")).header("content-type", "text/plain").body(Body::from(text.to_owned())).unwrap();
+    let req = Request::builder()
+        .method("PUT")
+        .uri(uri)
+        .header("authorization", format!("Bearer {token}"))
+        .header("content-type", "text/plain")
+        .body(Body::from(text.to_owned()))
+        .unwrap();
     let res = t.app.clone().oneshot(req).await.unwrap();
     let st = res.status();
     (st, serde_json::from_slice(&res.into_body().collect().await.unwrap().to_bytes()).unwrap_or(Value::Null))
@@ -24,7 +30,13 @@ async fn themes_admin_only_and_validated() {
     // Custom themes: members refused, injection refused with every error listed, JSON / YAML accepted.
     let ocean = r##"{"Ocean": {"light": {"--accent": "#0066cc"}, "dark": {"accent": "oklch(0.75 0.12 230)"}}}"##;
     assert_eq!(put_text(&t, "/api/themes/custom", &t.user, ocean).await.0, StatusCode::FORBIDDEN);
-    let (st, v) = put_text(&t, "/api/themes/custom", &t.admin, r##"{"Evil": {"light": {"accent": "red;} body{background:url(//x)", "surface": "expression(alert(1))", "behavior": "#fff"}}}"##).await;
+    let (st, v) = put_text(
+        &t,
+        "/api/themes/custom",
+        &t.admin,
+        r##"{"Evil": {"light": {"accent": "red;} body{background:url(//x)", "surface": "expression(alert(1))", "behavior": "#fff"}}}"##,
+    )
+    .await;
     assert_eq!(st, StatusCode::BAD_REQUEST);
     assert_eq!(v["message"].as_str().unwrap().lines().count(), 3, "{v}");
     let (st, v) = put_text(&t, "/api/themes/custom", &t.admin, ocean).await;

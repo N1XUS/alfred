@@ -195,7 +195,16 @@ pub fn unusual_anomaly(live: &Live) -> Option<Anomaly> {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn out(entity_id: String, name: String, state: impl Into<String>, confidence: f32, explanation: String, learned_from: Vec<String>, area: Option<String>, extra: Value) -> Output {
+fn out(
+    entity_id: String,
+    name: String,
+    state: impl Into<String>,
+    confidence: f32,
+    explanation: String,
+    learned_from: Vec<String>,
+    area: Option<String>,
+    extra: Value,
+) -> Output {
     Output { entity_id, name, state: state.into(), confidence: (confidence.clamp(0.0, 1.0) * 100.0).round() / 100.0, explanation, learned_from, area, extra }
 }
 
@@ -210,7 +219,9 @@ pub fn outputs(live: &mut Live, trained: &Trained, topo: &Topology, anomalies: &
         let from: Vec<String> = topo
             .ents
             .values()
-            .filter(|e| e.area.as_deref() == Some(area.as_str()) && matches!(e.role, Role::Motion | Role::Door | Role::Light | Role::Media | Role::Switch | Role::Fan))
+            .filter(|e| {
+                e.area.as_deref() == Some(area.as_str()) && matches!(e.role, Role::Motion | Role::Door | Role::Light | Role::Media | Role::Switch | Role::Fan)
+            })
             .map(|e| e.entity_id.clone())
             .collect();
         let mut from = from;

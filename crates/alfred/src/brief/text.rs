@@ -181,7 +181,10 @@ mod tests {
     fn nested_text_renders_english_and_json() {
         let t = Text::new("brief.change.turned_on").t("name", list(&["Hall".into(), "Porch".into()]));
         assert_eq!(t.en(), "Turned on Hall and Porch");
-        assert_eq!(t.json(), json!({ "key": "brief.change.turned_on", "params": { "name": { "key": "brief.list.two", "params": { "a": "Hall", "b": "Porch" } } } }));
+        assert_eq!(
+            t.json(),
+            json!({ "key": "brief.change.turned_on", "params": { "name": { "key": "brief.list.two", "params": { "a": "Hall", "b": "Porch" } } } })
+        );
         let f = fields(&[("text", &t)]).unwrap();
         assert_eq!(f["text"], "brief.change.turned_on");
         assert_eq!(f["params"]["name"]["key"], "brief.list.two");

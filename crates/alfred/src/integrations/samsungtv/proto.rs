@@ -4,10 +4,10 @@
 
 use crate::core::features::media_player as mf;
 use crate::core::Attributes;
+use crate::util::xml_escape;
 use anyhow::{bail, Result};
 use base64::Engine;
 use serde_json::{json, Value};
-use crate::util::xml_escape;
 
 pub const WS_PORT: u16 = 8001;
 pub const WSS_PORT: u16 = 8002;
@@ -17,7 +17,8 @@ pub const CLIENT_NAME: &str = "Alfred";
 pub const RENDERING_CONTROL: &str = "urn:schemas-upnp-org:service:RenderingControl:1";
 
 /// Fixed sources (key presses); apps are appended by name.
-pub const SOURCES: &[(&str, &str)] = &[("TV", "KEY_TV"), ("HDMI", "KEY_HDMI"), ("HDMI1", "KEY_HDMI1"), ("HDMI2", "KEY_HDMI2"), ("HDMI3", "KEY_HDMI3"), ("HDMI4", "KEY_HDMI4")];
+pub const SOURCES: &[(&str, &str)] =
+    &[("TV", "KEY_TV"), ("HDMI", "KEY_HDMI"), ("HDMI1", "KEY_HDMI1"), ("HDMI2", "KEY_HDMI2"), ("HDMI3", "KEY_HDMI3"), ("HDMI4", "KEY_HDMI4")];
 
 /// `ws(s)://host:port/api/v2/channels/samsung.remote.control?name=<b64>[&token=..]`.
 /// Contains the token: never log it.
@@ -58,7 +59,9 @@ pub struct App {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
     /// `ms.channel.connect`; token present on token-auth (8002) TVs.
-    Connect { token: Option<String> },
+    Connect {
+        token: Option<String>,
+    },
     Unauthorized,
     Timeout,
     Apps(Vec<App>),
@@ -82,7 +85,13 @@ pub fn parse_event(text: &str) -> Event {
                 .as_array()
                 .into_iter()
                 .flatten()
-                .filter_map(|a| Some(App { id: a["appId"].as_str()?.to_owned(), name: a["name"].as_str().unwrap_or(a["appId"].as_str()?).to_owned(), app_type: a["app_type"].as_i64() }))
+                .filter_map(|a| {
+                    Some(App {
+                        id: a["appId"].as_str()?.to_owned(),
+                        name: a["name"].as_str().unwrap_or(a["appId"].as_str()?).to_owned(),
+                        app_type: a["app_type"].as_i64(),
+                    })
+                })
                 .collect(),
         ),
         _ => Event::Other,
@@ -116,10 +125,49 @@ pub fn key_name(cmd: &str) -> Result<String> {
 
 /// Keys offered by the remote entity (UI hint; any KEY_* is accepted).
 pub const KEYS: &[&str] = &[
-    "KEY_POWER", "KEY_UP", "KEY_DOWN", "KEY_LEFT", "KEY_RIGHT", "KEY_ENTER", "KEY_RETURN", "KEY_HOME", "KEY_MENU", "KEY_INFO", "KEY_GUIDE",
-    "KEY_TOOLS", "KEY_EXIT", "KEY_SOURCE", "KEY_VOLUP", "KEY_VOLDOWN", "KEY_MUTE", "KEY_CHUP", "KEY_CHDOWN", "KEY_PRECH", "KEY_CH_LIST",
-    "KEY_0", "KEY_1", "KEY_2", "KEY_3", "KEY_4", "KEY_5", "KEY_6", "KEY_7", "KEY_8", "KEY_9", "KEY_RED", "KEY_GREEN", "KEY_YELLOW", "KEY_CYAN",
-    "KEY_PLAY", "KEY_PAUSE", "KEY_STOP", "KEY_FF", "KEY_REWIND", "KEY_REC", "KEY_HDMI", "KEY_TV",
+    "KEY_POWER",
+    "KEY_UP",
+    "KEY_DOWN",
+    "KEY_LEFT",
+    "KEY_RIGHT",
+    "KEY_ENTER",
+    "KEY_RETURN",
+    "KEY_HOME",
+    "KEY_MENU",
+    "KEY_INFO",
+    "KEY_GUIDE",
+    "KEY_TOOLS",
+    "KEY_EXIT",
+    "KEY_SOURCE",
+    "KEY_VOLUP",
+    "KEY_VOLDOWN",
+    "KEY_MUTE",
+    "KEY_CHUP",
+    "KEY_CHDOWN",
+    "KEY_PRECH",
+    "KEY_CH_LIST",
+    "KEY_0",
+    "KEY_1",
+    "KEY_2",
+    "KEY_3",
+    "KEY_4",
+    "KEY_5",
+    "KEY_6",
+    "KEY_7",
+    "KEY_8",
+    "KEY_9",
+    "KEY_RED",
+    "KEY_GREEN",
+    "KEY_YELLOW",
+    "KEY_CYAN",
+    "KEY_PLAY",
+    "KEY_PAUSE",
+    "KEY_STOP",
+    "KEY_FF",
+    "KEY_REWIND",
+    "KEY_REC",
+    "KEY_HDMI",
+    "KEY_TV",
 ];
 
 /// `GET http://<host>:8001/api/v2/` → device info.
@@ -251,7 +299,16 @@ impl TvState {
 }
 
 pub fn supported_features(can_turn_on: bool, upnp: bool) -> u64 {
-    let mut f = mf::TURN_OFF | mf::VOLUME_STEP | mf::VOLUME_MUTE | mf::SELECT_SOURCE | mf::PLAY | mf::PAUSE | mf::STOP | mf::NEXT_TRACK | mf::PREVIOUS_TRACK | mf::PLAY_MEDIA;
+    let mut f = mf::TURN_OFF
+        | mf::VOLUME_STEP
+        | mf::VOLUME_MUTE
+        | mf::SELECT_SOURCE
+        | mf::PLAY
+        | mf::PAUSE
+        | mf::STOP
+        | mf::NEXT_TRACK
+        | mf::PREVIOUS_TRACK
+        | mf::PLAY_MEDIA;
     if can_turn_on {
         f |= mf::TURN_ON;
     }

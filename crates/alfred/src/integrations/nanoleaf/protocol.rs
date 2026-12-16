@@ -69,7 +69,14 @@ pub fn parse_info(v: &Value) -> Info {
         ct_max: s["ct"]["max"].as_u64().map_or(d.ct_max, |x| x as u32),
     };
     let str_of = |k: &str| v[k].as_str().unwrap_or_default().to_owned();
-    Info { name: str_of("name"), serial: str_of("serialNo"), manufacturer: str_of("manufacturer"), model: str_of("model"), firmware: str_of("firmwareVersion"), state: st }
+    Info {
+        name: str_of("name"),
+        serial: str_of("serialNo"),
+        manufacturer: str_of("manufacturer"),
+        model: str_of("model"),
+        firmware: str_of("firmwareVersion"),
+        state: st,
+    }
 }
 
 /// Human model name for the common model codes.

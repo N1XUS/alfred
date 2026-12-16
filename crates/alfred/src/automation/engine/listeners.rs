@@ -5,7 +5,9 @@ pub(super) fn state_filter(triggers: &[(usize, Trigger, Value)]) -> Option<std::
     let mut all = std::collections::HashSet::new();
     for (_, t, _) in triggers {
         match t {
-            Trigger::State { .. } | Trigger::NumericState { .. } | Trigger::Zone { .. } | Trigger::EntityEvent { .. } | Trigger::Template { .. } => all.extend(trigger_entities(t)?),
+            Trigger::State { .. } | Trigger::NumericState { .. } | Trigger::Zone { .. } | Trigger::EntityEvent { .. } | Trigger::Template { .. } => {
+                all.extend(trigger_entities(t)?)
+            }
             Trigger::Event { event_type, .. } if event_type.iter().any(|e| e == EVENT_STATE_CHANGED || e == "*") => return None,
             _ => {}
         }
@@ -13,7 +15,14 @@ pub(super) fn state_filter(triggers: &[(usize, Trigger, Value)]) -> Option<std::
     Some(all)
 }
 
-pub(super) async fn bus_listener(eng: Weak<Engine>, hub: Arc<Hub>, id: String, triggers: Vec<(usize, Trigger, Value)>, tvars: Map<String, Value>, mut rx: tokio::sync::broadcast::Receiver<std::sync::Arc<crate::core::Event>>) {
+pub(super) async fn bus_listener(
+    eng: Weak<Engine>,
+    hub: Arc<Hub>,
+    id: String,
+    triggers: Vec<(usize, Trigger, Value)>,
+    tvars: Map<String, Value>,
+    mut rx: tokio::sync::broadcast::Receiver<std::sync::Arc<crate::core::Event>>,
+) {
     // template trigger last values
     let mut tmpl_last: HashMap<usize, bool> = HashMap::new();
     for (i, t, _) in &triggers {
@@ -22,8 +31,10 @@ pub(super) async fn bus_listener(eng: Weak<Engine>, hub: Arc<Hub>, id: String, t
         }
     }
     // Per trigger, computed once: its `id` / `idx` and (templates) the entities it reads.
-    let ids: Vec<(Value, Value)> = triggers.iter().map(|(idx, _, raw)| (raw.get("id").cloned().unwrap_or_else(|| json!(idx.to_string())), json!(idx.to_string()))).collect();
-    let tmpl_refs: Vec<Option<std::collections::HashSet<String>>> = triggers.iter().map(|(_, t, _)| if matches!(t, Trigger::Template { .. }) { trigger_entities(t) } else { None }).collect();
+    let ids: Vec<(Value, Value)> =
+        triggers.iter().map(|(idx, _, raw)| (raw.get("id").cloned().unwrap_or_else(|| json!(idx.to_string())), json!(idx.to_string()))).collect();
+    let tmpl_refs: Vec<Option<std::collections::HashSet<String>>> =
+        triggers.iter().map(|(_, t, _)| if matches!(t, Trigger::Template { .. }) { trigger_entities(t) } else { None }).collect();
     // State changes of entities no trigger reads are dropped before any work.
     let wanted = state_filter(&triggers);
     // `for:` timers die with this listener (automation edited, disabled or
@@ -83,7 +94,8 @@ pub(super) async fn bus_listener(eng: Weak<Engine>, hub: Arc<Hub>, id: String, t
                     match r#for {
                         None => fire(vars, &ev.context),
                         Some(d) => {
-                            let (d, eng2, hub2, id2, eid, changed, tid2, ctx) = (*d, eng.clone(), hub.clone(), id.clone(), ch.entity_id.clone(), new.last_updated, tid.clone(), ev.context.clone());
+                            let (d, eng2, hub2, id2, eid, changed, tid2, ctx) =
+                                (*d, eng.clone(), hub.clone(), id.clone(), ch.entity_id.clone(), new.last_updated, tid.clone(), ev.context.clone());
                             let attr = attribute.clone();
                             let want = newv.clone();
                             let h = tokio::spawn(async move {
@@ -112,7 +124,11 @@ pub(super) async fn bus_listener(eng: Weak<Engine>, hub: Arc<Hub>, id: String, t
                     }
                     let Some(new) = &ch.new_state else { continue };
                     let Some(nv) = numeric_value(&hub, new, attribute, value_template) else { continue };
-                    let was = ch.old_state.as_ref().and_then(|o| numeric_value(&hub, o, attribute, value_template)).is_some_and(|ov| in_range(&hub, ov, above, below));
+                    let was = ch
+                        .old_state
+                        .as_ref()
+                        .and_then(|o| numeric_value(&hub, o, attribute, value_template))
+                        .is_some_and(|ov| in_range(&hub, ov, above, below));
                     let key = (*idx, ch.entity_id.clone());
                     let now_in = in_range(&hub, nv, above, below);
                     if !now_in {
@@ -126,11 +142,13 @@ pub(super) async fn bus_listener(eng: Weak<Engine>, hub: Arc<Hub>, id: String, t
                     match r#for {
                         None => fire(vars, &ev.context),
                         Some(d) => {
-                            let (d, eng2, hub2, id2, eid, tid2, ctx) = (*d, eng.clone(), hub.clone(), id.clone(), ch.entity_id.clone(), tid.clone(), ev.context.clone());
+                            let (d, eng2, hub2, id2, eid, tid2, ctx) =
+                                (*d, eng.clone(), hub.clone(), id.clone(), ch.entity_id.clone(), tid.clone(), ev.context.clone());
                             let (attr, ab, be, vt) = (attribute.clone(), above.clone(), below.clone(), value_template.clone());
                             let h = tokio::spawn(async move {
                                 tokio::time::sleep(d).await;
-                                let still = hub2.states.get(&eid).and_then(|s| numeric_value(&hub2, &s, &attr, &vt)).is_some_and(|v| in_range(&hub2, v, &ab, &be));
+                                let still =
+                                    hub2.states.get(&eid).and_then(|s| numeric_value(&hub2, &s, &attr, &vt)).is_some_and(|v| in_range(&hub2, v, &ab, &be));
                                 if still {
                                     if let Some(e) = eng2.upgrade() {
                                         let mut v = vars;
@@ -150,7 +168,10 @@ pub(super) async fn bus_listener(eng: Weak<Engine>, hub: Arc<Hub>, id: String, t
                     if !event_data.iter().all(|(k, v)| ev.data.get(k) == Some(v)) {
                         continue;
                     }
-                    fire(json!({ "platform": "event", "event": serde_json::to_value(&*ev).unwrap_or_default(), "description": format!("event {}", ev.event_type) }), &ev.context);
+                    fire(
+                        json!({ "platform": "event", "event": serde_json::to_value(&*ev).unwrap_or_default(), "description": format!("event {}", ev.event_type) }),
+                        &ev.context,
+                    );
                 }
                 Trigger::Webhook { webhook_id, allowed_methods, local_only } if ev.event_type == EVENT_WEBHOOK => {
                     if !crate::automation::webhook::matches(&ev.data, webhook_id, allowed_methods, *local_only) {
@@ -171,7 +192,10 @@ pub(super) async fn bus_listener(eng: Weak<Engine>, hub: Arc<Hub>, id: String, t
                         continue;
                     }
                     let payload_json: Value = serde_json::from_str(p).unwrap_or(Value::Null);
-                    fire(json!({ "platform": "mqtt", "topic": t, "payload": p, "payload_json": payload_json, "description": format!("mqtt {t}") }), &ev.context);
+                    fire(
+                        json!({ "platform": "mqtt", "topic": t, "payload": p, "payload_json": payload_json, "description": format!("mqtt {t}") }),
+                        &ev.context,
+                    );
                 }
                 Trigger::Zone { entity_ids, zone, event } if ev.event_type == EVENT_STATE_CHANGED => {
                     if let Some(v) = zone_match(&hub, entity_ids, zone, event, &ev) {
@@ -204,7 +228,8 @@ pub(super) async fn bus_listener(eng: Weak<Engine>, hub: Arc<Hub>, id: String, t
                         match r#for {
                             None => fire(vars, &ev.context),
                             Some(d) => {
-                                let (d, eng2, hub2, id2, vt, tid2, ctx, tv) = (*d, eng.clone(), hub.clone(), id.clone(), value_template.clone(), tid.clone(), ev.context.clone(), tvars.clone());
+                                let (d, eng2, hub2, id2, vt, tid2, ctx, tv) =
+                                    (*d, eng.clone(), hub.clone(), id.clone(), value_template.clone(), tid.clone(), ev.context.clone(), tvars.clone());
                                 pending_for.insert(
                                     key,
                                     AbortOnDrop(tokio::spawn(async move {
@@ -379,7 +404,10 @@ pub(super) async fn sun_listener(eng: Weak<Engine>, hub: Arc<Hub>, id: String, e
         let from = fired.map_or(Utc::now(), |f| (f + chrono::Duration::hours(1)).max(Utc::now()));
         // Search from (now - offset) so negative offsets still find today's event.
         // Offsets are bounded at parse time; checked anyway (a panic kills the hub).
-        let at = from.checked_sub_signed(offset).and_then(|base| crate::integrations::sun::next_sun_event(cfg.latitude, cfg.longitude, ev, base)).and_then(|n| n.checked_add_signed(offset));
+        let at = from
+            .checked_sub_signed(offset)
+            .and_then(|base| crate::integrations::sun::next_sun_event(cfg.latitude, cfg.longitude, ev, base))
+            .and_then(|n| n.checked_add_signed(offset));
         let Some(at) = at else {
             tokio::time::sleep(Duration::from_secs(3600)).await;
             continue;

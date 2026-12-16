@@ -279,7 +279,13 @@ struct OldStored {
 #[test]
 fn migrates_old_users_file_once_and_stays_readable_by_old_hubs() {
     let (s, _d) = Storage::temp();
-    let old = |id: &str, name: &str, admin: bool| OldStored { id: id.into(), username: name.into(), name: name.into(), is_admin: admin, password_hash: String::new() };
+    let old = |id: &str, name: &str, admin: bool| OldStored {
+        id: id.into(),
+        username: name.into(),
+        name: name.into(),
+        is_admin: admin,
+        password_hash: String::new(),
+    };
     // ULIDs sort by creation time: "01a…" is the onboarding admin.
     for u in [old("01b", "partner", true), old("01a", "first", true), old("01c", "kid", false)] {
         s.set(&format!("{K_USER}{}", u.id), &u).unwrap();
@@ -325,7 +331,11 @@ fn existing_tokens_keep_working_after_migration() {
     let u = a.create_user("kid", "password123", "", false).unwrap();
     let tok = a.issue(&u.id, "phone", TokenKind::LongLived).unwrap();
     // Rewrite the record as schema 1 and forget the migration.
-    s.set(&format!("{K_USER}{}", u.id), &OldStored { id: u.id.clone(), username: "kid".into(), name: "".into(), is_admin: false, password_hash: u.password_hash.clone() }).unwrap();
+    s.set(
+        &format!("{K_USER}{}", u.id),
+        &OldStored { id: u.id.clone(), username: "kid".into(), name: "".into(), is_admin: false, password_hash: u.password_hash.clone() },
+    )
+    .unwrap();
     s.delete(K_SCHEMA).unwrap();
     let a = Auth::new(s);
     let v = a.validate(&tok).expect("old token still valid");

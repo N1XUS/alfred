@@ -101,7 +101,12 @@ pub fn summary(hub: &Hub, now: DateTime<Utc>) -> Value {
     let daily: Vec<Value> = days
         .iter()
         .map(|d| {
-            let feats: BTreeMap<&str, f64> = d.moves.iter().filter(|(k, _)| k.as_str() != "heating").map(|(k, m)| (k.as_str(), r2(m.saved.iter().filter(|a| a.money).map(|a| a.value).sum()))).collect();
+            let feats: BTreeMap<&str, f64> = d
+                .moves
+                .iter()
+                .filter(|(k, _)| k.as_str() != "heating")
+                .map(|(k, m)| (k.as_str(), r2(m.saved.iter().filter(|a| a.money).map(|a| a.value).sum())))
+                .collect();
             json!({"date": d.date, "heating_kwh": d.heating.as_ref().map(|h| r1(h.kwh)), "heating_cost": d.heating.as_ref().map(|h| r2(h.cost)),
                 "plain_thermostat_cost": d.heating.as_ref().map(|h| r2(h.baseline)), "other_savings": feats})
         })
@@ -148,8 +153,14 @@ pub fn summary(hub: &Hub, now: DateTime<Utc>) -> Value {
         let days = (n.iter().max().copied().unwrap_or(0) / ids.len().max(1) as u32).max(1) as f64;
         (n.iter().any(|x| *x > 0)).then(|| sum.iter().map(|s| (s / days * 100.0).round() / 100.0).collect())
     };
-    let name = |id: &str| hub.states.get(id).and_then(|s| s.attributes.get("friendly_name").and_then(Value::as_str).map(str::to_owned)).unwrap_or_else(|| id.to_owned());
-    let devices: Vec<Value> = energy.devices.iter().filter_map(|d| per_hour(std::slice::from_ref(d)).map(|h| json!({"device": name(d), "kwh_per_day": r2(h.iter().sum()), "kwh_by_hour": h}))).collect();
+    let name = |id: &str| {
+        hub.states.get(id).and_then(|s| s.attributes.get("friendly_name").and_then(Value::as_str).map(str::to_owned)).unwrap_or_else(|| id.to_owned())
+    };
+    let devices: Vec<Value> = energy
+        .devices
+        .iter()
+        .filter_map(|d| per_hour(std::slice::from_ref(d)).map(|h| json!({"device": name(d), "kwh_per_day": r2(h.iter().sum()), "kwh_by_hour": h})))
+        .collect();
 
     let mut power: Vec<(String, f64)> = hub
         .states
@@ -169,8 +180,22 @@ pub fn summary(hub: &Hub, now: DateTime<Utc>) -> Value {
     power.sort_by(|a, b| b.1.total_cmp(&a.1));
     power.truncate(12);
 
-    let smart: Vec<String> = hub.storage.get::<Vec<crate::smart_charge::Charger>>(crate::smart_charge::K_CONFIG).ok().flatten().unwrap_or_default().into_iter().map(|c| c.switch).collect();
-    let chargers: Vec<Value> = hub.states.domain("switch").into_iter().filter(|s| s.entity_id.ends_with("_charging")).map(|s| json!({"charger": name(&s.entity_id), "smart_charging": smart.contains(&s.entity_id)})).collect();
+    let smart: Vec<String> = hub
+        .storage
+        .get::<Vec<crate::smart_charge::Charger>>(crate::smart_charge::K_CONFIG)
+        .ok()
+        .flatten()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|c| c.switch)
+        .collect();
+    let chargers: Vec<Value> = hub
+        .states
+        .domain("switch")
+        .into_iter()
+        .filter(|s| s.entity_id.ends_with("_charging"))
+        .map(|s| json!({"charger": name(&s.entity_id), "smart_charging": smart.contains(&s.entity_id)}))
+        .collect();
 
     let existing: Vec<String> = rule_tips(hub, now).into_iter().map(|t| t.title).collect();
     json!({
@@ -193,7 +218,10 @@ pub async fn forecast(hub: &Arc<Hub>, now: DateTime<Utc>) -> Option<Value> {
         async move {
             let mut data = serde_json::Map::new();
             data.insert("type".into(), json!(kind));
-            let r = hub.call_service("weather", "get_forecasts", crate::core::Target::entities(vec![entity.clone()]), data, crate::core::Context::new()).await.ok()?;
+            let r = hub
+                .call_service("weather", "get_forecasts", crate::core::Target::entities(vec![entity.clone()]), data, crate::core::Context::new())
+                .await
+                .ok()?;
             r.response.get(&entity)?.get("forecast")?.as_array().cloned().filter(|l| !l.is_empty())
         }
     };
@@ -236,7 +264,9 @@ pub async fn forecast(hub: &Arc<Hub>, now: DateTime<Utc>) -> Option<Value> {
 /// Keep the well-formed tips of an AI answer (at most `MAX_TIPS`).
 pub fn parse(v: &Value) -> Result<Vec<AiTip>> {
     let list = v.get("tips").and_then(Value::as_array).ok_or_else(|| anyhow!("the answer has no tips list"))?;
-    let s = |t: &Value, k: &str, max: usize| t.get(k).and_then(Value::as_str).map(str::trim).filter(|x| !x.is_empty() && x.chars().count() <= max).map(str::to_owned);
+    let s = |t: &Value, k: &str, max: usize| {
+        t.get(k).and_then(Value::as_str).map(str::trim).filter(|x| !x.is_empty() && x.chars().count() <= max).map(str::to_owned)
+    };
     let out: Vec<AiTip> = list
         .iter()
         .filter_map(|t| {
@@ -260,7 +290,8 @@ pub async fn analyze(hub: &Arc<Hub>, now: DateTime<Utc>) -> Result<Stored> {
     let mut data = summary(hub, now);
     data["forecast"] = forecast(hub, now).await.unwrap_or(Value::Null);
     let prompt = format!("Home energy data (JSON):\n{}", serde_json::to_string(&data)?);
-    let answer = tokio::time::timeout(std::time::Duration::from_secs(180), analyst(SYSTEM.to_owned(), prompt)).await.map_err(|_| anyhow!("the AI took too long"))??;
+    let answer =
+        tokio::time::timeout(std::time::Duration::from_secs(180), analyst(SYSTEM.to_owned(), prompt)).await.map_err(|_| anyhow!("the AI took too long"))??;
     let s = Stored { at: Some(now), tips: parse(&answer)? };
     hub.storage.set(K_AI, &s)?;
     Ok(s)

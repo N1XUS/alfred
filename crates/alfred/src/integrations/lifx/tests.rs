@@ -104,7 +104,11 @@ async fn fake(init: Bulb) -> (SocketAddr, Arc<Mutex<Bulb>>) {
                 let mut r = match h.typ {
                     GET_SERVICE => vec![(STATE_SERVICE, [vec![1u8], (addr.port() as u32).to_le_bytes().to_vec()].concat())],
                     GET_HOST_FIRMWARE => vec![(STATE_HOST_FIRMWARE, [vec![0u8; 16], hex("4d 00 03 00")].concat())],
-                    GET_LABEL => vec![(STATE_LABEL, { let mut l = b"Lamp".to_vec(); l.resize(32, 0); l })],
+                    GET_LABEL => vec![(STATE_LABEL, {
+                        let mut l = b"Lamp".to_vec();
+                        l.resize(32, 0);
+                        l
+                    })],
                     GET_VERSION => vec![(STATE_VERSION, [1u32.to_le_bytes(), b.product.to_le_bytes(), 0u32.to_le_bytes()].concat())],
                     LIGHT_GET => vec![(LIGHT_STATE, state_payload(&b))],
                     GET_COLOR_ZONES => vec![(STATE_MULTI_ZONE, [vec![16u8, 0], vec![0u8; 64]].concat())],
@@ -135,7 +139,13 @@ async fn fake(init: Bulb) -> (SocketAddr, Arc<Mutex<Bulb>>) {
 use crate::testkit::hub;
 
 async fn setup(h: &Arc<Hub>, host: &str, interval: f64) -> Result<()> {
-    let entry = ConfigEntry { entry_id: "e".into(), domain: "lifx".into(), title: "LIFX".into(), options: json!({"host": host, "scan_interval": interval}).as_object().cloned().unwrap(), enabled: true };
+    let entry = ConfigEntry {
+        entry_id: "e".into(),
+        domain: "lifx".into(),
+        title: "LIFX".into(),
+        options: json!({"host": host, "scan_interval": interval}).as_object().cloned().unwrap(),
+        enabled: true,
+    };
     Lifx.setup(&mut SetupCtx::new(h.clone(), entry)).await
 }
 
@@ -159,11 +169,22 @@ async fn bulb_end_to_end() {
     assert_eq!(s.attributes["supported_color_modes"], json!(["color_temp", "hs"]));
     assert_eq!(s.attributes["effect_list"], json!(["Pulse", "Breathe", "Stop"]));
     let dev = h.registry.devices().into_iter().find(|d| d.platform == "lifx").unwrap();
-    assert_eq!((dev.model.as_deref(), dev.sw_version.as_deref(), dev.identifiers.clone()), (Some("LIFX A19"), Some("3.77"), vec!["d0:73:d5:01:02:03".to_owned()]));
+    assert_eq!(
+        (dev.model.as_deref(), dev.sw_version.as_deref(), dev.identifiers.clone()),
+        (Some("LIFX A19"), Some("3.77"), vec!["d0:73:d5:01:02:03".to_owned()])
+    );
     assert!(h.states.get("light.lamp").is_some());
 
     b.lock().got.clear();
-    h.call_service("light", "turn_on", Target::entities(["light.lamp"]), json!({"hs_color": [240, 50], "brightness": 128, "transition": 0.5}).as_object().cloned().unwrap(), Context::new()).await.unwrap();
+    h.call_service(
+        "light",
+        "turn_on",
+        Target::entities(["light.lamp"]),
+        json!({"hs_color": [240, 50], "brightness": 128, "transition": 0.5}).as_object().cloned().unwrap(),
+        Context::new(),
+    )
+    .await
+    .unwrap();
     {
         let bl = b.lock();
         let sets: Vec<_> = bl.got.iter().filter(|g| g.0 != LIGHT_GET).cloned().collect();
@@ -175,7 +196,9 @@ async fn bulb_end_to_end() {
     let s = h.states.get("light.lamp").unwrap();
     assert_eq!((s.state.as_str(), s.attributes["hs_color"].clone(), s.attributes["brightness"].clone()), ("on", json!([240.0, 50.0]), json!(128)));
 
-    h.call_service("light", "turn_on", Target::entities(["light.lamp"]), json!({"effect": "Breathe"}).as_object().cloned().unwrap(), Context::new()).await.unwrap();
+    h.call_service("light", "turn_on", Target::entities(["light.lamp"]), json!({"effect": "Breathe"}).as_object().cloned().unwrap(), Context::new())
+        .await
+        .unwrap();
     let w = b.lock().got.iter().rev().find(|g| g.0 == SET_WAVEFORM).cloned().unwrap();
     assert_eq!((w.1[1], w.1[20]), (1, WAVE_SINE));
 
@@ -194,7 +217,10 @@ async fn multizone_white_and_unreachable() {
     let (h, _d) = hub();
     setup(&h, &addr.to_string(), 3600.0).await.unwrap();
     let s = h.states.get("light.lamp").unwrap();
-    assert_eq!((s.attributes["zones"].clone(), s.attributes["color_mode"].clone(), s.attributes["color_temp_kelvin"].clone()), (json!(16), json!("color_temp"), json!(4000)));
+    assert_eq!(
+        (s.attributes["zones"].clone(), s.attributes["color_mode"].clone(), s.attributes["color_temp_kelvin"].clone()),
+        (json!(16), json!("color_temp"), json!(4000))
+    );
 
     let (addr, b) = fake(Bulb { silent: true, ..Default::default() }).await;
     let (h, _d) = hub();
@@ -208,7 +234,10 @@ async fn scan_local_responder() {
     let (addr, _b) = fake(Bulb { product: 49, ..Default::default() }).await;
     let r = scan_with(&[addr], Duration::from_millis(300)).await.unwrap();
     assert_eq!(r.len(), 1);
-    assert_eq!((r[0].name.as_str(), r[0].host.as_str(), r[0].model.as_deref(), r[0].mac.as_deref()), ("Lamp", "127.0.0.1", Some("LIFX Mini Color"), Some("d0:73:d5:01:02:03")));
+    assert_eq!(
+        (r[0].name.as_str(), r[0].host.as_str(), r[0].model.as_deref(), r[0].mac.as_deref()),
+        ("Lamp", "127.0.0.1", Some("LIFX Mini Color"), Some("d0:73:d5:01:02:03"))
+    );
     assert_eq!(r[0].options["host"], json!(addr.to_string()));
     assert_eq!(r[0].options["mac"], json!("d0:73:d5:01:02:03"));
 }

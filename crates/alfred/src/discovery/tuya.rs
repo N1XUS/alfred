@@ -30,7 +30,18 @@ pub fn found(a: &crate::integrations::tuya::protocol::Announcement) -> Found {
     let mut options = Map::new();
     options.insert("devices".into(), Value::String(devices));
     options.insert("discovery".into(), Value::Bool(false));
-    Found { domain: "tuya".into(), unique_id: super::matchers::clean_uid(&a.id), name, host: a.ip.clone(), port: None, source: Source::Tuya, properties: props, options, aliases: vec![], ttl: Some(TTL) }
+    Found {
+        domain: "tuya".into(),
+        unique_id: super::matchers::clean_uid(&a.id),
+        name,
+        host: a.ip.clone(),
+        port: None,
+        source: Source::Tuya,
+        properties: props,
+        options,
+        aliases: vec![],
+        ttl: Some(TTL),
+    }
 }
 
 pub async fn run(d: Arc<Discovery>) {

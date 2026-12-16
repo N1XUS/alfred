@@ -41,7 +41,11 @@ pub fn wav_decode(b: &[u8]) -> Result<(AudioFmt, Vec<u8>)> {
             if u16::from_le_bytes([f[0], f[1]]) != 1 {
                 bail!("only PCM WAV is supported");
             }
-            fmt = Some(AudioFmt { channels: u16::from_le_bytes([f[2], f[3]]), rate: u32::from_le_bytes([f[4], f[5], f[6], f[7]]), width: u16::from_le_bytes([f[14], f[15]]) / 8 });
+            fmt = Some(AudioFmt {
+                channels: u16::from_le_bytes([f[2], f[3]]),
+                rate: u32::from_le_bytes([f[4], f[5], f[6], f[7]]),
+                width: u16::from_le_bytes([f[14], f[15]]) / 8,
+            });
         } else if id == b"data" {
             let Some(f) = fmt else { bail!("WAV data before fmt") };
             return Ok((f, b[body..end].to_vec()));
@@ -115,7 +119,18 @@ const ABS_FLOOR: f64 = 100.0;
 impl EnergyVad {
     pub fn new(rate: u32, silence_secs: f64) -> Self {
         let frame = (rate / 100 * 3) as usize; // 30 ms
-        Self { rate, frame, buf: vec![], noise: ABS_FLOOR, frames_seen: 0, loud_run: 0, quiet_run: 0, in_speech: false, speech_seen: false, silence_frames: ((silence_secs * 1000.0) / 30.0).ceil() as usize }
+        Self {
+            rate,
+            frame,
+            buf: vec![],
+            noise: ABS_FLOOR,
+            frames_seen: 0,
+            loud_run: 0,
+            quiet_run: 0,
+            in_speech: false,
+            speech_seen: false,
+            silence_frames: ((silence_secs * 1000.0) / 30.0).ceil() as usize,
+        }
     }
 
     pub fn sample_rate(&self) -> u32 {

@@ -162,7 +162,10 @@ fn xiaomi_encrypted_v4_v5() {
     assert!(u.encrypted);
     assert_eq!((u.model.as_deref(), v(&u, "humidity")), (Some("LYWSD03MMC"), 46.0));
     assert_eq!(xiaomi("A4:C1:38:02:83:F4", "58585b0550f4830238c1a495ef58763c26000097e2abb5", None), Err(ParseError::NeedsKey));
-    assert_eq!(xiaomi("A4:C1:38:02:83:F4", "58585b0550f4830238c1a495ef58763c26000097e2abb5", Some("f9ea895fac7cca6d30532432a516f3a8")), Err(ParseError::BadKey));
+    assert_eq!(
+        xiaomi("A4:C1:38:02:83:F4", "58585b0550f4830238c1a495ef58763c26000097e2abb5", Some("f9ea895fac7cca6d30532432a516f3a8")),
+        Err(ParseError::BadKey)
+    );
 
     let u = xiaomi("5A:58:2D:34:12:5F", "5858480b685f12342d585a0b1841e2aa000e00a4964fb5", Some("814aac74c4f17b6c1581e1ab87816b99")).unwrap();
     assert_eq!((u.model.as_deref(), v(&u, "humidity")), (Some("CGG1-ENCRYPTED"), 59.6));
@@ -423,7 +426,12 @@ fn table_dedupe_best_source_and_stale() {
 fn discovery_items_for_advertisements() {
     let (storage, dir) = crate::core::storage::Storage::temp();
     let i = crate::integrations::IntegrationManager::new(Hub::new(storage, dir.path().to_owned()).unwrap());
-    let owners: Vec<_> = i.list().iter().map(|i| (crate::discovery::Owner { domain: i.domain().into(), name: i.name().into(), kind: "builtin" }, i.discovery())).filter(|(_, m)| !m.is_empty()).collect();
+    let owners: Vec<_> = i
+        .list()
+        .iter()
+        .map(|i| (crate::discovery::Owner { domain: i.domain().into(), name: i.name().into(), kind: "builtin" }, i.discovery()))
+        .filter(|(_, m)| !m.is_empty())
+        .collect();
 
     let f = discover(&owners, &sd("A4:C1:38:8D:18:B2", Some("ATC_8D18B2"), 0xfcd2, "4002ca0903bf13"));
     assert_eq!(f.len(), 1);
@@ -516,7 +524,12 @@ fn esphome_proxy_message_decode() {
 
     let raw = BluetoothLeRawAdvertisementsResponse {
         advertisements: vec![
-            BluetoothLeRawAdvertisement { address: 0xA4C1_388D_18B2, rssi: -50, address_type: 0, data: build_ad(Some("ATC_8D18B2"), &[(0xfcd2, &h("4002ca0903bf13"))], &[]) },
+            BluetoothLeRawAdvertisement {
+                address: 0xA4C1_388D_18B2,
+                rssi: -50,
+                address_type: 0,
+                data: build_ad(Some("ATC_8D18B2"), &[(0xfcd2, &h("4002ca0903bf13"))], &[]),
+            },
             BluetoothLeRawAdvertisement { address: 0x0102_0304_0506, rssi: -90, address_type: 1, data: build_ad(None, &[], &[(76, &h("1005"))]) },
         ],
     };
@@ -527,14 +540,18 @@ fn esphome_proxy_message_decode() {
     assert_eq!(v.len(), 2);
     assert_eq!((v[0].name.as_deref(), v[0].rssi, v[1].address.as_str(), v[1].address_type), (Some("ATC_8D18B2"), -50, "01:02:03:04:05:06", 1));
     assert!(v[0].raw.is_some());
-    let slots = BluetoothConnectionsFreeResponse::decode(&BluetoothConnectionsFreeResponse { free: 2, limit: 3, allocated: vec![1] }.encode_to_vec()[..]).unwrap();
+    let slots =
+        BluetoothConnectionsFreeResponse::decode(&BluetoothConnectionsFreeResponse { free: 2, limit: 3, allocated: vec![1] }.encode_to_vec()[..]).unwrap();
     assert_eq!((slots.free, slots.limit), (2, 3));
     assert_eq!(feature_names(feature::PASSIVE_SCAN | feature::RAW_ADVERTISEMENTS), vec!["passive_scan", "raw_advertisements"]);
 }
 
 #[test]
 fn device_trigger_maps_to_bluetooth_event() {
-    let t = crate::automation::model::parse_trigger(&json!({"platform": "device", "domain": "bthome", "device_id": "bthome_a4c1388d18b2", "type": "button", "subtype": "press"})).unwrap();
+    let t = crate::automation::model::parse_trigger(
+        &json!({"platform": "device", "domain": "bthome", "device_id": "bthome_a4c1388d18b2", "type": "button", "subtype": "press"}),
+    )
+    .unwrap();
     let crate::automation::model::Trigger::Event { event_type, event_data } = t else { panic!() };
     assert_eq!(event_type, vec![devices::EVENT_BLE_DEVICE]);
     assert_eq!(serde_json::Value::Object(event_data), json!({"device_id": "bthome_a4c1388d18b2", "type": "button", "subtype": "press"}));
@@ -546,7 +563,9 @@ pub mod fake {
     //! A fake ESPHome device with the Bluetooth proxy component, streaming
     //! recorded advertisements (raw batches, or legacy decoded messages).
     use super::*;
-    use crate::integrations::esphome::ble_proxy::{self, feature, BluetoothLeRawAdvertisement, BluetoothLeRawAdvertisementsResponse, BluetoothConnectionsFreeResponse};
+    use crate::integrations::esphome::ble_proxy::{
+        self, feature, BluetoothConnectionsFreeResponse, BluetoothLeRawAdvertisement, BluetoothLeRawAdvertisementsResponse,
+    };
     use crate::integrations::esphome::frame::{Codec, FrameReader, FrameWriter};
     use crate::integrations::esphome::proto::{self, enc, id};
     use prost::Message;
@@ -605,8 +624,16 @@ pub mod fake {
             name: a.name.clone().unwrap_or_default().into_bytes(),
             rssi,
             service_uuids: a.service_uuids.clone(),
-            service_data: a.service_data.iter().map(|(u, d)| ble_proxy::BluetoothServiceData { uuid: u.clone(), legacy_data: vec![], data: d.clone() }).collect(),
-            manufacturer_data: a.manufacturer_data.iter().map(|(id, d)| ble_proxy::BluetoothServiceData { uuid: format!("0x{id:04X}"), legacy_data: vec![], data: d.clone() }).collect(),
+            service_data: a
+                .service_data
+                .iter()
+                .map(|(u, d)| ble_proxy::BluetoothServiceData { uuid: u.clone(), legacy_data: vec![], data: d.clone() })
+                .collect(),
+            manufacturer_data: a
+                .manufacturer_data
+                .iter()
+                .map(|(id, d)| ble_proxy::BluetoothServiceData { uuid: format!("0x{id:04X}"), legacy_data: vec![], data: d.clone() })
+                .collect(),
             address_type: 0,
         }
     }
@@ -621,7 +648,13 @@ pub mod fake {
                 let (t, d) = r.recv().await?;
                 let mut w2 = w.lock().await;
                 match t {
-                    id::HELLO_REQUEST => w2.send(id::HELLO_RESPONSE, &enc(&proto::HelloResponse { api_version_major: 1, api_version_minor: 10, server_info: "fake".into(), name: "ble-proxy".into() })).await?,
+                    id::HELLO_REQUEST => {
+                        w2.send(
+                            id::HELLO_RESPONSE,
+                            &enc(&proto::HelloResponse { api_version_major: 1, api_version_minor: 10, server_info: "fake".into(), name: "ble-proxy".into() }),
+                        )
+                        .await?
+                    }
                     id::CONNECT_REQUEST => w2.send(id::CONNECT_RESPONSE, &enc(&proto::ConnectResponse { invalid_password: false })).await?,
                     id::DEVICE_INFO_REQUEST => {
                         let mut f = feature::PASSIVE_SCAN | feature::ACTIVE_CONNECTIONS;
@@ -642,7 +675,9 @@ pub mod fake {
                     }
                     id::LIST_ENTITIES_REQUEST => w2.send(id::LIST_DONE, &[]).await?,
                     id::PING_REQUEST => w2.send(id::PING_RESPONSE, &[]).await?,
-                    ble_proxy::id::SUBSCRIBE_CONNECTIONS_FREE => w2.send(ble_proxy::id::CONNECTIONS_FREE, &enc(&BluetoothConnectionsFreeResponse { free: 2, limit: 3, allocated: vec![] })).await?,
+                    ble_proxy::id::SUBSCRIBE_CONNECTIONS_FREE => {
+                        w2.send(ble_proxy::id::CONNECTIONS_FREE, &enc(&BluetoothConnectionsFreeResponse { free: 2, limit: 3, allocated: vec![] })).await?
+                    }
                     ble_proxy::id::SUBSCRIBE_LE_ADVERTISEMENTS => {
                         let m = ble_proxy::SubscribeBluetoothLeAdvertisementsRequest::decode(&d[..])?;
                         *flags.lock() = Some(m.flags);
@@ -653,7 +688,12 @@ pub mod fake {
                                 let rec = recording();
                                 let mut w = w3.lock().await;
                                 let ok = if use_raw {
-                                    let batch = BluetoothLeRawAdvertisementsResponse { advertisements: rec.iter().map(|(a, d, rssi)| BluetoothLeRawAdvertisement { address: *a, rssi: *rssi, address_type: 0, data: d.clone() }).collect() };
+                                    let batch = BluetoothLeRawAdvertisementsResponse {
+                                        advertisements: rec
+                                            .iter()
+                                            .map(|(a, d, rssi)| BluetoothLeRawAdvertisement { address: *a, rssi: *rssi, address_type: 0, data: d.clone() })
+                                            .collect(),
+                                    };
                                     w.send(ble_proxy::id::LE_RAW_ADVERTISEMENTS, &batch.encode_to_vec()).await.is_ok()
                                 } else {
                                     let mut ok = true;
@@ -721,7 +761,15 @@ async fn e2e(raw: bool) {
     })
     .await;
     let ids: Vec<&str> = inbox.iter().map(|x| x["id"].as_str().unwrap()).collect();
-    for want in ["bthome:a4c1388d18b2", "bthome:5448e68f80a5", "bthome:3c2ef5b10001", "xiaomi_ble:a4c1380283f4", "govee_ble:a4c138007762", "switchbot:c01122334455", "ibeacon:ibeacon"] {
+    for want in [
+        "bthome:a4c1388d18b2",
+        "bthome:5448e68f80a5",
+        "bthome:3c2ef5b10001",
+        "xiaomi_ble:a4c1380283f4",
+        "govee_ble:a4c138007762",
+        "switchbot:c01122334455",
+        "ibeacon:ibeacon",
+    ] {
         assert!(ids.contains(&want), "{want} missing from {ids:?}");
     }
     assert_eq!(inbox.len(), 7, "{ids:?}");
@@ -762,7 +810,10 @@ async fn e2e(raw: bool) {
         wait_for(id, || (st(id).as_deref() == Some(want)).then_some(())).await;
     }
     let t = hub.states.get("sensor.kitchen_temperature").unwrap();
-    assert_eq!((t.attributes["device_class"].clone(), t.attributes["unit_of_measurement"].clone(), t.attributes["state_class"].clone()), (json!("temperature"), json!("°C"), json!("measurement")));
+    assert_eq!(
+        (t.attributes["device_class"].clone(), t.attributes["unit_of_measurement"].clone(), t.attributes["state_class"].clone()),
+        (json!("temperature"), json!("°C"), json!("measurement"))
+    );
     let b = hub.states.get("sensor.kitchen_battery").unwrap();
     assert_eq!((b.attributes["device_class"].clone(), b.attributes["entity_category"].clone()), (json!("battery"), json!("diagnostic")));
     let rssi = wait_for("rssi", || hub.states.get("sensor.kitchen_signal_strength")).await;
@@ -785,7 +836,10 @@ async fn e2e(raw: bool) {
     })
     .await
     .expect("button event");
-    assert_eq!((ev.data["device_id"].clone(), ev.data["type"].clone(), ev.data["subtype"].clone()), (json!("bthome_3c2ef5b10001"), json!("button"), json!("press")));
+    assert_eq!(
+        (ev.data["device_id"].clone(), ev.data["type"].clone(), ev.data["subtype"].clone()),
+        (json!("bthome_3c2ef5b10001"), json!("button"), json!("press"))
+    );
 
     // Configured devices leave the inbox.
     let left = disc.list();

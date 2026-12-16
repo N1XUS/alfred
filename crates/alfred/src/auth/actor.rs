@@ -23,7 +23,8 @@ pub struct Allowlist {
 impl Allowlist {
     pub fn allows(&self, hub: &Hub, entity_id: &str) -> bool {
         let dom = crate::core::split_entity_id(entity_id).map(|d| d.0).unwrap_or("");
-        self.entities.iter().any(|p| p == entity_id || p.strip_suffix(".*").is_some_and(|d| d == dom)) || hub.registry.entity_area(entity_id).is_some_and(|a| self.areas.contains(&a))
+        self.entities.iter().any(|p| p == entity_id || p.strip_suffix(".*").is_some_and(|d| d == dom))
+            || hub.registry.entity_area(entity_id).is_some_and(|a| self.areas.contains(&a))
     }
 }
 
@@ -127,7 +128,8 @@ impl Actor {
         if self.who.is_admin() || event_type == crate::automation::engine::EVENT_TAG_SCANNED {
             return Ok(());
         }
-        Err(anyhow::Error::new(Deny(format!("firing {event_type} requires an admin"))).context(MsgError(Msg::new("script.event_not_allowed").p("event", event_type))))
+        Err(anyhow::Error::new(Deny(format!("firing {event_type} requires an admin")))
+            .context(MsgError(Msg::new("script.event_not_allowed").p("event", event_type))))
     }
 }
 

@@ -17,11 +17,7 @@ pub struct RpcError {
 impl RpcError {
     /// Build an error with a code and message.
     pub fn new(code: i64, message: impl Into<String>) -> Self {
-        Self {
-            code,
-            message: message.into(),
-            data: None,
-        }
+        Self { code, message: message.into(), data: None }
     }
 }
 

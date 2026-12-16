@@ -32,7 +32,16 @@ pub(super) struct EntryRt {
 
 /// `register_entity` v2 fields copied into state attributes (where the core
 /// keeps them; UI cards, statistics, energy and the assistant read them there).
-pub const ENTITY_V2_ATTRS: &[&str] = &["device_class", "unit_of_measurement", "state_class", "entity_category", "translation_key", "supported_features", "suggested_display_precision", "options"];
+pub const ENTITY_V2_ATTRS: &[&str] = &[
+    "device_class",
+    "unit_of_measurement",
+    "state_class",
+    "entity_category",
+    "translation_key",
+    "supported_features",
+    "suggested_display_precision",
+    "options",
+];
 
 /// Device v2 (`register_entity.device`).
 #[derive(Debug, Default, Deserialize)]
@@ -72,7 +81,11 @@ impl PluginManager {
 
     /// Running, compatible multi-entry plugin owning `domain` (or with id `domain`).
     pub fn plugin_for_domain(&self, domain: &str) -> Option<String> {
-        self.plugins.lock().iter().find(|(id, p)| p.manifest.multi_entry && p.status != Status::Incompatible && (p.manifest.domain() == domain || id.as_str() == domain)).map(|(id, _)| id.clone())
+        self.plugins
+            .lock()
+            .iter()
+            .find(|(id, p)| p.manifest.multi_entry && p.status != Status::Incompatible && (p.manifest.domain() == domain || id.as_str() == domain))
+            .map(|(id, _)| id.clone())
     }
 
     /// Options schema of a plugin domain's entries.
@@ -218,7 +231,13 @@ impl PluginManager {
 
     /// Change title / options / enabled; the entry is unloaded and set up again.
     /// Secrets shown redacted (or left out) keep their stored values.
-    pub async fn update_entry(self: &Arc<Self>, entry_id: &str, title: Option<String>, options: Option<Map<String, Value>>, enabled: Option<bool>) -> Result<EntryStatus> {
+    pub async fn update_entry(
+        self: &Arc<Self>,
+        entry_id: &str,
+        title: Option<String>,
+        options: Option<Map<String, Value>>,
+        enabled: Option<bool>,
+    ) -> Result<EntryStatus> {
         let mut e = self.entry(entry_id).ok_or_else(|| anyhow!("entry not found"))?;
         let pid = self.plugin_of_entry(&e).ok_or_else(|| anyhow!("plugin for {} is not installed", e.domain))?;
         let schema = self.plugins.lock().get(&pid).and_then(|p| p.manifest.config_schema.clone());
@@ -282,7 +301,11 @@ impl PluginManager {
 
     /// Send `setup_entry` (when the plugin runs); failures retry with back-off
     /// unless they need the user (bad credentials).
-    pub(super) fn setup_entry<'a>(self: &'a Arc<Self>, plugin_id: &'a str, e: &'a ConfigEntry) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + 'a>> {
+    pub(super) fn setup_entry<'a>(
+        self: &'a Arc<Self>,
+        plugin_id: &'a str,
+        e: &'a ConfigEntry,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + 'a>> {
         Box::pin(self.setup_entry_inner(plugin_id, e))
     }
 
@@ -316,7 +339,10 @@ impl PluginManager {
                 Err(err) => {
                     let msg = format!("{err:#}");
                     if needs_user(&msg) && !s.error.as_deref().is_some_and(needs_user) {
-                        self.hub.notify_msg(crate::i18n::Msg::new("notify.reauth.title").p("title", e.title.clone()), crate::i18n::Msg::new("notify.reauth.message"));
+                        self.hub.notify_msg(
+                            crate::i18n::Msg::new("notify.reauth.title").p("title", e.title.clone()),
+                            crate::i18n::Msg::new("notify.reauth.message"),
+                        );
                     }
                     s.state = "failed";
                     s.attempts += 1;
@@ -501,7 +527,8 @@ impl PluginManager {
         let hub = &self.hub;
         let s = |k: &str| p.get(k).and_then(Value::as_str).map(str::to_owned);
         let unique_id = s("unique_id").ok_or_else(|| anyhow!("unique_id required"))?;
-        let domain = s("domain").or_else(|| s("entity_id").and_then(|e| e.split_once('.').map(|x| x.0.to_owned()))).ok_or_else(|| anyhow!("domain required"))?;
+        let domain =
+            s("domain").or_else(|| s("entity_id").and_then(|e| e.split_once('.').map(|x| x.0.to_owned()))).ok_or_else(|| anyhow!("domain required"))?;
         let name = s("name").unwrap_or_else(|| unique_id.clone());
         let entry_id = s("entry_id");
         if let Some(eid) = &entry_id {
@@ -539,7 +566,17 @@ impl PluginManager {
         let suggested = match (s("entity_id"), s("suggested_object_id")) {
             (Some(eid), _) => eid,
             (None, Some(obj)) => format!("{domain}.{}", slugify(&obj)),
-            (None, None) => format!("{domain}.{}", slugify(if p.get("has_entity_name").and_then(Value::as_bool) == Some(true) { device_name.as_deref().map_or(name.clone(), |d| format!("{d} {name}")) } else { name.clone() }.as_str())),
+            (None, None) => format!(
+                "{domain}.{}",
+                slugify(
+                    if p.get("has_entity_name").and_then(Value::as_bool) == Some(true) {
+                        device_name.as_deref().map_or(name.clone(), |d| format!("{d} {name}"))
+                    } else {
+                        name.clone()
+                    }
+                    .as_str()
+                )
+            ),
         };
         // A new entity never takes over one that exists outside the registry (YAML,
         // other integrations): the hub picks a free id instead (#47).

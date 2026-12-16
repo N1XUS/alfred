@@ -102,7 +102,12 @@ pub struct Status {
 
 pub fn status(d: &Value) -> Status {
     let c = |k: &str| d["color"][k].as_u64().unwrap_or(0).min(255) as u8;
-    Status { on: d["onOff"].as_u64().unwrap_or(0) != 0, brightness: d["brightness"].as_u64().unwrap_or(100).min(100) as u8, rgb: [c("r"), c("g"), c("b")], kelvin: d["colorTemInKelvin"].as_u64().unwrap_or(0) as u32 }
+    Status {
+        on: d["onOff"].as_u64().unwrap_or(0) != 0,
+        brightness: d["brightness"].as_u64().unwrap_or(100).min(100) as u8,
+        rgb: [c("r"), c("g"), c("b")],
+        kelvin: d["colorTemInKelvin"].as_u64().unwrap_or(0) as u32,
+    }
 }
 
 impl Status {

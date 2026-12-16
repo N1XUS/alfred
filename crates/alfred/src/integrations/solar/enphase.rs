@@ -19,7 +19,11 @@ use std::time::Duration;
 
 pub struct Enphase;
 
-const META: Meta = Meta::new("enphase_envoy", "Enphase Envoy", "Solar production, consumption, grid import/export and IQ Battery from an Enphase IQ Gateway (Envoy) on the local network");
+const META: Meta = Meta::new(
+    "enphase_envoy",
+    "Enphase Envoy",
+    "Solar production, consumption, grid import/export and IQ Battery from an Enphase IQ Gateway (Envoy) on the local network",
+);
 
 #[async_trait]
 impl Integration for Enphase {
@@ -105,7 +109,10 @@ impl Integration for Enphase {
                         if e.downcast_ref::<Unauthorized>().is_some() && !told {
                             told = true;
                             sensors.unavailable();
-                            hub.notify_msg(crate::i18n::Msg::new("integrations.enphase.token_rejected.title"), crate::i18n::Msg::new("integrations.enphase.token_rejected.message").p("host", host.clone()).p("name", name.clone()));
+                            hub.notify_msg(
+                                crate::i18n::Msg::new("integrations.enphase.token_rejected.title"),
+                                crate::i18n::Msg::new("integrations.enphase.token_rejected.message").p("host", host.clone()).p("name", name.clone()),
+                            );
                         } else if gone {
                             tracing::info!("enphase {host}: {e:#}");
                             sensors.unavailable();
@@ -172,7 +179,8 @@ impl Api {
         if let Ok(sec) = self.get("/ivp/ensemble/secctrl").await {
             if let Some(soc) = sec["agg_soc"].as_f64() {
                 r.soc = Some(soc);
-                r.battery = self.get("/ivp/livedata/status").await.ok().and_then(|l| l["meters"]["storage"]["agg_p_mw"].as_f64()).map(|mw| mw / 1000.0).or(Some(0.0));
+                r.battery =
+                    self.get("/ivp/livedata/status").await.ok().and_then(|l| l["meters"]["storage"]["agg_p_mw"].as_f64()).map(|mw| mw / 1000.0).or(Some(0.0));
             }
         }
         Ok(r)
@@ -235,7 +243,9 @@ fn parse_production(p: &Value) -> Reading {
 /// Grid import / export (kWh) from the net-consumption CT; a gateway whose
 /// consumption CT measures total load cannot tell them apart → `None`.
 fn parse_meters(meters: &Value, readings: &Value) -> (Option<f64>, Option<f64>) {
-    let Some(eid) = meters.as_array().and_then(|ms| ms.iter().find(|m| m["measurementType"] == "net-consumption" && m["state"] == "enabled")).map(|m| m["eid"].clone()) else {
+    let Some(eid) =
+        meters.as_array().and_then(|ms| ms.iter().find(|m| m["measurementType"] == "net-consumption" && m["state"] == "enabled")).map(|m| m["eid"].clone())
+    else {
         return (None, None);
     };
     let Some(r) = readings.as_array().and_then(|rs| rs.iter().find(|r| r["eid"] == eid)) else { return (None, None) };
@@ -278,7 +288,8 @@ mod tests {
         let r = parse_production(&no_ct);
         assert_eq!((r.pv, r.grid, r.load), (Some(900.0), None, None));
 
-        let meters = json!([{"eid": 1, "measurementType": "production", "state": "enabled"}, {"eid": 2, "measurementType": "net-consumption", "state": "enabled"}]);
+        let meters =
+            json!([{"eid": 1, "measurementType": "production", "state": "enabled"}, {"eid": 2, "measurementType": "net-consumption", "state": "enabled"}]);
         let readings = json!([{"eid": 1, "actEnergyDlvd": 9.0}, {"eid": 2, "actEnergyDlvd": 4_321_000.0, "actEnergyRcvd": 6_543_210.0}]);
         assert_eq!(parse_meters(&meters, &readings), (Some(4321.0), Some(6543.21)));
         let total = json!([{"eid": 2, "measurementType": "total-consumption", "state": "enabled"}]);
@@ -297,7 +308,16 @@ mod tests {
             h.get("authorization").and_then(|v| v.to_str().ok()) == Some("Bearer tok-123")
         }
         let app = axum::Router::new()
-            .route("/production.json", get(|h: HeaderMap| async move { if authed(&h) { Ok(axum::Json(production())) } else { Err(StatusCode::UNAUTHORIZED) } }))
+            .route(
+                "/production.json",
+                get(|h: HeaderMap| async move {
+                    if authed(&h) {
+                        Ok(axum::Json(production()))
+                    } else {
+                        Err(StatusCode::UNAUTHORIZED)
+                    }
+                }),
+            )
             .route("/ivp/meters", get(|| async { axum::Json(json!([{"eid": 7, "measurementType": "net-consumption", "state": "enabled"}])) }))
             .route("/ivp/meters/readings", get(|| async { axum::Json(json!([{"eid": 7, "actEnergyDlvd": 1_500_000.0, "actEnergyRcvd": 2_250_500.0}])) }))
             .route("/ivp/ensemble/secctrl", get(|| async { axum::Json(json!({"agg_soc": 72})) }))
@@ -308,7 +328,8 @@ mod tests {
         let err = setup(&h, &Enphase, "enphase_envoy", "e0", json!({"host": "192.0.2.20", "x_base_url": base})).await.err().unwrap();
         assert!(format!("{err:#}").contains("token"), "{err:#}");
 
-        let _c = setup(&h, &Enphase, "enphase_envoy", "e1", json!({"host": "192.0.2.20", "token": "tok-123", "name": "Roof", "x_base_url": base})).await.unwrap();
+        let _c =
+            setup(&h, &Enphase, "enphase_envoy", "e1", json!({"host": "192.0.2.20", "token": "tok-123", "name": "Roof", "x_base_url": base})).await.unwrap();
         assert_eq!(state(&h, "sensor.roof_solar_power"), "3012");
         assert_eq!(state(&h, "sensor.roof_solar_production"), "9123.456");
         assert_eq!(state(&h, "sensor.roof_grid_power"), "-1762", "exporting");

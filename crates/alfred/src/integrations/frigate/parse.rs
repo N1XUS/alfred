@@ -4,7 +4,8 @@
 use serde_json::{json, Value};
 
 /// Switchable per-camera features: (MQTT topic segment, config section, display name).
-pub const FEATURES: &[(&str, &str, &str)] = &[("detect", "detect", "Detect"), ("recordings", "record", "Recordings"), ("snapshots", "snapshots", "Snapshots"), ("motion", "motion", "Motion")];
+pub const FEATURES: &[(&str, &str, &str)] =
+    &[("detect", "detect", "Detect"), ("recordings", "record", "Recordings"), ("snapshots", "snapshots", "Snapshots"), ("motion", "motion", "Motion")];
 
 /// One camera from `/api/config`.
 #[derive(Debug, Clone, PartialEq)]

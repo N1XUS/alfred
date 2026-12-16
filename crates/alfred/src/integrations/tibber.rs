@@ -21,7 +21,11 @@ const PUBLISHED: (Tz, u32, u32) = (chrono_tz::Europe::Oslo, 13, 0);
 
 pub struct Tibber;
 
-const META: Meta = Meta::new("tibber", "Electricity prices (Tibber)", "Your Tibber contract's prices for today and tomorrow (as billed, incl. tax); lets heating and automations use cheap hours");
+const META: Meta = Meta::new(
+    "tibber",
+    "Electricity prices (Tibber)",
+    "Your Tibber contract's prices for today and tomorrow (as billed, incl. tax); lets heating and automations use cheap hours",
+);
 
 #[async_trait]
 impl Integration for Tibber {
@@ -77,7 +81,15 @@ impl Api {
     async fn query(&self) -> Result<(String, String, Vec<Slot>)> {
         let res = if self.quarter { "QUARTER_HOURLY" } else { "HOURLY" };
         let q = format!("{{ viewer {{ homes {{ id appNickname currentSubscription {{ priceInfo(resolution: {res}) {{ today {{ total startsAt currency }} tomorrow {{ total startsAt currency }} }} }} }} }} }}");
-        let r = self.client.post(&self.base).timeout(std::time::Duration::from_secs(30)).bearer_auth(&self.token).json(&json!({ "query": q })).send().await.map_err(|e| anyhow!("Tibber unreachable: {e}"))?;
+        let r = self
+            .client
+            .post(&self.base)
+            .timeout(std::time::Duration::from_secs(30))
+            .bearer_auth(&self.token)
+            .json(&json!({ "query": q }))
+            .send()
+            .await
+            .map_err(|e| anyhow!("Tibber unreachable: {e}"))?;
         let st = r.status();
         if st == reqwest::StatusCode::UNAUTHORIZED || st == reqwest::StatusCode::FORBIDDEN {
             bail!("Tibber refused the access token");
@@ -107,10 +119,12 @@ fn parse(v: &Value, wanted: Option<&str>, step_min: i64) -> Result<(String, Stri
     let homes = v.pointer("/data/viewer/homes").and_then(Value::as_array).ok_or_else(|| anyhow!("unexpected Tibber answer"))?;
     let has_sub = |h: &&Value| h["currentSubscription"].is_object();
     let home = match wanted.map(str::trim).filter(|w| !w.is_empty()) {
-        Some(w) => homes.iter().find(|h| h["id"].as_str() == Some(w) || h["appNickname"].as_str().is_some_and(|n| n.eq_ignore_ascii_case(w))).ok_or_else(|| {
-            let names: Vec<&str> = homes.iter().filter_map(|h| h["appNickname"].as_str().or(h["id"].as_str())).collect();
-            anyhow!("no Tibber home '{w}' (homes: {})", names.join(", "))
-        })?,
+        Some(w) => {
+            homes.iter().find(|h| h["id"].as_str() == Some(w) || h["appNickname"].as_str().is_some_and(|n| n.eq_ignore_ascii_case(w))).ok_or_else(|| {
+                let names: Vec<&str> = homes.iter().filter_map(|h| h["appNickname"].as_str().or(h["id"].as_str())).collect();
+                anyhow!("no Tibber home '{w}' (homes: {})", names.join(", "))
+            })?
+        }
         None => homes.iter().find(has_sub).or(homes.first()).ok_or_else(|| anyhow!("this Tibber account has no homes"))?,
     };
     if !has_sub(&home) {
@@ -139,8 +153,13 @@ mod tests {
     use axum::response::IntoResponse;
 
     fn answer(today: chrono::NaiveDate) -> Value {
-        let start = |q: i64| (today.and_hms_opt(0, 0, 0).unwrap().and_utc() - Duration::hours(1) + Duration::minutes(15 * q)).with_timezone(&chrono::FixedOffset::east_opt(3600).unwrap()).to_rfc3339();
-        let quarters: Vec<Value> = (0..96).map(|q| json!({"total": if (8..16).contains(&q) { 0.1 } else { 0.3 }, "startsAt": start(q), "currency": "SEK"})).collect();
+        let start = |q: i64| {
+            (today.and_hms_opt(0, 0, 0).unwrap().and_utc() - Duration::hours(1) + Duration::minutes(15 * q))
+                .with_timezone(&chrono::FixedOffset::east_opt(3600).unwrap())
+                .to_rfc3339()
+        };
+        let quarters: Vec<Value> =
+            (0..96).map(|q| json!({"total": if (8..16).contains(&q) { 0.1 } else { 0.3 }, "startsAt": start(q), "currency": "SEK"})).collect();
         json!({"data": {"viewer": {"homes": [
             {"id": "h-0", "appNickname": "Cabin", "currentSubscription": null},
             {"id": "h-1", "appNickname": "Villa", "currentSubscription": {"priceInfo": {"today": quarters, "tomorrow": []}}}
@@ -187,7 +206,14 @@ mod tests {
         assert_eq!(attr(&h, "sensor.tibber_villa", "unit_of_measurement"), json!("SEK/kWh"));
         let r = call(&h, "energy", "get_prices", json!({"entity_id": "sensor.tibber_villa"})).await.unwrap();
         assert_eq!(r.response["prices"].as_array().map(Vec::len), Some(96));
-        let r = call(&h, "tibber", "cheapest_window", json!({"entity_id": "sensor.tibber_villa", "duration": 60, "from": format!("{today}T00:00:00Z"), "to": format!("{today}T22:00:00Z")})).await.unwrap();
+        let r = call(
+            &h,
+            "tibber",
+            "cheapest_window",
+            json!({"entity_id": "sensor.tibber_villa", "duration": 60, "from": format!("{today}T00:00:00Z"), "to": format!("{today}T22:00:00Z")}),
+        )
+        .await
+        .unwrap();
         assert!(r.response["start"].as_str().unwrap().starts_with(&format!("{today}T01:00:00")), "cheap quarters 8–16 start at 01:00 UTC: {:?}", r.response);
         assert_eq!(r.response["average"], json!(0.1));
         let st = h.states.get("sensor.tibber_villa").unwrap();

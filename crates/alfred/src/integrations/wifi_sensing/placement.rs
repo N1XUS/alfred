@@ -107,7 +107,8 @@ pub fn guess(obs: &[Obs], receivers: &HashMap<String, ReceiverLoc>, fps: &[Finge
         None if known.len() == 1 => 0.4,
         None => 0.6,
     };
-    let fmt_rssi = |l: &[(&Obs, &ReceiverLoc)]| l.iter().take(3).map(|(o, r)| format!("{} {:.0} dBm ({})", o.receiver, o.rssi, r.area)).collect::<Vec<_>>().join(", ");
+    let fmt_rssi =
+        |l: &[(&Obs, &ReceiverLoc)]| l.iter().take(3).map(|(o, r)| format!("{} {:.0} dBm ({})", o.receiver, o.rssi, r.area)).collect::<Vec<_>>().join(", ");
     let mut best = Guess {
         area: top_loc.area.clone(),
         confidence: near_conf,
@@ -116,7 +117,11 @@ pub fn guess(obs: &[Obs], receivers: &HashMap<String, ReceiverLoc>, fps: &[Finge
             "loudest at {} ({:.0} dBm){}",
             top.receiver,
             top.rssi,
-            margin.map(|m| format!(", {m:.0} dB louder than any receiver in another room")).unwrap_or_else(|| if known.len() == 1 { ", only one receiver hears it".into() } else { String::new() })
+            margin.map(|m| format!(", {m:.0} dB louder than any receiver in another room")).unwrap_or_else(|| if known.len() == 1 {
+                ", only one receiver hears it".into()
+            } else {
+                String::new()
+            })
         ),
         alternatives: alternatives.clone(),
     };
@@ -147,7 +152,12 @@ pub fn guess(obs: &[Obs], receivers: &HashMap<String, ReceiverLoc>, fps: &[Finge
                         // Two methods agreeing are more convincing than either.
                         confidence: if agree { (conf.max(best.confidence) + 0.05).min(0.95) } else { conf.min(0.6) },
                         method: "position",
-                        text: format!("estimated spot ({x:.1}, {y:.1}) m on {floor} from {} receivers{}{}", pts.len(), if ranged { " (with measured distances)" } else { "" }, if agree { ", agrees with the loudest receiver" } else { ", although the loudest receiver is in another room" }),
+                        text: format!(
+                            "estimated spot ({x:.1}, {y:.1}) m on {floor} from {} receivers{}{}",
+                            pts.len(),
+                            if ranged { " (with measured distances)" } else { "" },
+                            if agree { ", agrees with the loudest receiver" } else { ", although the loudest receiver is in another room" }
+                        ),
                         alternatives: alternatives.clone(),
                     };
                 }

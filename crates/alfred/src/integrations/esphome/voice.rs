@@ -66,7 +66,9 @@ pub fn map_event(e: &PipelineEvent, base_url: &str) -> Option<(i32, Vec<(String,
         "stt-vad-end" => (ev::STT_VAD_END, vec![]),
         "stt-end" => (ev::STT_END, vec![("text".into(), s(&d["stt_output"]["text"]))]),
         "intent-start" => (ev::INTENT_START, vec![]),
-        "intent-end" => (ev::INTENT_END, vec![("conversation_id".into(), s(&d["intent_output"]["conversation_id"])), ("continue_conversation".into(), "0".into())]),
+        "intent-end" => {
+            (ev::INTENT_END, vec![("conversation_id".into(), s(&d["intent_output"]["conversation_id"])), ("continue_conversation".into(), "0".into())])
+        }
         "tts-start" => (ev::TTS_START, vec![("text".into(), s(&d["tts_input"]))]),
         "tts-end" => (ev::TTS_END, vec![("url".into(), format!("{base_url}{}", s(&d["tts_output"]["url"])))]),
         "error" => (ev::ERROR, vec![("code".into(), s(&d["code"])), ("message".into(), s(&d["message"]))]),
@@ -75,7 +77,10 @@ pub fn map_event(e: &PipelineEvent, base_url: &str) -> Option<(i32, Vec<(String,
 }
 
 fn event_msg(t: i32, data: Vec<(String, String)>) -> Vec<u8> {
-    enc(&proto::VoiceAssistantEventResponse { event_type: t, data: data.into_iter().map(|(name, value)| proto::VoiceAssistantEventData { name, value }).collect() })
+    enc(&proto::VoiceAssistantEventResponse {
+        event_type: t,
+        data: data.into_iter().map(|(name, value)| proto::VoiceAssistantEventData { name, value }).collect(),
+    })
 }
 
 impl Satellite {
@@ -237,7 +242,16 @@ impl Satellite {
         let (tx, rx) = oneshot::channel();
         *self.announce.lock() = Some(tx);
         self.state(&sh.hub, "responding");
-        sh.send(id::VOICE_ASSISTANT_ANNOUNCE_REQUEST, &enc(&proto::VoiceAssistantAnnounceRequest { media_id: media, text: message.unwrap_or_default(), preannounce_media_id: String::new(), start_conversation: false })).await?;
+        sh.send(
+            id::VOICE_ASSISTANT_ANNOUNCE_REQUEST,
+            &enc(&proto::VoiceAssistantAnnounceRequest {
+                media_id: media,
+                text: message.unwrap_or_default(),
+                preannounce_media_id: String::new(),
+                start_conversation: false,
+            }),
+        )
+        .await?;
         let r = tokio::time::timeout(Duration::from_secs(120), rx).await;
         self.state(&sh.hub, "idle");
         match r {
@@ -268,7 +282,8 @@ pub(super) async fn on_connected(sh: &Arc<Shared>, dev: &proto::DeviceInfoRespon
         Some(s) if s.flags == flags => s,
         _ => {
             let owner: Arc<dyn EntityOwner> = Arc::new(SatelliteOwner(Arc::downgrade(sh)));
-            let entity_id = hub.register_entity("esphome", Some(&sat_id), "assist_satellite", &format!("{name} Assist satellite"), device_id, None, Some(owner));
+            let entity_id =
+                hub.register_entity("esphome", Some(&sat_id), "assist_satellite", &format!("{name} Assist satellite"), device_id, None, Some(owner));
             let s = Arc::new(Satellite { sh: Arc::downgrade(sh), entity_id, flags, run: Mutex::new(None), announce: Mutex::new(None) });
             *sh.satellite.lock() = Some(s.clone());
             s
@@ -349,7 +364,10 @@ mod tests {
     fn maps_events() {
         let e = |k: &str, d: Value| PipelineEvent { kind: k.into(), data: d, timestamp: String::new() };
         assert_eq!(map_event(&e("stt-end", json!({"stt_output": {"text": "hi"}})), ""), Some((ev::STT_END, vec![("text".into(), "hi".into())])));
-        assert_eq!(map_event(&e("tts-end", json!({"tts_output": {"url": "/api/tts_proxy/x.wav"}})), "http://10.0.0.2:8123").unwrap().1[0].1, "http://10.0.0.2:8123/api/tts_proxy/x.wav");
+        assert_eq!(
+            map_event(&e("tts-end", json!({"tts_output": {"url": "/api/tts_proxy/x.wav"}})), "http://10.0.0.2:8123").unwrap().1[0].1,
+            "http://10.0.0.2:8123/api/tts_proxy/x.wav"
+        );
         assert_eq!(map_event(&e("error", json!({"code": "c", "message": "m"})), "").unwrap().0, ev::ERROR);
         assert!(map_event(&e("other", Value::Null), "").is_none());
     }

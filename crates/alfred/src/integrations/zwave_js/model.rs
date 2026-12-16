@@ -108,7 +108,12 @@ impl ValueId {
         if property.is_null() {
             return None;
         }
-        Some(Self { cc, endpoint: a.get("endpoint").and_then(Value::as_u64).unwrap_or(0) as u16, property, property_key: a.get("propertyKey").cloned().unwrap_or(Value::Null) })
+        Some(Self {
+            cc,
+            endpoint: a.get("endpoint").and_then(Value::as_u64).unwrap_or(0) as u16,
+            property,
+            property_key: a.get("propertyKey").cloned().unwrap_or(Value::Null),
+        })
     }
     /// Stable map key: `cc-endpoint-property[-propertyKey]` (as in HA's value ids).
     pub fn key(&self) -> String {
@@ -161,7 +166,13 @@ impl ZValue {
         })
     }
     pub fn label(&self) -> String {
-        self.metadata.get("label").and_then(Value::as_str).map(str::to_owned).unwrap_or_else(|| if self.property_name.is_empty() { self.id.prop() } else { self.property_name.clone() })
+        self.metadata.get("label").and_then(Value::as_str).map(str::to_owned).unwrap_or_else(|| {
+            if self.property_name.is_empty() {
+                self.id.prop()
+            } else {
+                self.property_name.clone()
+            }
+        })
     }
     pub fn unit(&self) -> Option<&str> {
         self.metadata.get("unit").and_then(Value::as_str).filter(|u| !u.is_empty())

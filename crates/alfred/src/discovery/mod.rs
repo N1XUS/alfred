@@ -8,14 +8,14 @@
 //! expire. Nothing is ever set up automatically: the UI asks for a pre-filled
 //! config flow ([`Discovery::flow`]) and the admin confirms it.
 
-pub mod matchers;
 mod bluetooth;
+pub mod matchers;
 pub mod mdns;
 mod mqtt;
 mod ssdp;
-mod tuya;
 #[cfg(test)]
 mod tests;
+mod tuya;
 
 pub use matchers::{Matchers, MdnsMatcher, MqttMatcher, Owner, SsdpMatcher};
 
@@ -266,7 +266,16 @@ pub struct Discovery {
 impl Discovery {
     pub fn new(hub: Arc<Hub>, integrations: Arc<IntegrationManager>, plugins: Arc<PluginManager>, cfg: DiscoveryConfig) -> Arc<Self> {
         let ignored = hub.storage.get::<BTreeMap<String, Ignored>>(K_IGNORED).ok().flatten().unwrap_or_default();
-        Arc::new(Self { hub, integrations, plugins, cfg, store: Mutex::new(Store { items: HashMap::new(), ignored }), changed: Notify::new(), scan: Notify::new(), tasks: Mutex::new(vec![]) })
+        Arc::new(Self {
+            hub,
+            integrations,
+            plugins,
+            cfg,
+            store: Mutex::new(Store { items: HashMap::new(), ignored }),
+            changed: Notify::new(),
+            scan: Notify::new(),
+            tasks: Mutex::new(vec![]),
+        })
     }
 
     /// Start the shared watchers (once). Each is a single task blocked on its
@@ -370,7 +379,11 @@ impl Discovery {
             if s("domain").is_empty() || s("unique_id").is_empty() {
                 continue;
             }
-            let properties = it.get("properties").and_then(Value::as_object).map(|o| o.iter().map(|(k, v)| (k.clone(), v.as_str().map(str::to_owned).unwrap_or_else(|| v.to_string()))).collect()).unwrap_or_default();
+            let properties = it
+                .get("properties")
+                .and_then(Value::as_object)
+                .map(|o| o.iter().map(|(k, v)| (k.clone(), v.as_str().map(str::to_owned).unwrap_or_else(|| v.to_string()))).collect())
+                .unwrap_or_default();
             self.upsert(Found {
                 domain: s("domain"),
                 unique_id: s("unique_id"),
@@ -417,7 +430,12 @@ impl Discovery {
     }
 
     fn owner_info(&self) -> HashMap<String, Owner> {
-        let mut m: HashMap<String, Owner> = self.integrations.list().iter().map(|i| (i.domain().to_owned(), Owner { domain: i.domain().into(), name: i.name().into(), kind: "builtin" })).collect();
+        let mut m: HashMap<String, Owner> = self
+            .integrations
+            .list()
+            .iter()
+            .map(|i| (i.domain().to_owned(), Owner { domain: i.domain().into(), name: i.name().into(), kind: "builtin" }))
+            .collect();
         for p in self.plugins.list() {
             m.entry(p.id.clone()).or_insert(Owner { domain: p.id, name: p.name, kind: "plugin" });
         }

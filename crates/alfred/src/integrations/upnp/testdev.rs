@@ -70,8 +70,19 @@ impl FakeDevice {
     /// Send a GENA NOTIFY (property set with one property) to the subscriber of `event_path`.
     pub async fn notify(&self, event_path: &str, prop: &str, value: &str) -> u16 {
         let Some((cb, sid)) = self.inner.lock().subs.get(event_path).cloned() else { return 0 };
-        let body = format!("<e:propertyset xmlns:e=\"urn:schemas-upnp-org:event-1-0\"><e:property><{prop}>{}</{prop}></e:property></e:propertyset>", xml::escape(value));
-        let r = reqwest::Client::new().request(reqwest::Method::from_bytes(b"NOTIFY").expect("m"), cb).header("SID", sid).header("SEQ", "1").header("NT", "upnp:event").header("NTS", "upnp:propchange").body(body).send().await;
+        let body = format!(
+            "<e:propertyset xmlns:e=\"urn:schemas-upnp-org:event-1-0\"><e:property><{prop}>{}</{prop}></e:property></e:propertyset>",
+            xml::escape(value)
+        );
+        let r = reqwest::Client::new()
+            .request(reqwest::Method::from_bytes(b"NOTIFY").expect("m"), cb)
+            .header("SID", sid)
+            .header("SEQ", "1")
+            .header("NT", "upnp:event")
+            .header("NTS", "upnp:propchange")
+            .body(body)
+            .send()
+            .await;
         r.map(|r| r.status().as_u16()).unwrap_or(0)
     }
 }
@@ -134,7 +145,8 @@ async fn handle(State(inner): State<Arc<Mutex<Inner>>>, method: Method, uri: Uri
                 return (StatusCode::INTERNAL_SERVER_ERROR, body).into_response();
             }
             // `Browse:<ObjectID>:<BrowseFlag>` overrides the plain action response.
-            let key = format!("{action}:{}:{}", args.get("ObjectID").map(String::as_str).unwrap_or(""), args.get("BrowseFlag").map(String::as_str).unwrap_or(""));
+            let key =
+                format!("{action}:{}:{}", args.get("ObjectID").map(String::as_str).unwrap_or(""), args.get("BrowseFlag").map(String::as_str).unwrap_or(""));
             let out: Vec<(String, String)> = g.responses.get(&key).or_else(|| g.responses.get(&action)).cloned().unwrap_or_default();
             let mut inner_xml = String::new();
             for (k, v) in out {

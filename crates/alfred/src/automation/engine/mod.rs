@@ -5,7 +5,9 @@ use super::blueprint::BlueprintStore;
 use super::conditions;
 use super::model::*;
 use crate::core::bus::recv;
-use crate::core::{slugify, Context, EntityOwner, Event, Hub, ServiceCall, State, Target, EVENT_AUTOMATION_TRIGGERED, EVENT_MQTT_MESSAGE, EVENT_STATE_CHANGED, EVENT_WEBHOOK};
+use crate::core::{
+    slugify, Context, EntityOwner, Event, Hub, ServiceCall, State, Target, EVENT_AUTOMATION_TRIGGERED, EVENT_MQTT_MESSAGE, EVENT_STATE_CHANGED, EVENT_WEBHOOK,
+};
 use crate::i18n::Msg;
 use crate::template;
 use anyhow::{anyhow, bail, Result};
@@ -23,15 +25,15 @@ mod listeners;
 mod owners;
 mod scenes;
 mod scripts;
-mod triggers;
 #[cfg(test)]
 mod tests;
+mod triggers;
 
+pub use listeners::mqtt_match;
 use listeners::*;
 use owners::*;
-use triggers::*;
-pub use listeners::mqtt_match;
 pub use scenes::{apply_scene_states, apply_scene_states_by, check_scene_calls, scene_calls, scene_entity_calls, SceneCall};
+use triggers::*;
 pub(crate) use triggers::{match_wait_trigger, trigger_entities};
 
 const K_AUTO: &str = "automations/";
@@ -150,7 +152,10 @@ impl Engine {
                 Ok(r) => self.install_script(r),
                 Err(e) => {
                     tracing::error!("script {}: {e:#}", s.id);
-                    self.hub.notify_msg(Msg::new("smart.notify.script_error.title"), Msg::new("smart.notify.error.message").p("id", s.id.clone()).p("error", format!("{e:#}")));
+                    self.hub.notify_msg(
+                        Msg::new("smart.notify.script_error.title"),
+                        Msg::new("smart.notify.error.message").p("id", s.id.clone()).p("error", format!("{e:#}")),
+                    );
                     self.install_script(s);
                 }
             }
@@ -160,7 +165,10 @@ impl Engine {
             let id = a.id.clone();
             if let Err(e) = self.resolve(&a).and_then(|r| self.install(r)) {
                 tracing::error!("automation {id}: {e:#}");
-                self.hub.notify_msg(Msg::new("smart.notify.automation_error.title"), Msg::new("smart.notify.error.message").p("id", id.clone()).p("error", format!("{e:#}")));
+                self.hub.notify_msg(
+                    Msg::new("smart.notify.automation_error.title"),
+                    Msg::new("smart.notify.error.message").p("id", id.clone()).p("error", format!("{e:#}")),
+                );
                 if a.use_blueprint.is_some() {
                     // Keep it listed (and editable) even though it cannot run.
                     self.install_inert(a);
@@ -211,7 +219,12 @@ impl Engine {
         for a in autos.iter().filter(|a| a.enabled) {
             if let Some(data) = super::recovery::catch_up(hub, a, from, now) {
                 due.push((data["scheduled"].as_str().unwrap_or_default().to_owned(), a.id.clone(), a.alias.clone(), data));
-            } else if a.triggers.iter().filter_map(|t| parse_trigger(t).ok()).any(|t| super::recovery::missed(hub, &t, &Value::Null, from, now).is_some_and(|(at, _)| a.last_triggered.is_none_or(|l| l < at))) {
+            } else if a
+                .triggers
+                .iter()
+                .filter_map(|t| parse_trigger(t).ok())
+                .any(|t| super::recovery::missed(hub, &t, &Value::Null, from, now).is_some_and(|(at, _)| a.last_triggered.is_none_or(|l| l < at)))
+            {
                 skipped.push(a.alias.clone());
             }
         }
@@ -232,7 +245,10 @@ impl Engine {
             msg.push_str(&format!(" Ran missed automations: {}.", ran.join(", ")));
         }
         if !skipped.is_empty() {
-            msg.push_str(&format!(" Missed and not run (catch-up off or too late): {}. Turn on \"Run missed triggers\" in an automation's Recovery settings to change that.", skipped.join(", ")));
+            msg.push_str(&format!(
+                " Missed and not run (catch-up off or too late): {}. Turn on \"Run missed triggers\" in an automation's Recovery settings to change that.",
+                skipped.join(", ")
+            ));
         }
         // English as before ("Mon 07:00"); the UI formats the times itself.
         let title = Msg::new("smart.notify.outage.title");
@@ -339,7 +355,10 @@ impl Engine {
         attrs.insert("friendly_name".into(), json!(a.alias));
         attrs.insert("id".into(), json!(a.id));
         self.hub.set_state(&entity_id, "unavailable", attrs, Context::new());
-        self.autos.lock().insert(a.id.clone(), AutoRuntime { def: Arc::new(a), listeners: vec![], _topics: TriggerTopics::default(), runs: vec![], queue: Arc::new(tokio::sync::Mutex::new(())) });
+        self.autos.lock().insert(
+            a.id.clone(),
+            AutoRuntime { def: Arc::new(a), listeners: vec![], _topics: TriggerTopics::default(), runs: vec![], queue: Arc::new(tokio::sync::Mutex::new(())) },
+        );
     }
 
     pub fn delete(&self, id: &str) -> Result<bool> {
@@ -371,7 +390,9 @@ impl Engine {
         self.hub.registry.get_or_create_entity("automation", Some(&a.id), &entity_id, None, None);
         self.publish_entity(&a, 0);
         let (listeners, topics) = if a.enabled { self.spawn_listeners(&a) } else { Default::default() };
-        self.autos.lock().insert(a.id.clone(), AutoRuntime { def: Arc::new(a), listeners, _topics: topics, runs: vec![], queue: Arc::new(tokio::sync::Mutex::new(())) });
+        self.autos
+            .lock()
+            .insert(a.id.clone(), AutoRuntime { def: Arc::new(a), listeners, _topics: topics, runs: vec![], queue: Arc::new(tokio::sync::Mutex::new(())) });
         Ok(())
     }
 
@@ -399,18 +420,34 @@ impl Engine {
     // ------------------------------------------------------------------ triggers
 
     fn spawn_listeners(&self, a: &Automation) -> (Vec<JoinHandle<()>>, TriggerTopics) {
-        let triggers: Vec<(usize, Trigger, Value)> = a.triggers.iter().enumerate().filter_map(|(i, t)| parse_trigger(t).ok().map(|p| (i, p, t.clone()))).collect();
+        let triggers: Vec<(usize, Trigger, Value)> =
+            a.triggers.iter().enumerate().filter_map(|(i, t)| parse_trigger(t).ok().map(|p| (i, p, t.clone()))).collect();
         let mut handles = vec![];
         let mut topics = TriggerTopics::default();
         let id = a.id.clone();
-        let has_bus = triggers.iter().any(|(_, t, _)| matches!(t, Trigger::State { .. } | Trigger::NumericState { .. } | Trigger::Event { .. } | Trigger::Webhook { .. } | Trigger::Template { .. } | Trigger::Mqtt { .. } | Trigger::Zone { .. } | Trigger::Tag { .. } | Trigger::EntityEvent { .. }));
+        let has_bus = triggers.iter().any(|(_, t, _)| {
+            matches!(
+                t,
+                Trigger::State { .. }
+                    | Trigger::NumericState { .. }
+                    | Trigger::Event { .. }
+                    | Trigger::Webhook { .. }
+                    | Trigger::Template { .. }
+                    | Trigger::Mqtt { .. }
+                    | Trigger::Zone { .. }
+                    | Trigger::Tag { .. }
+                    | Trigger::EntityEvent { .. }
+            )
+        });
         if has_bus {
             let eng = self.me.clone();
             let hub = self.hub.clone();
             let trig = triggers.clone();
             let id = id.clone();
             let rx = hub.bus.subscribe();
-            let tvars = Map::from_iter(a.trigger_variables.iter().map(|(k, v)| (k.clone(), template::render_json(&self.hub, v, &Map::new()).unwrap_or_else(|_| v.clone()))));
+            let tvars = Map::from_iter(
+                a.trigger_variables.iter().map(|(k, v)| (k.clone(), template::render_json(&self.hub, v, &Map::new()).unwrap_or_else(|_| v.clone()))),
+            );
             handles.push(tokio::spawn(async move { bus_listener(eng, hub, id, trig, tvars, rx).await }));
         }
         for (idx, t, raw) in triggers {
@@ -424,7 +461,9 @@ impl Engine {
                     handles.push(tokio::spawn(async move { pattern_listener(eng, hub, id, (hours, minutes, seconds), user_id).await }))
                 }
                 Trigger::Sun { event, offset } => handles.push(tokio::spawn(async move { sun_listener(eng, hub, id, event, offset, user_id).await })),
-                Trigger::Calendar { entity_id, event, offset } => handles.push(tokio::spawn(async move { calendar_listener(eng, hub, id, entity_id, event, offset, user_id).await })),
+                Trigger::Calendar { entity_id, event, offset } => {
+                    handles.push(tokio::spawn(async move { calendar_listener(eng, hub, id, entity_id, event, offset, user_id).await }))
+                }
                 Trigger::Mqtt { topic, .. } => topics.add(&topic),
                 _ => {}
             }
@@ -456,7 +495,15 @@ impl Engine {
 
     /// [`Self::trigger`]; `done` gets the run's trace when it ends (dropped
     /// unsent when the run is skipped, e.g. single mode already running).
-    fn trigger_with(&self, id: &str, trigger: Value, ctx: Context, skip_conditions: bool, done: Option<tokio::sync::oneshot::Sender<SharedTrace>>, actor: Option<Arc<crate::auth::Actor>>) {
+    fn trigger_with(
+        &self,
+        id: &str,
+        trigger: Value,
+        ctx: Context,
+        skip_conditions: bool,
+        done: Option<tokio::sync::oneshot::Sender<SharedTrace>>,
+        actor: Option<Arc<crate::auth::Actor>>,
+    ) {
         let eng = self.arc();
         let mut autos = self.autos.lock();
         let Some(rt) = autos.get_mut(id) else { return };
@@ -476,7 +523,10 @@ impl Engine {
                 return;
             }
             Admit::Full => {
-                log_dropped(def.max_exceeded.as_deref(), &format!("automation {id} ({}): already running {} times (max), trigger dropped", def.alias, def.max_runs()));
+                log_dropped(
+                    def.max_exceeded.as_deref(),
+                    &format!("automation {id} ({}): already running {} times (max), trigger dropped", def.alias, def.max_runs()),
+                );
                 return;
             }
             Admit::Run => {}
@@ -589,11 +639,27 @@ impl Engine {
     }
 
     #[allow(clippy::too_many_arguments)]
-    async fn execute(&self, id: &str, def: Arc<Automation>, trigger: Value, ctx: Context, skip_conditions: bool, retry_state: Arc<RetryState>, resume: Option<SavedRun>, actor: Option<Arc<crate::auth::Actor>>) -> SharedTrace {
+    async fn execute(
+        &self,
+        id: &str,
+        def: Arc<Automation>,
+        trigger: Value,
+        ctx: Context,
+        skip_conditions: bool,
+        retry_state: Arc<RetryState>,
+        resume: Option<SavedRun>,
+        actor: Option<Arc<crate::auth::Actor>>,
+    ) -> SharedTrace {
         let hub = self.hub.clone();
         let trace = Arc::new(Mutex::new(Trace::new(trigger.clone())));
         if let Some(r) = resume {
-            trace.lock().steps.push(super::actions::TraceStep { path: "resume".into(), at: Utc::now(), result: json!({ "resumed_at_action": r.index, "was_due": r.resume_at }), error: None, changed: None });
+            trace.lock().steps.push(super::actions::TraceStep {
+                path: "resume".into(),
+                at: Utc::now(),
+                result: json!({ "resumed_at_action": r.index, "was_due": r.resume_at }),
+                error: None,
+                changed: None,
+            });
             self.run_actions(id, def, trigger, ctx, retry_state, trace.clone(), r.vars, r.index, None).await;
             return trace;
         }
@@ -633,7 +699,18 @@ impl Engine {
 
     /// Run the actions from `start` (0, or after a resumed delay) and record the outcome.
     #[allow(clippy::too_many_arguments)]
-    async fn run_actions(&self, id: &str, def: Arc<Automation>, trigger: Value, ctx: Context, retry_state: Arc<RetryState>, trace: SharedTrace, mut vars: Map<String, Value>, start: usize, actor: Option<Arc<crate::auth::Actor>>) {
+    async fn run_actions(
+        &self,
+        id: &str,
+        def: Arc<Automation>,
+        trigger: Value,
+        ctx: Context,
+        retry_state: Arc<RetryState>,
+        trace: SharedTrace,
+        mut vars: Map<String, Value>,
+        start: usize,
+        actor: Option<Arc<crate::auth::Actor>>,
+    ) {
         let hub = self.hub.clone();
         // Mark triggered.
         let now = Utc::now();
@@ -650,7 +727,8 @@ impl Engine {
             let _ = hub.storage.set_lazy(&format!("{K_AUTO}{id}"), &stored_automation(&d));
             self.publish_entity(&d, running.max(1));
         }
-        let source = trigger.get("description").and_then(Value::as_str).unwrap_or_else(|| trigger.get("platform").and_then(Value::as_str).unwrap_or("")).to_owned();
+        let source =
+            trigger.get("description").and_then(Value::as_str).unwrap_or_else(|| trigger.get("platform").and_then(Value::as_str).unwrap_or("")).to_owned();
         let run_ctx = ctx.child();
         hub.bus.fire(Event::new(
             EVENT_AUTOMATION_TRIGGERED,
@@ -659,7 +737,11 @@ impl Engine {
         ));
         self.store_trace(id, trace.clone(), false);
         // A caught-up trigger is late: its calls yield to newer commands.
-        let stale_since = trigger.get("catch_up").and_then(Value::as_bool).filter(|c| *c).and_then(|_| serde_json::from_value::<DateTime<Utc>>(trigger["scheduled"].clone()).ok());
+        let stale_since = trigger
+            .get("catch_up")
+            .and_then(Value::as_bool)
+            .filter(|c| *c)
+            .and_then(|_| serde_json::from_value::<DateTime<Utc>>(trigger["scheduled"].clone()).ok());
         let run_id = trace.lock().run_id.clone();
         // A caller's run is not saved for resuming: after a restart it would go on as the hub.
         let checkpoint = (def.recovery.resume_within_min > 0 && actor.is_none()).then(|| {
@@ -717,7 +799,6 @@ impl Drop for AbortOnDrop {
         self.0.abort();
     }
 }
-
 
 /// Whether a new run of an automation / script may start (HA `mode` / `max`).
 #[derive(Debug, PartialEq)]

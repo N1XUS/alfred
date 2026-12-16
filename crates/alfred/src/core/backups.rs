@@ -93,7 +93,17 @@ fn default_keep() -> u32 {
 
 impl Default for Config {
     fn default() -> Self {
-        Self { enabled: false, every: Every::Daily, at: default_at(), weekday: 0, keep: default_keep(), password: None, copy_to: None, webdav: None, since: None }
+        Self {
+            enabled: false,
+            every: Every::Daily,
+            at: default_at(),
+            weekday: 0,
+            keep: default_keep(),
+            password: None,
+            copy_to: None,
+            webdav: None,
+            since: None,
+        }
     }
 }
 
@@ -252,7 +262,8 @@ pub fn due(c: &Config, st: &Status, tz: chrono_tz::Tz, now: DateTime<Utc>) -> bo
 }
 
 pub fn valid_name(name: &str) -> bool {
-    static RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"^alfred-backup-[A-Za-z0-9-]{1,64}\.tar\.gz(\.enc)?$").expect("regex"));
+    static RE: std::sync::LazyLock<regex::Regex> =
+        std::sync::LazyLock::new(|| regex::Regex::new(r"^alfred-backup-[A-Za-z0-9-]{1,64}\.tar\.gz(\.enc)?$").expect("regex"));
     RE.is_match(name)
 }
 
@@ -301,11 +312,7 @@ pub fn delete(hub: &Hub, name: &str) -> Result<()> {
 
 /// Delete all but the newest `keep` archives in `dir`.
 fn prune(dir: &Path, keep: u32) -> Vec<String> {
-    list_in(dir)
-        .into_iter()
-        .skip(keep.max(1) as usize)
-        .filter_map(|i| std::fs::remove_file(dir.join(&i.name)).ok().map(|_| i.name))
-        .collect()
+    list_in(dir).into_iter().skip(keep.max(1) as usize).filter_map(|i| std::fs::remove_file(dir.join(&i.name)).ok().map(|_| i.name)).collect()
 }
 
 /// Write the plain tar.gz of database snapshot + config files to `path`.
@@ -416,7 +423,13 @@ pub fn decrypt(mut src: impl Read, mut dst: impl Write, password: &str) -> Resul
             }
             break;
         }
-        let pt = cipher.decrypt(&nonce(&prefix, counter, false), ct.as_slice()).map_err(|_| if counter == 0 { crate::i18n::error(Msg::new("backups.error.wrong_password")) } else { corrupt() })?;
+        let pt = cipher.decrypt(&nonce(&prefix, counter, false), ct.as_slice()).map_err(|_| {
+            if counter == 0 {
+                crate::i18n::error(Msg::new("backups.error.wrong_password"))
+            } else {
+                corrupt()
+            }
+        })?;
         dst.write_all(&pt)?;
         counter = counter.checked_add(1).ok_or_else(corrupt)?;
     }
@@ -512,7 +525,11 @@ async fn upload_webdav(hub: &Hub, w: &WebDav, src: &Path, name: &str, keep: u32)
     let base = w.url.trim_end_matches('/');
     let auth = |r: reqwest::RequestBuilder| if w.username.is_empty() { r } else { r.basic_auth(&w.username, Some(&w.password)) };
     let body = tokio::fs::read(src).await?;
-    let r = auth(client.put(format!("{base}/{name}"))).body(body).send().await.map_err(|e| anyhow!("WebDAV upload failed: {}", crate::integrations::rest::error_chain(&e.without_url())))?;
+    let r = auth(client.put(format!("{base}/{name}")))
+        .body(body)
+        .send()
+        .await
+        .map_err(|e| anyhow!("WebDAV upload failed: {}", crate::integrations::rest::error_chain(&e.without_url())))?;
     ensure!(r.status().is_success(), "WebDAV upload failed: HTTP {}", r.status());
     let mut sent: Vec<String> = hub.storage.get(K_REMOTE)?.unwrap_or_default();
     sent.retain(|n| n != name);
@@ -547,14 +564,20 @@ pub async fn run(hub: &Arc<Hub>, scheduled: bool) -> Result<Info> {
             st.failures = 0;
             st.retry_at = None;
             if !warnings.is_empty() {
-                hub.notify_msg(crate::i18n::Msg::new("notify.backup_not_copied.title"), crate::i18n::Msg::new("notify.backup_not_copied.message").p("name", info.name.clone()).p("warnings", warnings.join("; ")));
+                hub.notify_msg(
+                    crate::i18n::Msg::new("notify.backup_not_copied.title"),
+                    crate::i18n::Msg::new("notify.backup_not_copied.message").p("name", info.name.clone()).p("warnings", warnings.join("; ")),
+                );
             }
         }
         Err(e) => {
             st.last_error = Some(format!("{e:#}"));
             st.failures += 1;
             st.retry_at = (scheduled && st.failures < 3).then(|| now + chrono::Duration::hours(1));
-            hub.notify_msg(crate::i18n::Msg::new("notify.backup_failed.title"), crate::i18n::Msg::new("notify.backup_failed.message").p("error", format!("{e:#}")).p("retry", if st.retry_at.is_some() { "yes" } else { "no" }));
+            hub.notify_msg(
+                crate::i18n::Msg::new("notify.backup_failed.title"),
+                crate::i18n::Msg::new("notify.backup_failed.message").p("error", format!("{e:#}")).p("retry", if st.retry_at.is_some() { "yes" } else { "no" }),
+            );
         }
     }
     hub.storage.set(K_STATUS, &st)?;

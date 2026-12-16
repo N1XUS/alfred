@@ -12,7 +12,11 @@ use std::time::Duration;
 
 pub struct Fronius;
 
-const META: Meta = Meta::new("fronius", "Fronius inverter", "Solar production, battery and grid import/export from a Fronius inverter and smart meter on the local network (Solar API)");
+const META: Meta = Meta::new(
+    "fronius",
+    "Fronius inverter",
+    "Solar production, battery and grid import/export from a Fronius inverter and smart meter on the local network (Solar API)",
+);
 
 #[async_trait]
 impl Integration for Fronius {
@@ -172,9 +176,10 @@ mod tests {
 
     #[tokio::test]
     async fn sensors_from_local_api() {
-        let app = axum::Router::new()
-            .route("/solar_api/v1/GetPowerFlowRealtimeData.fcgi", axum::routing::get(|| async { axum::Json(flow(None)) }))
-            .route("/solar_api/v1/GetMeterRealtimeData.cgi", axum::routing::get(|| async { axum::Json(json!({"Body": {"Data": {}}, "Head": {"Status": {"Code": 0}}})) }));
+        let app = axum::Router::new().route("/solar_api/v1/GetPowerFlowRealtimeData.fcgi", axum::routing::get(|| async { axum::Json(flow(None)) })).route(
+            "/solar_api/v1/GetMeterRealtimeData.cgi",
+            axum::routing::get(|| async { axum::Json(json!({"Body": {"Data": {}}, "Head": {"Status": {"Code": 0}}})) }),
+        );
         let base = crate::testkit::serve_url(app).await;
         let (h, _d) = hub();
         assert!(setup(&h, &Fronius, "fronius", "f0", json!({"host": "http://x/y"})).await.is_err());

@@ -55,11 +55,7 @@ impl State {
         split_entity_id(&self.entity_id).map(|(_, o)| o).unwrap_or("")
     }
     pub fn name(&self) -> String {
-        self.attributes
-            .get("friendly_name")
-            .and_then(Value::as_str)
-            .map(str::to_owned)
-            .unwrap_or_else(|| self.object_id().replace('_', " "))
+        self.attributes.get("friendly_name").and_then(Value::as_str).map(str::to_owned).unwrap_or_else(|| self.object_id().replace('_', " "))
     }
     pub fn attr_f64(&self, key: &str) -> Option<f64> {
         self.attributes.get(key).and_then(|v| v.as_f64().or_else(|| v.as_str()?.parse().ok()))

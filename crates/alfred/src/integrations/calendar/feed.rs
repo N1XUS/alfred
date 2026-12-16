@@ -18,7 +18,11 @@ const MAX_FEED: usize = 8 * 1024 * 1024;
 
 pub struct IcsCalendar;
 
-const META: Meta = Meta::new("ics_calendar", "Calendar subscription (iCal)", "Follow a calendar by its iCal link: Google, Outlook, iCloud, school or bin-collection calendars");
+const META: Meta = Meta::new(
+    "ics_calendar",
+    "Calendar subscription (iCal)",
+    "Follow a calendar by its iCal link: Google, Outlook, iCloud, school or bin-collection calendars",
+);
 
 #[async_trait]
 impl Integration for IcsCalendar {
@@ -93,7 +97,14 @@ fn store(hub: &Hub, key: &str, src: &Feed, cal: &super::Calendar, evs: Vec<CalEv
 
 async fn fetch(hub: &Hub, url: &str, allow_local: bool) -> Result<Vec<CalEvent>> {
     let client = crate::net_guard::client(allow_local, Duration::from_secs(30));
-    let mut resp = client.get(url).header("accept", "text/calendar, */*").send().await.map_err(|e| anyhow!("{}", crate::integrations::rest::error_chain(&e.without_url())))?.error_for_status().map_err(|e| anyhow!("feed answered {}", e.status().map(|s| s.to_string()).unwrap_or_default()))?;
+    let mut resp = client
+        .get(url)
+        .header("accept", "text/calendar, */*")
+        .send()
+        .await
+        .map_err(|e| anyhow!("{}", crate::integrations::rest::error_chain(&e.without_url())))?
+        .error_for_status()
+        .map_err(|e| anyhow!("feed answered {}", e.status().map(|s| s.to_string()).unwrap_or_default()))?;
     let mut body = Vec::new();
     while let Some(chunk) = resp.chunk().await? {
         body.extend_from_slice(&chunk);
@@ -149,11 +160,20 @@ mod tests {
         });
         let (h, _d) = hub();
         // Local addresses (here: loopback) only with "Allow local network addresses" (#49).
-        let e = setup(&h, &IcsCalendar, "ics_calendar", "f0", json!({"name": "Blocked", "url": format!("http://127.0.0.1:{port}/cal.ics")})).await.err().expect("local address refused by default");
+        let e = setup(&h, &IcsCalendar, "ics_calendar", "f0", json!({"name": "Blocked", "url": format!("http://127.0.0.1:{port}/cal.ics")}))
+            .await
+            .err()
+            .expect("local address refused by default");
         assert_eq!(crate::i18n::msg_of(&e).map(|m| m.key), Some("net.error.local_blocked"), "{e:#}");
-        let e = setup(&h, &IcsCalendar, "ics_calendar", "f2", json!({"name": "Blocked", "url": format!("http://localhost:{port}/cal.ics")})).await.err().expect("names resolving to loopback refused too");
+        let e = setup(&h, &IcsCalendar, "ics_calendar", "f2", json!({"name": "Blocked", "url": format!("http://localhost:{port}/cal.ics")}))
+            .await
+            .err()
+            .expect("names resolving to loopback refused too");
         assert!(format!("{e:#}").contains("local network"), "{e:#}");
-        let _c = setup(&h, &IcsCalendar, "ics_calendar", "f1", json!({"name": "Shared", "url": format!("http://127.0.0.1:{port}/cal.ics"), "allow_local": true})).await.unwrap();
+        let _c =
+            setup(&h, &IcsCalendar, "ics_calendar", "f1", json!({"name": "Shared", "url": format!("http://127.0.0.1:{port}/cal.ics"), "allow_local": true}))
+                .await
+                .unwrap();
         wait_for(|| state(&h, "calendar.shared") == "on", "feed event in progress").await;
         assert_eq!(attr(&h, "calendar.shared", "message"), json!("Guests"));
         assert!(call(&h, "calendar", "create_event", json!({"entity_id": "calendar.shared", "summary": "X", "in": {"days": 1}})).await.is_err(), "read-only");

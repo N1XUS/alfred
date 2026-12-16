@@ -23,7 +23,17 @@ impl Runtime {
     /// repeated, at most every [`RESEND_MISMATCH_S`] so a device that never
     /// applies it is not spammed.
     #[allow(clippy::too_many_arguments)]
-    pub(super) async fn send(&self, key: &str, value: String, domain: &str, service: &str, entity: &str, data: Value, force_after_s: i64, in_sync: Option<bool>) {
+    pub(super) async fn send(
+        &self,
+        key: &str,
+        value: String,
+        domain: &str,
+        service: &str,
+        entity: &str,
+        data: Value,
+        force_after_s: i64,
+        in_sync: Option<bool>,
+    ) {
         let now = Utc::now();
         {
             let l = self.live.lock();
@@ -50,13 +60,24 @@ impl Runtime {
         match domain {
             "climate" => {
                 let mode = if on { "heat" } else { "off" };
-                self.send(entity, on.to_string(), "climate", "set_hvac_mode", entity, json!({"hvac_mode": mode}), 600, is_on(&self.hub, entity).map(|c| c == on)).await;
+                self.send(
+                    entity,
+                    on.to_string(),
+                    "climate",
+                    "set_hvac_mode",
+                    entity,
+                    json!({"hvac_mode": mode}),
+                    600,
+                    is_on(&self.hub, entity).map(|c| c == on),
+                )
+                .await;
             }
             "select" | "input_select" => {}
             _ => {
                 let (on_s, off_s) = crate::core::services::on_off_services(domain).unwrap_or(("turn_on", "turn_off"));
                 let svc_domain = if crate::core::services::on_off_services(domain).is_some() { domain } else { "homeassistant" };
-                self.send(entity, on.to_string(), svc_domain, if on { on_s } else { off_s }, entity, json!({}), 600, is_on(&self.hub, entity).map(|c| c == on)).await;
+                self.send(entity, on.to_string(), svc_domain, if on { on_s } else { off_s }, entity, json!({}), 600, is_on(&self.hub, entity).map(|c| c == on))
+                    .await;
             }
         }
     }
@@ -136,9 +157,12 @@ impl Runtime {
             }
             if k == 0 && !persist.disabled.iter().any(|d| d == "door_holdoff") {
                 if let Some(lz) = live {
-                    let hold = lz.door_open || lz.door_closed_at.is_some_and(|c| now < c + Duration::minutes(cfg.door_holdoff_min as i64)) || lz.pulse_hold_until.is_some_and(|p| now < p);
+                    let hold = lz.door_open
+                        || lz.door_closed_at.is_some_and(|c| now < c + Duration::minutes(cfg.door_holdoff_min as i64))
+                        || lz.pulse_hold_until.is_some_and(|p| now < p);
                     zl.door_hold[k] = hold;
-                    zl.topup[k] = !hold && lz.door_closed_at.is_some_and(|c| now < c + Duration::minutes(cfg.door_holdoff_min as i64 + super::super::sim::TOPUP_MIN));
+                    zl.topup[k] =
+                        !hold && lz.door_closed_at.is_some_and(|c| now < c + Duration::minutes(cfg.door_holdoff_min as i64 + super::super::sim::TOPUP_MIN));
                     if lz.door_open {
                         zl.door[k] = 1.0;
                     }
@@ -149,7 +173,17 @@ impl Runtime {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub(super) async fn execute(&self, cfg: &HouseConfig, now: DateTime<Utc>, u: &[f64], setpoints: &[Option<f64>], flow: &super::super::model::Flow, outdoor: f64, mode: Mode, hz: &Horizon) {
+    pub(super) async fn execute(
+        &self,
+        cfg: &HouseConfig,
+        now: DateTime<Utc>,
+        u: &[f64],
+        setpoints: &[Option<f64>],
+        flow: &super::super::model::Flow,
+        outdoor: f64,
+        mode: Mode,
+        hz: &Horizon,
+    ) {
         let Some(house) = self.live.lock().house.clone() else { return };
         let zones = self.live.lock().zones.clone();
         // Emitters.
@@ -191,10 +225,20 @@ impl Runtime {
         }
         // Sources.
         for (si, s) in cfg.sources.iter().enumerate() {
-            let want_stages = if mode == Mode::Off && zones.iter().all(|z| z.air.is_none_or(|a| a > cfg.frost_temp)) { 0 } else { flow.source_stages.get(si).copied().unwrap_or(0) };
+            let want_stages = if mode == Mode::Off && zones.iter().all(|z| z.air.is_none_or(|a| a > cfg.frost_temp)) {
+                0
+            } else {
+                flow.source_stages.get(si).copied().unwrap_or(0)
+            };
             // A charging hot-water coil needs the boiler (enough stages for the coil, COIL_MAX_KW at most).
             // Unknown boiler power (0): one stage.
-            let coil_stages = coil[si].map_or(0, |_| if s.power_kw > 0.0 { ((s.power_kw.min(COIL_MAX_KW) / (s.power_kw / s.n_stages() as f64)) - 1e-9).ceil().max(1.0) as u32 } else { 1 });
+            let coil_stages = coil[si].map_or(0, |_| {
+                if s.power_kw > 0.0 {
+                    ((s.power_kw.min(COIL_MAX_KW) / (s.power_kw / s.n_stages() as f64)) - 1e-9).ceil().max(1.0) as u32
+                } else {
+                    1
+                }
+            });
             let want_stages = self.guard_source(cfg, si, want_stages.max(coil_stages), now);
             let on = want_stages > 0;
             let target = cfg.zones.iter().map(|z| z.ideal).fold(0.0, f64::max).max(18.0);
@@ -208,7 +252,8 @@ impl Runtime {
                     if let Some(sel) = s.stage_select.as_deref() {
                         let opt = want_stages.to_string();
                         let in_sync = self.hub.states.get(sel).filter(|st| !st.is_unavailable()).map(|st| st.state == opt);
-                        self.send(sel, opt.clone(), sel.split('.').next().unwrap_or("select"), "select_option", sel, json!({"option": opt}), 600, in_sync).await;
+                        self.send(sel, opt.clone(), sel.split('.').next().unwrap_or("select"), "select_option", sel, json!({"option": opt}), 600, in_sync)
+                            .await;
                     }
                     for (k, e) in s.stage_entities.iter().enumerate() {
                         self.switch(e, (k as u32) < want_stages).await;
@@ -275,7 +320,10 @@ impl Runtime {
             sl.off_since = Some(now);
             sl.stages = 0;
             drop(l);
-            self.hub.notify_msg(Msg::new("heating.notify.watchdog.title"), Msg::new("heating.notify.watchdog.message").p("source", s.name.clone()).p("hours", cfg.burn_watchdog_h));
+            self.hub.notify_msg(
+                Msg::new("heating.notify.watchdog.title"),
+                Msg::new("heating.notify.watchdog.message").p("source", s.name.clone()).p("hours", cfg.burn_watchdog_h),
+            );
             return 0;
         }
         if stages > 0 && !was_on {
@@ -337,7 +385,9 @@ impl Runtime {
             if let Some(v) = feed_value(&t, room, local, cur) {
                 let last = self.live.lock().feed.get(id).cloned();
                 // Danfoss wants a refresh at least every 30 min (≤3 h timeout); others on change.
-                let stale = last.as_ref().is_none_or(|(lv, at, _)| (lv - v).abs() >= if matches!(t, FeedTarget::Danfoss(_)) { 10.0 } else { 0.2 } || now - *at >= Duration::minutes(25));
+                let stale = last.as_ref().is_none_or(|(lv, at, _)| {
+                    (lv - v).abs() >= if matches!(t, FeedTarget::Danfoss(_)) { 10.0 } else { 0.2 } || now - *at >= Duration::minutes(25)
+                });
                 if stale {
                     self.set_number(id, v, 0).await;
                     self.live.lock().feed.insert(id.clone(), (v, now, 0.0));

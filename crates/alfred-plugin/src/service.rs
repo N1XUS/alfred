@@ -23,9 +23,7 @@ pub struct ServiceCall {
 impl ServiceCall {
     /// Typed accessor for a data field.
     pub fn get<T: DeserializeOwned>(&self, key: &str) -> Option<T> {
-        self.data
-            .get(key)
-            .and_then(|v| serde_json::from_value(v.clone()).ok())
+        self.data.get(key).and_then(|v| serde_json::from_value(v.clone()).ok())
     }
 }
 
@@ -55,13 +53,7 @@ impl ServiceDesc {
         if let Some(c) = name.get(..1) {
             name = c.to_uppercase() + &name[1..];
         }
-        Self {
-            domain: domain.into(),
-            service,
-            name,
-            description: String::new(),
-            fields: json!({}),
-        }
+        Self { domain: domain.into(), service, name, description: String::new(), fields: json!({}) }
     }
 
     /// Set the description.

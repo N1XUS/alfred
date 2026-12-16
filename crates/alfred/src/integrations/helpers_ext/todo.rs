@@ -41,7 +41,14 @@ impl Integration for LocalTodo {
         let id = ctx.add_entity("todo", "todo", &name, None, None, None);
         let key = format!("local_todo/{}", ctx.entry.entry_id);
         let items: Vec<Item> = ctx.hub.storage.get(&key)?.unwrap_or_default();
-        let rt = Arc::new(Rt { hub: ctx.hub.clone(), id: id.clone(), owner: format!("local_todo:{}", ctx.entry.entry_id), key, base: super::base_attrs(&name, ctx.opt_str("icon")), items: Mutex::new(items) });
+        let rt = Arc::new(Rt {
+            hub: ctx.hub.clone(),
+            id: id.clone(),
+            owner: format!("local_todo:{}", ctx.entry.entry_id),
+            key,
+            base: super::base_attrs(&name, ctx.opt_str("icon")),
+            items: Mutex::new(items),
+        });
         ctx.hub.services.set_owner(&id, rt.clone());
         rt.publish(&Context::new());
         Ok(())
@@ -86,7 +93,9 @@ fn due(data: &serde_json::Map<String, Value>) -> Result<Option<Option<String>>> 
     }
     if let Some(d) = data.get("due_datetime") {
         let Some(s) = d.as_str() else { return Ok(Some(None)) };
-        let ok = chrono::DateTime::parse_from_rfc3339(s).is_ok() || chrono::NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M:%S").is_ok() || chrono::NaiveDateTime::parse_from_str(s, "%Y-%m-%dT%H:%M:%S").is_ok();
+        let ok = chrono::DateTime::parse_from_rfc3339(s).is_ok()
+            || chrono::NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M:%S").is_ok()
+            || chrono::NaiveDateTime::parse_from_str(s, "%Y-%m-%dT%H:%M:%S").is_ok();
         if !ok {
             bail!("due_datetime must be a date and time");
         }
@@ -214,7 +223,9 @@ mod tests {
         call(&h, "todo", "add_item", json!({"entity_id": "todo.chores", "item": "Vacuum", "due_date": "2026-12-24"})).await.unwrap();
         assert!(call(&h, "todo", "add_item", json!({"entity_id": id, "item": "X", "due_date": "tomorrow"})).await.is_err());
         assert_eq!(state(&h, id), "3");
-        call(&h, "todo", "update_item", json!({"entity_id": id, "item": "Milk", "status": "completed", "rename": "Oat milk", "description": "2 l"})).await.unwrap();
+        call(&h, "todo", "update_item", json!({"entity_id": id, "item": "Milk", "status": "completed", "rename": "Oat milk", "description": "2 l"}))
+            .await
+            .unwrap();
         assert_eq!(state(&h, id), "2");
         let r = call(&h, "todo", "get_items", json!({"entity_id": [id, "todo.chores"]})).await.unwrap().response;
         let items = r[id]["items"].as_array().unwrap();

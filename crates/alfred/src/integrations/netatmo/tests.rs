@@ -36,7 +36,8 @@ async fn homesdata(h: HeaderMap) -> Response {
             {"id": "valve1", "type": "NRV", "name": "Valve", "room_id": "r2"},
             {"id": "camera1", "type": "NACamera", "name": "Camera", "room_id": "r3"}
         ]
-    }]}})).into_response()
+    }]}}))
+    .into_response()
 }
 
 async fn homestatus(State(m): State<Arc<Mock>>, h: HeaderMap, Query(q): Query<HashMap<String, String>>) -> Response {
@@ -104,7 +105,12 @@ async fn rooms_and_station() {
 
     let (h, _d) = hub();
     assert!(setup(&h, &Netatmo, "netatmo", "n1", json!({"x_base_url": base})).await.is_err(), "not connected");
-    oauth2::store_token(&h, "n1", &oauth2::Token { access_token: "tok".into(), refresh_token: Some("r".into()), expires_at: 0, scope: None, reauth: false, client_id: None }).unwrap();
+    oauth2::store_token(
+        &h,
+        "n1",
+        &oauth2::Token { access_token: "tok".into(), refresh_token: Some("r".into()), expires_at: 0, scope: None, reauth: false, client_id: None },
+    )
+    .unwrap();
     let _c = setup(&h, &Netatmo, "netatmo", "n1", json!({"x_base_url": base})).await.unwrap();
 
     // Rooms with heating modules only.
@@ -160,7 +166,12 @@ async fn stations_go_unavailable_after_failed_polls() {
         .with_state(mock.clone());
     let base = crate::testkit::serve_url(app).await;
     let (h, _d) = hub();
-    oauth2::store_token(&h, "n2", &oauth2::Token { access_token: "tok".into(), refresh_token: Some("r".into()), expires_at: 0, scope: None, reauth: false, client_id: None }).unwrap();
+    oauth2::store_token(
+        &h,
+        "n2",
+        &oauth2::Token { access_token: "tok".into(), refresh_token: Some("r".into()), expires_at: 0, scope: None, reauth: false, client_id: None },
+    )
+    .unwrap();
     let _c = setup(&h, &Netatmo, "netatmo", "n2", json!({"x_base_url": base, "x_scan_ms": 30})).await.unwrap();
     assert_eq!(state(&h, "sensor.indoor_co2"), "612");
     mock.stations_down.store(true, std::sync::atomic::Ordering::SeqCst);

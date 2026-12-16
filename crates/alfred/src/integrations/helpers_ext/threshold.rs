@@ -71,7 +71,13 @@ impl Integration for Threshold {
                 a.insert("position".into(), json!(cur.1));
                 a.insert("sensor_value".into(), json!(v));
                 a.insert("type".into(), json!(t.kind()));
-                let s = if v.is_none() { STATE_UNKNOWN } else if cur.0 { "on" } else { "off" };
+                let s = if v.is_none() {
+                    STATE_UNKNOWN
+                } else if cur.0 {
+                    "on"
+                } else {
+                    "off"
+                };
                 hub.set_state(&id, s, a, ctx.clone());
             }
         };

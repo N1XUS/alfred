@@ -259,7 +259,8 @@ impl Runtime {
                 manufacturer: Some(node.manufacturer.clone()).filter(|m| !m.is_empty()),
                 model: Some(model).filter(|m| !m.is_empty()),
                 sw_version: Some(node.firmware_version.clone()).filter(|v| !v.is_empty()),
-                area_id: existing.and_then(|d| d.area_id).or_else(|| Some(node.location.trim()).filter(|l| !l.is_empty()).map(|l| hub.registry.ensure_area(l).id)),
+                area_id:
+                    existing.and_then(|d| d.area_id).or_else(|| Some(node.location.trim()).filter(|l| !l.is_empty()).map(|l| hub.registry.ensure_area(l).id)),
                 platform: DOMAIN.into(),
                 identifiers: vec![format!("{home}-{node_id}")],
                 ..Default::default()
@@ -679,7 +680,12 @@ fn config_new_value(z: &model::ZValue, value: &Value) -> Result<Value> {
         Value::Bool(b) => json!(*b as i64),
         Value::String(s) => match s.parse::<f64>() {
             Ok(n) => json!(n as i64),
-            Err(_) => json!(z.states().into_iter().find(|(_, l)| l.eq_ignore_ascii_case(s)).map(|(k, _)| k).ok_or_else(|| anyhow!("'{s}' is not an option of {}", z.label()))?),
+            Err(_) => json!(z
+                .states()
+                .into_iter()
+                .find(|(_, l)| l.eq_ignore_ascii_case(s))
+                .map(|(k, _)| k)
+                .ok_or_else(|| anyhow!("'{s}' is not an option of {}", z.label()))?),
         },
         _ => bail!("value is required"),
     };
@@ -754,7 +760,8 @@ pub async fn panel(hub: &Arc<Hub>, entry_id: &str, action: &str, body: Value) ->
             Ok(json!(Inclusion::Idle))
         }
         "grant_security_classes" => {
-            let classes: Vec<i64> = body.get("security_classes").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_i64).collect()).unwrap_or_default();
+            let classes: Vec<i64> =
+                body.get("security_classes").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_i64).collect()).unwrap_or_default();
             let csa = body.get("client_side_auth").and_then(Value::as_bool).unwrap_or(false);
             rt.inner.lock().inclusion.check_grant(&classes).map_err(|e| anyhow!(e))?;
             rt.call("controller.grant_security_classes", args([("inclusionGrant", json!({ "securityClasses": classes, "clientSideAuth": csa }))])).await?;
@@ -775,7 +782,12 @@ pub async fn panel(hub: &Arc<Hub>, entry_id: &str, action: &str, body: Value) ->
             Ok(json!(inner.inclusion))
         }
         "provision_smart_start" => {
-            let qr = body.get("qr").and_then(Value::as_str).map(str::trim).filter(|q| q.starts_with("90") && q.len() >= 52 && q.chars().all(|c| c.is_ascii_digit())).ok_or_else(|| anyhow!("not a Z-Wave SmartStart QR code (90… digits)"))?;
+            let qr = body
+                .get("qr")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|q| q.starts_with("90") && q.len() >= 52 && q.chars().all(|c| c.is_ascii_digit()))
+                .ok_or_else(|| anyhow!("not a Z-Wave SmartStart QR code (90… digits)"))?;
             rt.call("controller.provision_smart_start_node", args([("entry", json!(qr))])).await?;
             Ok(json!({}))
         }
@@ -930,7 +942,8 @@ fn targets(hub: &Arc<Hub>, call: &ServiceCall) -> Result<Vec<NodeTarget>> {
 }
 
 fn value_id_from(data: &Map<String, Value>, endpoint: u16) -> Result<ValueId> {
-    let cc = data.get("command_class").and_then(|v| v.as_u64().or_else(|| v.as_str()?.parse().ok())).ok_or_else(|| anyhow!("command_class is required"))? as u16;
+    let cc =
+        data.get("command_class").and_then(|v| v.as_u64().or_else(|| v.as_str()?.parse().ok())).ok_or_else(|| anyhow!("command_class is required"))? as u16;
     let prop = data.get("property").cloned().filter(|p| !p.is_null()).ok_or_else(|| anyhow!("property is required"))?;
     let prop = match prop {
         Value::String(s) => s.parse::<i64>().map(|n| json!(n)).unwrap_or(json!(s)),
@@ -973,7 +986,10 @@ async fn domain_service(hub: Arc<Hub>, call: ServiceCall) -> Result<Value> {
                 }
                 let ids: Vec<ValueId> = {
                     let inner = rt.inner.lock();
-                    ents.iter().filter_map(|e| inner.ents.get(e)).filter_map(|e| inner.net.nodes.get(&node)?.values.get(&e.spec.primary).map(|z| z.id.clone())).collect()
+                    ents.iter()
+                        .filter_map(|e| inner.ents.get(e))
+                        .filter_map(|e| inner.net.nodes.get(&node)?.values.get(&e.spec.primary).map(|z| z.id.clone()))
+                        .collect()
                 };
                 for id in ids {
                     rt.call("node.poll_value", args([("nodeId", json!(node)), ("valueId", id.to_json())])).await?;
@@ -1042,7 +1058,8 @@ async fn domain_service(hub: Arc<Hub>, call: ServiceCall) -> Result<Value> {
             Ok(Value::Null)
         }
         "invoke_cc_api" => {
-            let cc = d.get("command_class").and_then(|v| v.as_u64().or_else(|| v.as_str()?.parse().ok())).ok_or_else(|| anyhow!("command_class is required"))?;
+            let cc =
+                d.get("command_class").and_then(|v| v.as_u64().or_else(|| v.as_str()?.parse().ok())).ok_or_else(|| anyhow!("command_class is required"))?;
             let method = d.get("method_name").and_then(Value::as_str).ok_or_else(|| anyhow!("method_name is required"))?;
             let params = match d.get("parameters") {
                 Some(Value::Array(a)) => a.clone(),
@@ -1052,7 +1069,16 @@ async fn domain_service(hub: Arc<Hub>, call: ServiceCall) -> Result<Value> {
             let mut out = Map::new();
             for (rt, node, _) in targets(&hub, &call)? {
                 let r = rt
-                    .call("endpoint.invoke_cc_api", args([("nodeId", json!(node)), ("endpoint", json!(endpoint_of(d))), ("commandClass", json!(cc)), ("methodName", json!(method)), ("args", json!(params))]))
+                    .call(
+                        "endpoint.invoke_cc_api",
+                        args([
+                            ("nodeId", json!(node)),
+                            ("endpoint", json!(endpoint_of(d))),
+                            ("commandClass", json!(cc)),
+                            ("methodName", json!(method)),
+                            ("args", json!(params)),
+                        ]),
+                    )
                     .await?;
                 out.insert(node.to_string(), r.get("response").cloned().unwrap_or(r));
             }
@@ -1072,7 +1098,12 @@ pub(crate) fn register_services(hub: &Arc<Hub>) {
             "Change a configuration parameter of Z-Wave devices",
             json!({ "entity_id": target, "node_id": node, "parameter": { "description": "Parameter number or label", "example": 13, "required": true }, "bitmask": { "description": "Bitmask of a partial parameter", "example": "0xff" }, "value": { "description": "New value (number or option label)", "example": 1, "required": true } }),
         ),
-        ("refresh_value", "Refresh value", "Poll the values of Z-Wave entities from the device", json!({ "entity_id": target, "refresh_all_values": { "description": "Refresh every value of the node", "example": false } })),
+        (
+            "refresh_value",
+            "Refresh value",
+            "Poll the values of Z-Wave entities from the device",
+            json!({ "entity_id": target, "refresh_all_values": { "description": "Refresh every value of the node", "example": false } }),
+        ),
         ("ping", "Ping", "Ping Z-Wave nodes (wakes dead nodes)", json!({ "entity_id": target, "node_id": node })),
         (
             "set_value",
@@ -1098,7 +1129,15 @@ pub(crate) fn register_services(hub: &Arc<Hub>) {
             continue;
         }
         // Raw Z-Wave commands and configuration parameters, past entity permissions: sensitive.
-        hub.register_service_access(crate::core::Access::Sensitive, DOMAIN, svc, name, desc, fields, Arc::new(|hub: Arc<Hub>, call: ServiceCall| Box::pin(domain_service(hub, call)) as futures::future::BoxFuture<'static, Result<Value>>));
+        hub.register_service_access(
+            crate::core::Access::Sensitive,
+            DOMAIN,
+            svc,
+            name,
+            desc,
+            fields,
+            Arc::new(|hub: Arc<Hub>, call: ServiceCall| Box::pin(domain_service(hub, call)) as futures::future::BoxFuture<'static, Result<Value>>),
+        );
     }
 }
 
@@ -1115,7 +1154,10 @@ impl Integration for ZwaveJs {
     }
     fn discovery(&self) -> crate::discovery::Matchers {
         crate::discovery::Matchers {
-            mdns: vec![crate::discovery::matchers::mdns("_zwave-js-server._tcp").unique_id("{txt:homeid|name}").title("Z-Wave JS ({host})").prefill("url", "ws://{host}:{port}")],
+            mdns: vec![crate::discovery::matchers::mdns("_zwave-js-server._tcp")
+                .unique_id("{txt:homeid|name}")
+                .title("Z-Wave JS ({host})")
+                .prefill("url", "ws://{host}:{port}")],
             ..Default::default()
         }
     }
@@ -1156,7 +1198,8 @@ impl Integration for ZwaveJs {
         // Restored states of this network's entities stay unavailable until the dump arrives.
         if let Some(h) = ctx.opt_str("home_id") {
             let prefix = format!("{h}.");
-            for e in ctx.hub.registry.entities().into_iter().filter(|e| e.platform == DOMAIN && e.unique_id.as_deref().is_some_and(|u| u.starts_with(&prefix))) {
+            for e in ctx.hub.registry.entities().into_iter().filter(|e| e.platform == DOMAIN && e.unique_id.as_deref().is_some_and(|u| u.starts_with(&prefix)))
+            {
                 if let Some(s) = ctx.hub.states.get(&e.entity_id).filter(|s| s.state != STATE_UNAVAILABLE) {
                     ctx.hub.set_state(&e.entity_id, STATE_UNAVAILABLE, s.attributes, Context::new());
                 }

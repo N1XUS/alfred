@@ -2,9 +2,9 @@
 //! with the device clock offset applied, HTTP digest fallback on 401, and
 //! SOAP Fault decoding. Passwords and credentialed URLs are never logged.
 
-use crate::util::xml::{self, escape, Element};
-use crate::integrations::digest::DigestChallenge;
 use crate::integrations::camera::http::{clean, redact_url};
+use crate::integrations::digest::DigestChallenge;
+use crate::util::xml::{self, escape, Element};
 use anyhow::{anyhow, bail, Result};
 use base64::Engine;
 use parking_lot::Mutex;
@@ -165,7 +165,10 @@ impl std::fmt::Debug for Soap {
 impl Soap {
     pub fn new(username: &str, password: &str) -> Self {
         let client = crate::integrations::http_client(
-            reqwest::Client::builder().connect_timeout(Duration::from_secs(5)).redirect(reqwest::redirect::Policy::none()).user_agent(concat!("Alfred/", env!("CARGO_PKG_VERSION"))),
+            reqwest::Client::builder()
+                .connect_timeout(Duration::from_secs(5))
+                .redirect(reqwest::redirect::Policy::none())
+                .user_agent(concat!("Alfred/", env!("CARGO_PKG_VERSION"))),
             None,
         );
         Self { client, username: username.to_owned(), password: password.to_owned(), offset_ms: Mutex::new(0) }
@@ -206,7 +209,8 @@ impl Soap {
 
     /// Call with WS-Addressing headers (event service), custom timeout.
     pub async fn call_wsa(&self, url: &str, action: &str, body: &str, timeout: Duration) -> Result<Element> {
-        let wsa = format!("<wsa:Action>{}</wsa:Action><wsa:MessageID>urn:uuid:{}</wsa:MessageID><wsa:To>{}</wsa:To>", escape(action), random_uuid(), escape(url));
+        let wsa =
+            format!("<wsa:Action>{}</wsa:Action><wsa:MessageID>urn:uuid:{}</wsa:MessageID><wsa:To>{}</wsa:To>", escape(action), random_uuid(), escape(url));
         self.request(url, action, body, true, &wsa, timeout).await
     }
 

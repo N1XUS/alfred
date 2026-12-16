@@ -54,7 +54,10 @@ impl Discovered {
     }
 
     pub fn to_json(&self, configured: &dyn Fn(&str) -> bool) -> Vec<Value> {
-        self.all().into_iter().map(|a| json!({"id": a.id, "ip": a.ip, "version": a.version, "product_key": a.product_key, "configured": configured(&a.id)})).collect()
+        self.all()
+            .into_iter()
+            .map(|a| json!({"id": a.id, "ip": a.ip, "version": a.version, "product_key": a.product_key, "configured": configured(&a.id)}))
+            .collect()
     }
 }
 

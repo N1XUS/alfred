@@ -28,7 +28,6 @@ pub fn tou_price(t: &Tariff, minute: u32) -> f64 {
     best.map_or(t.price, |b| b.1)
 }
 
-
 fn parse_time(v: &Value) -> Option<DateTime<Utc>> {
     v.as_str().and_then(|s| DateTime::parse_from_rfc3339(s).ok()).map(|d| d.with_timezone(&Utc))
 }
@@ -67,10 +66,7 @@ pub fn forecast(t: &Tariff, tz: Tz, start: DateTime<Utc>, step_h: f64, steps: us
         TariffKind::Sensor => {
             let cur = entity.and_then(|s| s.as_f64()).unwrap_or(t.price);
             let pts = entity.map(sensor_points).unwrap_or_default();
-            times
-                .iter()
-                .map(|x| pts.iter().rev().find(|p| p.0 <= *x && *x - p.0 < Duration::hours(2)).map(|p| p.1).unwrap_or(cur))
-                .collect()
+            times.iter().map(|x| pts.iter().rev().find(|p| p.0 <= *x && *x - p.0 < Duration::hours(2)).map(|p| p.1).unwrap_or(cur)).collect()
         }
         TariffKind::Select => {
             let cur = entity.and_then(|s| t.select_prices.get(&s.state).copied()).unwrap_or(t.price);

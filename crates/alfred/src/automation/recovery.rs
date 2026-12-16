@@ -25,7 +25,10 @@ pub fn missed(hub: &Hub, trigger: &Trigger, tid: &Value, from: DateTime<Utc>, to
                 let t = match a {
                     TimeAt::Fixed(t) => Some(*t),
                     // Restored state = the value the entity had before the outage.
-                    TimeAt::Entity(e) => hub.states.get(e).and_then(|s| parse_time(&s.state).ok().or_else(|| DateTime::parse_from_rfc3339(&s.state).ok().map(|d| d.with_timezone(&tz).time()))),
+                    TimeAt::Entity(e) => hub
+                        .states
+                        .get(e)
+                        .and_then(|s| parse_time(&s.state).ok().or_else(|| DateTime::parse_from_rfc3339(&s.state).ok().map(|d| d.with_timezone(&tz).time()))),
                 };
                 let Some(t) = t else { continue };
                 let label = t.format("%H:%M:%S").to_string();
@@ -50,7 +53,10 @@ pub fn missed(hub: &Hub, trigger: &Trigger, tid: &Value, from: DateTime<Utc>, to
                 if at > to {
                     break;
                 }
-                keep(at, json!({ "platform": "sun", "event": event, "offset": offset.num_seconds(), "id": tid, "description": format!("{event} (missed while the hub was off)") }));
+                keep(
+                    at,
+                    json!({ "platform": "sun", "event": event, "offset": offset.num_seconds(), "id": tid, "description": format!("{event} (missed while the hub was off)") }),
+                );
                 base = next + Duration::minutes(1);
             }
         }
@@ -117,7 +123,9 @@ mod tests {
         let tz = h.core_config().tz();
         let local = |s: &str| tz.from_local_datetime(&chrono::NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M").unwrap()).unwrap().with_timezone(&Utc);
         let (cut, back) = (local("2026-12-08 11:55"), local("2026-12-08 13:00"));
-        let a = auto(json!({"id": "noon", "alias": "Noon", "triggers": [{"trigger": "time", "at": "12:00"}, {"trigger": "time", "at": "18:00", "id": "evening"}], "actions": [], "recovery": {"catch_up_within_min": 90}}));
+        let a = auto(
+            json!({"id": "noon", "alias": "Noon", "triggers": [{"trigger": "time", "at": "12:00"}, {"trigger": "time", "at": "18:00", "id": "evening"}], "actions": [], "recovery": {"catch_up_within_min": 90}}),
+        );
         let d = catch_up(&h, &a, cut, back).expect("12:00 missed");
         assert_eq!(d["at"], "12:00:00");
         assert_eq!(d["catch_up"], true);
@@ -135,7 +143,13 @@ mod tests {
         ran.last_triggered = Some(local("2026-12-08 12:00") + Duration::seconds(1));
         assert!(catch_up(&h, &ran, cut, back).is_none());
         // Overnight outage: only the latest occurrence runs.
-        let d = catch_up(&h, &auto(json!({"id": "y", "triggers": [{"trigger": "time", "at": "12:00"}], "actions": [], "recovery": {"catch_up_within_min": 1440}})), local("2026-12-06 08:00"), back).unwrap();
+        let d = catch_up(
+            &h,
+            &auto(json!({"id": "y", "triggers": [{"trigger": "time", "at": "12:00"}], "actions": [], "recovery": {"catch_up_within_min": 1440}})),
+            local("2026-12-06 08:00"),
+            back,
+        )
+        .unwrap();
         assert_eq!(d["scheduled"], json!(local("2026-12-08 12:00")));
         // Nothing due inside the outage.
         assert!(catch_up(&h, &a, local("2026-12-08 12:30"), back).is_none());
@@ -254,7 +268,9 @@ mod engine_tests {
         h.set_state("switch.fan", "off", Default::default(), Context::new());
         let eng = Engine::new(h.clone());
         eng.start().await.unwrap();
-        let mk = |id: &str, ent: &str, rec: Value| serde_json::from_value(json!({"id": id, "alias": id, "triggers": [{"trigger": "event", "event_type": "go"}], "actions": [{"action": "switch.turn_on", "target": {"entity_id": ent}}], "recovery": rec})).unwrap();
+        let mk = |id: &str, ent: &str, rec: Value| {
+            serde_json::from_value(json!({"id": id, "alias": id, "triggers": [{"trigger": "event", "event_type": "go"}], "actions": [{"action": "switch.turn_on", "target": {"entity_id": ent}}], "recovery": rec})).unwrap()
+        };
         eng.save(mk("pump", "switch.pump", json!({"retry_attempts": 2, "retry_interval_s": 1}))).unwrap();
         eng.save(mk("fan", "switch.fan", json!({}))).unwrap();
         h.bus.fire(crate::core::Event::new("go", json!({}), Context::new()));
@@ -330,7 +346,10 @@ mod conflict_tests {
     }
 
     fn auto(id: &str, trigger: Value, service: &str, rec: Value) -> crate::automation::Automation {
-        serde_json::from_value(json!({"id": id, "alias": id, "triggers": [trigger], "actions": [{"action": service, "target": {"entity_id": "switch.heater"}}], "recovery": rec})).unwrap()
+        serde_json::from_value(
+            json!({"id": id, "alias": id, "triggers": [trigger], "actions": [{"action": service, "target": {"entity_id": "switch.heater"}}], "recovery": rec}),
+        )
+        .unwrap()
     }
 
     #[tokio::test]
@@ -340,7 +359,8 @@ mod conflict_tests {
         let eng = Engine::new(h.clone());
         eng.start().await.unwrap();
         // Single mode, long retry interval: without the fix the second trigger is dropped.
-        eng.save(auto("heat", json!({"trigger": "event", "event_type": "go"}), "switch.turn_on", json!({"retry_attempts": 5, "retry_interval_s": 3600}))).unwrap();
+        eng.save(auto("heat", json!({"trigger": "event", "event_type": "go"}), "switch.turn_on", json!({"retry_attempts": 5, "retry_interval_s": 3600})))
+            .unwrap();
         sw.down.store(true, SeqCst);
         h.bus.fire(crate::core::Event::new("go", json!({}), Context::new()));
         assert!(until(|| sw.calls.load(SeqCst) == 1).await);

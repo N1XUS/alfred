@@ -90,7 +90,13 @@ pub fn parse_json(doc: &Value) -> Result<Data> {
     if !doc["state"].is_object() || !doc["info"].is_object() {
         bail!("not a WLED /json document");
     }
-    Ok(Data { state: doc["state"].clone(), info: doc["info"].clone(), effects: names(&doc["effects"]), palettes: names(&doc["palettes"]), ..Default::default() })
+    Ok(Data {
+        state: doc["state"].clone(),
+        info: doc["info"].clone(),
+        effects: names(&doc["effects"]),
+        palettes: names(&doc["palettes"]),
+        ..Default::default()
+    })
 }
 
 /// (id, name) list.
@@ -186,7 +192,10 @@ impl Data {
                         a.insert("preset".into(), json!(p));
                     }
                 }
-                if let Some(pal) = (if master { seg0.clone() } else { self.segment(id).cloned().unwrap_or_default() })["pal"].as_u64().and_then(|i| self.palettes.get(i as usize)) {
+                if let Some(pal) = (if master { seg0.clone() } else { self.segment(id).cloned().unwrap_or_default() })["pal"]
+                    .as_u64()
+                    .and_then(|i| self.palettes.get(i as usize))
+                {
                     a.insert("palette".into(), json!(pal));
                 }
                 (onoff(st.on), a)
@@ -248,7 +257,13 @@ impl Data {
 
 /// `a` > `b` comparing numeric dotted parts (`0.15.0-b3` → 0.15.0).
 pub fn version_newer(a: &str, b: &str) -> bool {
-    let parse = |s: &str| -> Vec<u64> { s.trim_start_matches('v').split(['.', '-']).take(3).map(|p| p.chars().take_while(char::is_ascii_digit).collect::<String>().parse().unwrap_or(0)).collect() };
+    let parse = |s: &str| -> Vec<u64> {
+        s.trim_start_matches('v')
+            .split(['.', '-'])
+            .take(3)
+            .map(|p| p.chars().take_while(char::is_ascii_digit).collect::<String>().parse().unwrap_or(0))
+            .collect()
+    };
     !a.is_empty() && !b.is_empty() && parse(a) > parse(b)
 }
 
@@ -315,4 +330,3 @@ pub fn command(d: &Data, key: Key, service: &str, data: &Map<String, Value>) -> 
     body.insert("v".into(), json!(true));
     Ok(Value::Object(body))
 }
-

@@ -131,7 +131,10 @@ mod tests {
     #[test]
     fn rfc2617_example() {
         // RFC 2617 §3.5 (Mufasa / Circle Of Life).
-        let ch = DigestChallenge::parse(r#"Digest realm="testrealm@host.com", qop="auth,auth-int", nonce="dcd98b7102dd2f0e8b11d0f600bfb0c093", opaque="5ccc069c403ebaf9f0171e9517f40e41""#).unwrap();
+        let ch = DigestChallenge::parse(
+            r#"Digest realm="testrealm@host.com", qop="auth,auth-int", nonce="dcd98b7102dd2f0e8b11d0f600bfb0c093", opaque="5ccc069c403ebaf9f0171e9517f40e41""#,
+        )
+        .unwrap();
         assert_eq!(ch.qop.as_deref(), Some("auth"));
         let h = ch.respond("GET", "/dir/index.html", "Mufasa", "Circle Of Life", 1, "0a4f113b");
         assert!(h.contains(r#"response="6629fae49393a05397450978507c4ef1""#), "{h}");

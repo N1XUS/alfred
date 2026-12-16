@@ -30,9 +30,16 @@ use std::time::{Duration, Instant};
 const DOMAIN: &str = "nanoleaf";
 const PORT: u16 = 16021;
 
-static CLIENT: Lazy<reqwest::Client> = Lazy::new(|| crate::integrations::http_client(reqwest::Client::builder().timeout(Duration::from_secs(5)).connect_timeout(Duration::from_secs(4)), Some(Duration::from_secs(5))));
+static CLIENT: Lazy<reqwest::Client> = Lazy::new(|| {
+    crate::integrations::http_client(
+        reqwest::Client::builder().timeout(Duration::from_secs(5)).connect_timeout(Duration::from_secs(4)),
+        Some(Duration::from_secs(5)),
+    )
+});
 /// Long-lived event stream: no total timeout; TCP keepalive notices dead peers.
-static SSE_CLIENT: Lazy<reqwest::Client> = Lazy::new(|| crate::integrations::http_client(reqwest::Client::builder().connect_timeout(Duration::from_secs(4)).tcp_keepalive(Duration::from_secs(30)), None));
+static SSE_CLIENT: Lazy<reqwest::Client> = Lazy::new(|| {
+    crate::integrations::http_client(reqwest::Client::builder().connect_timeout(Duration::from_secs(4)).tcp_keepalive(Duration::from_secs(30)), None)
+});
 
 /// reqwest errors without the URL (it carries the token).
 fn http_err(e: reqwest::Error) -> anyhow::Error {
@@ -198,7 +205,10 @@ async fn pair(hub: &Arc<Hub>, root: &str, host: &str, timeout: Duration, every: 
             }
             Ok(r) if first => {
                 tracing::info!("nanoleaf {host}: pairing: hold the power button for 5-7 s (HTTP {})", r.status().as_u16());
-                hub.notify_msg(crate::i18n::Msg::new("integrations.nanoleaf.pairing.title"), crate::i18n::Msg::new("integrations.nanoleaf.pairing.message").p("host", host).p("seconds", timeout.as_secs()));
+                hub.notify_msg(
+                    crate::i18n::Msg::new("integrations.nanoleaf.pairing.title"),
+                    crate::i18n::Msg::new("integrations.nanoleaf.pairing.message").p("host", host).p("seconds", timeout.as_secs()),
+                );
             }
             Ok(_) => {}
             Err(e) if first => bail!("cannot reach Nanoleaf at {host}: {:#}", http_err(e)),

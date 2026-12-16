@@ -22,7 +22,14 @@ pub const ZGT: &str = "urn:schemas-upnp-org:service:ZoneGroupTopology:1";
 
 /// HTTP client for LAN devices: short timeouts, no redirects, no proxy.
 pub fn http() -> reqwest::Client {
-    crate::integrations::http_client(reqwest::Client::builder().timeout(Duration::from_secs(8)).connect_timeout(Duration::from_secs(4)).redirect(reqwest::redirect::Policy::none()).no_proxy(), Some(Duration::from_secs(8)))
+    crate::integrations::http_client(
+        reqwest::Client::builder()
+            .timeout(Duration::from_secs(8))
+            .connect_timeout(Duration::from_secs(4))
+            .redirect(reqwest::redirect::Policy::none())
+            .no_proxy(),
+        Some(Duration::from_secs(8)),
+    )
 }
 
 /// Short error kind (no URL: they may carry tokens).
@@ -86,7 +93,13 @@ impl Renderer {
     pub fn from_device(http: reqwest::Client, d: &description::Device) -> Result<Self> {
         let avt = d.service("urn:schemas-upnp-org:service:AVTransport:").ok_or_else(|| anyhow!("device has no AVTransport service"))?;
         let rc = d.service("urn:schemas-upnp-org:service:RenderingControl:");
-        Ok(Self { http, avt_url: avt.control_url.clone(), avt_type: avt.service_type.clone(), rc_url: rc.map(|r| r.control_url.clone()), rc_type: rc.map(|r| r.service_type.clone()).unwrap_or_else(|| RC.into()) })
+        Ok(Self {
+            http,
+            avt_url: avt.control_url.clone(),
+            avt_type: avt.service_type.clone(),
+            rc_url: rc.map(|r| r.control_url.clone()),
+            rc_type: rc.map(|r| r.service_type.clone()).unwrap_or_else(|| RC.into()),
+        })
     }
 
     pub async fn avt(&self, action: &str, args: &[(&str, String)]) -> Result<BTreeMap<String, String>> {

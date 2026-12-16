@@ -1,0 +1,3 @@
+# Wide lines and compact one-liners match the existing code style.
+max_width = 160
+use_small_heuristics = "Max"

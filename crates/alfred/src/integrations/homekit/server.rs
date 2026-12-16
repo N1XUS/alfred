@@ -280,7 +280,10 @@ impl Conn {
                     b.save();
                     b.advertise();
                     tracing::info!("homekit {}: paired with a controller", b.name);
-                    b.hub.notify_msg(crate::i18n::Msg::new("integrations.homekit.paired.title"), crate::i18n::Msg::new("integrations.homekit.paired.message").p("name", b.name.clone()));
+                    b.hub.notify_msg(
+                        crate::i18n::Msg::new("integrations.homekit.paired.title"),
+                        crate::i18n::Msg::new("integrations.homekit.paired.message").p("name", b.name.clone()),
+                    );
                 }
                 (response(200, TLV8, &body), None)
             }
@@ -423,7 +426,10 @@ impl Conn {
         }
         if !writes.is_empty() {
             if self.bridge.sessions.lock().len() > MAX_CONNECTIONS {
-                return json_response(207, &json!({ "characteristics": writes.iter().map(|(a, i, _)| json!({"aid": a, "iid": i, "status": RESOURCE_BUSY})).collect::<Vec<_>>() }));
+                return json_response(
+                    207,
+                    &json!({ "characteristics": writes.iter().map(|(a, i, _)| json!({"aid": a, "iid": i, "status": RESOURCE_BUSY})).collect::<Vec<_>>() }),
+                );
             }
             for (a, i) in self.bridge.write(self.id, writes) {
                 if let Some(st) = statuses.iter_mut().find(|(sa, si, _)| *sa == a && *si == i) {

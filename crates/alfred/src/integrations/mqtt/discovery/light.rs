@@ -76,7 +76,8 @@ impl Disc {
                 m.push("brightness".into());
             }
         } else {
-            for (k, mode) in [("rgb_command_topic", "rgb"), ("xy_command_topic", "xy"), ("hs_command_topic", "hs"), ("color_temp_command_topic", "color_temp")] {
+            for (k, mode) in [("rgb_command_topic", "rgb"), ("xy_command_topic", "xy"), ("hs_command_topic", "hs"), ("color_temp_command_topic", "color_temp")]
+            {
                 if self.s(k).is_some() {
                     m.push(mode.to_owned());
                 }

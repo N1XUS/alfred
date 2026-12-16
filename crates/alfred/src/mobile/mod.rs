@@ -539,11 +539,13 @@ impl Mobile {
     /// Returns the QR payload.
     pub fn create_pair(&self, actor: &User, for_user: &User, local_url: &str, remote_url: Option<String>) -> Result<Value> {
         if actor.id != for_user.id && !actor.role.is_admin() {
-            return Err(crate::i18n::error(crate::i18n::Msg::new("mobile.pair.others_admin_only")).context(crate::auth::Forbidden("only admins can add a phone for someone else".into())));
+            return Err(crate::i18n::error(crate::i18n::Msg::new("mobile.pair.others_admin_only"))
+                .context(crate::auth::Forbidden("only admins can add a phone for someone else".into())));
         }
         // The phone's token acts as `for_user`: never for someone the actor cannot manage (an admin → the owner).
         if actor.id != for_user.id && !crate::auth::may_manage(actor, for_user) {
-            return Err(crate::i18n::error(crate::i18n::Msg::new("mobile.pair.not_manageable")).context(crate::auth::Forbidden("only the owner can add a phone for the owner or an admin".into())));
+            return Err(crate::i18n::error(crate::i18n::Msg::new("mobile.pair.not_manageable"))
+                .context(crate::auth::Forbidden("only the owner can add a phone for the owner or an admin".into())));
         }
         let code = crypto::random_id(16);
         let now = Utc::now();
@@ -574,7 +576,10 @@ impl Mobile {
                     break (s, id);
                 }
             });
-            p.insert(code.clone(), Pair { user_id: for_user.id.clone(), by: actor.id.clone(), expires_at, short: short.as_ref().map(|s| s.1), payload: qr.clone() });
+            p.insert(
+                code.clone(),
+                Pair { user_id: for_user.id.clone(), by: actor.id.clone(), expires_at, short: short.as_ref().map(|s| s.1), payload: qr.clone() },
+            );
             short.map(|s| s.0)
         };
         let mut out = json!({ "qr": qr.to_string(), "payload": qr, "expires_at": expires_at, "user_id": for_user.id, "short_code": null, "check_code": null, "short_locked_until": locked });
@@ -643,7 +648,11 @@ impl Mobile {
             for p in self.pairs.lock().values_mut() {
                 p.short = None;
             }
-            tracing::warn!("phone pairing: {SHORT_GLOBAL_FAILS} wrong short codes within {} min; open short codes invalidated, short codes off for {} min", SHORT_WINDOW_S / 60, SHORT_LOCK_S / 60);
+            tracing::warn!(
+                "phone pairing: {SHORT_GLOBAL_FAILS} wrong short codes within {} min; open short codes invalidated, short codes off for {} min",
+                SHORT_WINDOW_S / 60,
+                SHORT_LOCK_S / 60
+            );
             return Err(LookupError::Locked(SHORT_LOCK_S));
         }
         Err(LookupError::Invalid)
@@ -759,7 +768,11 @@ impl Mobile {
     }
 
     fn upsert_registry_device(&self, d: &Device) {
-        let manufacturer = if d.os.to_lowercase().contains("ios") || d.model.to_lowercase().contains("iphone") || d.model.to_lowercase().contains("ipad") { Some("Apple".to_owned()) } else { None };
+        let manufacturer = if d.os.to_lowercase().contains("ios") || d.model.to_lowercase().contains("iphone") || d.model.to_lowercase().contains("ipad") {
+            Some("Apple".to_owned())
+        } else {
+            None
+        };
         let existing = self.hub.registry.device(&d.device_registry_id());
         self.hub.registry.upsert_device(crate::core::registry::Device {
             id: d.device_registry_id(),
@@ -787,7 +800,8 @@ impl Mobile {
         let name = user.display_name();
         let found = persons.iter().find(|e| uid(e).as_deref() == Some(user.id.as_str())).or_else(|| {
             persons.iter().find(|e| {
-                uid(e).is_none() && (e.title.eq_ignore_ascii_case(&name) || e.options.get("name").and_then(Value::as_str).is_some_and(|n| n.eq_ignore_ascii_case(&name)))
+                uid(e).is_none()
+                    && (e.title.eq_ignore_ascii_case(&name) || e.options.get("name").and_then(Value::as_str).is_some_and(|n| n.eq_ignore_ascii_case(&name)))
             })
         });
         let entry = match found {
@@ -1023,7 +1037,8 @@ impl Mobile {
                 self.update_device(&d.id, |cur| {
                     cur.push_token = None;
                     Ok(())
-                }).await?;
+                })
+                .await?;
                 bail!("{}: push token rejected ({reason}); it was removed until the app registers again", d.name)
             }
             Delivery::RateLimited => bail!("Apple push rate limit reached; try again later"),

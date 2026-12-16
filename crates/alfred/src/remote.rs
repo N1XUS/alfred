@@ -53,7 +53,14 @@ impl Remote {
     pub fn new(hub: Arc<Hub>, local_port: u16) -> Arc<Self> {
         let (_, rx) = watch::channel(TunnelStatus::Disabled);
         let cloudflare = cloudflare::Cloudflared::new(hub.clone());
-        Arc::new(Self { cloudflare, hub, local_base: format!("http://127.0.0.1:{local_port}"), task: Mutex::new(None), url_task: Mutex::new(None), status: Mutex::new(rx) })
+        Arc::new(Self {
+            cloudflare,
+            hub,
+            local_base: format!("http://127.0.0.1:{local_port}"),
+            task: Mutex::new(None),
+            url_task: Mutex::new(None),
+            status: Mutex::new(rx),
+        })
     }
 
     fn stored(&self) -> Stored {
@@ -78,7 +85,13 @@ impl Remote {
         let (tx, rx) = watch::channel(TunnelStatus::Connecting);
         *self.status.lock() = rx;
         let relay_url = s.relay_url.clone();
-        let cfg = alfred_tunnel::TunnelConfig { relay_url: s.relay_url, hub_id: s.hub_id, hub_secret: s.hub_secret, local_base: self.local_base.clone(), registration_token: s.registration_token };
+        let cfg = alfred_tunnel::TunnelConfig {
+            relay_url: s.relay_url,
+            hub_id: s.hub_id,
+            hub_secret: s.hub_secret,
+            local_base: self.local_base.clone(),
+            registration_token: s.registration_token,
+        };
         let (utx, mut urx) = watch::channel(None);
         *self.task.lock() = Some(tokio::spawn(alfred_tunnel::run_with_public_url(cfg, tx, utx)));
         // Remember the relay's advertised URL so pairing works while disconnected too.
@@ -128,7 +141,10 @@ impl Remote {
         let relay_url = relay_url.trim().trim_end_matches('/').to_owned();
         if enabled {
             // Plain http would expose the hub secret; only allow it for a relay on this machine.
-            let loopback = url::Url::parse(&relay_url).ok().and_then(|u| u.host_str().map(str::to_owned)).is_some_and(|h| h == "localhost" || h == "127.0.0.1" || h == "[::1]");
+            let loopback = url::Url::parse(&relay_url)
+                .ok()
+                .and_then(|u| u.host_str().map(str::to_owned))
+                .is_some_and(|h| h == "localhost" || h == "127.0.0.1" || h == "[::1]");
             if !(relay_url.starts_with("https://") || (relay_url.starts_with("http://") && loopback)) {
                 bail!("relay URL must start with https:// (http:// is only allowed for localhost)");
             }

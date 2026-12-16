@@ -57,7 +57,11 @@ async fn download(State(s): State<AppState>, _o: Owner, Path(name): Path<String>
     let body = Body::from_stream(tokio_util::io::ReaderStream::new(f));
     let ctype = if name.ends_with(".enc") { "application/octet-stream" } else { "application/gzip" };
     Ok((
-        [(header::CONTENT_TYPE, ctype.to_owned()), (header::CONTENT_LENGTH, len.to_string()), (header::CONTENT_DISPOSITION, format!("attachment; filename=\"{name}\""))],
+        [
+            (header::CONTENT_TYPE, ctype.to_owned()),
+            (header::CONTENT_LENGTH, len.to_string()),
+            (header::CONTENT_DISPOSITION, format!("attachment; filename=\"{name}\"")),
+        ],
         body,
     )
         .into_response())
@@ -126,7 +130,13 @@ fn header_str<'a>(h: &'a axum::http::HeaderMap, name: &str) -> Option<&'a str> {
 /// (403), setup code when remote (403 / 429), size (413), one restore at a time (409);
 /// then the upload is streamed to disk, checked (password, `alfred.redb` inside) and staged,
 /// and the hub restarts into it. Onboarding is refused while a restore is in progress.
-pub(super) async fn restore_before_onboarding(s: &AppState, ip: &ClientIp, headers: &axum::http::HeaderMap, body: Body, max: u64) -> Result<Json<Value>, MsgApiError> {
+pub(super) async fn restore_before_onboarding(
+    s: &AppState,
+    ip: &ClientIp,
+    headers: &axum::http::HeaderMap,
+    body: Body,
+    max: u64,
+) -> Result<Json<Value>, MsgApiError> {
     use crate::i18n::Msg;
     let already = || MsgApiError::msg(StatusCode::FORBIDDEN, Msg::new("onboarding.error.already"));
     if !s.auth.needs_onboarding() {
@@ -143,7 +153,8 @@ pub(super) async fn restore_before_onboarding(s: &AppState, ip: &ClientIp, heade
         let restoring = crate::i18n::msg_of(&e).is_some_and(|m| m.key == "onboarding.error.restoring");
         MsgApiError(if restoring { StatusCode::CONFLICT } else { StatusCode::FORBIDDEN }, e)
     })?;
-    let password = header_str(headers, PASSWORD_HEADER).map(|v| url::form_urlencoded::parse(format!("p={v}").as_bytes()).next().map(|(_, p)| p.into_owned()).unwrap_or_default());
+    let password = header_str(headers, PASSWORD_HEADER)
+        .map(|v| url::form_urlencoded::parse(format!("p={v}").as_bytes()).next().map(|(_, p)| p.into_owned()).unwrap_or_default());
     let res = async {
         let up = super::upload::to_file(body, &backups::upload_temp(&s.hub), max, too_large).await?;
         if !s.auth.restore_still_allowed() {

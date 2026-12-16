@@ -179,7 +179,8 @@ async fn test_from_outside_compares_nonce() {
     let (_, v) = call(&t, "GET", "/api/health?tunnel_nonce=abc", None, None, None).await;
     assert!(v.get("tunnel_nonce").is_none());
     // A different server behind the hostname: fails.
-    let other = crate::testkit::serve_url(axum::Router::new().route("/api/health", axum::routing::get(|| async { axum::Json(json!({ "status": "ok" })) }))).await;
+    let other =
+        crate::testkit::serve_url(axum::Router::new().route("/api/health", axum::routing::get(|| async { axum::Json(json!({ "status": "ok" })) }))).await;
     call(&t, "PUT", "/api/remote/cloudflare", Some(&t.admin), Some(json!({ "public_url": other })), None).await;
     let (_, v) = call(&t, "POST", "/api/remote/cloudflare/test", Some(&t.admin), None, None).await;
     assert_eq!(v["ok"], false);

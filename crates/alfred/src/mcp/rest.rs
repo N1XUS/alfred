@@ -71,7 +71,8 @@ fn token_row(t: &TokenInfo) -> Value {
 }
 
 async fn list_tokens(State(st): State<AppState>, CurrentUser(u): CurrentUser) -> Json<Value> {
-    let rows: Vec<Value> = st.auth.tokens(&u.id).iter().filter(|t| t.grant.is_some() && matches!(t.kind, TokenKind::LongLived | TokenKind::OauthAccess)).map(token_row).collect();
+    let rows: Vec<Value> =
+        st.auth.tokens(&u.id).iter().filter(|t| t.grant.is_some() && matches!(t.kind, TokenKind::LongLived | TokenKind::OauthAccess)).map(token_row).collect();
     Json(json!(rows))
 }
 
@@ -92,8 +93,18 @@ struct NewToken {
 async fn create_token(State(st): State<AppState>, CurrentUser(u): CurrentUser, req: ReqCtx, Json(b): Json<NewToken>) -> ApiResult<Json<Value>> {
     let r = create_token_inner(&st, &u, b);
     match &r {
-        Ok(v) => st.auth.audit.record(req.entry(kind::TOKEN_CREATE, AuditOutcome::Ok).user(&u).surface("mcp").target(v["name"].as_str().unwrap_or_default()).target_id(v["id"].as_str().unwrap_or_default()).action(format!("assistant / MCP access, {}", v["scope"].as_str().unwrap_or_default()))),
-        Err(e) if e.0 == StatusCode::FORBIDDEN => st.auth.audit.record_limited(&format!("{}|mcptoken", u.id), req.entry(kind::TOKEN_CREATE, AuditOutcome::Denied).user(&u).surface("mcp").reason(&e.1)),
+        Ok(v) => st.auth.audit.record(
+            req.entry(kind::TOKEN_CREATE, AuditOutcome::Ok)
+                .user(&u)
+                .surface("mcp")
+                .target(v["name"].as_str().unwrap_or_default())
+                .target_id(v["id"].as_str().unwrap_or_default())
+                .action(format!("assistant / MCP access, {}", v["scope"].as_str().unwrap_or_default())),
+        ),
+        Err(e) if e.0 == StatusCode::FORBIDDEN => st
+            .auth
+            .audit
+            .record_limited(&format!("{}|mcptoken", u.id), req.entry(kind::TOKEN_CREATE, AuditOutcome::Denied).user(&u).surface("mcp").reason(&e.1)),
         Err(_) => {}
     }
     r.map(Json)
@@ -150,12 +161,17 @@ async fn approve(State(st): State<AppState>, CurrentUser(u): CurrentUser, req: R
     let who = st.principal(&u).with_remote(req.relay);
     let summary = st.ai.toolbox.confirmations.summary_of(&id).unwrap_or_default();
     if st.ai.toolbox.confirmations.needs_step_up(&id, &who) == Some(true) && needs_step_up(&st, req.relay, req.token.as_deref()) {
-        st.auth.audit.record_limited(&format!("{}|stepup|approve", u.id), req.entry(kind::STEP_UP, AuditOutcome::Denied).user(&u).surface("assistant").target(&summary).reason("step-up required from away"));
+        st.auth.audit.record_limited(
+            &format!("{}|stepup|approve", u.id),
+            req.entry(kind::STEP_UP, AuditOutcome::Denied).user(&u).surface("assistant").target(&summary).reason("step-up required from away"),
+        );
         return Err(step_up_challenge(&st, &u, summary).into_response());
     }
     let out = st.ai.toolbox.approve(&id, &who).await.map_err(|e| ApiError(StatusCode::NOT_FOUND, format!("{e:#}")).into_response())?;
     let ok = matches!(out, Outcome::Done(_));
-    st.auth.audit.record(req.entry(kind::APPROVAL, if ok { AuditOutcome::Ok } else { AuditOutcome::Failed }).user(&u).surface("assistant").target(&summary).action("approved"));
+    st.auth.audit.record(
+        req.entry(kind::APPROVAL, if ok { AuditOutcome::Ok } else { AuditOutcome::Failed }).user(&u).surface("assistant").target(&summary).action("approved"),
+    );
     Ok(Json(match out {
         Outcome::Done(v) => json!({ "ok": true, "result": v }),
         o => json!({ "ok": false, "error": o.into_result().err().unwrap_or_default() }),

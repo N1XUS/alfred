@@ -12,7 +12,24 @@ pub const GROUP: Ipv4Addr = Ipv4Addr::new(239, 255, 255, 250);
 pub const MSEARCH: &str = "M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1982\r\nMAN: \"ssdp:discover\"\r\nST: wifi_bulb\r\n";
 
 /// Properties read with `get_prop` (unsupported ones come back as "").
-pub const PROPS: [&str; 16] = ["power", "bright", "ct", "rgb", "hue", "sat", "color_mode", "flowing", "name", "nl_br", "active_mode", "bg_power", "bg_bright", "bg_ct", "bg_rgb", "bg_lmode"];
+pub const PROPS: [&str; 16] = [
+    "power",
+    "bright",
+    "ct",
+    "rgb",
+    "hue",
+    "sat",
+    "color_mode",
+    "flowing",
+    "name",
+    "nl_br",
+    "active_mode",
+    "bg_power",
+    "bg_bright",
+    "bg_ct",
+    "bg_rgb",
+    "bg_lmode",
+];
 
 pub type Props = BTreeMap<String, String>;
 
@@ -23,7 +40,10 @@ pub fn encode(id: u64, method: &str, params: &[Value]) -> String {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Msg {
-    Reply { id: u64, result: Result<Vec<Value>, String> },
+    Reply {
+        id: u64,
+        result: Result<Vec<Value>, String>,
+    },
     /// Unsolicited state change (`{"method":"props","params":{...}}`).
     Props(Props),
 }
@@ -101,18 +121,71 @@ type Step = (u32, u8, u32, u8);
 /// Built-in effects (subset of HA's yeelight list): name, repeat count
 /// (0 = forever), action after the flow (0 recover, 1 stay, 2 off), steps.
 const EFFECTS: &[(&str, u32, u8, &[Step])] = &[
-    ("Disco", 0, 0, &[(250, 1, 0xFF0000, 100), (250, 1, 0xFF0000, 1), (250, 1, 0x80FF00, 100), (250, 1, 0x80FF00, 1), (250, 1, 0x00FFFF, 100), (250, 1, 0x00FFFF, 1), (250, 1, 0x8000FF, 100), (250, 1, 0x8000FF, 1)]),
+    (
+        "Disco",
+        0,
+        0,
+        &[
+            (250, 1, 0xFF0000, 100),
+            (250, 1, 0xFF0000, 1),
+            (250, 1, 0x80FF00, 100),
+            (250, 1, 0x80FF00, 1),
+            (250, 1, 0x00FFFF, 100),
+            (250, 1, 0x00FFFF, 1),
+            (250, 1, 0x8000FF, 100),
+            (250, 1, 0x8000FF, 1),
+        ],
+    ),
     ("Temp", 0, 0, &[(40000, 2, 1700, 100), (40000, 2, 6500, 100)]),
     ("Strobe", 0, 0, &[(50, 2, 6500, 100), (50, 2, 6500, 1)]),
-    ("Strobe color", 0, 0, &[(50, 1, 0xFF0000, 100), (50, 1, 0x00FF00, 100), (50, 1, 0x0000FF, 100), (50, 1, 0xFFFF00, 100), (50, 1, 0xFF00FF, 100), (50, 1, 0x00FFFF, 100)]),
+    (
+        "Strobe color",
+        0,
+        0,
+        &[(50, 1, 0xFF0000, 100), (50, 1, 0x00FF00, 100), (50, 1, 0x0000FF, 100), (50, 1, 0xFFFF00, 100), (50, 1, 0xFF00FF, 100), (50, 1, 0x00FFFF, 100)],
+    ),
     ("Alarm", 0, 0, &[(250, 1, 0xFF0000, 100), (250, 1, 0xFF0000, 60)]),
     ("Police", 0, 0, &[(300, 1, 0xFF0000, 100), (300, 1, 0x0000FF, 100)]),
-    ("Police2", 0, 0, &[(200, 1, 0xFF0000, 100), (200, 1, 0xFF0000, 1), (200, 1, 0xFF0000, 100), (200, 7, 0, 0), (200, 1, 0x0000FF, 100), (200, 1, 0x0000FF, 1), (200, 1, 0x0000FF, 100), (200, 7, 0, 0)]),
+    (
+        "Police2",
+        0,
+        0,
+        &[
+            (200, 1, 0xFF0000, 100),
+            (200, 1, 0xFF0000, 1),
+            (200, 1, 0xFF0000, 100),
+            (200, 7, 0, 0),
+            (200, 1, 0x0000FF, 100),
+            (200, 1, 0x0000FF, 1),
+            (200, 1, 0x0000FF, 100),
+            (200, 7, 0, 0),
+        ],
+    ),
     ("Christmas", 0, 0, &[(500, 1, 0xFF0000, 100), (3000, 7, 0, 0), (500, 1, 0x00FF00, 100), (3000, 7, 0, 0)]),
     ("RGB", 0, 0, &[(1000, 1, 0xFF0000, 100), (1000, 1, 0x00FF00, 100), (1000, 1, 0x0000FF, 100)]),
-    ("Random Loop", 0, 0, &[(750, 1, 0xE91E63, 100), (750, 1, 0x3F51B5, 100), (750, 1, 0x4CAF50, 100), (750, 1, 0xFF9800, 100), (750, 1, 0x9C27B0, 100), (750, 1, 0x00BCD4, 100)]),
+    (
+        "Random Loop",
+        0,
+        0,
+        &[(750, 1, 0xE91E63, 100), (750, 1, 0x3F51B5, 100), (750, 1, 0x4CAF50, 100), (750, 1, 0xFF9800, 100), (750, 1, 0x9C27B0, 100), (750, 1, 0x00BCD4, 100)],
+    ),
     ("Romance", 0, 0, &[(4000, 1, 0x591515, 50), (4000, 1, 0x66142A, 50), (4000, 1, 0x8B1A1A, 50)]),
-    ("Candle Flicker", 0, 0, &[(800, 2, 2700, 50), (800, 2, 2700, 30), (1200, 2, 2700, 80), (800, 2, 2700, 60), (1200, 2, 2700, 90), (2400, 2, 2700, 50), (1200, 2, 2700, 80), (800, 2, 2700, 60), (400, 2, 2700, 70)]),
+    (
+        "Candle Flicker",
+        0,
+        0,
+        &[
+            (800, 2, 2700, 50),
+            (800, 2, 2700, 30),
+            (1200, 2, 2700, 80),
+            (800, 2, 2700, 60),
+            (1200, 2, 2700, 90),
+            (2400, 2, 2700, 50),
+            (1200, 2, 2700, 80),
+            (800, 2, 2700, 60),
+            (400, 2, 2700, 70),
+        ],
+    ),
     ("Sunrise", 1, 1, &[(50, 1, 0xFF4D00, 1), (180000, 1, 0xFFA700, 10), (420000, 2, 5000, 100)]),
     ("Sunset", 1, 2, &[(50, 2, 2700, 10), (180000, 1, 0xFF4D00, 5), (420000, 1, 0xFF4D00, 1)]),
     ("Home", 1, 1, &[(500, 2, 3200, 80)]),

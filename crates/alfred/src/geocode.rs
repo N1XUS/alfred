@@ -61,7 +61,13 @@ fn valid_base(u: &str) -> Result<(), String> {
         return Err(bad());
     }
     let p = url::Url::parse(u).map_err(|_| bad())?;
-    if !matches!(p.scheme(), "http" | "https") || p.host_str().is_none_or(str::is_empty) || !p.username().is_empty() || p.password().is_some() || p.query().is_some() || p.fragment().is_some() {
+    if !matches!(p.scheme(), "http" | "https")
+        || p.host_str().is_none_or(str::is_empty)
+        || !p.username().is_empty()
+        || p.password().is_some()
+        || p.query().is_some()
+        || p.fragment().is_some()
+    {
         return Err(bad());
     }
     Ok(())
@@ -138,7 +144,13 @@ impl Default for Geocoder {
 
 impl Geocoder {
     pub fn with_timeout(timeout: Duration) -> Self {
-        Self { next: Mutex::new(HashMap::new()), cache: Mutex::new(HashMap::new()), tick: Default::default(), timeout, client: [OnceLock::new(), OnceLock::new()] }
+        Self {
+            next: Mutex::new(HashMap::new()),
+            cache: Mutex::new(HashMap::new()),
+            tick: Default::default(),
+            timeout,
+            client: [OnceLock::new(), OnceLock::new()],
+        }
     }
 
     pub fn global() -> &'static Geocoder {
@@ -235,7 +247,12 @@ impl Geocoder {
     async fn fetch(&self, base: &str, q: &str, lang: &str, allow_local: bool) -> Result<Vec<Place>, Error> {
         let fail = |k: &'static str| Error::Failed(Msg::new(k));
         let limit = LIMIT.to_string();
-        let req = self.client(allow_local).get(format!("{base}/search")).query(&[("q", q), ("format", "jsonv2"), ("limit", limit.as_str()), ("accept-language", lang)]);
+        let req = self.client(allow_local).get(format!("{base}/search")).query(&[
+            ("q", q),
+            ("format", "jsonv2"),
+            ("limit", limit.as_str()),
+            ("accept-language", lang),
+        ]);
         let mut res = req.send().await.map_err(|e| match crate::net_guard::msg_in(&e) {
             Some(m) => Error::Failed(m),
             None if e.is_timeout() => fail("geocode.error.timeout"),
@@ -243,7 +260,11 @@ impl Geocoder {
         })?;
         if !res.status().is_success() {
             let status = res.status().as_u16();
-            return Err(if status == 429 { Error::Busy(INTERVAL.as_secs().max(1)) } else { Error::Failed(Msg::new("geocode.error.server").p("status", status)) });
+            return Err(if status == 429 {
+                Error::Busy(INTERVAL.as_secs().max(1))
+            } else {
+                Error::Failed(Msg::new("geocode.error.server").p("status", status))
+            });
         }
         let mut body = Vec::new();
         loop {
@@ -290,7 +311,11 @@ pub fn parse(v: &Value) -> Option<Vec<Place>> {
                 let display_name: String = r.get("display_name").and_then(Value::as_str).unwrap_or_default().chars().take(500).collect();
                 let own = r.get("name").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
                 let name: String = own.or_else(|| display_name.split(',').next().map(str::trim)).unwrap_or_default().chars().take(100).collect();
-                let kind = ["addresstype", "type", "category"].iter().find_map(|k| r.get(*k).and_then(Value::as_str)).filter(|s| !s.is_empty() && s.len() <= 40).map(str::to_owned);
+                let kind = ["addresstype", "type", "category"]
+                    .iter()
+                    .find_map(|k| r.get(*k).and_then(Value::as_str))
+                    .filter(|s| !s.is_empty() && s.len() <= 40)
+                    .map(str::to_owned);
                 // Nominatim: boundingbox = [south, north, west, east] as strings.
                 let bbox = r.get("boundingbox").and_then(Value::as_array).filter(|b| b.len() == 4).and_then(|b| {
                     let f: Vec<f64> = b.iter().filter_map(num).collect();
@@ -331,7 +356,8 @@ pub(crate) mod testing {
                     }
                     seen.lock().push(String::from_utf8_lossy(&buf[..got]).into_owned());
                     tokio::time::sleep(delay).await;
-                    let resp = format!("HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+                    let resp =
+                        format!("HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
                     let _ = sock.write_all(resp.as_bytes()).await;
                 });
             }
@@ -447,7 +473,16 @@ mod tests {
         assert!(matches!(g.search(&on("http://127.0.0.1:9"), "ab", "en").await, Err(Error::Query(m)) if m.key == "geocode.error.query_short"));
         assert!(matches!(g.search(&on("http://127.0.0.1:9"), &"x".repeat(201), "en").await, Err(Error::Query(m)) if m.key == "geocode.error.query_long"));
         assert!(matches!(g.search(&on("ftp://example.org"), "Bucharest", "en").await, Err(Error::Failed(m)) if m.key == "geocode.error.bad_url"));
-        for bad in ["ftp://x.org", "nominatim.org", "https://u:p@x.org", "https://x.org/?q=1", "https://x.org/#a", "https://", "https://x.org/a b", "javascript:alert(1)"] {
+        for bad in [
+            "ftp://x.org",
+            "nominatim.org",
+            "https://u:p@x.org",
+            "https://x.org/?q=1",
+            "https://x.org/#a",
+            "https://",
+            "https://x.org/a b",
+            "javascript:alert(1)",
+        ] {
             assert!(Geocoding { enabled: true, url: bad.into(), allow_local: true }.normalize().is_err(), "{bad}");
         }
         let mut ok = Geocoding { enabled: true, url: " https://geo.example.org/nominatim/ ".into(), allow_local: false };
@@ -467,6 +502,8 @@ mod tests {
         let (junk, _) = fake(200, "<html>", Duration::ZERO).await;
         assert!(matches!(Geocoder::default().search(&on(&junk), "Bucharest", "en").await, Err(Error::Failed(m)) if m.key == "geocode.error.bad_response"));
         // Nothing listens on port 9 here.
-        assert!(matches!(Geocoder::default().search(&on("http://127.0.0.1:9"), "Bucharest", "en").await, Err(Error::Failed(m)) if m.key == "geocode.error.unreachable" || m.key == "geocode.error.timeout"));
+        assert!(
+            matches!(Geocoder::default().search(&on("http://127.0.0.1:9"), "Bucharest", "en").await, Err(Error::Failed(m)) if m.key == "geocode.error.unreachable" || m.key == "geocode.error.timeout")
+        );
     }
 }

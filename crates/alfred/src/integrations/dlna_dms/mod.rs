@@ -46,7 +46,14 @@ impl Server {
     async fn browse_cd(&self, object: &str, children: bool) -> Result<Vec<didl::Object>> {
         let (url, ty) = self.cd().await?;
         let flag = if children { "BrowseDirectChildren" } else { "BrowseMetadata" };
-        let args = [("ObjectID", object.to_owned()), ("BrowseFlag", flag.into()), ("Filter", "*".into()), ("StartingIndex", "0".into()), ("RequestedCount", media_source::MAX_CHILDREN.to_string()), ("SortCriteria", String::new())];
+        let args = [
+            ("ObjectID", object.to_owned()),
+            ("BrowseFlag", flag.into()),
+            ("Filter", "*".into()),
+            ("StartingIndex", "0".into()),
+            ("RequestedCount", media_source::MAX_CHILDREN.to_string()),
+            ("SortCriteria", String::new()),
+        ];
         let r = match soap::call(&self.http, &url, &ty, "Browse", &args).await {
             Ok(r) => r,
             Err(e) => {
@@ -67,7 +74,16 @@ impl Server {
         let (class, ctype) = didl::media_class(&o.class, o.is_container);
         let id = media_source::source_id(&self.id(), &media_source::urlencode(&o.id));
         let ctype = if o.is_container { ctype.to_owned() } else { o.mime().unwrap_or_else(|| ctype.to_owned()) };
-        BrowseMedia { title: o.title.clone(), media_class: class.into(), media_content_id: id, media_content_type: ctype, can_play: !o.is_container && o.url().is_some(), can_expand: o.is_container, thumbnail: self.art(o), ..Default::default() }
+        BrowseMedia {
+            title: o.title.clone(),
+            media_class: class.into(),
+            media_content_id: id,
+            media_content_type: ctype,
+            can_play: !o.is_container && o.url().is_some(),
+            can_expand: o.is_container,
+            thumbnail: self.art(o),
+            ..Default::default()
+        }
     }
 }
 
@@ -86,7 +102,11 @@ impl Provider for Server {
     async fn browse(&self, _hub: &Arc<Hub>, path: &str) -> Result<BrowseMedia> {
         let object = if path.is_empty() { "0".to_owned() } else { decode(path) };
         let kids = self.browse_cd(&object, true).await?;
-        let title = if object == "0" { self.name.clone() } else { self.browse_cd(&object, false).await.ok().and_then(|v| v.into_iter().next()).map(|o| o.title).unwrap_or_else(|| object.clone()) };
+        let title = if object == "0" {
+            self.name.clone()
+        } else {
+            self.browse_cd(&object, false).await.ok().and_then(|v| v.into_iter().next()).map(|o| o.title).unwrap_or_else(|| object.clone())
+        };
         let id = media_source::source_id(&self.id(), if object == "0" { "" } else { path });
         Ok(BrowseMedia::dir(title, id, "directory").with_children(kids.iter().map(|o| self.node(o)).collect()))
     }
@@ -103,7 +123,11 @@ impl Provider for Server {
 
 pub struct DlnaDms;
 
-const META: Meta = Meta::new(DOMAIN, "DLNA Digital Media Server", "Browse and play music, videos and photos from DLNA / UPnP media servers (NAS, minidlna, Plex / Jellyfin DLNA) in the media browser.");
+const META: Meta = Meta::new(
+    DOMAIN,
+    "DLNA Digital Media Server",
+    "Browse and play music, videos and photos from DLNA / UPnP media servers (NAS, minidlna, Plex / Jellyfin DLNA) in the media browser.",
+);
 
 #[async_trait]
 impl Integration for DlnaDms {
@@ -114,7 +138,13 @@ impl Integration for DlnaDms {
         use crate::discovery::SsdpMatcher;
         let mut p = std::collections::BTreeMap::new();
         p.insert("location".to_owned(), "{header:location}".to_owned());
-        let ssdp = vec![SsdpMatcher { st: Some("urn:schemas-upnp-org:device:MediaServer:1".into()), unique_id: Some("{uuid}".into()), title: Some("{friendly_name|header:server}".into()), prefill: p, ..Default::default() }];
+        let ssdp = vec![SsdpMatcher {
+            st: Some("urn:schemas-upnp-org:device:MediaServer:1".into()),
+            unique_id: Some("{uuid}".into()),
+            title: Some("{friendly_name|header:server}".into()),
+            prefill: p,
+            ..Default::default()
+        }];
         crate::discovery::Matchers { ssdp, ..Default::default() }
     }
     fn config_schema(&self) -> Value {
@@ -133,7 +163,9 @@ impl Integration for DlnaDms {
         let http = upnp::http();
         let (udn, dev_name, model, manufacturer, cd) = match description::fetch(&http, &location).await {
             Ok(d) => {
-                let s = d.service("urn:schemas-upnp-org:service:ContentDirectory:").ok_or_else(|| anyhow!("{} is not a media server (no ContentDirectory service)", d.friendly_name))?;
+                let s = d
+                    .service("urn:schemas-upnp-org:service:ContentDirectory:")
+                    .ok_or_else(|| anyhow!("{} is not a media server (no ContentDirectory service)", d.friendly_name))?;
                 let cd = Some((s.control_url.clone(), s.service_type.clone()));
                 let mut o = Map::new();
                 o.insert("udn".into(), json!(d.udn));
@@ -144,13 +176,26 @@ impl Integration for DlnaDms {
                 (d.udn, d.friendly_name, d.model_name, d.manufacturer, cd)
             }
             Err(e) => match ctx.opt_str("udn") {
-                Some(u) => (u, ctx.opt_str("device_name").unwrap_or_default(), ctx.opt_str("model").unwrap_or_default(), ctx.opt_str("manufacturer").unwrap_or_default(), None),
+                Some(u) => (
+                    u,
+                    ctx.opt_str("device_name").unwrap_or_default(),
+                    ctx.opt_str("model").unwrap_or_default(),
+                    ctx.opt_str("manufacturer").unwrap_or_default(),
+                    None,
+                ),
                 None => bail!("cannot reach the media server at {location}: {e:#}"),
             },
         };
-        let name = ctx.opt_str("name").filter(|n| !n.is_empty()).or_else(|| Some(dev_name).filter(|n| !n.is_empty())).unwrap_or_else(|| ctx.entry.title.clone());
+        let name =
+            ctx.opt_str("name").filter(|n| !n.is_empty()).or_else(|| Some(dev_name).filter(|n| !n.is_empty())).unwrap_or_else(|| ctx.entry.title.clone());
         let slug = crate::core::slugify(&name);
-        let device = super::webostv::device_for(DOMAIN, &name, if manufacturer.is_empty() { "DLNA" } else { &manufacturer }, Some(model).filter(|m| !m.is_empty()), &udn);
+        let device = super::webostv::device_for(
+            DOMAIN,
+            &name,
+            if manufacturer.is_empty() { "DLNA" } else { &manufacturer },
+            Some(model).filter(|m| !m.is_empty()),
+            &udn,
+        );
         ctx.hub.registry.upsert_device(crate::core::registry::Device { platform: DOMAIN.into(), ..device });
         let srv = Arc::new(Server { slug, name, location, http, cd: Mutex::new(cd) });
         let guard = media_source::register(&ctx.hub, srv);

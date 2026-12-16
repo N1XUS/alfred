@@ -15,7 +15,10 @@ fn entry(opts: Value) -> crate::integrations::ConfigEntry {
 async fn browse_and_resolve_a_media_server() {
     let dev = FakeDevice::start(vec![("/rootDesc.xml", DESC.to_owned())]).await;
     dev.respond("Browse:0:BrowseDirectChildren", &[("Result", include_str!("fixtures/browse_root.xml")), ("NumberReturned", "3"), ("TotalMatches", "3")]);
-    dev.respond("Browse:1$4:BrowseDirectChildren", &[("Result", include_str!("../upnp/fixtures/didl_browse.xml")), ("NumberReturned", "3"), ("TotalMatches", "3")]);
+    dev.respond(
+        "Browse:1$4:BrowseDirectChildren",
+        &[("Result", include_str!("../upnp/fixtures/didl_browse.xml")), ("NumberReturned", "3"), ("TotalMatches", "3")],
+    );
     dev.respond("Browse:1$4:BrowseMetadata", &[("Result", include_str!("fixtures/browse_meta_music.xml"))]);
     dev.respond("Browse:1$4$34:BrowseMetadata", &[("Result", include_str!("fixtures/browse_meta_track.xml"))]);
     let (hub, _d) = hub();

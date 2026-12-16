@@ -87,7 +87,13 @@ impl UndoLog {
     }
 
     /// Undo a change: restore the snapshot.
-    pub async fn undo(&self, hub: &Arc<Hub>, engine: &Arc<Engine>, integrations: Option<&Arc<crate::integrations::IntegrationManager>>, id: Option<&str>) -> Result<Value> {
+    pub async fn undo(
+        &self,
+        hub: &Arc<Hub>,
+        engine: &Arc<Engine>,
+        integrations: Option<&Arc<crate::integrations::IntegrationManager>>,
+        id: Option<&str>,
+    ) -> Result<Value> {
         let c = self.take(id)?;
         match c.snapshot.clone() {
             Snapshot::Automation { id, before } => match before {

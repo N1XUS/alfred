@@ -108,7 +108,13 @@ fn light_state(on: bool, v: &Value) -> LightState {
     LightState {
         on,
         brightness: f(v, "brightness").map(pct_to_255),
-        mode: if ct > 0.0 { Some("color_temp") } else if hs.is_some() { Some("hs") } else { None },
+        mode: if ct > 0.0 {
+            Some("color_temp")
+        } else if hs.is_some() {
+            Some("hs")
+        } else {
+            None
+        },
         hs: hs.filter(|_| ct <= 0.0),
         kelvin: (ct > 0.0).then_some(ct as u32),
         ..Default::default()
@@ -129,21 +135,28 @@ pub fn parse_iot(sys: &Value) -> Info {
         let ls = &sys["light_state"];
         on = truthy(&ls["on_off"]);
         let vals = if on { ls } else { ls.get("dft_on_state").unwrap_or(ls) };
-        caps = Some(caps_for(truthy(&sys["is_color"]), truthy(&sys["is_variable_color_temp"]), sys.get("is_dimmable").is_none_or(truthy), kelvin_range(&model)));
+        caps =
+            Some(caps_for(truthy(&sys["is_color"]), truthy(&sys["is_variable_color_temp"]), sys.get("is_dimmable").is_none_or(truthy), kelvin_range(&model)));
         light = light_state(on, vals);
     } else if sys.get("brightness").is_some() {
         dimmer = true;
         caps = Some(LightCaps::new(&["brightness"]));
         light = LightState { on, brightness: f(sys, "brightness").map(pct_to_255), ..Default::default() };
     }
-    let children = sys["children"].as_array().map(|cs| {
-        cs.iter().enumerate().map(|(i, c)| {
-            let raw = s(c, "id").unwrap_or_else(|| format!("{i:02}"));
-            let id = if raw.starts_with(&device_id) { raw.clone() } else { format!("{device_id}{raw}") };
-            let suffix = id[id.len().saturating_sub(2)..].to_owned();
-            Child { name: s(c, "alias").unwrap_or_else(|| format!("Socket {}", i + 1)), on: truthy(&c["state"]), id, suffix, emeter: None }
-        }).collect()
-    }).unwrap_or_default();
+    let children = sys["children"]
+        .as_array()
+        .map(|cs| {
+            cs.iter()
+                .enumerate()
+                .map(|(i, c)| {
+                    let raw = s(c, "id").unwrap_or_else(|| format!("{i:02}"));
+                    let id = if raw.starts_with(&device_id) { raw.clone() } else { format!("{device_id}{raw}") };
+                    let suffix = id[id.len().saturating_sub(2)..].to_owned();
+                    Child { name: s(c, "alias").unwrap_or_else(|| format!("Socket {}", i + 1)), on: truthy(&c["state"]), id, suffix, emeter: None }
+                })
+                .collect()
+        })
+        .unwrap_or_default();
     Info {
         family: Family::Iot,
         name: s(sys, "alias").unwrap_or_else(|| model.clone()),
@@ -169,9 +182,19 @@ pub fn parse_iot(sys: &Value) -> Info {
 pub fn parse_iot_emeter(m: &Value, day: u32) -> Emeter {
     let rt = &m["get_realtime"];
     let pick = |a: &str, b: &str, div: f64| f(rt, a).or_else(|| f(rt, b).map(|x| x / div));
-    let today = m.pointer("/get_daystat/day_list").and_then(Value::as_array).and_then(|l| l.iter().find(|d| d["day"].as_u64() == Some(day as u64))).map(|d| f(d, "energy").unwrap_or_else(|| f(d, "energy_wh").unwrap_or(0.0) / 1000.0));
+    let today = m
+        .pointer("/get_daystat/day_list")
+        .and_then(Value::as_array)
+        .and_then(|l| l.iter().find(|d| d["day"].as_u64() == Some(day as u64)))
+        .map(|d| f(d, "energy").unwrap_or_else(|| f(d, "energy_wh").unwrap_or(0.0) / 1000.0));
     let has_day = m.pointer("/get_daystat/day_list").is_some();
-    Emeter { power: pick("power", "power_mw", 1000.0), voltage: pick("voltage", "voltage_mv", 1000.0), current: pick("current", "current_ma", 1000.0), total: pick("total", "total_wh", 1000.0), today: today.or(has_day.then_some(0.0)) }
+    Emeter {
+        power: pick("power", "power_mw", 1000.0),
+        voltage: pick("voltage", "voltage_mv", 1000.0),
+        current: pick("current", "current_ma", 1000.0),
+        total: pick("total", "total_wh", 1000.0),
+        today: today.or(has_day.then_some(0.0)),
+    }
 }
 
 /// Check every `module.method.err_code` of an IOT reply.
@@ -202,7 +225,10 @@ pub fn parse_smart(i: &Value) -> Info {
     let on = truthy(&i["device_on"]);
     let (mut caps, mut light) = (None, LightState::default());
     if kind.contains("BULB") || i.get("brightness").is_some() {
-        let k = i["color_temp_range"].as_array().and_then(|r| Some((r.first()?.as_u64()? as u32, r.get(1)?.as_u64()? as u32))).unwrap_or_else(|| kelvin_range(&model));
+        let k = i["color_temp_range"]
+            .as_array()
+            .and_then(|r| Some((r.first()?.as_u64()? as u32, r.get(1)?.as_u64()? as u32)))
+            .unwrap_or_else(|| kelvin_range(&model));
         caps = Some(caps_for(i.get("hue").is_some(), i.get("color_temp").is_some() || i.get("color_temp_range").is_some(), true, k));
         light = light_state(on, i);
     }
@@ -240,11 +266,23 @@ pub fn parse_smart_energy(usage: &Value, data: Option<&Value>) -> Emeter {
 }
 
 pub fn parse_smart_children(list: &Value) -> Vec<Child> {
-    list["child_device_list"].as_array().into_iter().flatten().enumerate().map(|(i, c)| {
-        let id = s(c, "device_id").unwrap_or_default();
-        let pos = c["position"].as_u64().unwrap_or(i as u64 + 1);
-        Child { suffix: format!("{pos:02}"), name: s(c, "nickname").and_then(|n| b64_decode_str(&n)).filter(|n| !n.is_empty()).unwrap_or_else(|| format!("Socket {pos}")), on: truthy(&c["device_on"]), id, emeter: None }
-    }).collect()
+    list["child_device_list"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .enumerate()
+        .map(|(i, c)| {
+            let id = s(c, "device_id").unwrap_or_default();
+            let pos = c["position"].as_u64().unwrap_or(i as u64 + 1);
+            Child {
+                suffix: format!("{pos:02}"),
+                name: s(c, "nickname").and_then(|n| b64_decode_str(&n)).filter(|n| !n.is_empty()).unwrap_or_else(|| format!("Socket {pos}")),
+                on: truthy(&c["device_on"]),
+                id,
+                emeter: None,
+            }
+        })
+        .collect()
 }
 
 pub fn smart_req(method: &str, params: Value) -> Value {
@@ -396,7 +434,8 @@ pub fn command(info: &mut Info, target: &Target, service: &str, data: &Map<Strin
                 if let Some(hs) = hs {
                     (info.light.hs, info.light.kelvin, info.light.mode) = (Some(hs), None, Some("hs"));
                 } else if let Some(k) = kelvin {
-                    (info.light.hs, info.light.kelvin, info.light.mode) = (None, Some(crate::integrations::clamp_between(k, caps.min_kelvin, caps.max_kelvin)), Some("color_temp"));
+                    (info.light.hs, info.light.kelvin, info.light.mode) =
+                        (None, Some(crate::integrations::clamp_between(k, caps.min_kelvin, caps.max_kelvin)), Some("color_temp"));
                 }
             }
             let mut p = Map::new();
@@ -428,7 +467,11 @@ pub fn command(info: &mut Info, target: &Target, service: &str, data: &Map<Strin
             if let Some(t) = cmd.transition {
                 p.insert("transition_period".into(), json!((t * 1000.0).round() as u64));
             }
-            let (svc, method) = if info.strip { ("smartlife.iot.lightStrip", "set_light_state") } else { ("smartlife.iot.smartbulb.lightingservice", "transition_light_state") };
+            let (svc, method) = if info.strip {
+                ("smartlife.iot.lightStrip", "set_light_state")
+            } else {
+                ("smartlife.iot.smartbulb.lightingservice", "transition_light_state")
+            };
             Ok(json!({svc: {method: p}}))
         }
     }
@@ -455,10 +498,24 @@ fn onoff(b: bool) -> String {
 }
 
 fn energy_readings(out: &mut Vec<Reading>, prefix: &str, name: &str, e: &Emeter) {
-    let items = [("power", "Current consumption", e.power, "power", 1), ("today", "Today's consumption", e.today, "energy", 3), ("total", "Total consumption", e.total, "energy", 3), ("voltage", "Voltage", e.voltage, "voltage", 1), ("current", "Current", e.current, "current", 2)];
+    let items = [
+        ("power", "Current consumption", e.power, "power", 1),
+        ("today", "Today's consumption", e.today, "energy", 3),
+        ("total", "Total consumption", e.total, "energy", 3),
+        ("voltage", "Voltage", e.voltage, "voltage", 1),
+        ("current", "Current", e.current, "current", 2),
+    ];
     for (key, label, v, kind, digits) in items {
         if let Some(v) = v {
-            out.push(Reading { key: format!("{prefix}{key}"), domain: "sensor", name: format!("{name} {label}"), state: num_str(v, digits), attrs: sensor_attrs(kind), target: None, child: None });
+            out.push(Reading {
+                key: format!("{prefix}{key}"),
+                domain: "sensor",
+                name: format!("{name} {label}"),
+                state: num_str(v, digits),
+                attrs: sensor_attrs(kind),
+                target: None,
+                child: None,
+            });
         }
     }
 }
@@ -479,14 +536,30 @@ pub fn readings(info: &Info, dev_name: &str) -> Vec<Reading> {
         let mut a = Attributes::new();
         a.insert("entity_category".into(), json!("config"));
         a.insert("icon".into(), json!("mdi:led-outline"));
-        out.push(Reading { key: "led".into(), domain: "switch", name: format!("{dev_name} LED"), state: onoff(led), attrs: a, target: Some(Target::Led), child: None });
+        out.push(Reading {
+            key: "led".into(),
+            domain: "switch",
+            name: format!("{dev_name} LED"),
+            state: onoff(led),
+            attrs: a,
+            target: Some(Target::Led),
+            child: None,
+        });
     }
     if let Some(e) = &info.emeter {
         energy_readings(&mut out, "", dev_name, e);
     }
     for c in &info.children {
         let key = format!("child_{}", c.suffix);
-        out.push(Reading { key: key.clone(), domain: "switch", name: c.name.clone(), state: onoff(c.on), attrs: Attributes::new(), target: Some(Target::Child(c.id.clone())), child: None });
+        out.push(Reading {
+            key: key.clone(),
+            domain: "switch",
+            name: c.name.clone(),
+            state: onoff(c.on),
+            attrs: Attributes::new(),
+            target: Some(Target::Child(c.id.clone())),
+            child: None,
+        });
         if let Some(e) = &c.emeter {
             energy_readings(&mut out, &format!("{key}_"), &c.name, e);
         }

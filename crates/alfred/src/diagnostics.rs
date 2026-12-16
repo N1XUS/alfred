@@ -24,7 +24,8 @@ const LOG_LINES: usize = 200;
 
 /// Field-name words that mark a secret on top of [`crate::api::is_secret_key`]
 /// (PINs, cookies, one-time codes, sessions, passes).
-const SECRET_WORDS: &[&str] = &["pin", "pincode", "passcode", "pass", "cookie", "cookies", "totp", "otp", "mfa", "sessionid", "passphrase", "credential", "credentials", "bearer", "jwt"];
+const SECRET_WORDS: &[&str] =
+    &["pin", "pincode", "passcode", "pass", "cookie", "cookies", "totp", "otp", "mfa", "sessionid", "passphrase", "credential", "credentials", "bearer", "jwt"];
 
 /// Names that look secret by substring but are not ("author" contains "auth").
 const NOT_SECRET: &[&str] = &["author", "authors"];
@@ -139,14 +140,23 @@ pub fn redact_text(s: &str) -> String {
 
 /// Secret option values of an entry (to mask wherever they show up).
 pub fn secret_values(options: &Map<String, Value>, schema: Option<&Value>) -> Vec<String> {
-    options.iter().filter(|(k, _)| crate::api::is_secret_option(k, schema) || is_sensitive_key(k)).filter_map(|(_, v)| v.as_str().filter(|s| s.len() >= 4).map(str::to_owned)).collect()
+    options
+        .iter()
+        .filter(|(k, _)| crate::api::is_secret_option(k, schema) || is_sensitive_key(k))
+        .filter_map(|(_, v)| v.as_str().filter(|s| s.len() >= 4).map(str::to_owned))
+        .collect()
 }
 
 // ---------------------------------------------------------------- pieces
 
 /// Recent hub log lines (oldest first) matching `keep`, messages redacted.
 pub fn log_lines(keep: impl Fn(&crate::logbuf::Line) -> bool, limit: usize) -> Vec<Value> {
-    let mut v: Vec<Value> = crate::logbuf::tail(2000).into_iter().filter(|l| keep(l)).take(limit).map(|l| json!({ "time": l.time, "level": l.level, "target": l.target, "message": redact_text(&l.message) })).collect();
+    let mut v: Vec<Value> = crate::logbuf::tail(2000)
+        .into_iter()
+        .filter(|l| keep(l))
+        .take(limit)
+        .map(|l| json!({ "time": l.time, "level": l.level, "target": l.target, "message": redact_text(&l.message) }))
+        .collect();
     v.reverse();
     v
 }
@@ -356,8 +366,12 @@ pub fn hub(hub: &Hub, engine: &Engine, im: &IntegrationManager, extras: HubExtra
     }
     let repairs = crate::repairs::collect(hub, Some(engine), Some(im), extras.auth.as_deref());
     let disk = crate::repairs::disk_space(&hub.config_dir).map(|(free, total)| json!({ "free_bytes": free, "total_bytes": total }));
-    let rss_kb = std::fs::read_to_string("/proc/self/status").ok().and_then(|s| s.lines().find(|l| l.starts_with("VmRSS:")).and_then(|l| l.split_whitespace().nth(1)?.parse::<u64>().ok()));
-    let mem_total_kb = std::fs::read_to_string("/proc/meminfo").ok().and_then(|s| s.lines().find(|l| l.starts_with("MemTotal:")).and_then(|l| l.split_whitespace().nth(1)?.parse::<u64>().ok()));
+    let rss_kb = std::fs::read_to_string("/proc/self/status")
+        .ok()
+        .and_then(|s| s.lines().find(|l| l.starts_with("VmRSS:")).and_then(|l| l.split_whitespace().nth(1)?.parse::<u64>().ok()));
+    let mem_total_kb = std::fs::read_to_string("/proc/meminfo")
+        .ok()
+        .and_then(|s| s.lines().find(|l| l.starts_with("MemTotal:")).and_then(|l| l.split_whitespace().nth(1)?.parse::<u64>().ok()));
     let entries: Vec<Value> = all_entries(im).iter().map(|(st, kind)| entry_summary(st, kind)).collect();
     let plugins: Vec<Value> = im.plugins().map(|pm| pm.list().iter().map(|p| json!({ "id": p.id, "name": p.name, "version": p.version, "api": p.api, "status": p.status, "restarts": p.restarts, "entities": p.entities, "last_error": p.last_error.as_deref().map(redact_text) })).collect()).unwrap_or_default();
     let mut core = serde_json::to_value(hub.core_config()).unwrap_or_default();

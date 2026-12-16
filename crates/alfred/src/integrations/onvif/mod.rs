@@ -164,7 +164,11 @@ async fn handle_ptz(hub: Arc<Hub>, call: ServiceCall) -> Result<Value> {
     let duration = call.get_f64("continuous_duration").filter(|v| v.is_finite()).unwrap_or(0.5).clamp(0.0, MAX_CONTINUOUS);
     let mode = call.get_str("move_mode").unwrap_or("RelativeMove").to_owned();
     let scaled = PtzVector { pan: pan.map(|v| v * distance), tilt: tilt.map(|v| v * distance), zoom: zoom.map(|v| v * distance) };
-    let speed_v = PtzVector { pan: (pan.is_some() || tilt.is_some()).then_some(speed), tilt: (pan.is_some() || tilt.is_some()).then_some(speed), zoom: zoom.map(|_| speed) };
+    let speed_v = PtzVector {
+        pan: (pan.is_some() || tilt.is_some()).then_some(speed),
+        tilt: (pan.is_some() || tilt.is_some()).then_some(speed),
+        zoom: zoom.map(|_| speed),
+    };
     // HA uses `distance` as the ContinuousMove velocity; callers that only send
     // `speed` (hold-to-move UIs) get that instead.
     let vel = if call.get_f64("distance").is_none() && call.get_f64("speed").is_some() { speed } else { distance };
@@ -216,7 +220,15 @@ fn ptz_fields() -> Value {
 
 fn register_ptz_service(hub: &Arc<Hub>) {
     let f: ServiceFn = Arc::new(|hub, call| handle_ptz(hub, call).boxed());
-    hub.register_service_access(crate::core::Access::Control,DOMAIN, "ptz", "PTZ", "Pan / tilt / zoom an ONVIF camera, or move it to a preset", ptz_fields(), f);
+    hub.register_service_access(
+        crate::core::Access::Control,
+        DOMAIN,
+        "ptz",
+        "PTZ",
+        "Pan / tilt / zoom an ONVIF camera, or move it to a preset",
+        ptz_fields(),
+        f,
+    );
 }
 
 // ---------------- discovery (integration scan + `onvif.scan` service) ----------------
@@ -275,7 +287,11 @@ fn is_h264(p: &Profile) -> bool {
 pub fn select_profiles(profiles: &[Profile], wanted: Option<&str>, all: bool) -> Result<Vec<Profile>> {
     let video: Vec<&Profile> = profiles.iter().filter(|p| p.video.is_some()).collect();
     if let Some(w) = wanted {
-        let p = profiles.iter().find(|p| p.token == w).or_else(|| profiles.iter().find(|p| p.name.eq_ignore_ascii_case(w))).ok_or_else(|| anyhow!("profile {w} not found"))?;
+        let p = profiles
+            .iter()
+            .find(|p| p.token == w)
+            .or_else(|| profiles.iter().find(|p| p.name.eq_ignore_ascii_case(w)))
+            .ok_or_else(|| anyhow!("profile {w} not found"))?;
         return Ok(vec![p.clone()]);
     }
     if video.is_empty() {
@@ -345,8 +361,11 @@ impl Integration for Onvif {
         let selected = select_profiles(&profiles, ctx.opt_str("profile").as_deref(), ctx.opt_bool("all_profiles").unwrap_or(false))?;
 
         let info = dev.info.clone();
-        let ident = if !info.serial.is_empty() { info.serial.clone() } else { dev.mac().await.unwrap_or_else(|| format!("{}:{port}", base.host_str().unwrap_or(""))) };
-        let dev_name = Some(ctx.entry.title.trim().to_owned()).filter(|t| !t.is_empty()).unwrap_or_else(|| format!("{} {}", info.manufacturer, info.model).trim().to_owned());
+        let ident =
+            if !info.serial.is_empty() { info.serial.clone() } else { dev.mac().await.unwrap_or_else(|| format!("{}:{port}", base.host_str().unwrap_or(""))) };
+        let dev_name = Some(ctx.entry.title.trim().to_owned())
+            .filter(|t| !t.is_empty())
+            .unwrap_or_else(|| format!("{} {}", info.manufacturer, info.model).trim().to_owned());
         let dev_name = if dev_name.is_empty() { "ONVIF camera".to_owned() } else { dev_name };
         let device = Device {
             id: format!("onvif_{}", slug(&ident)),
@@ -360,7 +379,12 @@ impl Integration for Onvif {
 
         let creds = (!username.is_empty()).then(|| Credentials { username: username.clone(), password: password.clone(), mode: AuthMode::Basic });
         let http = CamHttp::new(false, creds.clone());
-        let mut reg = Registration { hub: Arc::downgrade(&ctx.hub), key: hub_key(&ctx.hub), id: NEXT_REG.fetch_add(1, std::sync::atomic::Ordering::Relaxed), ids: vec![] };
+        let mut reg = Registration {
+            hub: Arc::downgrade(&ctx.hub),
+            key: hub_key(&ctx.hub),
+            id: NEXT_REG.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            ids: vec![],
+        };
         for (i, p) in selected.iter().enumerate() {
             let stream = match dev.stream_uri(&p.token).await {
                 Ok(u) => Some(u),

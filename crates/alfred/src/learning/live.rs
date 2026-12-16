@@ -112,11 +112,7 @@ impl ThresholdLearner {
                 }
             }
             // Split between i-1 and i: "below" = all[..i].
-            let err = if self.above {
-                below_pos as f32 * wp + (nn - below_neg) as f32 * wn
-            } else {
-                (np - below_pos) as f32 * wp + below_neg as f32 * wn
-            };
+            let err = if self.above { below_pos as f32 * wp + (nn - below_neg) as f32 * wn } else { (np - below_pos) as f32 * wp + below_neg as f32 * wn };
             if err < best.0 - 1e-6 {
                 best = (err, i, i);
             } else if (err - best.0).abs() <= 1e-6 && best.2 + 1 == i {
@@ -242,8 +238,14 @@ impl Live {
                     }
                 }
                 Role::Humidity if ev.v.is_finite() => {
-                    let fans: Vec<String> = topo.ents.values().filter(|e| e.area.as_deref() == Some(a.as_str()) && is_fan(&e.entity_id, &e.name, e.role)).map(|e| e.entity_id.clone()).collect();
-                    let off_long = fans.iter().all(|f| self.last.get(f).is_none_or(|x| x.1 != ST_ON)) && self.fan_off_since.get(a).is_none_or(|t| ev.t.saturating_sub(*t) >= 1800);
+                    let fans: Vec<String> = topo
+                        .ents
+                        .values()
+                        .filter(|e| e.area.as_deref() == Some(a.as_str()) && is_fan(&e.entity_id, &e.name, e.role))
+                        .map(|e| e.entity_id.clone())
+                        .collect();
+                    let off_long = fans.iter().all(|f| self.last.get(f).is_none_or(|x| x.1 != ST_ON))
+                        && self.fan_off_since.get(a).is_none_or(|t| ev.t.saturating_sub(*t) >= 1800);
                     let key = format!("{a}:humid_neg");
                     if !fans.is_empty() && off_long && self.last_neg.get(&key).is_none_or(|t| ev.t.saturating_sub(*t) >= 1800) {
                         self.last_neg.insert(key, ev.t);
@@ -404,23 +406,58 @@ impl Live {
             if from_presence {
                 (House::Away, since, 0.95, "every tracked person is away".to_owned())
             } else {
-                (House::Away, since, 0.7, format!("the front door was used at {} and nothing has moved since", self.last_door.map(|d| topo.local(d).format("%H:%M").to_string()).unwrap_or_default()))
+                (
+                    House::Away,
+                    since,
+                    0.7,
+                    format!(
+                        "the front door was used at {} and nothing has moved since",
+                        self.last_door.map(|d| topo.local(d).format("%H:%M").to_string()).unwrap_or_default()
+                    ),
+                )
             }
         } else {
             match prev.as_ref().map(|p| (p.state, p.since)) {
                 Some((House::Sleeping, s)) if self.last_burst > s + 60 && (minute >= wake - 120.0 && minute < 18.0 * 60.0) => {
                     let start = self.recent.front().map(|r| r.0).unwrap_or(self.last_burst);
-                    (House::Waking, start, 0.75, format!("activity resumed at {} after the night; usual wake-up on {dtn} is {}", topo.local(start).format("%H:%M"), fmt_minute(wake)))
+                    (
+                        House::Waking,
+                        start,
+                        0.75,
+                        format!("activity resumed at {} after the night; usual wake-up on {dtn} is {}", topo.local(start).format("%H:%M"), fmt_minute(wake)),
+                    )
                 }
                 Some((House::Sleeping, s)) => {
                     let bc = trained.routine("bedtime", dt).map(|r| r.confidence).unwrap_or(0.3);
-                    (House::Sleeping, s, conf(0.6 + 0.35 * bc), format!("quiet since {}, inside the usual sleep window {}–{} for {dtn}", topo.local(s).format("%H:%M"), fmt_minute(bed), fmt_minute(wake)))
+                    (
+                        House::Sleeping,
+                        s,
+                        conf(0.6 + 0.35 * bc),
+                        format!(
+                            "quiet since {}, inside the usual sleep window {}–{} for {dtn}",
+                            topo.local(s).format("%H:%M"),
+                            fmt_minute(bed),
+                            fmt_minute(wake)
+                        ),
+                    )
                 }
-                Some((House::Waking, s)) if now.saturating_sub(s) < 45 * 60 => (House::Waking, s, 0.75, prev.as_ref().map(|p| p.reason.clone()).unwrap_or_default()),
+                Some((House::Waking, s)) if now.saturating_sub(s) < 45 * 60 => {
+                    (House::Waking, s, 0.75, prev.as_ref().map(|p| p.reason.clone()).unwrap_or_default())
+                }
                 _ if quiet >= 20 * 60 && in_window(minute, bed - 90.0, wake) => {
                     let s = self.last_activity.max(now.saturating_sub(12 * 3600));
                     let bc = trained.routine("bedtime", dt).map(|r| r.confidence).unwrap_or(0.3);
-                    (House::Sleeping, s, conf(0.6 + 0.35 * bc), format!("no activity for {} min and it is inside the usual sleep window {}–{} for {dtn}", quiet / 60, fmt_minute(bed), fmt_minute(wake)))
+                    (
+                        House::Sleeping,
+                        s,
+                        conf(0.6 + 0.35 * bc),
+                        format!(
+                            "no activity for {} min and it is inside the usual sleep window {}–{} for {dtn}",
+                            quiet / 60,
+                            fmt_minute(bed),
+                            fmt_minute(wake)
+                        ),
+                    )
                 }
                 _ => {
                     let evening = !(3.0 * 60.0..18.0 * 60.0).contains(&minute);
@@ -430,7 +467,12 @@ impl Live {
                         _ => now,
                     };
                     let who = if from_presence { "someone is home (presence)" } else { "recent activity at home" };
-                    (st, since, if from_presence { 0.9 } else { 0.75 }, if evening { format!("{who}, after 18:00 and before sleep") } else { format!("{who}, awake") })
+                    (
+                        st,
+                        since,
+                        if from_presence { 0.9 } else { 0.75 },
+                        if evening { format!("{who}, after 18:00 and before sleep") } else { format!("{who}, awake") },
+                    )
                 }
             }
         };

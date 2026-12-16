@@ -77,7 +77,13 @@ pub(super) async fn services(State(s): State<AppState>, _u: CurrentUser) -> Json
 
 /// Service call: the permission gate (refusals logged), step-up for sensitive actions
 /// from away (401 `step_up_required`), then the call; sensitive device actions are logged.
-pub(super) async fn call_service(State(s): State<AppState>, u: CurrentUser, req: ReqCtx, Path((domain, service)): Path<(String, String)>, body: Option<Json<Map<String, Value>>>) -> Result<Json<Value>, Response> {
+pub(super) async fn call_service(
+    State(s): State<AppState>,
+    u: CurrentUser,
+    req: ReqCtx,
+    Path((domain, service)): Path<(String, String)>,
+    body: Option<Json<Map<String, Value>>>,
+) -> Result<Json<Value>, Response> {
     let mut data = body.map(|b| b.0).unwrap_or_default();
     let mut target: Target = match data.remove("target") {
         Some(t) => serde_json::from_value(t).map_err(|e| ApiError::from(e).into_response())?,
@@ -159,7 +165,11 @@ pub(super) async fn logbook(State(s): State<AppState>, u: CurrentUser, Query(q):
     // redb reads block: keep them off the async workers.
     let read = |limit: usize| {
         let (hub, entity) = (s.hub.clone(), entity.clone());
-        async move { tokio::task::spawn_blocking(move || hub.storage.logbook(start, end, entity.as_deref(), limit)).await.map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string())) }
+        async move {
+            tokio::task::spawn_blocking(move || hub.storage.logbook(start, end, entity.as_deref(), limit))
+                .await
+                .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
+        }
     };
     if p.is_admin() {
         return Ok(Json(json!(read(1000).await??)));
@@ -230,7 +240,8 @@ pub(super) fn stats_window(q: &StatsQ, default_days: i64) -> ApiResult<(DateTime
     if start >= end {
         return Err(ApiError(StatusCode::BAD_REQUEST, "start must be before end".into()));
     }
-    let period = crate::core::statistics::Period::parse(q.period.as_deref().unwrap_or("hour")).ok_or_else(|| ApiError(StatusCode::BAD_REQUEST, format!("period must be {}", crate::core::statistics::PERIODS)))?;
+    let period = crate::core::statistics::Period::parse(q.period.as_deref().unwrap_or("hour"))
+        .ok_or_else(|| ApiError(StatusCode::BAD_REQUEST, format!("period must be {}", crate::core::statistics::PERIODS)))?;
     Ok((start, end, period))
 }
 

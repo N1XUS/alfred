@@ -5,9 +5,9 @@
 use super::geom::{self, Pt};
 use super::model::*;
 use super::xml::{self, Node};
+use crate::brief::text::Text;
 use anyhow::{anyhow, bail, Context as _, Result};
 use serde::Serialize;
-use crate::brief::text::Text;
 use serde_json::Value;
 
 #[derive(Debug, Clone, Default)]
@@ -180,11 +180,22 @@ pub fn sketch(v: &Value) -> Result<Imported> {
     };
     let mut plan = HousePlan { version: VERSION, ..Default::default() };
     for (i, f) in v.get("floors").and_then(Value::as_array).ok_or_else(|| anyhow!("no floors"))?.iter().enumerate() {
-        let mut fl = Floor { name: f.get("name").and_then(Value::as_str).unwrap_or("Floor").into(), level: i as i32, height_m: f.get("height").and_then(Value::as_f64).unwrap_or(2.8), ..Default::default() };
+        let mut fl = Floor {
+            name: f.get("name").and_then(Value::as_str).unwrap_or("Floor").into(),
+            level: i as i32,
+            height_m: f.get("height").and_then(Value::as_f64).unwrap_or(2.8),
+            ..Default::default()
+        };
         for r in f.get("rooms").and_then(Value::as_array).into_iter().flatten() {
             let Some(poly) = r.get("rect").and_then(rect4).or_else(|| poly_of(r.get("polygon"))) else { continue };
             let name = r.get("name").and_then(Value::as_str).unwrap_or("Room").to_owned();
-            fl.rooms.push(Room { id: r.get("id").and_then(Value::as_str).unwrap_or_default().into(), kind: kind_from_name(&name), name, polygon: poly, ..Default::default() });
+            fl.rooms.push(Room {
+                id: r.get("id").and_then(Value::as_str).unwrap_or_default().into(),
+                kind: kind_from_name(&name),
+                name,
+                polygon: poly,
+                ..Default::default()
+            });
         }
         if let Some(p) = f.pointer("/balcony/rect").and_then(rect4) {
             fl.rooms.push(Room { id: "balcony".into(), name: "Balcony".into(), polygon: p, kind: Some("balcony".into()), ..Default::default() });
@@ -235,7 +246,15 @@ pub fn from_extracted(v: &Value, opts: &Options) -> Result<Imported> {
             let Some(poly) = poly_of(r.get("polygon")).or_else(|| xywh(r)) else { continue };
             let name = r.get("name").and_then(Value::as_str).unwrap_or("Room").to_owned();
             let kind = r.get("kind").and_then(Value::as_str).map(str::to_owned).or_else(|| kind_from_name(&name));
-            fl.rooms.push(Room { id: r.get("id").and_then(Value::as_str).unwrap_or_default().into(), name, polygon: poly, kind, ceiling_m: num(r, &["ceiling_m"]), area_id: r.get("area_id").and_then(Value::as_str).map(str::to_owned), assumed: false });
+            fl.rooms.push(Room {
+                id: r.get("id").and_then(Value::as_str).unwrap_or_default().into(),
+                name,
+                polygon: poly,
+                kind,
+                ceiling_m: num(r, &["ceiling_m"]),
+                area_id: r.get("area_id").and_then(Value::as_str).map(str::to_owned),
+                assumed: false,
+            });
         }
         for d in f.get("doors").and_then(Value::as_array).into_iter().flatten() {
             if let Some(at) = pt(d) {
@@ -244,12 +263,22 @@ pub fn from_extracted(v: &Value, opts: &Options) -> Result<Imported> {
         }
         for w in f.get("windows").and_then(Value::as_array).into_iter().flatten() {
             if let Some(at) = pt(w) {
-                fl.windows.push(Window { at, width_m: num(w, &["width_m", "width"]).unwrap_or(1.2), height_m: num(w, &["height_m", "height"]).unwrap_or(1.3), sill_m: num(w, &["sill_m", "sill"]).unwrap_or(0.9), ..Default::default() });
+                fl.windows.push(Window {
+                    at,
+                    width_m: num(w, &["width_m", "width"]).unwrap_or(1.2),
+                    height_m: num(w, &["height_m", "height"]).unwrap_or(1.3),
+                    sill_m: num(w, &["sill_m", "sill"]).unwrap_or(0.9),
+                    ..Default::default()
+                });
             }
         }
         for s in f.get("stairs").and_then(Value::as_array).into_iter().flatten() {
             if let Some(p) = poly_of(s.get("polygon")).or_else(|| xywh(s)) {
-                fl.stairs.push(Stairs { polygon: p, to_level: s.get("to_level").and_then(Value::as_i64).map(|l| l as i32).unwrap_or(fl.level + 1), ..Default::default() });
+                fl.stairs.push(Stairs {
+                    polygon: p,
+                    to_level: s.get("to_level").and_then(Value::as_i64).map(|l| l as i32).unwrap_or(fl.level + 1),
+                    ..Default::default()
+                });
             }
         }
         plan.floors.push(fl);
@@ -419,10 +448,15 @@ pub fn roomplan(v: &Value) -> Result<Imported> {
             None => {
                 notes.push(format!("room {} walls don't close; used their outline hull", ri + 1));
                 notes_i18n.push(Text::new("house.import.open_walls").p("n", ri + 1).json());
-                hull(walls.iter().flat_map(|w| {
-                    let (a, b) = ends(w);
-                    [a, b]
-                }).collect())
+                hull(
+                    walls
+                        .iter()
+                        .flat_map(|w| {
+                            let (a, b) = ends(w);
+                            [a, b]
+                        })
+                        .collect(),
+                )
             }
         };
         let label = sections.iter().find(|(_, c)| geom::contains(&poly, *c)).map(|(l, _)| l.clone());
@@ -434,18 +468,40 @@ pub fn roomplan(v: &Value) -> Result<Imported> {
         let fi = match plan.floors.iter().position(|f| f.level == story) {
             Some(i) => i,
             None => {
-                plan.floors.push(Floor { name: if story == 0 { "Ground floor".into() } else { format!("Floor {story}") }, level: story, height_m: (height + 0.3).max(2.5), ..Default::default() });
+                plan.floors.push(Floor {
+                    name: if story == 0 { "Ground floor".into() } else { format!("Floor {story}") },
+                    level: story,
+                    height_m: (height + 0.3).max(2.5),
+                    ..Default::default()
+                });
                 plan.floors.len() - 1
             }
         };
-        plan.floors[fi].rooms.push(Room { kind: kind_from_name(&name), name, polygon: poly, ceiling_m: (height > 1.5).then_some((height * 100.0).round() / 100.0), ..Default::default() });
+        plan.floors[fi].rooms.push(Room {
+            kind: kind_from_name(&name),
+            name,
+            polygon: poly,
+            ceiling_m: (height > 1.5).then_some((height * 100.0).round() / 100.0),
+            ..Default::default()
+        });
         for (key, window) in [("doors", false), ("openings", false), ("windows", true)] {
             for s in r.get(key).and_then(Value::as_array).into_iter().flatten().filter_map(surface) {
                 let bottom = s.y - s.height / 2.0 - floor_y.get(&story).copied().unwrap_or(base);
                 if window {
-                    plan.floors[fi].windows.push(Window { at: s.center, width_m: s.width, height_m: s.height, sill_m: (bottom * 100.0).round() / 100.0, ..Default::default() });
+                    plan.floors[fi].windows.push(Window {
+                        at: s.center,
+                        width_m: s.width,
+                        height_m: s.height,
+                        sill_m: (bottom * 100.0).round() / 100.0,
+                        ..Default::default()
+                    });
                 } else {
-                    plan.floors[fi].doors.push(Door { at: s.center, width_m: s.width, name: (key == "openings").then(|| "Opening".into()), ..Default::default() });
+                    plan.floors[fi].doors.push(Door {
+                        at: s.center,
+                        width_m: s.width,
+                        name: (key == "openings").then(|| "Opening".into()),
+                        ..Default::default()
+                    });
                 }
             }
         }
@@ -471,7 +527,14 @@ type Affine = [f64; 6]; // a b c d e f
 const IDENTITY: Affine = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
 
 fn mul(m: Affine, n: Affine) -> Affine {
-    [m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1], m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3], m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5]]
+    [
+        m[0] * n[0] + m[2] * n[1],
+        m[1] * n[0] + m[3] * n[1],
+        m[0] * n[2] + m[2] * n[3],
+        m[1] * n[2] + m[3] * n[3],
+        m[0] * n[4] + m[2] * n[5] + m[4],
+        m[1] * n[4] + m[3] * n[5] + m[5],
+    ]
 }
 fn apply(m: Affine, p: Pt) -> Pt {
     [m[0] * p[0] + m[2] * p[1] + m[4], m[1] * p[0] + m[3] * p[1] + m[5]]
@@ -631,7 +694,29 @@ fn generic_id(id: &str) -> bool {
 fn is_entity_id(id: &str) -> bool {
     let Some((d, o)) = id.split_once('.') else { return false };
     const DOMAINS: &[&str] = &[
-        "light", "switch", "sensor", "binary_sensor", "climate", "cover", "lock", "fan", "media_player", "camera", "vacuum", "alarm_control_panel", "valve", "water_heater", "humidifier", "button", "input_boolean", "device_tracker", "person", "remote", "siren", "number", "select",
+        "light",
+        "switch",
+        "sensor",
+        "binary_sensor",
+        "climate",
+        "cover",
+        "lock",
+        "fan",
+        "media_player",
+        "camera",
+        "vacuum",
+        "alarm_control_panel",
+        "valve",
+        "water_heater",
+        "humidifier",
+        "button",
+        "input_boolean",
+        "device_tracker",
+        "person",
+        "remote",
+        "siren",
+        "number",
+        "select",
     ];
     DOMAINS.contains(&d) && !o.is_empty() && o.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
@@ -737,7 +822,14 @@ pub fn svg(src: &str, opts: &Options, ha: bool) -> Result<Imported> {
     // Shapes outside any floor group (usize::MAX) land on the first floor.
     let same_floor = |a: usize, b: usize| a % usize::MAX == b % usize::MAX;
     let keep: Vec<bool> = (0..shapes.len())
-        .map(|i| !(0..shapes.len()).any(|j| j != i && same_floor(shapes[i].floor, shapes[j].floor) && geom::area(&shapes[i].pts) > geom::area(&shapes[j].pts) * 1.5 && geom::intersection_area(&shapes[i].pts, &shapes[j].pts) > geom::area(&shapes[j].pts) * 0.9))
+        .map(|i| {
+            !(0..shapes.len()).any(|j| {
+                j != i
+                    && same_floor(shapes[i].floor, shapes[j].floor)
+                    && geom::area(&shapes[i].pts) > geom::area(&shapes[j].pts) * 1.5
+                    && geom::intersection_area(&shapes[i].pts, &shapes[j].pts) > geom::area(&shapes[j].pts) * 0.9
+            })
+        })
         .collect();
     let mut idx = 0;
     shapes.retain(|_| {
@@ -788,11 +880,14 @@ pub fn svg(src: &str, opts: &Options, ha: bool) -> Result<Imported> {
     if let Some(p) = ppm.filter(|p| *p > 0.0) {
         let pls = std::mem::take(&mut plan.placements);
         transform_plan(&mut plan, 1.0 / p, 0.0, 0.0);
-        plan.placements = pls.into_iter().map(|mut x| {
-            x.x /= p;
-            x.y /= p;
-            x
-        }).collect();
+        plan.placements = pls
+            .into_iter()
+            .map(|mut x| {
+                x.x /= p;
+                x.y /= p;
+                x
+            })
+            .collect();
     }
     let ids: Vec<String> = (0..plan.floors.len()).map(|i| format!("floor_{i}")).collect();
     for (i, f) in plan.floors.iter_mut().enumerate() {
@@ -803,7 +898,12 @@ pub fn svg(src: &str, opts: &Options, ha: bool) -> Result<Imported> {
     }
     to_origin(&mut plan);
     round_plan(&mut plan);
-    let notes = format!("SVG: {} rooms on {} floor(s){}", shapes.len(), floor_count, if devices.is_empty() { String::new() } else { format!(", {} devices", devices.len()) });
+    let notes = format!(
+        "SVG: {} rooms on {} floor(s){}",
+        shapes.len(),
+        floor_count,
+        if devices.is_empty() { String::new() } else { format!(", {} devices", devices.len()) }
+    );
     let notes_i18n = Some(Text::new("house.import.svg").p("rooms", shapes.len()).p("floors", floor_count).p("devices", devices.len()).json());
     Ok(Imported { plan, notes, needs_scale: needs, notes_i18n })
 }
@@ -826,7 +926,18 @@ pub fn magicplan(src: &str) -> Result<Imported> {
     }
     for (i, f) in floor_nodes.iter().enumerate() {
         let level = f.attr("floorType").or_else(|| f.attr("level")).and_then(|v| v.parse::<i32>().ok()).unwrap_or(i as i32);
-        let mut fl = Floor { name: f.attr("name").or_else(|| f.attr("title")).map(str::to_owned).unwrap_or_else(|| if level == 0 { "Ground floor".into() } else { format!("Floor {level}") }), level, height_m: 2.8, ..Default::default() };
+        let mut fl = Floor {
+            name: f.attr("name").or_else(|| f.attr("title")).map(str::to_owned).unwrap_or_else(|| {
+                if level == 0 {
+                    "Ground floor".into()
+                } else {
+                    format!("Floor {level}")
+                }
+            }),
+            level,
+            height_m: 2.8,
+            ..Default::default()
+        };
         let mut rooms: Vec<&Node> = vec![];
         f.walk(&mut |n, _| {
             if n.local().eq_ignore_ascii_case("room") {

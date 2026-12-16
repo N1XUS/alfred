@@ -63,7 +63,13 @@ struct Writes {
 
 impl Writes {
     fn new() -> Self {
-        Self { since: Instant::now(), commits: AtomicU64::new(0), synced: AtomicU64::new(0), sync_due_ms: AtomicU64::new(SYNC_EVERY.as_millis() as u64), areas: parking_lot::Mutex::new(HashMap::new()) }
+        Self {
+            since: Instant::now(),
+            commits: AtomicU64::new(0),
+            synced: AtomicU64::new(0),
+            sync_due_ms: AtomicU64::new(SYNC_EVERY.as_millis() as u64),
+            areas: parking_lot::Mutex::new(HashMap::new()),
+        }
     }
     fn now_ms(&self) -> u64 {
         self.since.elapsed().as_millis() as u64
@@ -629,7 +635,8 @@ impl Storage {
         let mut n = 0;
         {
             let mut t = w.open_table(HISTORY)?;
-            let old: Vec<(i64, Vec<u8>)> = t.range((entity_id, i64::MIN)..(entity_id, cutoff))?.filter_map(|i| i.ok()).map(|(k, v)| (k.value().1, v.value().to_vec())).collect();
+            let old: Vec<(i64, Vec<u8>)> =
+                t.range((entity_id, i64::MIN)..(entity_id, cutoff))?.filter_map(|i| i.ok()).map(|(k, v)| (k.value().1, v.value().to_vec())).collect();
             for (ts, bytes) in old {
                 match strip {
                     None => {
@@ -707,7 +714,12 @@ mod tests {
     fn history_batches_skip_the_disk_sync_until_due() {
         let (s, d) = Storage::temp();
         let base = s.writes.synced.load(Ordering::Relaxed);
-        let p = |i: i64| ("sensor.t".to_owned(), HistoryPoint { state: i.to_string(), attributes: Default::default(), last_changed: Utc.timestamp_millis_opt(1_700_000_000_000 + i).unwrap() });
+        let p = |i: i64| {
+            (
+                "sensor.t".to_owned(),
+                HistoryPoint { state: i.to_string(), attributes: Default::default(), last_changed: Utc.timestamp_millis_opt(1_700_000_000_000 + i).unwrap() },
+            )
+        };
         for i in 0..5 {
             s.history_append(&[p(i)]).unwrap();
         }
@@ -796,7 +808,14 @@ mod tests {
             }
         }
         s.history_append(&pts).unwrap();
-        let entry = |h: i64| LogbookEntry { when: now - Duration::hours(h), entity_id: Some("light.a".into()), name: "A".into(), message: "on".into(), domain: None, context_user_id: None };
+        let entry = |h: i64| LogbookEntry {
+            when: now - Duration::hours(h),
+            entity_id: Some("light.a".into()),
+            name: "A".into(),
+            message: "on".into(),
+            domain: None,
+            context_user_id: None,
+        };
         s.logbook_append(&[entry(48), entry(36), entry(2)]).unwrap();
         assert_eq!(s.purge(now - Duration::hours(24)).unwrap(), 12 + 2);
         for e in ["light.a", "sensor.b", "sensor.c"] {

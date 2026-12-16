@@ -240,7 +240,13 @@ pub fn parse_entity(m: &Map<String, Value>) -> Result<Spec> {
         "climate" => {
             let modes: Vec<(String, Value)> = match m.get("hvac_modes") {
                 Some(Value::Object(o)) => o.iter().map(|(k, v)| (k.clone(), v.clone())).collect(),
-                _ => vec![("heat".into(), json!("hot")), ("cool".into(), json!("cold")), ("auto".into(), json!("auto")), ("fan_only".into(), json!("wind")), ("dry".into(), json!("wet"))],
+                _ => vec![
+                    ("heat".into(), json!("hot")),
+                    ("cool".into(), json!("cold")),
+                    ("auto".into(), json!("auto")),
+                    ("fan_only".into(), json!("wind")),
+                    ("dry".into(), json!("wet")),
+                ],
             };
             let scale = f(m, "temp_scale", 1.0);
             (
@@ -285,7 +291,35 @@ pub fn parse_entity(m: &Map<String, Value>) -> Result<Spec> {
 }
 
 /// Keys of a device object that are not entity overrides.
-const DEVICE_KEYS: &[&str] = &["device_id", "id", "local_key", "key", "ip", "host", "port", "version", "name", "type", "gangs", "entities", "poll_interval", "energy", "device22", "category", "product_id", "node_id", "parent", "sub", "ir_sensors", "ir_layout_override", "product_name", "uuid", "mac", "cloud_ip", "dp_schema"];
+const DEVICE_KEYS: &[&str] = &[
+    "device_id",
+    "id",
+    "local_key",
+    "key",
+    "ip",
+    "host",
+    "port",
+    "version",
+    "name",
+    "type",
+    "gangs",
+    "entities",
+    "poll_interval",
+    "energy",
+    "device22",
+    "category",
+    "product_id",
+    "node_id",
+    "parent",
+    "sub",
+    "ir_sensors",
+    "ir_layout_override",
+    "product_name",
+    "uuid",
+    "mac",
+    "cloud_ip",
+    "dp_schema",
+];
 
 fn obj(v: Value) -> Map<String, Value> {
     v.as_object().cloned().unwrap_or_default()
@@ -316,11 +350,17 @@ pub fn builtin_entities(ty: &str, gangs: u32, energy: Option<bool>, ir_sensors: 
             v
         }
         "multi_switch" | "multi_gang" => (1..=gangs.clamp(1, 8)).map(|i| obj(json!({"platform": "switch", "dp": i, "name": format!("Switch {i}")}))).collect(),
-        "light" | "dj" | "dd" | "xdd" | "fwd" => vec![obj(json!({"platform": "light", "switch": 20, "mode": 21, "brightness": 22, "color_temp": 23, "color": 24}))],
-        "light_v1" | "light_legacy" => vec![obj(json!({"platform": "light", "switch": 1, "mode": 2, "brightness": 3, "color_temp": 4, "color": 5, "brightness_min": 25, "brightness_max": 255, "color_temp_max": 255, "color_format": "rgb14"}))],
+        "light" | "dj" | "dd" | "xdd" | "fwd" => {
+            vec![obj(json!({"platform": "light", "switch": 20, "mode": 21, "brightness": 22, "color_temp": 23, "color": 24}))]
+        }
+        "light_v1" | "light_legacy" => vec![obj(
+            json!({"platform": "light", "switch": 1, "mode": 2, "brightness": 3, "color_temp": 4, "color": 5, "brightness_min": 25, "brightness_max": 255, "color_temp_max": 255, "color_format": "rgb14"}),
+        )],
         "dimmer" | "tgq" | "tgkg" => vec![obj(json!({"platform": "light", "switch": 1, "brightness": 2}))],
         "cover" | "cl" | "clkg" => vec![obj(json!({"platform": "cover", "control": 1, "set_position": 2, "position": 3}))],
-        "climate" | "thermostat" | "wk" | "wkf" | "kt" => vec![obj(json!({"platform": "climate", "switch": 1, "target_temperature": 2, "current_temperature": 3, "mode": 4}))],
+        "climate" | "thermostat" | "wk" | "wkf" | "kt" => {
+            vec![obj(json!({"platform": "climate", "switch": 1, "target_temperature": 2, "current_temperature": 3, "mode": 4}))]
+        }
         "fan" | "fs" | "fsd" => vec![obj(json!({"platform": "fan", "switch": 1, "speed": 3}))],
         "ir" | "ir_blaster" | "remote" | "wnykq" => {
             let mut v = vec![obj(json!({"platform": "remote"}))];
@@ -479,7 +519,11 @@ pub fn state(spec: &Spec, dps: &Dps) -> Option<(String, Attributes)> {
                 Some(p) => {
                     let p = if c.invert { 100.0 - p } else { p }.clamp(0.0, 100.0);
                     a.insert("current_position".into(), json!(p.round() as i64));
-                    if p <= 0.0 { "closed" } else { "open" }
+                    if p <= 0.0 {
+                        "closed"
+                    } else {
+                        "open"
+                    }
                 }
                 None => match ctl {
                     Some(v) if values_eq(v, &c.close) => "closed",
@@ -683,7 +727,9 @@ pub fn command(spec: &Spec, service: &str, data: &Map<String, Value>, dps: &Dps)
             let raw = c.presets.iter().find(|v| value_str(v) == p).cloned().ok_or_else(|| anyhow!("unsupported preset_mode {p}"))?;
             out.insert(need(&c.mode, "mode")?, raw);
         }
-        (Kind::Climate(c), "set_hvac_mode") => climate_mode(c, data.get("hvac_mode").and_then(Value::as_str).ok_or_else(|| anyhow!("hvac_mode required"))?, &mut out)?,
+        (Kind::Climate(c), "set_hvac_mode") => {
+            climate_mode(c, data.get("hvac_mode").and_then(Value::as_str).ok_or_else(|| anyhow!("hvac_mode required"))?, &mut out)?
+        }
         (Kind::Climate(c), "set_temperature") => {
             let t = dnum(data, "temperature").ok_or_else(|| anyhow!("temperature required"))?.clamp(c.min_temp, c.max_temp);
             out.insert(need(&c.target, "target temperature")?, json!((t / c.temp_scale).round() as i64));
@@ -733,7 +779,10 @@ fn climate_mode(c: &ClimateCfg, mode: &str, out: &mut Dps) -> Result<()> {
 }
 
 fn light_on(l: &LightCfg, data: &Map<String, Value>, dps: &Dps, out: &mut Dps) -> Result<()> {
-    let cur_bri = match (l.mode.as_ref().and_then(|d| dps.get(d)).and_then(Value::as_str), l.color.as_ref().and_then(|d| dps.get(d)).and_then(Value::as_str).and_then(|c| parse_color(l.color_format, c))) {
+    let cur_bri = match (
+        l.mode.as_ref().and_then(|d| dps.get(d)).and_then(Value::as_str),
+        l.color.as_ref().and_then(|d| dps.get(d)).and_then(Value::as_str).and_then(|c| parse_color(l.color_format, c)),
+    ) {
         (Some("colour"), Some((_, _, v))) => Some((v * 255.0).round().clamp(1.0, 255.0) as u8),
         _ => l.brightness.as_ref().and_then(|d| num(dps.get(d))).map(|b| to_255(b, l.brightness_min, l.brightness_max) as u8),
     };

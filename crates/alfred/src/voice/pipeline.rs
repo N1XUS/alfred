@@ -2,12 +2,12 @@
 //! contiguous range of them and reports progress as HA assist_pipeline style
 //! events (`run-start`, `stt-vad-start`, `intent-end`, …, `run-end`).
 
-use crate::i18n::Msg;
 use super::audio::{self, EnergyVad, VadEvent};
 use super::stt::{SttOptions, SttResult};
 use super::wyoming::{self, AudioFmt, Event};
 use super::{Pipeline, TtsOutput, Voice};
 use crate::ai::Caller;
+use crate::i18n::Msg;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::sync::Arc;
@@ -149,7 +149,10 @@ async fn stages(voice: &Arc<Voice>, req: &mut RunRequest, em: &Emitter, out: &mu
         let offline = closed || p.conversation_engine == super::AGENT_INTENTS;
         let engine = if offline { super::AGENT_INTENTS } else { p.conversation_engine.as_str() };
         em.emit("intent-start", json!({ "engine": engine, "language": p.language, "intent_input": text, "conversation_id": out.conversation_id }));
-        let r = voice.converse(&text, out.conversation_id.clone(), req.caller.clone().with_language(Some(req.pipeline.language.clone())), offline).await.map_err(|e| fail("intent-failed", format!("{e:#}")))?;
+        let r = voice
+            .converse(&text, out.conversation_id.clone(), req.caller.clone().with_language(Some(req.pipeline.language.clone())), offline)
+            .await
+            .map_err(|e| fail("intent-failed", format!("{e:#}")))?;
         em.emit(
             "intent-end",
             json!({ "intent_output": {
@@ -189,7 +192,10 @@ async fn wake_word(voice: &Arc<Voice>, p: &Pipeline, audio: &mut mpsc::Receiver<
     let engine = voice.wake_engine(p).ok_or_else(|| fail_msg("wake-provider-missing", Msg::new("voice.run.no_wake")))?;
     let prov = voice.provider(&engine).ok_or_else(|| fail_msg("wake-provider-missing", Msg::new("voice.run.wake_not_found").p("engine", engine.clone())))?;
     let name = p.wake_word_id.clone().or_else(|| prov.models.first().map(|m| m.name.clone()));
-    em.emit("wake_word-start", json!({ "engine": engine, "metadata": { "format": "wav", "codec": "pcm", "bit_rate": 16, "sample_rate": 16000, "channel": 1 }, "wake_word_id": name }));
+    em.emit(
+        "wake_word-start",
+        json!({ "engine": engine, "metadata": { "format": "wav", "codec": "pcm", "bit_rate": 16, "sample_rate": 16000, "channel": 1 }, "wake_word_id": name }),
+    );
     let (mut r, mut w) = wyoming::connect(&prov.host, prov.port).await.map_err(|e| fail("wake-stream-failed", format!("{e:#}")))?;
     let names: Vec<String> = name.clone().into_iter().collect();
     let io = |e: anyhow::Error| fail("wake-stream-failed", format!("{e:#}"));

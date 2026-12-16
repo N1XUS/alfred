@@ -88,9 +88,18 @@ fn srp_hap_vector_matches_aiohomekit() {
     assert!(hex::encode(server.public_key()).starts_with("7cdd337e1519817c82664f356ecbb552dc3f6e2105a600ddb0d667955a8ec921"));
     let client = srp::Client::<sha2::Sha512>::new(srp::Group::hap(), &a);
     let (m1, m2, k) = client.proof(&salt, "Pair-Setup", "111-22-333", &server.public_key());
-    assert_eq!(hex::encode(&m1), "6baa72476143b27c4413e008cc74e103c45d4301538c4159d4ffc54649e1259bfab7b331ddf673e657acdf05634d2149dc935d00a565cf59d24662ede5e3dc6a");
-    assert_eq!(hex::encode(&m2), "5ebeed939d94a1c560c77693627f907f829d0549b349bdab97dc1bf26ef02c3105ba2edc8f18839d43a3ed943e1205d9a05b8daef5ca38625aecb6722c6db2c2");
-    assert_eq!(hex::encode(&k), "fe570e0ff6042b173c67b9a292ffe337425f265e298c043c0dd5baeed4cf10d2860b338888f6132f3005f941adfd68c6b7d286fb2793eb623bdd3aeb0ef35ee9");
+    assert_eq!(
+        hex::encode(&m1),
+        "6baa72476143b27c4413e008cc74e103c45d4301538c4159d4ffc54649e1259bfab7b331ddf673e657acdf05634d2149dc935d00a565cf59d24662ede5e3dc6a"
+    );
+    assert_eq!(
+        hex::encode(&m2),
+        "5ebeed939d94a1c560c77693627f907f829d0549b349bdab97dc1bf26ef02c3105ba2edc8f18839d43a3ed943e1205d9a05b8daef5ca38625aecb6722c6db2c2"
+    );
+    assert_eq!(
+        hex::encode(&k),
+        "fe570e0ff6042b173c67b9a292ffe337425f265e298c043c0dd5baeed4cf10d2860b338888f6132f3005f941adfd68c6b7d286fb2793eb623bdd3aeb0ef35ee9"
+    );
     assert_eq!(server.verify(&client.public_key(), &m1).as_deref(), Some(&m2[..]));
     assert_eq!(server.session_key(), Some(&k[..]));
     // Wrong password → proof mismatch.
@@ -167,7 +176,8 @@ impl Client {
         loop {
             if let Some(end) = self.buf.windows(4).position(|w| w == b"\r\n\r\n") {
                 let head = String::from_utf8_lossy(&self.buf[..end]).to_string();
-                let len = head.lines().find_map(|l| l.to_ascii_lowercase().strip_prefix("content-length:").map(|v| v.trim().parse::<usize>().unwrap())).unwrap_or(0);
+                let len =
+                    head.lines().find_map(|l| l.to_ascii_lowercase().strip_prefix("content-length:").map(|v| v.trim().parse::<usize>().unwrap())).unwrap_or(0);
                 if self.buf.len() >= end + 4 + len {
                     let body = self.buf[end + 4..end + 4 + len].to_vec();
                     self.buf.drain(..end + 4 + len);
@@ -385,7 +395,13 @@ async fn full_pair_setup_verify_session_and_events() {
     assert_eq!(v["characteristics"][0]["status"], json!(-70409));
 
     // Subscribe, then a hub state change arrives as an EVENT.
-    let (st, _) = s.json("PUT", "/characteristics", Some(json!({"characteristics": [{"aid": light.aid, "iid": on, "ev": true}, {"aid": light.aid, "iid": bri, "ev": true}]}))).await;
+    let (st, _) = s
+        .json(
+            "PUT",
+            "/characteristics",
+            Some(json!({"characteristics": [{"aid": light.aid, "iid": on, "ev": true}, {"aid": light.aid, "iid": bri, "ev": true}]})),
+        )
+        .await;
     assert_eq!(st, 204);
     let ns = hub.set_state("light.desk", "on", attrs(json!({"friendly_name": "Desk", "brightness": 128, "supported_color_modes": ["hs", "color_temp"], "min_color_temp_kelvin": 2000, "max_color_temp_kelvin": 6500})), Context::new()).unwrap();
     assert!(!bridge.on_state(&ns));
@@ -409,7 +425,18 @@ async fn full_pair_setup_verify_session_and_events() {
     let lst = s.tlv("/pairings", &[(tlv::STATE, &[1]), (tlv::METHOD, &[5])]).await;
     assert_eq!(lst.get(tlv::IDENTIFIER), Some(ios.id.as_bytes()));
     let guest = Controller::new("guest", 3);
-    let r = s.tlv("/pairings", &[(tlv::STATE, &[1]), (tlv::METHOD, &[3]), (tlv::IDENTIFIER, guest.id.as_bytes()), (tlv::PUBLIC_KEY, &guest.sk.verifying_key().to_bytes()), (tlv::PERMISSIONS, &[0])]).await;
+    let r = s
+        .tlv(
+            "/pairings",
+            &[
+                (tlv::STATE, &[1]),
+                (tlv::METHOD, &[3]),
+                (tlv::IDENTIFIER, guest.id.as_bytes()),
+                (tlv::PUBLIC_KEY, &guest.sk.verifying_key().to_bytes()),
+                (tlv::PERMISSIONS, &[0]),
+            ],
+        )
+        .await;
     assert_eq!(r.byte(tlv::ERROR), None);
     let lst = s.tlv("/pairings", &[(tlv::STATE, &[1]), (tlv::METHOD, &[5])]).await;
     assert_eq!(lst.0.iter().filter(|(t, _)| *t == tlv::SEPARATOR).count(), 1);
@@ -519,7 +546,8 @@ fn values(acc: &super::model::Accessory, s: &State) -> std::collections::HashMap
 
 #[test]
 fn light_roundtrip() {
-    let s = state("light.l", "on", json!({"brightness": 255, "hs_color": [120.0, 50.0], "color_temp_kelvin": 4000, "supported_color_modes": ["hs", "color_temp"]}));
+    let s =
+        state("light.l", "on", json!({"brightness": 255, "hs_color": [120.0, 50.0], "color_temp_kelvin": 4000, "supported_color_modes": ["hs", "color_temp"]}));
     let acc = mapping::build(2, &s, None, "1").unwrap();
     assert_eq!(acc.services[0].iid, 1, "accessory information first");
     let v = values(&acc, &s);
@@ -529,7 +557,10 @@ fn light_roundtrip() {
     assert_eq!(v["saturation"], json!(50.0));
     assert_eq!(v["color_temp"], json!(250));
     let calls = mapping::write(&acc, &s, &[("brightness", json!(40))], &|_| None);
-    assert_eq!(calls, vec![mapping::Call { domain: "light".into(), service: "turn_on".into(), entity_id: "light.l".into(), data: attrs(json!({"brightness_pct": 40.0})) }]);
+    assert_eq!(
+        calls,
+        vec![mapping::Call { domain: "light".into(), service: "turn_on".into(), entity_id: "light.l".into(), data: attrs(json!({"brightness_pct": 40.0})) }]
+    );
     // Hue alone pairs with the last known saturation.
     let calls = mapping::write(&acc, &s, &[("hue", json!(200.0))], &|r| (r == "saturation").then(|| json!(80.0)));
     assert_eq!(calls[0].data["hs_color"], json!([200.0, 80.0]));
@@ -575,7 +606,11 @@ fn thermostat_roundtrip_with_fahrenheit() {
 #[test]
 fn thermostat_honours_temperature_unit_only() {
     // A °F thermostat exposing only `temperature_unit` (older Z-Wave JS mapping).
-    let s = state("climate.f", "heat", json!({"current_temperature": 68.0, "temperature": 70.0, "hvac_modes": ["off", "heat"], "min_temp": 45, "max_temp": 90, "temperature_unit": "°F", "supported_features": 1}));
+    let s = state(
+        "climate.f",
+        "heat",
+        json!({"current_temperature": 68.0, "temperature": 70.0, "hvac_modes": ["off", "heat"], "min_temp": 45, "max_temp": 90, "temperature_unit": "°F", "supported_features": 1}),
+    );
     let acc = mapping::build(2, &s, None, "1").unwrap();
     let v = values(&acc, &s);
     assert_eq!(v["current_temp"], json!(20.0));
@@ -586,7 +621,11 @@ fn thermostat_honours_temperature_unit_only() {
 
 #[test]
 fn absurd_color_temp_limits_do_not_panic() {
-    let s = state("light.k", "on", json!({"supported_color_modes": ["color_temp"], "color_temp_kelvin": 3000, "min_color_temp_kelvin": 1e7, "max_color_temp_kelvin": 1e3}));
+    let s = state(
+        "light.k",
+        "on",
+        json!({"supported_color_modes": ["color_temp"], "color_temp_kelvin": 3000, "min_color_temp_kelvin": 1e7, "max_color_temp_kelvin": 1e3}),
+    );
     let acc = mapping::build(2, &s, None, "1").unwrap();
     let _ = values(&acc, &s);
 }
@@ -611,7 +650,8 @@ fn covers_locks_fans_alarm_valve_and_sensors() {
     assert_eq!((v["lock_current"].clone(), v["lock_target"].clone()), (json!(0), json!(1)));
     assert_eq!(mapping::write(&acc, &lock, &[("lock_target", json!(0))], &|_| None)[0].service, "unlock");
 
-    let fan = state("fan.f", "on", json!({"percentage": 50, "percentage_step": 25, "direction": "reverse", "oscillating": true, "supported_features": 1 | 2 | 4}));
+    let fan =
+        state("fan.f", "on", json!({"percentage": 50, "percentage_step": 25, "direction": "reverse", "oscillating": true, "supported_features": 1 | 2 | 4}));
     let acc = mapping::build(2, &fan, None, "1").unwrap();
     let v = values(&acc, &fan);
     assert_eq!((v["speed"].clone(), v["direction"].clone(), v["oscillate"].clone()), (json!(50.0), json!(1), json!(1)));
@@ -750,7 +790,8 @@ fn exposed(b: &Bridge) -> Vec<String> {
     v
 }
 
-const SENSITIVE: &[&str] = &["alarm_control_panel.home", "cover.door", "cover.garage", "cover.gate", "lock.front", "scene.leave", "script.open_up", "valve.main"];
+const SENSITIVE: &[&str] =
+    &["alarm_control_panel.home", "cover.door", "cover.garage", "cover.gate", "lock.front", "scene.leave", "script.open_up", "valve.main"];
 
 #[tokio::test]
 async fn sensitive_accessories_need_explicit_opt_in() {
@@ -821,16 +862,34 @@ async fn writes_act_as_a_user_and_are_audited() {
     let calls = Arc::new(parking_lot::Mutex::new(Vec::<String>::new()));
     for (d, s) in [("lock", "unlock"), ("lock", "lock"), ("light", "turn_on"), ("light", "turn_off")] {
         let calls = calls.clone();
-        hub.register_service(d, s, s, "test", json!({}), Arc::new(move |_h, c| {
-            calls.lock().push(format!("{}.{} {}", c.domain, c.service, c.entity_ids.join(",")));
-            Box::pin(async { Ok(Value::Null) })
-        }));
+        hub.register_service(
+            d,
+            s,
+            s,
+            "test",
+            json!({}),
+            Arc::new(move |_h, c| {
+                calls.lock().push(format!("{}.{} {}", c.domain, c.service, c.entity_ids.join(",")));
+                Box::pin(async { Ok(Value::Null) })
+            }),
+        );
     }
     let auth = Arc::new(Auth::new(hub.storage.clone()));
     let owner = auth.onboard("owner", "password123", "Owner", None, true).unwrap();
     let member = |name: &str, sensitive: &[&str]| {
         let scope = Scope { all: true, sensitive: sensitive.iter().map(|s| s.to_string()).collect(), ..Default::default() };
-        auth.create_user_as(&owner, &NewUser { username: name.into(), password: "password123".into(), name: name.into(), role: Some(Role::Member), scope: Some(scope), ..Default::default() }).unwrap()
+        auth.create_user_as(
+            &owner,
+            &NewUser {
+                username: name.into(),
+                password: "password123".into(),
+                name: name.into(),
+                role: Some(Role::Member),
+                scope: Some(scope),
+                ..Default::default()
+            },
+        )
+        .unwrap()
     };
     let plain = member("plain", &[]);
     let keyholder = member("keyholder", &["lock"]);
@@ -847,7 +906,10 @@ async fn writes_act_as_a_user_and_are_audited() {
     assert_eq!(*calls.lock(), ["light.turn_on light.desk"]);
     let e = entries(&auth);
     assert_eq!(e.len(), 1);
-    assert_eq!((e[0].outcome, e[0].surface.as_deref(), e[0].source.as_deref(), e[0].target.as_deref()), (Outcome::Denied, Some("homekit"), Some("homekit"), Some("lock.front")));
+    assert_eq!(
+        (e[0].outcome, e[0].surface.as_deref(), e[0].source.as_deref(), e[0].target.as_deref()),
+        (Outcome::Denied, Some("homekit"), Some("homekit"), Some("lock.front"))
+    );
     // A refused write is not echoed as the new value.
     let lock = b.db.read().get(la).unwrap().clone();
     assert_eq!(b.value(&lock, lock.char(li).unwrap()), json!(1));
@@ -868,7 +930,10 @@ async fn writes_act_as_a_user_and_are_audited() {
     assert_eq!(*calls.lock(), ["lock.unlock lock.front"]);
     let e = entries(&auth);
     let ok = e.iter().find(|e| e.outcome == Outcome::Ok).expect("unlock logged");
-    assert_eq!((ok.user_id.as_deref(), ok.surface.as_deref(), ok.action.as_deref(), ok.target.as_deref()), (Some(keyholder.id.as_str()), Some("homekit"), Some("lock.unlock"), Some("lock.front")));
+    assert_eq!(
+        (ok.user_id.as_deref(), ok.surface.as_deref(), ok.action.as_deref(), ok.target.as_deref()),
+        (Some(keyholder.id.as_str()), Some("homekit"), Some("lock.unlock"), Some("lock.front"))
+    );
 
     // Acting user gone: fail closed for every accessory.
     calls.lock().clear();

@@ -44,7 +44,11 @@ impl Clip {
         Ok(Clip { name: name.into(), text: text.trim().into(), pcm: audio::s16_bytes(&s) })
     }
     pub fn to_in(&self) -> ClipIn {
-        ClipIn { name: self.name.clone(), text: self.text.clone(), wav_b64: base64::engine::general_purpose::STANDARD.encode(audio::wav_encode(AudioFmt::STT, &self.pcm)) }
+        ClipIn {
+            name: self.name.clone(),
+            text: self.text.clone(),
+            wav_b64: base64::engine::general_purpose::STANDARD.encode(audio::wav_encode(AudioFmt::STT, &self.pcm)),
+        }
     }
 }
 
@@ -287,7 +291,14 @@ pub async fn run(voice: &Arc<Voice>, p: &Pipeline, clips: &[Clip], generated: bo
         }
         let (intent_match_rate, false_command_rate) = intent_rates(clips.iter().zip(&texts).map(|(c, t)| (c.text.as_str(), t.as_str())));
         let n = clips.len() as f64;
-        ChainReport { engines: chain.clone(), latency_ms_p50: percentile(&lat, 50.0), latency_ms_p95: percentile(&lat, 95.0), wer: wer / n, intent_match_rate, false_command_rate }
+        ChainReport {
+            engines: chain.clone(),
+            latency_ms_p50: percentile(&lat, 50.0),
+            latency_ms_p95: percentile(&lat, 95.0),
+            wer: wer / n,
+            intent_match_rate,
+            false_command_rate,
+        }
     });
     let hw = super::recommend::detect();
     Ok(Report {
@@ -313,7 +324,9 @@ mod tests {
         assert!(!intent_match("turn on the kitchen light", "turn off the kitchen light"));
         assert!(!intent_match("hello", "hello"));
         // Out-of-grammar clips don't dilute the intent rate; a command heard in them counts as a false command.
-        let (rate, false_cmd) = intent_rates([("turn on the kitchen light", "turn on kitchen light"), ("how far is the moon", "turn on the moon"), ("play some jazz", "")].into_iter());
+        let (rate, false_cmd) = intent_rates(
+            [("turn on the kitchen light", "turn on kitchen light"), ("how far is the moon", "turn on the moon"), ("play some jazz", "")].into_iter(),
+        );
         assert_eq!(rate, 1.0);
         assert_eq!(false_cmd, Some(0.5));
         assert_eq!(intent_rates([("turn on the fan", "turn off the fan")].into_iter()), (0.0, None));

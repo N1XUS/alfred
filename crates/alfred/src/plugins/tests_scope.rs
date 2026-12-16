@@ -143,7 +143,8 @@ async fn reads_and_subscriptions_are_scoped() {
     assert!(e.contains("subscribe_events"), "{e}");
 
     // Own entities are always readable.
-    let own = r.call("register_entity", json!({ "domain": "sensor", "unique_id": "t", "name": "Mine" })).await.unwrap()["entity_id"].as_str().unwrap().to_owned();
+    let own =
+        r.call("register_entity", json!({ "domain": "sensor", "unique_id": "t", "name": "Mine" })).await.unwrap()["entity_id"].as_str().unwrap().to_owned();
     assert!(r.call("get_state", json!({ "entity_id": own })).await.unwrap().is_object());
 
     let mut r2 = Rig::new("read_states = [\"sensor\"]\nsubscribe_events = [\"state_changed\"]\n");
@@ -161,11 +162,16 @@ async fn reads_and_subscriptions_are_scoped() {
 
 #[test]
 fn manifest_declarations_are_validated() {
-    for bad in ["call_services = [\"*\"]", "call_services = [\"*.*\"]", "call_services = [\"light\"]", "read_states = [\"Lock\"]", "subscribe_events = [\"Bad Type\"]"] {
+    for bad in
+        ["call_services = [\"*\"]", "call_services = [\"*.*\"]", "call_services = [\"light\"]", "read_states = [\"Lock\"]", "subscribe_events = [\"Bad Type\"]"]
+    {
         let m: Manifest = toml::from_str(&format!("{BASE}{bad}\n")).unwrap();
         assert!(m.validate().is_err(), "{bad}");
     }
-    let m: Manifest = toml::from_str(&format!("{BASE}call_services = [\"light.turn_on\", \"switch.*\"]\nread_states = [\"*\"]\nsubscribe_events = [\"*\"]\nfire_events = [\"scoped_event\"]\n")).unwrap();
+    let m: Manifest = toml::from_str(&format!(
+        "{BASE}call_services = [\"light.turn_on\", \"switch.*\"]\nread_states = [\"*\"]\nsubscribe_events = [\"*\"]\nfire_events = [\"scoped_event\"]\n"
+    ))
+    .unwrap();
     m.validate().unwrap();
 }
 

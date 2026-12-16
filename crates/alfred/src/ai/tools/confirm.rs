@@ -6,8 +6,8 @@
 //! - the agent echoes the confirm token via `confirm_action` within 60 s (clients
 //!   without elicitation; the agent must ask the user first).
 
-use crate::auth::perm::{Cap, Principal};
 use super::{Grant, Outcome};
+use crate::auth::perm::{Cap, Principal};
 use crate::core::{Context, Event, Hub};
 use anyhow::{bail, Result};
 use chrono::{DateTime, Duration, Utc};
@@ -144,7 +144,17 @@ impl Confirmations {
     /// Hold a sensitive call. `step_up`: approving it from away needs a fresh step-up;
     /// `app_only`: requested from away, only an in-app approval runs it.
     pub fn create(&self, grant: Grant, tool: &str, args: Value, summary: String, step_up: bool, app_only: bool) -> PendingView {
-        let p = Pending { id: ulid::Ulid::new().to_string().to_lowercase(), token: crate::auth::random_token()[..24].to_owned(), created: Utc::now(), grant, tool: tool.into(), args, summary, step_up, app_only };
+        let p = Pending {
+            id: ulid::Ulid::new().to_string().to_lowercase(),
+            token: crate::auth::random_token()[..24].to_owned(),
+            created: Utc::now(),
+            grant,
+            tool: tool.into(),
+            args,
+            summary,
+            step_up,
+            app_only,
+        };
         let view = p.view();
         let n = {
             let mut items = self.items.lock();
@@ -204,7 +214,9 @@ impl Confirmations {
         if self.items.lock().iter().any(|p| p.app_only && ct_eq(p.token.as_bytes(), token.as_bytes()) && p.grant.principal == principal) {
             bail!("this action was requested from away: the user must approve it in the Alfred app");
         }
-        let p = self.take(|p| !p.app_only && ct_eq(p.token.as_bytes(), token.as_bytes()) && p.grant.principal == principal).ok_or_else(|| anyhow::anyhow!("unknown or expired confirm_token; call the tool again to get a new one"))?;
+        let p = self
+            .take(|p| !p.app_only && ct_eq(p.token.as_bytes(), token.as_bytes()) && p.grant.principal == principal)
+            .ok_or_else(|| anyhow::anyhow!("unknown or expired confirm_token; call the tool again to get a new one"))?;
         if now - p.created > Duration::seconds(ECHO_SECS) {
             bail!("confirm_token expired ({ECHO_SECS} s); call the tool again");
         }

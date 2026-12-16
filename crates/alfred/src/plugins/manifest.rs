@@ -152,7 +152,8 @@ pub fn valid_card_path(p: &str) -> bool {
     p.len() <= 200
         && p.starts_with("cards/")
         && (p.ends_with(".js") || p.ends_with(".mjs"))
-        && p.split('/').all(|seg| !seg.is_empty() && seg != "." && seg != ".." && seg.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')))
+        && p.split('/')
+            .all(|seg| !seg.is_empty() && seg != "." && seg != ".." && seg.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')))
 }
 
 /// Entry flow sources (flows bound to an existing entry).
@@ -354,7 +355,11 @@ impl Manifest {
             }
         }
         if self.multi_entry && crate::integrations::builtin_domains().contains(self.domain()) {
-            bail!("plugin '{}' uses domain '{}', which belongs to a built-in integration (native integrations win); pick another domain", self.id, self.domain());
+            bail!(
+                "plugin '{}' uses domain '{}', which belongs to a built-in integration (native integrations win); pick another domain",
+                self.id,
+                self.domain()
+            );
         }
         Ok(())
     }
@@ -371,7 +376,10 @@ impl Manifest {
             return Ok(());
         }
         if wildcard {
-            bail!("call_service {full}: {} service; \"{domain}.*\" covers only control services — add \"{full}\" to call_services in plugin.toml", access_name(access));
+            bail!(
+                "call_service {full}: {} service; \"{domain}.*\" covers only control services — add \"{full}\" to call_services in plugin.toml",
+                access_name(access)
+            );
         }
         bail!("call_service {full}: not declared — add \"{full}\" (or \"{domain}.*\") to call_services in plugin.toml");
     }
@@ -482,9 +490,18 @@ mod tests {
         let spec = m.oauth2.as_ref().unwrap().spec();
         assert!(spec.pkce, "PKCE on by default");
         assert_eq!((spec.scopes.len(), spec.extra[0].0.as_str()), (1, "access_type"));
-        assert!(parse(&format!("{v2}[oauth2]\nauthorize_url = \"http://acme.example/auth\"\ntoken_url = \"https://acme.example/token\"\n")).unwrap_err().to_string().contains("https"));
-        assert!(parse(&format!("{v2}[oauth2]\nauthorize_url = \"http://127.0.0.1:9/auth\"\ntoken_url = \"http://127.0.0.1:9/token\"\n")).is_ok(), "local test providers");
-        assert!(parse(&format!("{V1}[oauth2]\nauthorize_url = \"https://a.example/a\"\ntoken_url = \"https://a.example/t\"\n")).unwrap_err().to_string().contains("multi_entry"));
+        assert!(parse(&format!("{v2}[oauth2]\nauthorize_url = \"http://acme.example/auth\"\ntoken_url = \"https://acme.example/token\"\n"))
+            .unwrap_err()
+            .to_string()
+            .contains("https"));
+        assert!(
+            parse(&format!("{v2}[oauth2]\nauthorize_url = \"http://127.0.0.1:9/auth\"\ntoken_url = \"http://127.0.0.1:9/token\"\n")).is_ok(),
+            "local test providers"
+        );
+        assert!(parse(&format!("{V1}[oauth2]\nauthorize_url = \"https://a.example/a\"\ntoken_url = \"https://a.example/t\"\n"))
+            .unwrap_err()
+            .to_string()
+            .contains("multi_entry"));
         assert!(parse(&format!("{v2}entry_flows = [\"reauth\"]\n")).unwrap_err().to_string().contains("config_flow"));
         assert!(parse(&format!("{v2}config_flow = true\nentry_flows = [\"rename\"]\n")).is_err());
         assert!(parse(&format!("{v2}config_flow = true\nentry_flows = [\"reauth\", \"options\"]\n")).is_ok());

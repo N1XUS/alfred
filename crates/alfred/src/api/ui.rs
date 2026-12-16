@@ -71,10 +71,8 @@ fn accepted(headers: &HeaderMap) -> (bool, bool) {
     for item in headers.get_all(header::ACCEPT_ENCODING).iter().filter_map(|v| v.to_str().ok()).flat_map(|v| v.split(',')) {
         let mut parts = item.split(';');
         let name = parts.next().unwrap_or("").trim().to_ascii_lowercase();
-        let q = parts
-            .filter_map(|p| p.trim().strip_prefix("q=").or_else(|| p.trim().strip_prefix("Q=")))
-            .find_map(|q| q.trim().parse::<f32>().ok())
-            .unwrap_or(1.0);
+        let q =
+            parts.filter_map(|p| p.trim().strip_prefix("q=").or_else(|| p.trim().strip_prefix("Q="))).find_map(|q| q.trim().parse::<f32>().ok()).unwrap_or(1.0);
         match name.as_str() {
             "br" => br = Some(q),
             "gzip" | "x-gzip" => gzip = Some(q),

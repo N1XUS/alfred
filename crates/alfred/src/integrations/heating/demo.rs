@@ -88,7 +88,16 @@ pub fn setup(ctx: &mut SetupCtx) {
     };
     let sw = json!({"icon": "mdi:fire"});
     for (i, _) in ids::STAGES.iter().enumerate() {
-        add(&format!("stage_{}", i + 1), "switch", &format!("Boiler Stage {}", i + 1), "utility", dev("boiler", "Electric Boiler", "Alfred Demo", "EB-18 (3×6 kW)"), "off", sw.clone(), true);
+        add(
+            &format!("stage_{}", i + 1),
+            "switch",
+            &format!("Boiler Stage {}", i + 1),
+            "utility",
+            dev("boiler", "Electric Boiler", "Alfred Demo", "EB-18 (3×6 kW)"),
+            "off",
+            sw.clone(),
+            true,
+        );
     }
     add("floor_valve", "switch", "Floor 1 Underfloor Valve", "utility", None, "off", json!({"icon": "mdi:valve"}), true);
     // TRVs: one per brand family so every external-sensor path is exercised.
@@ -109,15 +118,60 @@ pub fn setup(ctx: &mut SetupCtx) {
     }
     let danfoss = |uid: &str, name: &str| dev(uid, name, "Danfoss", "Ally");
     let danfoss_ext = json!({"min": -8000, "max": 3500, "step": 1, "mode": "box"});
-    add("trv_living_garden_ext", "number", "Living Radiator Garden External Measured Room Sensor", "living", danfoss("trv_living_garden", "Living Radiator Garden"), "-8000", danfoss_ext.clone(), true);
-    add("trv_master_ext", "number", "Master Bedroom Radiator External Measured Room Sensor", "master", danfoss("trv_master", "Master Bedroom Radiator"), "-8000", danfoss_ext, true);
+    add(
+        "trv_living_garden_ext",
+        "number",
+        "Living Radiator Garden External Measured Room Sensor",
+        "living",
+        danfoss("trv_living_garden", "Living Radiator Garden"),
+        "-8000",
+        danfoss_ext.clone(),
+        true,
+    );
+    add(
+        "trv_master_ext",
+        "number",
+        "Master Bedroom Radiator External Measured Room Sensor",
+        "master",
+        danfoss("trv_master", "Master Bedroom Radiator"),
+        "-8000",
+        danfoss_ext,
+        true,
+    );
     let sofa = dev("trv_living_sofa", "Living Radiator Sofa", "Sonoff", "TRVZB");
-    add("trv_living_sofa_ext", "number", "Living Radiator Sofa External Temperature Input", "living", sofa, "0", json!({"min": 0, "max": 99.9, "step": 0.1, "unit_of_measurement": "°C"}), true);
-    add("mat", "switch", "Bathroom Floor Mat", "bath2", dev("mat", "Bathroom Floor Mat", "Alfred Demo", "Mat 3.46 m² (0.52 kW)"), "off", json!({"icon": "mdi:heating-coil"}), true);
+    add(
+        "trv_living_sofa_ext",
+        "number",
+        "Living Radiator Sofa External Temperature Input",
+        "living",
+        sofa,
+        "0",
+        json!({"min": 0, "max": 99.9, "step": 0.1, "unit_of_measurement": "°C"}),
+        true,
+    );
+    add(
+        "mat",
+        "switch",
+        "Bathroom Floor Mat",
+        "bath2",
+        dev("mat", "Bathroom Floor Mat", "Alfred Demo", "Mat 3.46 m² (0.52 kW)"),
+        "off",
+        json!({"icon": "mdi:heating-coil"}),
+        true,
+    );
     let t = json!({"unit_of_measurement": "°C", "device_class": "temperature", "state_class": "measurement"});
     let w = json!({"unit_of_measurement": "W", "device_class": "power", "state_class": "measurement"});
     add("mat_power", "sensor", "Bathroom Floor Mat Power", "bath2", None, "0", w.clone(), false);
-    add("mat_sec", "switch", "Secondary Bathroom Floor Mat", "bath_sec", dev("mat_sec", "Secondary Bathroom Floor Mat", "Alfred Demo", "Mat 5 m² (0.75 kW)"), "off", json!({"icon": "mdi:heating-coil"}), true);
+    add(
+        "mat_sec",
+        "switch",
+        "Secondary Bathroom Floor Mat",
+        "bath_sec",
+        dev("mat_sec", "Secondary Bathroom Floor Mat", "Alfred Demo", "Mat 5 m² (0.75 kW)"),
+        "off",
+        json!({"icon": "mdi:heating-coil"}),
+        true,
+    );
     add("mat_sec_power", "sensor", "Secondary Bathroom Floor Mat Power", "bath_sec", None, "0", w.clone(), false);
     let air_names: [(&str, &str, &str); 11] = [
         ("air_living", "Living Air Temperature", "living"),
@@ -141,7 +195,8 @@ pub fn setup(ctx: &mut SetupCtx) {
     add("bath_sec_floor", "sensor", "Secondary Bathroom Floor Temperature", "bath_sec", None, "22", t.clone(), false);
     add("house_power", "sensor", "House Power", "utility", None, "400", w.clone(), false);
     // Standalone water heaters: relays restore ON (the heater keeps its own thermostat if Alfred is off).
-    let heater = |litres: u32| dev(&format!("water_heater_{litres}l"), &format!("Water Heater {litres}L"), "Alfred Demo", &format!("{litres} L, 2.4 kW element"));
+    let heater =
+        |litres: u32| dev(&format!("water_heater_{litres}l"), &format!("Water Heater {litres}L"), "Alfred Demo", &format!("{litres} L, 2.4 kW element"));
     add("dhw_60", "switch", "Water Heater 60L", "utility", heater(60), "on", json!({"icon": "mdi:water-boiler"}), true);
     add("dhw_60_power", "sensor", "Water Heater 60L Power", "utility", heater(60), "0", w.clone(), false);
     add("dhw_80", "switch", "Water Heater 80L", "bath_sec", heater(80), "on", json!({"icon": "mdi:water-boiler"}), true);
@@ -149,7 +204,16 @@ pub fn setup(ctx: &mut SetupCtx) {
     add("buffer_top", "sensor", "Buffer Top Temperature", "utility", None, "45", t.clone(), false);
     add("buffer_bottom", "sensor", "Buffer Bottom Temperature", "utility", None, "40", t.clone(), false);
     add("buffer_pump", "switch", "Buffer Charge Pump", "utility", None, "off", json!({"icon": "mdi:pump"}), true);
-    add("mix_valve", "number", "Floor 1 Mixing Valve", "utility", None, "0", json!({"min": 0, "max": 100, "step": 1, "unit_of_measurement": "%", "icon": "mdi:valve"}), true);
+    add(
+        "mix_valve",
+        "number",
+        "Floor 1 Mixing Valve",
+        "utility",
+        None,
+        "0",
+        json!({"min": 0, "max": 100, "step": 1, "unit_of_measurement": "%", "icon": "mdi:valve"}),
+        true,
+    );
     add("mix_flow", "sensor", "Floor 1 Flow Temperature", "utility", None, "25", t.clone(), false);
     add("garden_doors", "binary_sensor", "Garden Doors", "living", None, "off", json!({"device_class": "door"}), false);
     add("door", "binary_sensor", "Entrance Door", "entrance", None, "off", json!({"device_class": "door"}), false);
@@ -195,7 +259,14 @@ async fn physics(hub: Arc<Hub>) {
             st.x[i] = 0.5;
         }
     }
-    let trv_ids: Vec<(usize, &str)> = truth_cfg.zones.iter().flat_map(|z| z.emitters.iter()).enumerate().filter(|(_, e)| e.kind == EmitterKind::Trv).map(|(i, e)| (i, e.entity_id.as_deref().unwrap_or(""))).collect();
+    let trv_ids: Vec<(usize, &str)> = truth_cfg
+        .zones
+        .iter()
+        .flat_map(|z| z.emitters.iter())
+        .enumerate()
+        .filter(|(_, e)| e.kind == EmitterKind::Trv)
+        .map(|(i, e)| (i, e.entity_id.as_deref().unwrap_or("")))
+        .collect();
     let entity_of: Vec<&str> = truth_cfg.zones.iter().flat_map(|z| z.emitters.iter()).map(|e| e.entity_id.as_deref().unwrap_or("")).collect();
     let mut calling = vec![false; house.emitters.len()];
     st.buffer_t = 45.0;
@@ -246,16 +317,28 @@ async fn physics(hub: Arc<Hub>) {
             u[*i] = (heat && stages > 0) as u8 as f64;
             let mut a = s.attributes.clone();
             a.insert("current_temperature".into(), json!((local_t * 10.0).round() / 10.0));
-            a.insert("hvac_action".into(), json!(if heat { "heating" } else if s.state == "off" { "off" } else { "idle" }));
+            a.insert(
+                "hvac_action".into(),
+                json!(if heat {
+                    "heating"
+                } else if s.state == "off" {
+                    "off"
+                } else {
+                    "idle"
+                }),
+            );
             a.insert("pi_heating_demand".into(), json!(if heat { 100 } else { 0 }));
             if a != s.attributes {
                 hub.set_state(id, &s.state, a, Context::new());
             }
         }
-        let doors: Vec<f64> = truth_cfg.zones.iter().map(|z| if (!z.doors.is_empty() && door_open) || (z.id == "living" && window) { 1.0 } else { 0.0 }).collect();
+        let doors: Vec<f64> =
+            truth_cfg.zones.iter().map(|z| if (!z.doors.is_empty() && door_open) || (z.id == "living" && window) { 1.0 } else { 0.0 }).collect();
         // Water heaters: own thermostat behind the relay, scripted draws (showers / dishes).
         let mut dhw_w = 0.0;
-        for ((d, tank), (relay, power)) in truth_cfg.dhw.iter().zip(&mut tanks).zip([(ids::DHW_60_RELAY, ids::DHW_60_POWER), (ids::DHW_80_RELAY, ids::DHW_80_POWER)]) {
+        for ((d, tank), (relay, power)) in
+            truth_cfg.dhw.iter().zip(&mut tanks).zip([(ids::DHW_60_RELAY, ids::DHW_60_POWER), (ids::DHW_80_RELAY, ids::DHW_80_POWER)])
+        {
             let kw = d.element.as_ref().map_or(2.4, |e| e.power_kw);
             let w = tank.step(on(relay), kw, minute, 15.0 / 3600.0);
             dhw_w += w;

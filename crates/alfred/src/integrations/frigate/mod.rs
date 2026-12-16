@@ -407,7 +407,8 @@ impl Integration for Frigate {
         if config.cameras.is_empty() {
             tracing::warn!("frigate at {shown}: no enabled cameras");
         }
-        let prefix = ctx.opt_str("topic_prefix").map(|p| p.trim().trim_matches('/').to_owned()).or(config.topic_prefix.clone()).unwrap_or_else(|| "frigate".into());
+        let prefix =
+            ctx.opt_str("topic_prefix").map(|p| p.trim().trim_matches('/').to_owned()).or(config.topic_prefix.clone()).unwrap_or_else(|| "frigate".into());
         if !valid_prefix(&prefix) {
             bail!("invalid MQTT topic prefix {prefix}");
         }
@@ -516,7 +517,10 @@ impl Integration for Frigate {
                 let owner = switch_owner(&inst, cam, feature);
                 let id = ctx.add_entity(&format!("switch_{feature}_{cam}"), "switch", &name, Some(dev.clone()), None, Some(owner));
                 let a = base_attrs(&name);
-                new_ents.push((Key::Switch(cam.into(), (*feature).into()), Ent { entity_id: id, attrs: a, state: if cfg.features[i] { "on" } else { "off" }.into() }));
+                new_ents.push((
+                    Key::Switch(cam.into(), (*feature).into()),
+                    Ent { entity_id: id, attrs: a, state: if cfg.features[i] { "on" } else { "off" }.into() },
+                ));
             }
 
             let mut ents = inst.ents.lock();
@@ -536,7 +540,8 @@ impl Integration for Frigate {
         ctx.spawn(async move {
             let mqtt = crate::integrations::mqtt::listen;
             // Narrow filters: `<prefix>/<camera>/<label>/snapshot` carries JPEGs we never need.
-            let (mut avail, mut evs, mut two, mut state) = (mqtt(&format!("{p}/available")), mqtt(&format!("{p}/events")), mqtt(&format!("{p}/+/+")), mqtt(&format!("{p}/+/+/state")));
+            let (mut avail, mut evs, mut two, mut state) =
+                (mqtt(&format!("{p}/available")), mqtt(&format!("{p}/events")), mqtt(&format!("{p}/+/+")), mqtt(&format!("{p}/+/+/state")));
             loop {
                 let m = tokio::select! {
                     Some(m) = avail.rx.recv() => m,

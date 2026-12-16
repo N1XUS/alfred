@@ -183,7 +183,12 @@ impl Rt {
                 }
                 Status::Idle => {}
             }
-            let saved = Saved { status: i.status.as_str().into(), running_ms: i.running.num_milliseconds(), remaining_ms: i.remaining.map(|r| r.num_milliseconds()), end: i.end };
+            let saved = Saved {
+                status: i.status.as_str().into(),
+                running_ms: i.running.num_milliseconds(),
+                remaining_ms: i.remaining.map(|r| r.num_milliseconds()),
+                end: i.end,
+            };
             (i.status, a, saved)
         };
         if self.restore {

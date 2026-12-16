@@ -237,7 +237,12 @@ pub fn describe(domain: &str, a: &Advertisement) -> Option<Option<Describe>> {
         Ok(u) => {
             let u = u.into_iter().next()?;
             if domain == "ibeacon" {
-                return Some(Some(Describe { title: "iBeacon Tracker".into(), model: Some("iBeacon".into()), encrypted: false, unique_id: Some("ibeacon".into()) }));
+                return Some(Some(Describe {
+                    title: "iBeacon Tracker".into(),
+                    model: Some("iBeacon".into()),
+                    encrypted: false,
+                    unique_id: Some("ibeacon".into()),
+                }));
             }
             let model = u.model.clone();
             let title = u.name.clone().or_else(|| a.name.clone()).unwrap_or_else(|| format!("{} {suffix}", model.as_deref().unwrap_or(domain)));

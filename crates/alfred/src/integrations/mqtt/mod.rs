@@ -252,7 +252,8 @@ impl Conn {
         for did in inner.ents.keys() {
             *by_component.entry(did.split('/').next().unwrap_or_default()).or_default() += 1;
         }
-        let mut items: Vec<Value> = inner.ents.iter().map(|(did, e)| json!({ "discovery_id": did, "entity_id": e.entity_id, "device_id": e.device_id })).collect();
+        let mut items: Vec<Value> =
+            inner.ents.iter().map(|(did, e)| json!({ "discovery_id": did, "entity_id": e.entity_id, "device_id": e.device_id })).collect();
         items.sort_by(|a, b| a["discovery_id"].as_str().cmp(&b["discovery_id"].as_str()));
         items.truncate(500);
         json!({
@@ -473,7 +474,17 @@ impl Conn {
             };
             let name = s("name").unwrap_or_else(|| id.clone());
             hub.registry
-                .upsert_device(Device { id, name, manufacturer: s("manufacturer"), model: s("model"), sw_version: s("sw_version"), area_id, platform: "mqtt".into(), identifiers, ..Default::default() })
+                .upsert_device(Device {
+                    id,
+                    name,
+                    manufacturer: s("manufacturer"),
+                    model: s("model"),
+                    sw_version: s("sw_version"),
+                    area_id,
+                    platform: "mqtt".into(),
+                    identifiers,
+                    ..Default::default()
+                })
                 .id
         });
 
@@ -679,7 +690,12 @@ async fn run_eventloop(conn: Arc<Conn>, mut el: EventLoop, tx: mpsc::Sender<rumq
 
 pub struct Mqtt;
 
-const META: Meta = Meta::new("mqtt", "MQTT", "Connect to an MQTT broker. Devices using Home Assistant MQTT discovery (Zigbee2MQTT, Tasmota, ESPHome, Shelly, Frigate) appear automatically.").single();
+const META: Meta = Meta::new(
+    "mqtt",
+    "MQTT",
+    "Connect to an MQTT broker. Devices using Home Assistant MQTT discovery (Zigbee2MQTT, Tasmota, ESPHome, Shelly, Frigate) appear automatically.",
+)
+.single();
 
 #[async_trait]
 impl Integration for Mqtt {
@@ -940,7 +956,13 @@ mod tests {
         let feat = l.attributes["supported_features"].as_u64().unwrap();
         assert_ne!(feat & crate::core::features::light::TRANSITION, 0);
         assert_ne!(feat & crate::core::features::light::EFFECT, 0);
-        let c = cmds(&conn, &hub, "light.living_room_bulb", "turn_on", json!({"brightness_pct": 50, "color_temp_kelvin": 3000, "transition": 2, "effect": "breathe"}));
+        let c = cmds(
+            &conn,
+            &hub,
+            "light.living_room_bulb",
+            "turn_on",
+            json!({"brightness_pct": 50, "color_temp_kelvin": 3000, "transition": 2, "effect": "breathe"}),
+        );
         assert_eq!(c[0].0, "zigbee2mqtt/Living room bulb/set");
         let p: Value = serde_json::from_str(&c[0].1).unwrap();
         assert_eq!(p, json!({"state": "ON", "brightness": 127, "color_temp": 333, "transition": 2.0, "effect": "breathe"}));
@@ -964,10 +986,18 @@ mod tests {
         assert_eq!(u.attributes["device_class"], "firmware");
         let c = cmds(&conn, &hub, "update.living_room_bulb", "install", json!({}));
         assert_eq!(c, vec![("zigbee2mqtt/bridge/request/device/ota_update/update".to_owned(), r#"{"id": "0x000b57fffec6a5b2"}"#.to_owned())]);
-        send(&conn, "zigbee2mqtt/Living room bulb", json!({"state": "ON", "update": {"state": "updating", "progress": 40.5, "remaining": 300, "installed_version": 587757111, "latest_version": 587765297}}));
+        send(
+            &conn,
+            "zigbee2mqtt/Living room bulb",
+            json!({"state": "ON", "update": {"state": "updating", "progress": 40.5, "remaining": 300, "installed_version": 587757111, "latest_version": 587765297}}),
+        );
         let u = st(&hub, "update.living_room_bulb");
         assert_eq!((u.attributes["in_progress"].clone(), u.attributes["update_percentage"].clone()), (json!(true), json!(40.5)));
-        send(&conn, "zigbee2mqtt/Living room bulb", json!({"state": "ON", "update": {"state": "idle", "installed_version": 587765297, "latest_version": 587765297}}));
+        send(
+            &conn,
+            "zigbee2mqtt/Living room bulb",
+            json!({"state": "ON", "update": {"state": "idle", "installed_version": 587765297, "latest_version": 587765297}}),
+        );
         let u = st(&hub, "update.living_room_bulb");
         assert_eq!(u.state, "off");
         assert_eq!(u.attributes["in_progress"], false);
@@ -984,11 +1014,19 @@ mod tests {
         assert_eq!((u.state.as_str(), u.attributes["skipped_version"].clone()), ("off", json!("587765297")));
         assert_eq!(crate::core::firmware::skipped(&hub, id).as_deref(), Some("587765297"));
         // Z2M re-publishes the device state (and after a restart the runtime is fresh): still skipped.
-        send(&conn, "zigbee2mqtt/Living room bulb", json!({"state": "ON", "update": {"state": "available", "installed_version": 587757111, "latest_version": 587765297}}));
+        send(
+            &conn,
+            "zigbee2mqtt/Living room bulb",
+            json!({"state": "ON", "update": {"state": "available", "installed_version": 587757111, "latest_version": 587765297}}),
+        );
         assert_eq!(st(&hub, id).state, "off");
         hub.call_service("update", "clear_skipped", target(), Default::default(), Context::new()).await.unwrap();
         assert_eq!(st(&hub, id).state, "on");
-        send(&conn, "zigbee2mqtt/Living room bulb", json!({"state": "ON", "update": {"state": "idle", "installed_version": 587765297, "latest_version": 587765297}}));
+        send(
+            &conn,
+            "zigbee2mqtt/Living room bulb",
+            json!({"state": "ON", "update": {"state": "idle", "installed_version": 587765297, "latest_version": 587765297}}),
+        );
         assert!(hub.call_service("update", "install", target(), Default::default(), Context::new()).await.is_err(), "nothing to install");
     }
 
@@ -1025,7 +1063,10 @@ mod tests {
         assert_eq!(sel.state, "restore");
         assert_eq!(sel.attributes["options"], json!(["on", "off", "restore"]));
         assert_eq!(cmds(&conn, &hub, "switch.desk_plug", "turn_off", json!({})), vec![("zigbee2mqtt/Desk plug/set".to_owned(), "OFF".to_owned())]);
-        assert_eq!(cmds(&conn, &hub, "select.desk_plug_power_outage_memory", "select_option", json!({"option": "off"})), vec![("zigbee2mqtt/Desk plug/set/power_outage_memory".to_owned(), "off".to_owned())]);
+        assert_eq!(
+            cmds(&conn, &hub, "select.desk_plug_power_outage_memory", "select_option", json!({"option": "off"})),
+            vec![("zigbee2mqtt/Desk plug/set/power_outage_memory".to_owned(), "off".to_owned())]
+        );
         send(&conn, "zigbee2mqtt/Desk plug", json!({"state": "OFF", "power": 0}));
         assert_eq!(st(&hub, "switch.desk_plug").state, "off");
         assert_eq!(st(&hub, "sensor.desk_plug_power").state, "0");
@@ -1056,7 +1097,10 @@ mod tests {
         assert_eq!(fired.data["device_id"], dev);
         assert_eq!((fired.data["type"].as_str(), fired.data["subtype"].as_str()), (Some("action"), Some("on_press_release")));
         // automation `platform: device` trigger matches that event
-        let t = crate::automation::model::parse_trigger(&json!({"platform": "device", "domain": "mqtt", "device_id": dev, "type": "action", "subtype": "on_press_release"})).unwrap();
+        let t = crate::automation::model::parse_trigger(
+            &json!({"platform": "device", "domain": "mqtt", "device_id": dev, "type": "action", "subtype": "on_press_release"}),
+        )
+        .unwrap();
         let crate::automation::model::Trigger::Event { event_data, .. } = t else { panic!() };
         assert!(event_data.iter().all(|(k, v)| fired.data.get(k) == Some(v)));
         let ev = st(&hub, "event.hue_dimmer_action");
@@ -1069,7 +1113,12 @@ mod tests {
 
     fn device_triggers_of(conn: &Conn, device_id: &str) -> Vec<String> {
         let inner = conn.inner.lock();
-        inner.ents.values().filter(|e| e.disc.component == "device_trigger" && e.device_id.as_deref() == Some(device_id)).filter_map(|e| e.disc.s("subtype")).collect()
+        inner
+            .ents
+            .values()
+            .filter(|e| e.disc.component == "device_trigger" && e.device_id.as_deref() == Some(device_id))
+            .filter_map(|e| e.disc.s("subtype"))
+            .collect()
     }
 
     #[tokio::test]

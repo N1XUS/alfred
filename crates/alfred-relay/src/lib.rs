@@ -170,8 +170,7 @@ impl Relay {
         std::fs::create_dir_all(&cfg.data_dir)?;
         let path = cfg.data_dir.join(STORE_FILE);
         let store: StoreFile = match std::fs::read(&path) {
-            Ok(b) => serde_json::from_slice(&b)
-                .map_err(|e| anyhow::anyhow!("corrupt {}: {e}", path.display()))?,
+            Ok(b) => serde_json::from_slice(&b).map_err(|e| anyhow::anyhow!("corrupt {}: {e}", path.display()))?,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => StoreFile::default(),
             Err(e) => return Err(e.into()),
         };
@@ -220,11 +219,7 @@ impl Relay {
         let now = unix_now();
         let mut store = self.store.lock().unwrap();
         if let Some(rec) = store.hubs.get(hub_id) {
-            return if ct_eq(rec.secret_sha256.as_bytes(), digest.as_bytes()) {
-                Ok(())
-            } else {
-                Err(AuthError::Forbidden("hub id belongs to another secret"))
-            };
+            return if ct_eq(rec.secret_sha256.as_bytes(), digest.as_bytes()) { Ok(()) } else { Err(AuthError::Forbidden("hub id belongs to another secret")) };
         }
         // New claim.
         if let Some(want) = &self.cfg.registration_token {
@@ -240,9 +235,7 @@ impl Relay {
             if changed {
                 self.mark_dirty(&store);
             }
-            return Err(AuthError::Forbidden(
-                "this relay runs in single-tenant path mode and already serves another hub (relay admin: configure --domain)",
-            ));
+            return Err(AuthError::Forbidden("this relay runs in single-tenant path mode and already serves another hub (relay admin: configure --domain)"));
         }
         if store.hubs.len() >= self.cfg.max_hubs {
             if changed {
@@ -466,12 +459,8 @@ pub async fn serve(listener: tokio::net::TcpListener, relay: Arc<Relay>) -> std:
 }
 
 fn request_host(req: &Request) -> Option<String> {
-    let raw = req
-        .headers()
-        .get(header::HOST)
-        .and_then(|h| h.to_str().ok())
-        .map(str::to_string)
-        .or_else(|| req.uri().authority().map(|a| a.as_str().to_string()))?;
+    let raw =
+        req.headers().get(header::HOST).and_then(|h| h.to_str().ok()).map(str::to_string).or_else(|| req.uri().authority().map(|a| a.as_str().to_string()))?;
     // Strip port (IPv6 literals keep their brackets).
     let host = match raw.rsplit_once(':') {
         Some((h, port)) if port.bytes().all(|b| b.is_ascii_digit()) && !h.ends_with(':') => h.to_string(),
@@ -608,10 +597,7 @@ async fn tunnel_endpoint(relay: Arc<Relay>, req: Request, peer: Option<SocketAdd
         Err(rej) => return rej.into_response(),
     };
     let public_url = relay.cfg.hub_url(&hub_id);
-    let mut res = ws
-        .max_message_size(TUNNEL_MAX_MESSAGE)
-        .max_frame_size(TUNNEL_MAX_MESSAGE)
-        .on_upgrade(move |sock| hub_session(relay, hub_id, sock));
+    let mut res = ws.max_message_size(TUNNEL_MAX_MESSAGE).max_frame_size(TUNNEL_MAX_MESSAGE).on_upgrade(move |sock| hub_session(relay, hub_id, sock));
     if let Ok(v) = header::HeaderValue::from_str(&public_url) {
         res.headers_mut().insert(proto::PUBLIC_URL_HEADER, v);
     }
@@ -690,9 +676,7 @@ async fn hub_session(relay: Arc<Relay>, hub_id: String, sock: WebSocket) {
 fn route_hub_frame(conn: &HubConn, f: Frame) {
     match f {
         Frame::Res { id, .. } | Frame::ResEnd { id } | Frame::WsClose { id } => conn.dispatch(id, f, true),
-        Frame::ResStart { id, .. } | Frame::ResChunk { id, .. } | Frame::WsMsg { id, .. } => {
-            conn.dispatch(id, f, false)
-        }
+        Frame::ResStart { id, .. } | Frame::ResChunk { id, .. } | Frame::WsMsg { id, .. } => conn.dispatch(id, f, false),
         Frame::Pong => {}
         _ => tracing::debug!("unexpected frame from hub"),
     }
@@ -716,10 +700,7 @@ fn forwarded_headers(headers: &HeaderMap, client: Option<IpAddr>, prefix: &str, 
         if is_hop_by_hop(name) {
             continue;
         }
-        if matches!(
-            name,
-            "x-forwarded-for" | "x-forwarded-proto" | "x-forwarded-host" | "x-forwarded-prefix" | "forwarded" | "x-real-ip"
-        ) {
+        if matches!(name, "x-forwarded-for" | "x-forwarded-proto" | "x-forwarded-host" | "x-forwarded-prefix" | "forwarded" | "x-real-ip") {
             continue;
         }
         out.push((name.to_string(), String::from_utf8_lossy(v.as_bytes()).into_owned()));
@@ -738,10 +719,7 @@ fn forwarded_headers(headers: &HeaderMap, client: Option<IpAddr>, prefix: &str, 
 }
 
 fn is_ws_upgrade(headers: &HeaderMap) -> bool {
-    headers
-        .get(header::UPGRADE)
-        .and_then(|v| v.to_str().ok())
-        .is_some_and(|v| v.eq_ignore_ascii_case("websocket"))
+    headers.get(header::UPGRADE).and_then(|v| v.to_str().ok()).is_some_and(|v| v.eq_ignore_ascii_case("websocket"))
 }
 
 /// How the hub is addressed; decides which response headers are safe to pass through.
@@ -753,15 +731,7 @@ enum Mode {
     Subdomain,
 }
 
-async fn forward(
-    relay: Arc<Relay>,
-    hub_id: String,
-    prefix: String,
-    path: String,
-    req: Request,
-    peer: Option<SocketAddr>,
-    mode: Mode,
-) -> Response {
+async fn forward(relay: Arc<Relay>, hub_id: String, prefix: String, path: String, req: Request, peer: Option<SocketAddr>, mode: Mode) -> Response {
     let Some(hub) = relay.hub(&hub_id) else {
         return error(StatusCode::BAD_GATEWAY, "hub is not connected to this relay");
     };
@@ -783,11 +753,7 @@ async fn forward(
     };
     // Reserve the body's size (declared, or the maximum) from the global budget before
     // buffering it, so many concurrent uploads cannot exhaust memory.
-    let declared = parts
-        .headers
-        .get(header::CONTENT_LENGTH)
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.parse::<usize>().ok());
+    let declared = parts.headers.get(header::CONTENT_LENGTH).and_then(|v| v.to_str().ok()).and_then(|v| v.parse::<usize>().ok());
     if declared.is_some_and(|l| l > relay.cfg.max_body) {
         return error(StatusCode::PAYLOAD_TOO_LARGE, "request body too large");
     }
@@ -806,13 +772,7 @@ async fn forward(
         Err(_) => return error(StatusCode::PAYLOAD_TOO_LARGE, "request body too large"),
     };
     let (mut pending, mut rx) = hub.register();
-    let frame = Frame::Req {
-        id: pending.id,
-        method: parts.method.as_str().to_string(),
-        path,
-        headers,
-        body: (!body.is_empty()).then(|| b64_encode(&body)),
-    };
+    let frame = Frame::Req { id: pending.id, method: parts.method.as_str().to_string(), path, headers, body: (!body.is_empty()).then(|| b64_encode(&body)) };
     if !hub.send(frame).await {
         return error(StatusCode::BAD_GATEWAY, "hub disconnected");
     }
@@ -875,15 +835,10 @@ struct StreamState {
 fn blocked_response_header(name: &str, value: &str, mode: Mode) -> bool {
     match mode {
         Mode::Path => {
-            name.eq_ignore_ascii_case("set-cookie")
-                || name.eq_ignore_ascii_case("service-worker-allowed")
-                || name.eq_ignore_ascii_case("clear-site-data")
+            name.eq_ignore_ascii_case("set-cookie") || name.eq_ignore_ascii_case("service-worker-allowed") || name.eq_ignore_ascii_case("clear-site-data")
         }
         // Own origin, but a `Domain=` cookie would reach sibling hubs on the relay domain.
-        Mode::Subdomain => {
-            name.eq_ignore_ascii_case("set-cookie")
-                && value.split(';').skip(1).any(|a| a.trim().to_ascii_lowercase().starts_with("domain"))
-        }
+        Mode::Subdomain => name.eq_ignore_ascii_case("set-cookie") && value.split(';').skip(1).any(|a| a.trim().to_ascii_lowercase().starts_with("domain")),
     }
 }
 
@@ -895,10 +850,7 @@ fn build_response(status: u16, headers: Headers, body: Body, mode: Mode) -> Resp
         if is_hop_by_hop(&k) || blocked_response_header(&k, &v, mode) {
             continue;
         }
-        if let (Ok(k), Ok(v)) = (
-            header::HeaderName::from_bytes(k.as_bytes()),
-            header::HeaderValue::from_str(&v),
-        ) {
+        if let (Ok(k), Ok(v)) = (header::HeaderName::from_bytes(k.as_bytes()), header::HeaderValue::from_str(&v)) {
             hm.append(k, v);
         }
     }
@@ -922,8 +874,7 @@ async fn forward_ws(hub: Arc<HubConn>, parts: &mut Parts, path: String, headers:
         .into_iter()
         .collect();
     let headers: Headers = headers.into_iter().filter(|(k, _)| !is_ws_handshake(k)).collect();
-    ws.protocols(protocols)
-        .on_upgrade(move |sock| ws_session(hub, path, headers, sock, (permit, ip_slot)))
+    ws.protocols(protocols).on_upgrade(move |sock| ws_session(hub, path, headers, sock, (permit, ip_slot)))
 }
 
 async fn ws_session(hub: Arc<HubConn>, path: String, headers: Headers, sock: WebSocket, _slots: (OwnedSemaphorePermit, Option<IpSlot>)) {

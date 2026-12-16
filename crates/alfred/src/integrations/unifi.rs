@@ -25,7 +25,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 pub const DOMAIN: &str = "unifi";
-const BRAND: Brand = Brand { domain: DOMAIN, label: "UniFi controller", manufacturer: "Ubiquiti", note: "Names are the ones set in UniFi (Client → name), else the device's host name." };
+const BRAND: Brand = Brand {
+    domain: DOMAIN,
+    label: "UniFi controller",
+    manufacturer: "Ubiquiti",
+    note: "Names are the ones set in UniFi (Client → name), else the device's host name.",
+};
 const MAX_PAGES: usize = 20;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -68,7 +73,12 @@ pub struct Unifi {
 
 impl std::fmt::Debug for Unifi {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Unifi").field("base", &self.base).field("site", &self.site).field("flavor", &*self.flavor.lock()).field("logged_in", &self.session.lock().is_some()).finish_non_exhaustive()
+        f.debug_struct("Unifi")
+            .field("base", &self.base)
+            .field("site", &self.site)
+            .field("flavor", &*self.flavor.lock())
+            .field("logged_in", &self.session.lock().is_some())
+            .finish_non_exhaustive()
     }
 }
 
@@ -84,7 +94,14 @@ fn net_err(e: reqwest::Error) -> FetchError {
 
 /// `Set-Cookie` headers → one `Cookie` header value (name=value pairs only).
 fn cookies(h: &header::HeaderMap) -> String {
-    h.get_all(header::SET_COOKIE).iter().filter_map(|v| v.to_str().ok()).filter_map(|v| v.split(';').next()).map(str::trim).filter(|c| c.contains('=')).collect::<Vec<_>>().join("; ")
+    h.get_all(header::SET_COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .filter_map(|v| v.split(';').next())
+        .map(str::trim)
+        .filter(|c| c.contains('='))
+        .collect::<Vec<_>>()
+        .join("; ")
 }
 
 /// UniFi OS when the root page answers 200 without the classic controller's base href.
@@ -162,7 +179,17 @@ impl Unifi {
             Some(timeout),
         );
         let base = if host.starts_with("http://") || host.starts_with("https://") { host.trim_end_matches('/').to_owned() } else { format!("https://{host}") };
-        Self { http, base, site: site.to_owned(), username: username.to_owned(), password: password.to_owned(), api_key, flavor: Mutex::new(None), session: Mutex::new(None), site_id: Mutex::new(None) }
+        Self {
+            http,
+            base,
+            site: site.to_owned(),
+            username: username.to_owned(),
+            password: password.to_owned(),
+            api_key,
+            flavor: Mutex::new(None),
+            session: Mutex::new(None),
+            site_id: Mutex::new(None),
+        }
     }
 
     fn flavor(&self) -> Option<Flavor> {
@@ -195,7 +222,13 @@ impl Unifi {
         let path = if flavor == Flavor::UnifiOs { "/api/auth/login" } else { "/api/login" };
         // A stale cookie sent without its CSRF token fails the login: start clean.
         *self.session.lock() = None;
-        let r = self.http.post(format!("{}{path}", self.base)).json(&json!({ "username": self.username, "password": self.password, "rememberMe": true })).send().await.map_err(net_err)?;
+        let r = self
+            .http
+            .post(format!("{}{path}", self.base))
+            .json(&json!({ "username": self.username, "password": self.password, "rememberMe": true }))
+            .send()
+            .await
+            .map_err(net_err)?;
         let status = r.status();
         let headers = r.headers().clone();
         let body: Value = r.json().await.unwrap_or(Value::Null);
@@ -254,12 +287,16 @@ impl Unifi {
                     continue;
                 }
                 StatusCode::UNAUTHORIZED => return Err(FetchError::Auth("the UniFi session keeps expiring; check the account".into())),
-                StatusCode::FORBIDDEN => return Err(FetchError::Other("this UniFi account may not read clients; give it at least view access to the Network app".into())),
+                StatusCode::FORBIDDEN => {
+                    return Err(FetchError::Other("this UniFi account may not read clients; give it at least view access to the Network app".into()))
+                }
                 StatusCode::TOO_MANY_REQUESTS => {
                     let wait = r.headers().get(header::RETRY_AFTER).and_then(|v| v.to_str().ok()).and_then(|v| v.parse().ok()).unwrap_or(300);
                     return Err(FetchError::RateLimited(wait));
                 }
-                StatusCode::NOT_FOUND => return Err(FetchError::Other(format!("UniFi has no {path}: check the site name (Settings → Site, usually \"default\")"))),
+                StatusCode::NOT_FOUND => {
+                    return Err(FetchError::Other(format!("UniFi has no {path}: check the site name (Settings → Site, usually \"default\")")))
+                }
                 s if !s.is_success() => return Err(FetchError::Other(format!("UniFi answered HTTP {}", s.as_u16()))),
                 _ => {}
             }
@@ -322,14 +359,27 @@ impl Source for Unifi {
         let mut m = Map::new();
         m.insert("api".into(), json!(self.flavor().map(Flavor::label)));
         m.insert("site".into(), json!(self.site));
-        m.insert("login".into(), json!(if self.api_key.is_some() { "api_key" } else if self.session.lock().is_some() { "ok" } else { "logged_out" }));
+        m.insert(
+            "login".into(),
+            json!(if self.api_key.is_some() {
+                "api_key"
+            } else if self.session.lock().is_some() {
+                "ok"
+            } else {
+                "logged_out"
+            }),
+        );
         m
     }
 }
 
 pub struct UnifiIntegration;
 
-const META: Meta = Meta::new(DOMAIN, "UniFi Network (presence)", "Home/away from a UniFi console or controller's connected clients (UDM, UCG, Cloud Key, self-hosted). Needs a local UniFi account or an API key.");
+const META: Meta = Meta::new(
+    DOMAIN,
+    "UniFi Network (presence)",
+    "Home/away from a UniFi console or controller's connected clients (UDM, UCG, Cloud Key, self-hosted). Needs a local UniFi account or an API key.",
+);
 
 #[async_trait]
 impl Integration for UnifiIntegration {
@@ -341,9 +391,15 @@ impl Integration for UnifiIntegration {
         props.insert("host".into(), json!({ "type": "string", "title": "Console or controller address (add :8443 for a self-hosted controller)", "examples": ["192.168.1.1", "unifi.local:8443"] }));
         props.insert("username".into(), json!({ "type": "string", "title": "Local UniFi account (not your Ubiquiti cloud login)" }));
         props.insert("password".into(), json!({ "type": "string", "title": "Password", "format": "password" }));
-        props.insert("api_key".into(), json!({ "type": "string", "title": "Or an API key (UniFi OS: Network → Settings → Control Plane → Integrations)", "format": "password" }));
+        props.insert(
+            "api_key".into(),
+            json!({ "type": "string", "title": "Or an API key (UniFi OS: Network → Settings → Control Plane → Integrations)", "format": "password" }),
+        );
         props.insert("site".into(), json!({ "type": "string", "title": "Site", "default": "default" }));
-        props.insert("verify_ssl".into(), json!({ "type": "boolean", "title": "Check the console's HTTPS certificate (off for the usual self-signed one)", "default": false }));
+        props.insert(
+            "verify_ssl".into(),
+            json!({ "type": "boolean", "title": "Check the console's HTTPS certificate (off for the usual self-signed one)", "default": false }),
+        );
         rp::common_schema(&mut props);
         json!({ "type": "object", "required": ["host"], "properties": props })
     }
@@ -419,21 +475,31 @@ mod tests {
             let ok = body["username"] == "alfred" && body["password"] == "fake-pass";
             s.logins.push(ok);
             if !ok {
-                return if s.os { StatusCode::FORBIDDEN.into_response() } else { (StatusCode::BAD_REQUEST, Json(json!({"meta": {"rc": "error", "msg": "api.err.Invalid"}}))).into_response() };
+                return if s.os {
+                    StatusCode::FORBIDDEN.into_response()
+                } else {
+                    (StatusCode::BAD_REQUEST, Json(json!({"meta": {"rc": "error", "msg": "api.err.Invalid"}}))).into_response()
+                };
             }
             let t = format!("tok{}", s.logins.len());
             s.session = Some(t.clone());
-            return ([("set-cookie", format!("TOKEN={t}; Path=/; HttpOnly")), ("x-csrf-token", "csrf1".into())], Json(json!({"meta": {"rc": "ok"}}))).into_response();
+            return ([("set-cookie", format!("TOKEN={t}; Path=/; HttpOnly")), ("x-csrf-token", "csrf1".into())], Json(json!({"meta": {"rc": "ok"}})))
+                .into_response();
         }
         if let Some(k) = &s.key {
             if h.get("x-api-key").and_then(|v| v.to_str().ok()) != Some(k) {
                 return StatusCode::UNAUTHORIZED.into_response();
             }
             return match path.as_str() {
-                "/proxy/network/integration/v1/sites" => Json(json!({"data": [{"id": "uuid-1", "name": "Default", "internalReference": "default"}]})).into_response(),
+                "/proxy/network/integration/v1/sites" => {
+                    Json(json!({"data": [{"id": "uuid-1", "name": "Default", "internalReference": "default"}]})).into_response()
+                }
                 "/proxy/network/integration/v1/sites/uuid-1/clients" => {
                     let offset: usize = q.split('&').find_map(|kv| kv.strip_prefix("offset=")).and_then(|v| v.parse().ok()).unwrap_or(0);
-                    let all = [json!({"id": "c1", "name": "Pixel 8", "type": "WIRELESS", "macAddress": PHONE, "ipAddress": "192.168.1.20"}), json!({"id": "c2", "name": "NAS", "type": "WIRED", "macAddress": TV})];
+                    let all = [
+                        json!({"id": "c1", "name": "Pixel 8", "type": "WIRELESS", "macAddress": PHONE, "ipAddress": "192.168.1.20"}),
+                        json!({"id": "c2", "name": "NAS", "type": "WIRED", "macAddress": TV}),
+                    ];
                     let page: Vec<Value> = all.iter().skip(offset).take(1).cloned().collect();
                     Json(json!({"offset": offset, "limit": 1, "totalCount": 2, "data": page})).into_response()
                 }
@@ -447,7 +513,11 @@ mod tests {
         let cookie_ok = s.session.as_ref().is_some_and(|t| h.get("cookie").and_then(|v| v.to_str().ok()) == Some(&format!("TOKEN={t}")));
         let csrf_ok = !s.os || h.get("x-csrf-token").and_then(|v| v.to_str().ok()) == Some("csrf1");
         if !cookie_ok || !csrf_ok {
-            return if s.os { StatusCode::UNAUTHORIZED.into_response() } else { Json(json!({"meta": {"rc": "error", "msg": "api.err.LoginRequired"}, "data": []})).into_response() };
+            return if s.os {
+                StatusCode::UNAUTHORIZED.into_response()
+            } else {
+                Json(json!({"meta": {"rc": "error", "msg": "api.err.LoginRequired"}, "data": []})).into_response()
+            };
         }
         Json(s.clients.clone()).into_response()
     }
@@ -476,7 +546,11 @@ mod tests {
     async fn unifi_os_login_tracks_and_relogs_in() {
         let (m, host) = start(true, None).await;
         let (h, _d) = hub();
-        let mut c = ctx(&h, DOMAIN, json!({"host": host, "insecure_http": true, "username": "alfred", "password": "fake-pass", "track": format!("{PHONE}=Anna"), "consider_home": 60}));
+        let mut c = ctx(
+            &h,
+            DOMAIN,
+            json!({"host": host, "insecure_http": true, "username": "alfred", "password": "fake-pass", "track": format!("{PHONE}=Anna"), "consider_home": 60}),
+        );
         let rt = setup_router(&mut c).await.unwrap();
         assert_eq!(rt.source.flavor(), Some(Flavor::UnifiOs));
         rt.poll().await.unwrap();
@@ -490,7 +564,11 @@ mod tests {
         m.lock().session = Some("other".into());
         rt.poll().await.unwrap();
         assert_eq!(m.lock().logins, vec![true, true]);
-        let r = h.call_service(DOMAIN, "list_clients", Default::default(), json!({"filter": "phones"}).as_object().cloned().unwrap(), crate::core::Context::new()).await.unwrap().response;
+        let r = h
+            .call_service(DOMAIN, "list_clients", Default::default(), json!({"filter": "phones"}).as_object().cloned().unwrap(), crate::core::Context::new())
+            .await
+            .unwrap()
+            .response;
         assert_eq!(r["clients"][0]["mac"], PHONE);
         assert!(!format!("{:?} {}", rt.source, rt.status()).contains("fake-pass"));
     }

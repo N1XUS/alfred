@@ -119,7 +119,14 @@ pub fn parse(a: &Advertisement, key: Option<&[u8]>) -> Result<Update, ParseError
     }
     let model_name = model(f.device_id).map(str::to_owned).unwrap_or_else(|| format!("Xiaomi 0x{:04X}", f.device_id));
     let encrypted = f.frctrl & 0x08 != 0;
-    let mut u = Update { name: a.name.clone(), manufacturer: Some("Xiaomi"), model: Some(model_name.clone()), encrypted, packet_id: Some(u64::from(f.packet_id)), ..Default::default() };
+    let mut u = Update {
+        name: a.name.clone(),
+        manufacturer: Some("Xiaomi"),
+        model: Some(model_name.clone()),
+        encrypted,
+        packet_id: Some(u64::from(f.packet_id)),
+        ..Default::default()
+    };
     if f.frctrl & 0x40 == 0 {
         // No object: a pairing / identification beacon. Still a supported device.
         if model(f.device_id).is_none() {
@@ -366,4 +373,3 @@ fn button(u: &mut Update, model: &str, v: &[u8]) {
     let _ = b1;
     u.event(&format!("button_{}", u32::from(b0) + 1), ev, Map::new());
 }
-

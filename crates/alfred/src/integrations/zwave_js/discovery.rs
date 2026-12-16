@@ -22,17 +22,29 @@ pub enum OnRule {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Kind {
     Switch,
-    Light { rgb: bool, white: bool },
+    Light {
+        rgb: bool,
+        white: bool,
+    },
     Cover,
     Fan,
     Garage,
     Lock,
     Climate,
     Siren,
-    Sensor { device_class: Option<&'static str>, unit: Option<String>, state_class: Option<&'static str>, diagnostic: bool },
+    Sensor {
+        device_class: Option<&'static str>,
+        unit: Option<String>,
+        state_class: Option<&'static str>,
+        diagnostic: bool,
+    },
     /// A notification variable without a binary meaning: state = state label.
     EnumSensor,
-    Binary { device_class: Option<&'static str>, on: OnRule, diagnostic: bool },
+    Binary {
+        device_class: Option<&'static str>,
+        on: OnRule,
+        diagnostic: bool,
+    },
 }
 
 /// One entity of a node.
@@ -228,10 +240,15 @@ pub fn discover(node: &Node) -> Vec<Spec> {
                 let (dc, sc) = sensor_class(z);
                 push("sensor", Kind::Sensor { device_class: dc, unit: z.unit().map(norm_unit), state_class: sc, diagnostic: false }, z, sub_name(&z.label()))
             }
-            (CC_BATTERY, "level") => {
-                push("sensor", Kind::Sensor { device_class: Some("battery"), unit: Some("%".into()), state_class: Some("measurement"), diagnostic: true }, z, sub_name("Battery level"))
+            (CC_BATTERY, "level") => push(
+                "sensor",
+                Kind::Sensor { device_class: Some("battery"), unit: Some("%".into()), state_class: Some("measurement"), diagnostic: true },
+                z,
+                sub_name("Battery level"),
+            ),
+            (CC_BATTERY, "isLow") => {
+                push("binary_sensor", Kind::Binary { device_class: Some("battery"), on: OnRule::Truthy, diagnostic: true }, z, sub_name("Low battery level"))
             }
-            (CC_BATTERY, "isLow") => push("binary_sensor", Kind::Binary { device_class: Some("battery"), on: OnRule::Truthy, diagnostic: true }, z, sub_name("Low battery level")),
             (CC_BINARY_SENSOR, _) if z.mtype() == "boolean" => {
                 let dc = binary_sensor_class(&format!("{} {}", prop, z.label()));
                 push("binary_sensor", Kind::Binary { device_class: dc, on: OnRule::Truthy, diagnostic: false }, z, sub_name(&z.label()))
@@ -305,7 +322,10 @@ fn setpoint(node: &Node, ep: u16, kind: i64) -> Option<&ZValue> {
 }
 
 fn first_setpoint(node: &Node, ep: u16) -> Option<&ZValue> {
-    node.values.values().filter(|v| v.id.cc == CC_THERMOSTAT_SETPOINT && v.id.endpoint == ep && v.id.prop() == "setpoint").min_by_key(|v| v.id.property_key.as_i64().unwrap_or(i64::MAX))
+    node.values
+        .values()
+        .filter(|v| v.id.cc == CC_THERMOSTAT_SETPOINT && v.id.endpoint == ep && v.id.prop() == "setpoint")
+        .min_by_key(|v| v.id.property_key.as_i64().unwrap_or(i64::MAX))
 }
 
 fn air_temperature(node: &Node, ep: u16) -> Option<&ZValue> {
@@ -479,7 +499,8 @@ pub fn render(node: &Node, spec: &Spec) -> (String, Attributes) {
                     a.insert("current_temperature".into(), json!(round1(t)));
                 }
             }
-            let (def_lo, def_hi, floor, lo_ok, hi_ok) = if fahrenheit { (45.0, 90.0, 41.0, -40.0..104.0, 50.0..122.0) } else { (7.0, 32.0, 5.0, -40.0..40.0, 10.0..50.0) };
+            let (def_lo, def_hi, floor, lo_ok, hi_ok) =
+                if fahrenheit { (45.0, 90.0, 41.0, -40.0..104.0, 50.0..122.0) } else { (7.0, 32.0, 5.0, -40.0..40.0, 10.0..50.0) };
             let (lo, hi) = unit_sp.map(|s| (s.min().unwrap_or(def_lo), s.max().unwrap_or(def_hi))).unwrap_or((def_lo, def_hi));
             // Many devices report a 0–100 or -128–127 range; clamp to something sane (in the device's unit).
             let lo = if lo_ok.contains(&lo) && lo > lo_ok.start { lo.max(floor) } else { def_lo };
@@ -599,7 +620,11 @@ pub fn command(node: &Node, spec: &Spec, service: &str, data: &Map<String, Value
         (Kind::Switch, "turn_on" | "turn_off") => vec![sv(&target_of(node, z, "targetValue"), json!(service == "turn_on"))],
         (Kind::Light { rgb, white }, "turn_on") => {
             let mut v = vec![];
-            let color_id = || node.get(CC_COLOR_SWITCH, ep, "targetColor").map(|t| t.id.clone()).unwrap_or_else(|| ValueId::new(CC_COLOR_SWITCH, ep, "targetColor", Value::Null));
+            let color_id = || {
+                node.get(CC_COLOR_SWITCH, ep, "targetColor")
+                    .map(|t| t.id.clone())
+                    .unwrap_or_else(|| ValueId::new(CC_COLOR_SWITCH, ep, "targetColor", Value::Null))
+            };
             let cur = z.num().filter(|l| *l > 0.0).map(|l| (l.min(99.0) * 255.0 / 99.0).round() as u8);
             let c = LightCmd::parse(service, data, cur)?;
             if !c.on {
@@ -644,7 +669,10 @@ pub fn command(node: &Node, spec: &Spec, service: &str, data: &Map<String, Value
             vec![sv(&target_of(node, z, "targetValue"), json!((p * 99.0 / 100.0).round() as i64))]
         }
         (Kind::Cover, "stop_cover") => {
-            let b = ["Open", "Up", "On", "Close", "Down", "Off"].iter().find_map(|p| node.get(CC_MULTILEVEL_SWITCH, ep, p)).ok_or_else(|| anyhow!("{} cannot be stopped", spec.name))?;
+            let b = ["Open", "Up", "On", "Close", "Down", "Off"]
+                .iter()
+                .find_map(|p| node.get(CC_MULTILEVEL_SWITCH, ep, p))
+                .ok_or_else(|| anyhow!("{} cannot be stopped", spec.name))?;
             vec![sv(&b.id, json!(false))]
         }
         (Kind::Garage, "open_cover" | "close_cover") => vec![sv(&target_of(node, z, "targetState"), json!(if service == "open_cover" { 255 } else { 0 }))],
@@ -669,7 +697,13 @@ pub fn command(node: &Node, spec: &Spec, service: &str, data: &Map<String, Value
         (Kind::Siren, "turn_on") => {
             let tone = match data.get("tone") {
                 Some(Value::Number(n)) => n.as_i64().unwrap_or(255),
-                Some(Value::String(s)) => z.states().into_iter().find(|(_, l)| l.eq_ignore_ascii_case(s)).map(|(k, _)| k).or_else(|| s.parse().ok()).ok_or_else(|| anyhow!("unknown tone '{s}'"))?,
+                Some(Value::String(s)) => z
+                    .states()
+                    .into_iter()
+                    .find(|(_, l)| l.eq_ignore_ascii_case(s))
+                    .map(|(k, _)| k)
+                    .or_else(|| s.parse().ok())
+                    .ok_or_else(|| anyhow!("unknown tone '{s}'"))?,
                 _ => 255,
             };
             let opts = num(data, "volume_level").map(|v| json!({ "volume": (v.clamp(0.0, 1.0) * 100.0).round() as i64 }));
@@ -682,11 +716,20 @@ pub fn command(node: &Node, spec: &Spec, service: &str, data: &Map<String, Value
                 "turn_off" => "off".to_owned(),
                 "turn_on" => {
                     let states = mode_val.states();
-                    ["heat", "heat_cool", "auto", "cool"].iter().find(|m| states.iter().any(|(r, _)| hvac_mode(*r) == Some(**m))).map(|m| (*m).to_owned()).unwrap_or_else(|| "heat".into())
+                    ["heat", "heat_cool", "auto", "cool"]
+                        .iter()
+                        .find(|m| states.iter().any(|(r, _)| hvac_mode(*r) == Some(**m)))
+                        .map(|m| (*m).to_owned())
+                        .unwrap_or_else(|| "heat".into())
                 }
                 _ => data.get("hvac_mode").and_then(Value::as_str).ok_or_else(|| anyhow!("hvac_mode is required"))?.to_owned(),
             };
-            let raw = mode_val.states().into_iter().map(|(r, _)| r).find(|r| hvac_mode(*r) == Some(want.as_str())).ok_or_else(|| anyhow!("hvac_mode '{want}' not supported"))?;
+            let raw = mode_val
+                .states()
+                .into_iter()
+                .map(|(r, _)| r)
+                .find(|r| hvac_mode(*r) == Some(want.as_str()))
+                .ok_or_else(|| anyhow!("hvac_mode '{want}' not supported"))?;
             vec![sv(&mode_val.id, json!(raw))]
         }
         (Kind::Climate, "set_preset_mode") => {

@@ -65,7 +65,9 @@ mod tests {
     async fn streams_to_disk_with_hash_and_cap() {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("sub/x.part");
-        let Ok(up) = to_file(chunked(vec![b"hello ".to_vec(), b"world".to_vec()]), &p, 11, Msg::new("update.error.too_large").p("mb", 0)).await else { panic!("upload failed") };
+        let Ok(up) = to_file(chunked(vec![b"hello ".to_vec(), b"world".to_vec()]), &p, 11, Msg::new("update.error.too_large").p("mb", 0)).await else {
+            panic!("upload failed")
+        };
         assert_eq!((up.len, std::fs::read(&p).unwrap()), (11, b"hello world".to_vec()));
         assert_eq!(up.sha256, hex::encode(sha2::Sha256::digest(b"hello world")));
         drop(up);

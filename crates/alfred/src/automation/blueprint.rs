@@ -154,7 +154,11 @@ fn yaml_key(k: &serde_yaml_ng::Value) -> String {
 }
 
 fn num_json(n: &serde_yaml_ng::Number) -> Value {
-    n.as_i64().map(|i| json!(i)).or_else(|| n.as_u64().map(|u| json!(u))).or_else(|| n.as_f64().and_then(|f| serde_json::Number::from_f64(f).map(Value::Number))).unwrap_or(Value::Null)
+    n.as_i64()
+        .map(|i| json!(i))
+        .or_else(|| n.as_u64().map(|u| json!(u)))
+        .or_else(|| n.as_f64().and_then(|f| serde_json::Number::from_f64(f).map(Value::Number)))
+        .unwrap_or(Value::Null)
 }
 
 /// YAML → JSON, replacing every `!input name` with the resolved input value.
@@ -397,7 +401,10 @@ pub fn parse(text: &str, path: &str) -> Result<Blueprint> {
         name,
         description: str_of(&meta, "description").unwrap_or_default(),
         author: str_of(&meta, "author"),
-        min_version: meta.get("homeassistant").and_then(|h| h.get("min_version")).and_then(|v| v.as_str().map(str::to_owned).or_else(|| v.as_f64().map(|f| f.to_string()))),
+        min_version: meta
+            .get("homeassistant")
+            .and_then(|h| h.get("min_version"))
+            .and_then(|v| v.as_str().map(str::to_owned).or_else(|| v.as_f64().map(|f| f.to_string()))),
         source_url: str_of(&meta, "source_url"),
         inputs,
         sections,
@@ -483,7 +490,11 @@ fn check_entity(hub: Option<&Hub>, id: &str, filters: &[(Vec<String>, Vec<String
     if !ok {
         let doms: Vec<&str> = filters.iter().flat_map(|(d, _)| d.iter().map(String::as_str)).collect();
         let classes: Vec<&str> = filters.iter().flat_map(|(_, c)| c.iter().map(String::as_str)).collect();
-        bail!("{id} does not match the selector (domain {}{})", if doms.is_empty() { "any".into() } else { doms.join("/") }, if classes.is_empty() { String::new() } else { format!(", device_class {}", classes.join("/")) });
+        bail!(
+            "{id} does not match the selector (domain {}{})",
+            if doms.is_empty() { "any".into() } else { doms.join("/") },
+            if classes.is_empty() { String::new() } else { format!(", device_class {}", classes.join("/")) }
+        );
     }
     Ok(())
 }
@@ -563,7 +574,13 @@ pub fn validate_selector(hub: Option<&Hub>, selector: &Value, v: &Value) -> Resu
             let options: Vec<String> = opts
                 .get("options")
                 .and_then(Value::as_array)
-                .map(|a| a.iter().filter_map(|o| o.as_str().map(str::to_owned).or_else(|| o.get("value").map(|v| v.as_str().map(str::to_owned).unwrap_or_else(|| v.to_string())))).collect())
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|o| {
+                            o.as_str().map(str::to_owned).or_else(|| o.get("value").map(|v| v.as_str().map(str::to_owned).unwrap_or_else(|| v.to_string())))
+                        })
+                        .collect()
+                })
                 .unwrap_or_default();
             let custom = opts.get("custom_value").and_then(Value::as_bool).unwrap_or(false);
             for x in many(v, multiple)? {
@@ -802,7 +819,13 @@ impl BlueprintStore {
         if exists && !overwrite {
             bail!("a blueprint already exists at {}/{} (re-import with overwrite to replace it)", bp.domain, bp.path);
         }
-        let stored = StoredBlueprint { domain: bp.domain.clone(), path: bp.path.clone(), yaml: bp.yaml.clone(), source_url: bp.source_url.clone(), imported_at: Some(Utc::now()) };
+        let stored = StoredBlueprint {
+            domain: bp.domain.clone(),
+            path: bp.path.clone(),
+            yaml: bp.yaml.clone(),
+            source_url: bp.source_url.clone(),
+            imported_at: Some(Utc::now()),
+        };
         self.hub.storage.set(&key(&bp.domain, &bp.path), &stored)?;
         self.cache.lock().remove(&(bp.domain.clone(), bp.path.clone()));
         self.get(&bp.domain, &bp.path).ok_or_else(|| anyhow!("blueprint vanished after save"))
@@ -845,7 +868,11 @@ pub fn import_source(u: &str) -> Result<ImportSource> {
     let segs: Vec<&str> = url.path_segments().map(|s| s.filter(|x| !x.is_empty()).collect()).unwrap_or_default();
     match host.as_str() {
         "my.home-assistant.io" => {
-            let target = url.query_pairs().find(|(k, _)| k == "blueprint_url").map(|(_, v)| v.into_owned()).ok_or_else(|| anyhow!("my.home-assistant.io link without blueprint_url"))?;
+            let target = url
+                .query_pairs()
+                .find(|(k, _)| k == "blueprint_url")
+                .map(|(_, v)| v.into_owned())
+                .ok_or_else(|| anyhow!("my.home-assistant.io link without blueprint_url"))?;
             if target.contains("my.home-assistant.io") {
                 bail!("nested my.home-assistant.io link");
             }
@@ -856,7 +883,9 @@ pub fn import_source(u: &str) -> Result<ImportSource> {
             forum: false,
             path: format!("{}/{}", slugify(segs[0]), file_name(segs[segs.len() - 1])),
         }),
-        "raw.githubusercontent.com" if segs.len() >= 4 => Ok(ImportSource { fetch_url: url.to_string(), forum: false, path: format!("{}/{}", slugify(segs[0]), file_name(segs[segs.len() - 1])) }),
+        "raw.githubusercontent.com" if segs.len() >= 4 => {
+            Ok(ImportSource { fetch_url: url.to_string(), forum: false, path: format!("{}/{}", slugify(segs[0]), file_name(segs[segs.len() - 1])) })
+        }
         "gist.github.com" if segs.len() >= 2 => Ok(ImportSource {
             fetch_url: format!("https://gist.githubusercontent.com/{}/{}/raw", segs[0], segs[1]),
             forum: false,
@@ -872,7 +901,11 @@ pub fn import_source(u: &str) -> Result<ImportSource> {
                 _ if segs[1].chars().all(|c| c.is_ascii_digit()) => ("topic", segs[1]),
                 _ => bail!("community URL without a topic id"),
             };
-            Ok(ImportSource { fetch_url: format!("https://community.home-assistant.io/t/{id}.json"), forum: true, path: format!("community/{}.yaml", slugify(slug)) })
+            Ok(ImportSource {
+                fetch_url: format!("https://community.home-assistant.io/t/{id}.json"),
+                forum: true,
+                path: format!("community/{}.yaml", slugify(slug)),
+            })
         }
         _ => {
             let last = segs.last().copied().unwrap_or("blueprint");
@@ -932,7 +965,14 @@ pub fn is_public_ip(ip: std::net::IpAddr) -> bool {
             if (s[0] & 0xffc0) == 0xfec0 || (s[0] == 0x2001 && s[1] == 0) {
                 return false;
             }
-            !(v6.is_loopback() || v6.is_unspecified() || v6.is_multicast() || (s[0] & 0xfe00) == 0xfc00 || (s[0] & 0xffc0) == 0xfe80 || (s[0] == 0x2001 && s[1] == 0x0db8) || s[0] == 0x0064 || s[0] == 0x0100)
+            !(v6.is_loopback()
+                || v6.is_unspecified()
+                || v6.is_multicast()
+                || (s[0] & 0xfe00) == 0xfc00
+                || (s[0] & 0xffc0) == 0xfe80
+                || (s[0] == 0x2001 && s[1] == 0x0db8)
+                || s[0] == 0x0064
+                || s[0] == 0x0100)
         }
     }
 }
@@ -946,7 +986,9 @@ fn check_fetch_url(url: &url::Url, allow_private: bool) -> Result<()> {
     match url.host() {
         Some(url::Host::Ipv4(ip)) if blocked_ip(ip.into()) => bail!("{url}: private or local addresses are not allowed"),
         Some(url::Host::Ipv6(ip)) if blocked_ip(ip.into()) => bail!("{url}: private or local addresses are not allowed"),
-        Some(url::Host::Domain(d)) if !allow_private && (d == "localhost" || d.ends_with(".localhost") || d.ends_with(".local") || d.ends_with(".internal")) => {
+        Some(url::Host::Domain(d))
+            if !allow_private && (d == "localhost" || d.ends_with(".localhost") || d.ends_with(".local") || d.ends_with(".internal")) =>
+        {
             bail!("{url}: local host names are not allowed")
         }
         None => bail!("{url}: missing host"),
@@ -1163,10 +1205,7 @@ actions:
         assert_eq!(wait.default, Some(json!(120)));
         assert!(bp.input("motion_entity").unwrap().required);
 
-        let a = auto_using(
-            "homeassistant/motion_light.yaml",
-            json!({ "motion_entity": "binary_sensor.hall", "light_target": { "entity_id": "light.hall" } }),
-        );
+        let a = auto_using("homeassistant/motion_light.yaml", json!({ "motion_entity": "binary_sensor.hall", "light_target": { "entity_id": "light.hall" } }));
         let out = instantiate_automation(None, &bp, &a).unwrap();
         assert_eq!(out.id, "a1");
         assert_eq!(out.alias, "Hall light");
@@ -1203,15 +1242,29 @@ actions:
         let bp = parse(HA_MOTION_LIGHT, "homeassistant/motion_light.yaml").unwrap();
         let e = instantiate_automation(None, &bp, &auto_using("p.yaml", json!({ "light_target": { "entity_id": "light.a" } }))).unwrap_err().to_string();
         assert!(e.contains("Motion Sensor: required"), "{e}");
-        let e = instantiate_automation(None, &bp, &auto_using("p.yaml", json!({ "motion_entity": "binary_sensor.a", "light_target": { "entity_id": "light.a" }, "nope": 1 })))
-            .unwrap_err()
-            .to_string();
+        let e = instantiate_automation(
+            None,
+            &bp,
+            &auto_using("p.yaml", json!({ "motion_entity": "binary_sensor.a", "light_target": { "entity_id": "light.a" }, "nope": 1 })),
+        )
+        .unwrap_err()
+        .to_string();
         assert!(e.contains("unknown input 'nope'"), "{e}");
-        let e = instantiate_automation(None, &bp, &auto_using("p.yaml", json!({ "motion_entity": "binary_sensor.a", "light_target": { "entity_id": "switch.a" } }))).unwrap_err().to_string();
+        let e = instantiate_automation(
+            None,
+            &bp,
+            &auto_using("p.yaml", json!({ "motion_entity": "binary_sensor.a", "light_target": { "entity_id": "switch.a" } })),
+        )
+        .unwrap_err()
+        .to_string();
         assert!(e.contains("switch.a"), "{e}");
-        let e = instantiate_automation(None, &bp, &auto_using("p.yaml", json!({ "motion_entity": "binary_sensor.a", "light_target": { "entity_id": "light.a" }, "no_motion_wait": 99999 })))
-            .unwrap_err()
-            .to_string();
+        let e = instantiate_automation(
+            None,
+            &bp,
+            &auto_using("p.yaml", json!({ "motion_entity": "binary_sensor.a", "light_target": { "entity_id": "light.a" }, "no_motion_wait": 99999 })),
+        )
+        .unwrap_err()
+        .to_string();
         assert!(e.contains("maximum"), "{e}");
     }
 
@@ -1288,7 +1341,10 @@ actions:
     #[test]
     fn rejects_bad_documents() {
         assert!(parse("alias: x\ntriggers: []", "a/b.yaml").unwrap_err().to_string().contains("blueprint"));
-        assert!(parse("blueprint: {name: x, domain: automation}\ntriggers: []\nactions: [{delay: !input nope}]", "a/b.yaml").unwrap_err().to_string().contains("nope"));
+        assert!(parse("blueprint: {name: x, domain: automation}\ntriggers: []\nactions: [{delay: !input nope}]", "a/b.yaml")
+            .unwrap_err()
+            .to_string()
+            .contains("nope"));
         assert!(parse("blueprint: {name: x, domain: light}\n", "a/b.yaml").unwrap_err().to_string().contains("domain"));
         assert!(parse("blueprint: {name: x, domain: automation}\ntriggers: []\nactions: [{delay: !secret x}]", "a/b.yaml").is_ok(), "tag only fails on use");
         assert!(check_path("../etc/passwd.yaml").is_err());
@@ -1407,7 +1463,25 @@ h: &h [*g,*g,*g,*g,*g,*g,*g,*g,*g,*g]
     #[test]
     fn ssrf_guard() {
         use std::net::IpAddr;
-        for ip in ["127.0.0.1", "10.0.0.1", "192.168.1.1", "172.16.0.1", "169.254.169.254", "100.64.0.1", "0.0.0.0", "::1", "fe80::1", "fd00::1", "::ffff:127.0.0.1", "::ffff:192.168.0.1", "2002:c0a8:0101::1", "2002:7f00:0001::", "fec0::1", "2001:0:4136:e378::1", "64:ff9b::7f00:1"] {
+        for ip in [
+            "127.0.0.1",
+            "10.0.0.1",
+            "192.168.1.1",
+            "172.16.0.1",
+            "169.254.169.254",
+            "100.64.0.1",
+            "0.0.0.0",
+            "::1",
+            "fe80::1",
+            "fd00::1",
+            "::ffff:127.0.0.1",
+            "::ffff:192.168.0.1",
+            "2002:c0a8:0101::1",
+            "2002:7f00:0001::",
+            "fec0::1",
+            "2001:0:4136:e378::1",
+            "64:ff9b::7f00:1",
+        ] {
             assert!(!is_public_ip(ip.parse::<IpAddr>().unwrap()), "{ip}");
         }
         for ip in ["1.1.1.1", "140.82.112.3", "2606:4700::1111", "2002:0101:0101::1"] {

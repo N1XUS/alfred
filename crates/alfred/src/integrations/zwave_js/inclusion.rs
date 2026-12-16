@@ -12,20 +12,37 @@ pub enum Inclusion {
     #[default]
     Idle,
     /// Controller is in inclusion mode, waiting for the device.
-    Including { strategy: String },
+    Including {
+        strategy: String,
+    },
     /// A node answered; the controller is adding it.
-    NodeFound { node_id: Option<u32> },
+    NodeFound {
+        node_id: Option<u32>,
+    },
     /// S2: the device asks for these security classes; the user picks which to grant.
-    GrantSecurityClasses { requested: Vec<i64>, client_side_auth: bool },
+    GrantSecurityClasses {
+        requested: Vec<i64>,
+        client_side_auth: bool,
+    },
     /// S2 Authenticated / Access Control: the user enters the first 5 DSK digits.
-    ValidateDsk { dsk: String },
+    ValidateDsk {
+        dsk: String,
+    },
     /// Answer sent, key exchange running.
     Securing,
     /// Node added; the interview continues in the background.
-    Added { node_id: u32, low_security: bool, low_security_reason: Option<String> },
-    Failed { reason: String },
+    Added {
+        node_id: u32,
+        low_security: bool,
+        low_security_reason: Option<String>,
+    },
+    Failed {
+        reason: String,
+    },
     Excluding,
-    Removed { node_id: u32 },
+    Removed {
+        node_id: u32,
+    },
 }
 
 /// Inclusion strategy names → zwave-js `InclusionStrategy`.
@@ -88,7 +105,11 @@ impl Inclusion {
             "node added" => {
                 let Some(id) = node_id(ev) else { return false };
                 let res = ev.get("result").unwrap_or(&Value::Null);
-                Self::Added { node_id: id, low_security: res.get("lowSecurity").and_then(Value::as_bool).unwrap_or(false), low_security_reason: lowsec_reason(res) }
+                Self::Added {
+                    node_id: id,
+                    low_security: res.get("lowSecurity").and_then(Value::as_bool).unwrap_or(false),
+                    low_security_reason: lowsec_reason(res),
+                }
             }
             "inclusion failed" => Self::Failed { reason: "Inclusion failed".into() },
             "inclusion aborted" => Self::Failed { reason: "Inclusion aborted".into() },

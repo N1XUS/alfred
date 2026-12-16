@@ -223,7 +223,10 @@ fn redirect_matches(registered: &[String], requested: &str) -> bool {
     }
     let Ok(req) = url::Url::parse(requested) else { return false };
     is_loopback_http(&req)
-        && registered.iter().filter_map(|r| url::Url::parse(r).ok()).any(|r| is_loopback_http(&r) && r.host_str() == req.host_str() && r.path() == req.path() && r.query() == req.query())
+        && registered
+            .iter()
+            .filter_map(|r| url::Url::parse(r).ok())
+            .any(|r| is_loopback_http(&r) && r.host_str() == req.host_str() && r.path() == req.path() && r.query() == req.query())
 }
 
 fn stored_client(storage: &Storage, id: &str) -> Option<Client> {
@@ -252,7 +255,8 @@ async fn resolve_client(st: &AppState, oauth: &OAuthState, client_id: &str) -> R
     if doc.get("client_id").and_then(Value::as_str) != Some(client_id) {
         return Err("client metadata client_id mismatch".into());
     }
-    let redirect_uris: Vec<String> = doc.get("redirect_uris").and_then(Value::as_array).map(|a| a.iter().filter_map(|u| u.as_str().map(str::to_owned)).collect()).unwrap_or_default();
+    let redirect_uris: Vec<String> =
+        doc.get("redirect_uris").and_then(Value::as_array).map(|a| a.iter().filter_map(|u| u.as_str().map(str::to_owned)).collect()).unwrap_or_default();
     if redirect_uris.is_empty() || redirect_uris.len() > 10 || !redirect_uris.iter().all(|u| redirect_uri_ok(u)) {
         return Err("client metadata redirect_uris invalid".into());
     }
@@ -272,9 +276,12 @@ async fn register(State(st): State<AppState>, req: Request) -> Response {
     if !mcp(&parts).oauth.register_limit.allow(&ip) {
         return oauth_error(StatusCode::TOO_MANY_REQUESTS, "slow_down", "too many registrations");
     }
-    let Ok(bytes) = axum::body::to_bytes(body, 64 * 1024).await else { return oauth_error(StatusCode::BAD_REQUEST, "invalid_client_metadata", "body too large") };
+    let Ok(bytes) = axum::body::to_bytes(body, 64 * 1024).await else {
+        return oauth_error(StatusCode::BAD_REQUEST, "invalid_client_metadata", "body too large");
+    };
     let Ok(doc) = serde_json::from_slice::<Value>(&bytes) else { return oauth_error(StatusCode::BAD_REQUEST, "invalid_client_metadata", "expected JSON") };
-    let redirect_uris: Vec<String> = doc.get("redirect_uris").and_then(Value::as_array).map(|a| a.iter().filter_map(|u| u.as_str().map(str::to_owned)).collect()).unwrap_or_default();
+    let redirect_uris: Vec<String> =
+        doc.get("redirect_uris").and_then(Value::as_array).map(|a| a.iter().filter_map(|u| u.as_str().map(str::to_owned)).collect()).unwrap_or_default();
     if redirect_uris.is_empty() || redirect_uris.len() > 10 {
         return oauth_error(StatusCode::BAD_REQUEST, "invalid_redirect_uri", "1 to 10 redirect_uris required");
     }
@@ -296,7 +303,14 @@ async fn register(State(st): State<AppState>, req: Request) -> Response {
         return oauth_error(StatusCode::TOO_MANY_REQUESTS, "temporarily_unavailable", e);
     }
     let secret = (method != "none").then(crate::auth::random_token);
-    let c = Client { client_id: ulid::Ulid::new().to_string().to_lowercase(), client_name: name, redirect_uris, secret_hash: secret.as_deref().map(sha), created_at: Utc::now(), reg_ip: Some(ip) };
+    let c = Client {
+        client_id: ulid::Ulid::new().to_string().to_lowercase(),
+        client_name: name,
+        redirect_uris,
+        secret_hash: secret.as_deref().map(sha),
+        created_at: Utc::now(),
+        reg_ip: Some(ip),
+    };
     if let Err(e) = storage.set(&format!("{K_CLIENT}{}", c.client_id), &c) {
         return oauth_error(StatusCode::INTERNAL_SERVER_ERROR, "server_error", &e.to_string());
     }
@@ -392,7 +406,9 @@ async fn authorize(State(st): State<AppState>, req: Request) -> Response {
     if q.get("response_type").map(String::as_str) != Some("code") {
         return err("unsupported_response_type", "only response_type=code is supported");
     }
-    let Some(challenge) = q.get("code_challenge").filter(|c| (43..=128).contains(&c.len())) else { return err("invalid_request", "PKCE code_challenge required") };
+    let Some(challenge) = q.get("code_challenge").filter(|c| (43..=128).contains(&c.len())) else {
+        return err("invalid_request", "PKCE code_challenge required");
+    };
     if q.get("code_challenge_method").map(String::as_str) != Some("S256") {
         return err("invalid_request", "code_challenge_method must be S256");
     }
@@ -445,7 +461,8 @@ async fn get_request(CurrentUser(user): CurrentUser, Path(id): Path<String>, req
     may_consent(&user)?;
     let (parts, _) = req.into_parts();
     let r = pending_request(&parts, &id)?;
-    let host = url::Url::parse(&r.redirect_uri).ok().and_then(|u| u.host_str().map(str::to_owned).or_else(|| Some(format!("{}:", u.scheme())))).unwrap_or_default();
+    let host =
+        url::Url::parse(&r.redirect_uri).ok().and_then(|u| u.host_str().map(str::to_owned).or_else(|| Some(format!("{}:", u.scheme())))).unwrap_or_default();
     Ok(Json(json!({
         "id": r.id, "client_name": r.client.client_name, "client_id": r.client.client_id, "redirect_host": host,
         "scope": r.scope.min(max_scope(&user)).as_str(), "max_scope": max_scope(&user).as_str(),
@@ -467,7 +484,13 @@ async fn decide(CurrentUser(user): CurrentUser, Path(id): Path<String>, req: Req
     let bytes = axum::body::to_bytes(body, 16 * 1024).await.map_err(|_| ApiError(StatusCode::BAD_REQUEST, "body too large".into()))?;
     let d: Decision = serde_json::from_slice(&bytes)?;
     let m = mcp(&parts);
-    let r = m.oauth.requests.lock().remove(&id).filter(|r| Utc::now() - r.created < Duration::minutes(REQUEST_TTL_MIN)).ok_or_else(|| crate::api::not_found("authorization request"))?;
+    let r = m
+        .oauth
+        .requests
+        .lock()
+        .remove(&id)
+        .filter(|r| Utc::now() - r.created < Duration::minutes(REQUEST_TTL_MIN))
+        .ok_or_else(|| crate::api::not_found("authorization request"))?;
     if !d.approve {
         let mut p = vec![("error", "access_denied"), ("iss", r.issuer.as_str())];
         if let Some(s) = &r.state {
@@ -596,7 +619,9 @@ async fn token(State(st): State<AppState>, req: Request) -> Response {
         }
         Some("refresh_token") => {
             let Some(rt) = f("refresh_token") else { return oauth_error(StatusCode::BAD_REQUEST, "invalid_request", "refresh_token required") };
-            let Some(info) = st.auth.token_info(rt).filter(|i| i.kind == TokenKind::OauthRefresh) else { return oauth_error(StatusCode::BAD_REQUEST, "invalid_grant", "unknown refresh token") };
+            let Some(info) = st.auth.token_info(rt).filter(|i| i.kind == TokenKind::OauthRefresh) else {
+                return oauth_error(StatusCode::BAD_REQUEST, "invalid_grant", "unknown refresh token");
+            };
             let Some(g) = info.grant.clone() else { return oauth_error(StatusCode::BAD_REQUEST, "invalid_grant", "unknown refresh token") };
             if info.expires_at.is_some_and(|e| e < Utc::now()) {
                 // expired anyway (validation checks expiry); the delete only reclaims space
@@ -606,7 +631,9 @@ async fn token(State(st): State<AppState>, req: Request) -> Response {
             if g.client_id.as_deref() != Some(client.client_id.as_str()) {
                 return oauth_error(StatusCode::BAD_REQUEST, "invalid_grant", "refresh token was issued to another client");
             }
-            let Some(user) = st.auth.user(&info.user_id).filter(|u| !u.expired() && u.role > crate::auth::Role::Restricted) else { return oauth_error(StatusCode::BAD_REQUEST, "invalid_grant", "user gone") };
+            let Some(user) = st.auth.user(&info.user_id).filter(|u| !u.expired() && u.role > crate::auth::Role::Restricted) else {
+                return oauth_error(StatusCode::BAD_REQUEST, "invalid_grant", "user gone");
+            };
             let granted = Level::parse(&g.scope).unwrap_or(Level::Read);
             // A refresh may narrow the scope, never widen it; demoted users lose admin.
             let scope = f("scope").map(|s| parse_scope(Some(s))).unwrap_or(granted).min(granted).min(max_scope(&user));

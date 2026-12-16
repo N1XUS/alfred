@@ -57,7 +57,15 @@ async fn access_log_records_sign_ins_links_tokens_and_denied_calls_without_secre
     let mcp_token = r["token"].as_str().unwrap().to_owned();
     // Guest link with a PIN; a wrong PIN, then the right one.
     let pin = "8642";
-    let (st, r) = call(&t, "POST", "/api/guest_links", Some(&t.admin), Some(json!({ "name": "Plumber", "expires_at": (chrono::Utc::now() + chrono::Duration::days(1)).to_rfc3339(), "pin": pin })), None).await;
+    let (st, r) = call(
+        &t,
+        "POST",
+        "/api/guest_links",
+        Some(&t.admin),
+        Some(json!({ "name": "Plumber", "expires_at": (chrono::Utc::now() + chrono::Duration::days(1)).to_rfc3339(), "pin": pin })),
+        None,
+    )
+    .await;
     assert_eq!(st, StatusCode::OK, "{r}");
     let code = r["code"].as_str().unwrap().to_owned();
     let (st, _) = call(&t, "POST", "/api/guest/redeem", None, Some(json!({ "code": code, "pin": "1111" })), peer).await;
@@ -103,7 +111,10 @@ async fn access_log_records_sign_ins_links_tokens_and_denied_calls_without_secre
     let (_, denied) = call(&t, "GET", "/api/audit?outcome=denied", Some(&t.admin), None, None).await;
     assert!(!entries(&denied).is_empty() && entries(&denied).iter().all(|e| e["outcome"] == "denied"), "{denied}");
     let (_, mine) = call(&t, "GET", &format!("/api/audit?user_id={bob}&kind=sign_in,service_call"), Some(&t.admin), None, None).await;
-    assert!(entries(&mine).len() >= 3 && entries(&mine).iter().all(|e| e["user_id"] == bob.as_str() && (e["kind"] == "sign_in" || e["kind"] == "service_call")), "{mine}");
+    assert!(
+        entries(&mine).len() >= 3 && entries(&mine).iter().all(|e| e["user_id"] == bob.as_str() && (e["kind"] == "sign_in" || e["kind"] == "service_call")),
+        "{mine}"
+    );
     let (_, p1) = call(&t, "GET", "/api/audit?limit=2", Some(&t.admin), None, None).await;
     let next = p1["next"].as_str().unwrap().to_owned();
     let (_, p2) = call(&t, "GET", &format!("/api/audit?limit=2&before={next}"), Some(&t.admin), None, None).await;
@@ -127,7 +138,11 @@ async fn step_up_needed_for_unlock_from_away_not_at_home() {
     assert_eq!(st, StatusCode::OK);
     let (st, r) = call_relay(&t, "POST", "/api/services/lock/unlock", Some(&t.admin), Some(unlock.clone())).await;
     assert_eq!(st, StatusCode::UNAUTHORIZED, "{r}");
-    assert_eq!((r["code"].as_str(), r["step_up"]["action"].as_str(), r["step_up"]["window_minutes"].as_u64()), (Some("step_up_required"), Some("lock.unlock"), Some(5)), "{r}");
+    assert_eq!(
+        (r["code"].as_str(), r["step_up"]["action"].as_str(), r["step_up"]["window_minutes"].as_u64()),
+        (Some("step_up_required"), Some("lock.unlock"), Some(5)),
+        "{r}"
+    );
     assert_eq!(t.state.hub.states.get("lock.front").unwrap().state, "locked", "nothing ran");
     // The session is still signed in.
     let (st, s) = call_relay(&t, "GET", "/api/auth/step_up", Some(&t.admin), None).await;
@@ -171,7 +186,9 @@ async fn step_up_with_an_authenticator_code() {
     let (_, v) = call(&t, "POST", "/api/auth/mfa/setup", Some(&t.admin), None, None).await;
     let key = crate::auth::totp::base32_decode(v["secret"].as_str().unwrap()).unwrap();
     let now = || crate::auth::totp::step_of(chrono::Utc::now().timestamp() as u64);
-    let (st, _) = call(&t, "POST", "/api/auth/mfa/enable", Some(&t.admin), Some(json!({ "code": format!("{:06}", crate::auth::totp::code_at(&key, now())) })), None).await;
+    let (st, _) =
+        call(&t, "POST", "/api/auth/mfa/enable", Some(&t.admin), Some(json!({ "code": format!("{:06}", crate::auth::totp::code_at(&key, now())) })), None)
+            .await;
     assert_eq!(st, StatusCode::OK);
     let (_, r) = call_relay(&t, "POST", "/api/services/lock/unlock", Some(&t.admin), Some(json!({ "entity_id": "lock.front" }))).await;
     assert_eq!(r["step_up"]["methods"], json!(["password", "totp"]), "{r}");
@@ -212,7 +229,10 @@ async fn assistant_actions_from_away_wait_for_an_in_app_approval_with_step_up() 
     assert_eq!(t.state.hub.states.get("lock.front").unwrap().state, "unlocked");
     let (_, log) = call(&t, "GET", "/api/audit?kind=approval,service_call", Some(&t.admin), None, None).await;
     assert!(entries(&log).iter().any(|e| e["kind"] == "approval" && e["outcome"] == "ok"), "{log}");
-    assert!(entries(&log).iter().any(|e| e["kind"] == "service_call" && e["surface"] == "mcp" && e["target"] == "lock.front" && e["source"] == "relay"), "{log}");
+    assert!(
+        entries(&log).iter().any(|e| e["kind"] == "service_call" && e["surface"] == "mcp" && e["target"] == "lock.front" && e["source"] == "relay"),
+        "{log}"
+    );
     // At home the same token acts directly (it may act without confirmation).
     t.state.hub.states.set("lock.front", "locked", Default::default(), false, crate::core::Context::new());
     let mut home = crate::mcp::grant_for(&admin, Some(t.state.principal(&admin)), &info, None);
@@ -231,7 +251,15 @@ async fn temporary_access_api() {
     let grant = json!({ "kind": "sensitive", "value": "lock.front", "hours": 2, "note": "plumber" });
     let (st, _) = call(&t, "POST", &format!("/api/users/{bob}/grants"), Some(&t.user), Some(grant.clone()), None).await;
     assert_eq!(st, StatusCode::FORBIDDEN, "admins only");
-    let (st, r) = call(&t, "POST", &format!("/api/users/{bob}/grants"), Some(&t.admin), Some(json!({ "kind": "sensitive", "value": "lock.front", "hours": 24 * 40 })), None).await;
+    let (st, r) = call(
+        &t,
+        "POST",
+        &format!("/api/users/{bob}/grants"),
+        Some(&t.admin),
+        Some(json!({ "kind": "sensitive", "value": "lock.front", "hours": 24 * 40 })),
+        None,
+    )
+    .await;
     assert_eq!(st, StatusCode::BAD_REQUEST, "at most 30 days: {r}");
     let (st, _) = call(&t, "POST", "/api/services/lock/unlock", Some(&t.user), Some(unlock.clone()), None).await;
     assert_eq!(st, StatusCode::FORBIDDEN);
@@ -263,7 +291,11 @@ async fn security_settings_admin_only_validated_and_history_window_applies() {
     assert_eq!(st, StatusCode::FORBIDDEN);
     let (st, sec) = call(&t, "GET", "/api/security", Some(&t.admin), None, None).await;
     assert_eq!(st, StatusCode::OK);
-    assert_eq!((sec["step_up"].as_bool(), sec["step_up_minutes"].as_u64(), sec["audit_days"].as_u64(), sec["guest_cleanup_days"].as_u64()), (Some(true), Some(5), Some(90), Some(7)), "{sec}");
+    assert_eq!(
+        (sec["step_up"].as_bool(), sec["step_up_minutes"].as_u64(), sec["audit_days"].as_u64(), sec["guest_cleanup_days"].as_u64()),
+        (Some(true), Some(5), Some(90), Some(7)),
+        "{sec}"
+    );
     assert_eq!((sec["history_hours"]["restricted"].as_u64(), sec["history_hours"]["member"].is_null()), (Some(24), true));
     let mut bad = sec.clone();
     bad["audit_days"] = json!(2);
@@ -285,7 +317,9 @@ async fn security_settings_admin_only_validated_and_history_window_applies() {
     }
     let start: String = url::form_urlencoded::byte_serialize((chrono::Utc::now() - chrono::Duration::hours(30)).to_rfc3339().as_bytes()).collect();
     let uri = format!("/api/history?entity_id=light.kid&start={start}");
-    let earliest = |h: &Value| h["light.kid"].as_array().unwrap().iter().map(|p| p["last_changed"].as_str().unwrap().parse::<chrono::DateTime<chrono::Utc>>().unwrap()).min().unwrap();
+    let earliest = |h: &Value| {
+        h["light.kid"].as_array().unwrap().iter().map(|p| p["last_changed"].as_str().unwrap().parse::<chrono::DateTime<chrono::Utc>>().unwrap()).min().unwrap()
+    };
     let (st, h) = call(&t, "GET", &uri, Some(&kid), None, None).await;
     assert_eq!(st, StatusCode::OK, "{h}");
     assert!(earliest(&h) > chrono::Utc::now() - chrono::Duration::minutes(121), "{h}");

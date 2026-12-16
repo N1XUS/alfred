@@ -231,7 +231,10 @@ mod tests {
         let power = |v: &str| json!({"unit_of_measurement": "W", "device_class": "power"}).as_object().cloned().map(|a| (v.to_owned(), a)).unwrap();
         let (v, a) = power("1000");
         h.states.set("sensor.power", &v, a, false, Context::new());
-        let _c = setup(&h, &Riemann, "integration", "i1", json!({"name": "Energy", "source": "sensor.power", "unit_prefix": "k", "unit_time": "h", "round": 6})).await.unwrap();
+        let _c =
+            setup(&h, &Riemann, "integration", "i1", json!({"name": "Energy", "source": "sensor.power", "unit_prefix": "k", "unit_time": "h", "round": 6}))
+                .await
+                .unwrap();
         assert_eq!(state(&h, "sensor.energy"), "0");
         assert_eq!(attr(&h, "sensor.energy", "unit_of_measurement"), json!("kWh"));
         assert_eq!(attr(&h, "sensor.energy", "device_class"), json!("energy"));
@@ -276,7 +279,15 @@ mod tests {
         h.states.set("sensor.water", "12.5", Default::default(), false, Context::new());
         let id = h.register_entity("integration", Some("i1:integration"), "sensor", "Water", None, None, None);
         assert_eq!(id, "sensor.water");
-        let _c = setup(&h, &Riemann, "integration", "i1", json!({"name": "Water", "source": "sensor.flow", "unit_time": "h", "method": "left", "max_sub_interval": 0.2, "round": 1})).await.unwrap();
+        let _c = setup(
+            &h,
+            &Riemann,
+            "integration",
+            "i1",
+            json!({"name": "Water", "source": "sensor.flow", "unit_time": "h", "method": "left", "max_sub_interval": 0.2, "round": 1}),
+        )
+        .await
+        .unwrap();
         assert_eq!(state(&h, "sensor.water"), "12.5");
         assert_eq!(attr(&h, "sensor.water", "unit_of_measurement"), json!("L"));
         // 3600 L/h = 1 L/s: after ~0.2 s the constant source adds ~0.2 L.

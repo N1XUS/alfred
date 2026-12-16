@@ -45,7 +45,10 @@ fn framing_and_results() {
     let p = ZwaveProto;
     let r = p.request("7", "node.ping", args([("nodeId", json!(5))]));
     assert_eq!(r, json!({ "messageId": "7", "command": "node.ping", "nodeId": 5 }));
-    assert_eq!(p.classify(json!({"type": "result", "success": true, "messageId": "7", "result": {"responded": true}})), Incoming::Result { id: "7".into(), result: Ok(json!({"responded": true})) });
+    assert_eq!(
+        p.classify(json!({"type": "result", "success": true, "messageId": "7", "result": {"responded": true}})),
+        Incoming::Result { id: "7".into(), result: Ok(json!({"responded": true})) }
+    );
     match p.classify(json!({"type": "result", "success": false, "messageId": "8", "errorCode": "zwave_error", "zwaveErrorCode": 202, "zwaveErrorMessage": "Node 9 is not dead"})) {
         Incoming::Result { id, result: Err(e) } => {
             assert_eq!(id, "8");
@@ -155,11 +158,16 @@ fn maps_multisensor() {
     let n = net();
     let m = &n.nodes[&7];
     let by: Vec<(String, &str)> = specs(m);
-    for want in ["MultiSensor 6 Air temperature", "MultiSensor 6 Humidity", "MultiSensor 6 Illuminance", "MultiSensor 6 Ultraviolet", "MultiSensor 6 Battery level"] {
+    for want in
+        ["MultiSensor 6 Air temperature", "MultiSensor 6 Humidity", "MultiSensor 6 Illuminance", "MultiSensor 6 Ultraviolet", "MultiSensor 6 Battery level"]
+    {
         assert!(by.iter().any(|(n, d)| n == want && *d == "sensor"), "{want} in {by:?}");
     }
     let (st, a) = disc::render(m, &find(m, "sensor", "Air temperature"));
-    assert_eq!((st.as_str(), &a["device_class"], &a["unit_of_measurement"], &a["state_class"]), ("21.4", &json!("temperature"), &json!("°C"), &json!("measurement")));
+    assert_eq!(
+        (st.as_str(), &a["device_class"], &a["unit_of_measurement"], &a["state_class"]),
+        ("21.4", &json!("temperature"), &json!("°C"), &json!("measurement"))
+    );
     let (_, a) = disc::render(m, &find(m, "sensor", "Illuminance"));
     assert_eq!((&a["device_class"], &a["unit_of_measurement"]), (&json!("illuminance"), &json!("lx")));
     let (_, a) = disc::render(m, &find(m, "sensor", "Humidity"));
@@ -219,7 +227,10 @@ fn maps_thermostat() {
     let cool = disc::command(t, &c, "set_hvac_mode", &data(json!({"hvac_mode": "cool"}))).unwrap();
     assert_eq!((cool[0].id.key(), &cool[0].value), ("64-0-mode".into(), &json!(2)));
     let both = disc::command(t, &c, "set_temperature", &data(json!({"target_temp_low": 19, "target_temp_high": 24, "hvac_mode": "heat_cool"}))).unwrap();
-    assert_eq!(both.iter().map(|s| (s.id.key(), s.value.clone())).collect::<Vec<_>>(), vec![("64-0-mode".into(), json!(3)), ("67-0-setpoint-1".into(), json!(19.0)), ("67-0-setpoint-2".into(), json!(24.0))]);
+    assert_eq!(
+        both.iter().map(|s| (s.id.key(), s.value.clone())).collect::<Vec<_>>(),
+        vec![("64-0-mode".into(), json!(3)), ("67-0-setpoint-1".into(), json!(19.0)), ("67-0-setpoint-2".into(), json!(24.0))]
+    );
     assert_eq!(disc::command(t, &c, "turn_off", &Map::new()).unwrap()[0].value, json!(0));
     assert_eq!(disc::command(t, &c, "set_preset_mode", &data(json!({"preset_mode": "Energy heat"}))).unwrap()[0].value, json!(11));
     assert!(disc::command(t, &c, "set_hvac_mode", &data(json!({"hvac_mode": "dry"}))).is_err());
@@ -286,7 +297,8 @@ fn maps_color_bulb_and_cover() {
 }
 
 fn synthetic(values: Value, generic: &str, specific: &str) -> Node {
-    Node::from_json(&json!({"nodeId": 30, "status": 4, "deviceClass": {"generic": {"label": generic}, "specific": {"label": specific}}, "values": values})).unwrap()
+    Node::from_json(&json!({"nodeId": 30, "status": 4, "deviceClass": {"generic": {"label": generic}, "specific": {"label": specific}}, "values": values}))
+        .unwrap()
 }
 
 #[test]
@@ -303,25 +315,43 @@ fn maps_garage_siren_fan_switch_and_binary_sensor() {
     assert_eq!((st.as_str(), &a["device_class"]), ("closing", &json!("garage")));
     assert_eq!(disc::command(&g, c, "open_cover", &Map::new()).unwrap()[0].value, json!(255));
 
-    let s = synthetic(json!([{"endpoint": 0, "commandClass": 121, "property": "toneId", "metadata": {"type": "number", "readable": true, "writeable": true, "states": {"0": "off", "1": "01 Ding Dong", "2": "02 Siren", "255": "default"}}, "value": 0}]), "Av Control Point", "Sound Switch");
+    let s = synthetic(
+        json!([{"endpoint": 0, "commandClass": 121, "property": "toneId", "metadata": {"type": "number", "readable": true, "writeable": true, "states": {"0": "off", "1": "01 Ding Dong", "2": "02 Siren", "255": "default"}}, "value": 0}]),
+        "Av Control Point",
+        "Sound Switch",
+    );
     let sp = &disc::discover(&s)[0];
     assert_eq!(sp.domain, "siren");
     let (st, a) = disc::render(&s, sp);
     assert_eq!((st.as_str(), &a["available_tones"]), ("off", &json!(["01 Ding Dong", "02 Siren"])));
-    assert_eq!(disc::command(&s, sp, "turn_on", &data(json!({"tone": "02 Siren", "volume_level": 0.5}))).unwrap()[0], disc::SetValue { id: ValueId::new(121, 0, "toneId", Value::Null), value: json!(2), options: Some(json!({"volume": 50})) });
+    assert_eq!(
+        disc::command(&s, sp, "turn_on", &data(json!({"tone": "02 Siren", "volume_level": 0.5}))).unwrap()[0],
+        disc::SetValue { id: ValueId::new(121, 0, "toneId", Value::Null), value: json!(2), options: Some(json!({"volume": 50})) }
+    );
 
-    let f = synthetic(json!([{"endpoint": 0, "commandClass": 38, "property": "currentValue", "metadata": {"type": "number"}, "value": 66}]), "Multilevel Switch", "Fan Switch");
+    let f = synthetic(
+        json!([{"endpoint": 0, "commandClass": 38, "property": "currentValue", "metadata": {"type": "number"}, "value": 66}]),
+        "Multilevel Switch",
+        "Fan Switch",
+    );
     let fp = &disc::discover(&f)[0];
     assert_eq!(fp.domain, "fan");
     assert_eq!(disc::render(&f, fp).1["percentage"], json!(67));
     assert_eq!(disc::command(&f, fp, "set_percentage", &data(json!({"percentage": 33}))).unwrap()[0].value, json!(33));
 
-    let sw = synthetic(json!([{"endpoint": 1, "commandClass": 37, "property": "currentValue", "metadata": {"type": "boolean"}, "value": true}, {"endpoint": 2, "commandClass": 37, "property": "currentValue", "metadata": {"type": "boolean"}, "value": false}]), "Binary Switch", "Binary Power Switch");
+    let sw = synthetic(
+        json!([{"endpoint": 1, "commandClass": 37, "property": "currentValue", "metadata": {"type": "boolean"}, "value": true}, {"endpoint": 2, "commandClass": 37, "property": "currentValue", "metadata": {"type": "boolean"}, "value": false}]),
+        "Binary Switch",
+        "Binary Power Switch",
+    );
     let names: Vec<String> = disc::discover(&sw).into_iter().map(|s| s.name).collect();
     assert_eq!(names, vec!["Node 30 (1)", "Node 30 (2)"]);
     let sp = &disc::discover(&sw)[0];
     assert_eq!(disc::render(&sw, sp).0, "on");
-    assert_eq!(disc::command(&sw, sp, "turn_off", &Map::new()).unwrap()[0], disc::SetValue { id: ValueId::new(37, 1, "targetValue", Value::Null), value: json!(false), options: None });
+    assert_eq!(
+        disc::command(&sw, sp, "turn_off", &Map::new()).unwrap()[0],
+        disc::SetValue { id: ValueId::new(37, 1, "targetValue", Value::Null), value: json!(false), options: None }
+    );
 
     let leak = synthetic(
         json!([{"endpoint": 0, "commandClass": 113, "property": "Water Alarm", "propertyKey": "Sensor status", "propertyKeyName": "Sensor status", "metadata": {"type": "number", "readable": true, "states": {"0": "idle", "2": "Water leak detected"}}, "value": 2},
@@ -663,7 +693,15 @@ async fn end_to_end_with_fake_server() {
     let sv = fake.commands().into_iter().rfind(|v| v["command"] == "node.set_value").unwrap();
     assert_eq!((sv["nodeId"].clone(), sv["value"].clone()), (json!(14), json!(10)));
     let bulb = eid(&hub, &format!("{HOME}.14.38-0-currentValue.light"));
-    call(&hub, DOMAIN, "multicast_set_value", None, json!({"entity_id": [light.clone(), bulb.clone()], "command_class": 38, "property": "targetValue", "value": 0})).await.unwrap();
+    call(
+        &hub,
+        DOMAIN,
+        "multicast_set_value",
+        None,
+        json!({"entity_id": [light.clone(), bulb.clone()], "command_class": 38, "property": "targetValue", "value": 0}),
+    )
+    .await
+    .unwrap();
     // Re-interview: values vanish while the node is not ready → entity kept (unavailable), pruned once ready.
     let node_ev = |event: &str, args: Value| json!({"type": "event", "event": {"source": "node", "event": event, "nodeId": 14, "args": args}});
     fake.send(node_ev("interview started", json!({})));
@@ -704,7 +742,10 @@ async fn end_to_end_with_fake_server() {
     wait_for(|| matches!(incl(&hub), Inclusion::GrantSecurityClasses { .. })).await;
     assert!(panel(&hub, "zw1", "grant_security_classes", json!({"security_classes": [2]})).await.is_err());
     panel(&hub, "zw1", "grant_security_classes", json!({"security_classes": [0, 1], "client_side_auth": false})).await.unwrap();
-    assert_eq!(fake.commands().into_iter().rfind(|v| v["command"] == "controller.grant_security_classes").unwrap()["inclusionGrant"], json!({"securityClasses": [0, 1], "clientSideAuth": false}));
+    assert_eq!(
+        fake.commands().into_iter().rfind(|v| v["command"] == "controller.grant_security_classes").unwrap()["inclusionGrant"],
+        json!({"securityClasses": [0, 1], "clientSideAuth": false})
+    );
     wait_for(|| matches!(incl(&hub), Inclusion::ValidateDsk { .. })).await;
     assert!(panel(&hub, "zw1", "validate_dsk", json!({"pin": "123"})).await.is_err());
     panel(&hub, "zw1", "validate_dsk", json!({"pin": "10945"})).await.unwrap();
