@@ -612,15 +612,21 @@ fn live_hub_dump() {
 }
 
 /// A retrain future dropped mid-run must not leave the batch lock held.
+// Holding the journal across the await is the point: it parks the blocking part.
+#[allow(clippy::await_holding_lock)]
 #[tokio::test]
 async fn dropped_retrain_releases_batch_lock() {
     let (hub, _d) = test_hub();
     let engine = Engine::new(hub.clone());
     engine.start().await.unwrap();
     let l = Learning::start(hub.clone(), engine.clone()).await;
-    // first poll takes the lock and parks on the blocking part; the timeout drops it
-    let r = tokio::time::timeout(Duration::from_micros(1), l.retrain()).await;
-    assert!(r.is_err(), "retrain finished within the first poll");
+    // Hold the journal so the blocking part stalls: on an empty hub it would
+    // otherwise finish before the timeout fires on a slow machine.
+    let journal = l.journal.lock();
+    // the retrain takes the batch lock and parks on the blocking part; the timeout drops it
+    let r = tokio::time::timeout(Duration::from_millis(200), l.retrain()).await;
+    assert!(r.is_err(), "retrain finished while the journal was held");
+    drop(journal);
     let st = tokio::time::timeout(Duration::from_secs(30), l.retrain()).await.expect("second retrain waited on a stuck lock").unwrap();
     assert!(st["cpu_ms"].is_number(), "{st}");
     assert!(l.batch_lock.try_lock().is_ok());
