@@ -23,6 +23,9 @@ pub struct FileConfig {
     pub voice: VoiceFileConfig,
     /// Signed release feed for one-tap updates (default: baked into release builds).
     pub update: crate::update::Settings,
+    /// `false`: the owner's browser shell (Settings › System › Terminal) can never be turned
+    /// on from the UI. `true` only allows the owner to turn it on (docs/terminal.md).
+    pub terminal: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -93,6 +96,7 @@ impl Default for FileConfig {
             blueprints: Default::default(),
             voice: Default::default(),
             update: Default::default(),
+            terminal: true,
         }
     }
 }
@@ -121,6 +125,10 @@ pub const DEFAULT_TOML: &str = r#"# Alfred configuration. Most settings live in 
 # what must be known before the hub starts.
 
 log = "info"
+
+# Uncomment to rule out the owner's browser shell (Settings > System > Terminal) for
+# good. Without this line it is still off until the owner turns it on.
+# terminal = false
 
 [http]
 bind = "0.0.0.0"

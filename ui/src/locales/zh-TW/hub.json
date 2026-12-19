@@ -1083,5 +1083,19 @@
   "invites.error.too_many": "嘗試次數過多，請在 {s} 秒後重試",
   "onboarding.error.already": "此中樞已設定完成，請直接登入。",
   "onboarding.error.restoring": "正在還原備份；完成後中樞會重新啟動。",
-  "onboarding.error.setup_code": "設定碼錯誤（在中樞上執行 `sudo alfred setup-code`，或查看其記錄）。"
+  "onboarding.error.setup_code": "設定碼錯誤（在中樞上執行 `sudo alfred setup-code`，或查看其記錄）。",
+  "terminal.error.owner": "只有擁有者可以使用終端機。",
+  "terminal.error.config": "終端機已在中樞設定中關閉。",
+  "terminal.error.unsupported": "此系統不支援終端機。",
+  "terminal.error.away": "終端機僅可在家用網路中使用：請透過中樞的本機位址開啟 Alfred，不要透過遠端存取或代理伺服器。",
+  "terminal.error.session": "請在瀏覽器中以密碼登入後再使用終端機。存取權杖和手機應用程式無法使用終端機。",
+  "terminal.error.origin": "此要求並非來自中樞自己的頁面。請透過中樞位址開啟 Alfred 後再試一次。",
+  "terminal.error.disabled": "終端機已關閉。",
+  "terminal.error.busy": "終端機已在另一個視窗中開啟。",
+  "terminal.error.ticket": "本次開啟已過期，請重新開啟終端機。",
+  "terminal.error.incomplete": "請輸入密碼；若已啟用雙重驗證，還需輸入驗證器應用程式中的代碼。",
+  "terminal.error.mismatch": "密碼或代碼錯誤。每組代碼只能使用一次，請等待新代碼後再試。",
+  "terminal.error.throttled": "嘗試次數過多，請在 {s} 秒後再試",
+  "terminal.opened.title": "終端機已開啟",
+  "terminal.opened.message": "{name} 從 {ip} 開啟了中樞的終端機。如果不是你本人，請關閉終端機並變更密碼。"
 }

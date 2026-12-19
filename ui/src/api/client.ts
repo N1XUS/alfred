@@ -4,6 +4,7 @@ import { hubText, type HubI18n } from "../lib/i18n.ts";
 import type { Appearance } from "../lib/appearance.ts";
 import type { TemplateHelpEntry } from "../lib/templateEditor.ts";
 import type {
+  TerminalStatus,
   ThemesInfo,
   BackupConfigPatch,
   I18nInfo,
@@ -261,6 +262,15 @@ export async function request<T>(path: string, opts: RequestOptions = {}): Promi
   return (text ? JSON.parse(text) : {}) as T;
 }
 
+/** The terminal's WebSocket (no secrets in the address: they go in the first message). */
+export function terminalUrl(): string {
+  const url = new URL(apiUrl("terminal/ws"), location.href);
+  url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+  url.hash = "";
+  url.search = "";
+  return url.toString();
+}
+
 const enc = encodeURIComponent;
 
 /** The typed API surface, one method per endpoint of docs/api.md. */
@@ -337,6 +347,13 @@ export const api = {
     }
     if (!res.ok) throw await errorFromResponse(res);
   },
+  /** Owner: the browser shell (docs/terminal.md). Turning on and opening take a fresh password (+ code). */
+  terminal: () => request<TerminalStatus>("terminal"),
+  enableTerminal: (body: { password: string; code?: string }) => request<TerminalStatus>("terminal/enable", { method: "POST", body }),
+  disableTerminal: () => request<TerminalStatus>("terminal/disable", { method: "POST" }),
+  /** One-time ticket for `terminalUrl()`, sent in its first message. */
+  terminalTicket: (body: { password: string; code?: string }) => request<{ ticket: string; expires_in: number }>("terminal/ticket", { method: "POST", body }),
+  endTerminal: () => request<{ ended: boolean }>("terminal/session", { method: "DELETE" }),
   // phase 3: access log, security settings, step-up, temporary access
   accessLog: (q: AccessLogQuery = {}) =>
     request<AccessLogPage>("audit", { query: Object.fromEntries(Object.entries(q).map(([k, v]) => [k, v === undefined ? undefined : String(v)])) }),

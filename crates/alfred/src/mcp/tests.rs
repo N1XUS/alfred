@@ -57,7 +57,8 @@ fn setup() -> T {
         );
     }
     let flows = crate::flows::FlowManager::new(integrations.clone(), plugins.clone());
-    let state = AppState(Arc::new(App { hub, engine, integrations, plugins, store, ai, auth, remote, cfg: Default::default(), discovery, flows }));
+    let terminal = crate::terminal::Terminal::new(hub.storage.clone(), true, dir.path());
+    let state = AppState(Arc::new(App { hub, engine, integrations, plugins, store, ai, auth, remote, cfg: Default::default(), discovery, flows, terminal }));
     T { app: router(state.clone()), state, admin, user, _dir: dir }
 }
 

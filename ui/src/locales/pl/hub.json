@@ -1083,5 +1083,19 @@
   "invites.error.too_many": "Zbyt wiele prób, spróbuj ponownie za {s} s",
   "onboarding.error.already": "Ten hub jest już skonfigurowany. Zaloguj się.",
   "onboarding.error.restoring": "Trwa przywracanie kopii zapasowej; hub uruchomi się ponownie po zakończeniu.",
-  "onboarding.error.setup_code": "Nieprawidłowy kod konfiguracji (uruchom `sudo alfred setup-code` na hubie lub sprawdź jego dziennik)."
+  "onboarding.error.setup_code": "Nieprawidłowy kod konfiguracji (uruchom `sudo alfred setup-code` na hubie lub sprawdź jego dziennik).",
+  "terminal.error.owner": "Z terminala może korzystać tylko właściciel.",
+  "terminal.error.config": "Terminal jest wyłączony w konfiguracji huba.",
+  "terminal.error.unsupported": "Terminal nie jest dostępny w tym systemie.",
+  "terminal.error.away": "Terminal działa tylko w sieci domowej: otwórz Alfreda pod lokalnym adresem huba, a nie przez dostęp zdalny czy proxy.",
+  "terminal.error.session": "Aby korzystać z terminala, zaloguj się hasłem w przeglądarce. Tokeny dostępu i aplikacja w telefonie nie mogą go używać.",
+  "terminal.error.origin": "To żądanie nie pochodzi ze strony samego huba. Otwórz Alfreda pod adresem huba i spróbuj ponownie.",
+  "terminal.error.disabled": "Terminal jest wyłączony.",
+  "terminal.error.busy": "Terminal jest już otwarty w innym oknie.",
+  "terminal.error.ticket": "Czas na otwarcie minął. Otwórz terminal ponownie.",
+  "terminal.error.incomplete": "Podaj hasło, a przy włączonym logowaniu dwuetapowym także kod z aplikacji uwierzytelniającej.",
+  "terminal.error.mismatch": "Błędne hasło lub kod. Każdy kod działa tylko raz, więc przed kolejną próbą poczekaj na nowy.",
+  "terminal.error.throttled": "Zbyt wiele prób, spróbuj ponownie za {s} s",
+  "terminal.opened.title": "Otwarto terminal",
+  "terminal.opened.message": "{name}: otwarto terminal na hubie z adresu {ip}. Jeśli to nie Ty, wyłącz terminal i zmień hasło."
 }

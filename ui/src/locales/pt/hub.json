@@ -1083,5 +1083,19 @@
   "invites.error.too_many": "Demasiadas tentativas, tente de novo dentro de {s} s",
   "onboarding.error.already": "Este hub já está configurado. Inicie sessão.",
   "onboarding.error.restoring": "Está a ser restaurada uma cópia de segurança; o hub reinicia quando terminar.",
-  "onboarding.error.setup_code": "Código de configuração errado (execute `sudo alfred setup-code` no hub ou consulte o respetivo registo)."
+  "onboarding.error.setup_code": "Código de configuração errado (execute `sudo alfred setup-code` no hub ou consulte o respetivo registo).",
+  "terminal.error.owner": "Só o proprietário pode usar o terminal.",
+  "terminal.error.config": "O terminal está desligado na configuração do hub.",
+  "terminal.error.unsupported": "O terminal não está disponível neste sistema.",
+  "terminal.error.away": "O terminal só funciona na rede de casa: abra o Alfred pelo endereço local do hub, não pelo acesso remoto nem por um proxy.",
+  "terminal.error.session": "Inicie sessão com a palavra-passe num navegador para usar o terminal. Os tokens de acesso e a app do telemóvel não o podem usar.",
+  "terminal.error.origin": "Este pedido não veio da página do próprio hub. Abra o Alfred pelo endereço do hub e tente novamente.",
+  "terminal.error.disabled": "O terminal está desligado.",
+  "terminal.error.busy": "Já há um terminal aberto noutra janela.",
+  "terminal.error.ticket": "Esta abertura expirou. Abra o terminal novamente.",
+  "terminal.error.incomplete": "Introduza a palavra-passe e, se usar a verificação em dois passos, um código da app de autenticação.",
+  "terminal.error.mismatch": "Palavra-passe ou código errados. Cada código só funciona uma vez: espere por um novo antes de tentar outra vez.",
+  "terminal.error.throttled": "Demasiadas tentativas, tente novamente dentro de {s} s",
+  "terminal.opened.title": "Terminal aberto",
+  "terminal.opened.message": "{name} abriu um terminal no hub a partir de {ip}. Se não foi você, desligue o terminal e mude a palavra-passe."
 }

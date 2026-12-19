@@ -62,6 +62,13 @@ pub struct TokenInfo {
     pub link: Option<LinkSession>,
 }
 
+impl TokenInfo {
+    /// A person signed in with their password in a browser.
+    pub fn interactive(&self) -> bool {
+        self.kind == TokenKind::Session && self.link.is_none() && self.grant.is_none()
+    }
+}
+
 /// How often a token's `last_used_at` / sliding expiry is written.
 pub(super) const TOUCH_EVERY: Duration = Duration::hours(1);
 /// `last_touch` size above which stale entries are pruned.
@@ -79,6 +86,7 @@ impl Auth {
                 n += 1;
             }
         }
+        self.changes.send_replace(());
         Ok(n)
     }
 
@@ -133,6 +141,7 @@ impl Auth {
                 self.last_touch.lock().remove(k);
             }
         }
+        self.changes.send_replace(());
         Ok(true)
     }
 
@@ -188,7 +197,15 @@ impl Auth {
             e
         })?;
         self.last_touch.lock().remove(&key);
+        self.changes.send_replace(());
         Ok(())
+    }
+
+    /// The owner's own interactive sign-in behind `token`: a session from the sign-in page.
+    /// Never long-lived, MCP / OAuth or phone tokens, nor guest-link sessions.
+    pub fn owner_session(&self, token: &str) -> Option<User> {
+        let (u, t) = self.validate_scoped(token)?;
+        (u.role == Role::Owner && t.interactive()).then_some(u)
     }
 
     /// Validate a bearer token → user. Sessions slide their expiry. Scoped (MCP / OAuth)

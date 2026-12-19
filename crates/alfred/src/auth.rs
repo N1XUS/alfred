@@ -80,6 +80,8 @@ pub struct Auth {
     step_ups: Mutex<HashMap<String, DateTime<Utc>>>,
     /// Bumped on every user change: long-lived connections reload their user.
     epoch: std::sync::atomic::AtomicU64,
+    /// Signalled on every user change and token revocation ([`Auth::changes`]).
+    changes: tokio::sync::watch::Sender<()>,
     /// Wakes the temporary-grant expiry timer when grants change.
     grants_changed: tokio::sync::Notify,
     /// A backup is being restored before onboarding: onboarding is refused meanwhile.
@@ -107,6 +109,7 @@ impl Auth {
             security: Default::default(),
             step_ups: Mutex::new(HashMap::new()),
             epoch: Default::default(),
+            changes: tokio::sync::watch::Sender::new(()),
             grants_changed: tokio::sync::Notify::new(),
             restoring: Default::default(),
             storage,
@@ -125,6 +128,13 @@ impl Auth {
 
     fn bump(&self) {
         self.epoch.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.changes.send_replace(());
+    }
+
+    /// Wakes after every user change (password, role, deletion …) and token revocation, so
+    /// what depends on a sign-in can end at once (the owner's terminal).
+    pub fn changes(&self) -> tokio::sync::watch::Receiver<()> {
+        self.changes.subscribe()
     }
 
     /// Schema 1 → 2: `is_admin` → role (admin / member), the oldest admin (the

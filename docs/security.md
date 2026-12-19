@@ -152,6 +152,17 @@ Roles, scopes and sensitive grants: `docs/design/user-roles.md`. This page: who 
 - Migration (once, at start before integrations load; flag `migrations/net_guard_allow_local`): saved URLs that point local (private / loopback literal, `localhost`, name resolving to a non-public address, unresolvable name) get `allow_local = true`; nothing that worked breaks. Runs again after restoring an older backup
 - REST integration / `rest.call`, image entities, notify targets, blueprint import: own guards (unchanged)
 
+## Terminal (docs/terminal.md, `terminal/`, `api/terminal.rs`)
+- Shell as the hub's service user: reads all stored secrets; owner's explicit choice. Off by default, hard off with `terminal = false` / `ALFRED_TERMINAL=0`; systemd limits unchanged
+- Owner + interactive browser sign-in only (`Auth::owner_session`); fresh password (+ new TOTP) for turning on and every opening, shared step-up throttle, one check at a time
+- Home network only on turn-on, ticket and WebSocket, fail closed: tunnel port, relay, any proxy header, non-private peer, LAN `trusted_proxies`, public `Host` → 403. Strict same-origin (`cors_origins` ignored)
+- Location + origin are checked before the password: no password oracle from away
+- Ticket: 30 s, single use, hash only, bound to session token + password hash; sent in the first WebSocket message; any query string → 403
+- Session ends with sign-out, revocation, password change, role change, turning off, shutdown; whole process tree killed and reaped
+- Clean environment, descriptors closed, ambient capabilities cleared; output windowed (256 KiB)
+- Access log kind `terminal` (never keystrokes / output); owner notified on opening
+- No service, assistant or MCP tool
+
 ## HTTP headers (every response)
 - `X-Frame-Options: SAMEORIGIN`, `Content-Security-Policy: frame-ancestors 'self'; object-src 'none'; base-uri 'self'`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`; handlers may set stricter ones
 - No cookies: auth is bearer tokens only → no CSRF / cross-site WebSocket hijack

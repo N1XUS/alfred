@@ -32,6 +32,7 @@ pub mod savings;
 pub mod smart_charge;
 pub mod smart_mow;
 pub mod template;
+pub mod terminal;
 #[cfg(test)]
 pub mod testkit;
 pub mod themes;

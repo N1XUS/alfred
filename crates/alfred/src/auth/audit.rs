@@ -60,6 +60,8 @@ pub mod kind {
     pub const SETTINGS: &str = "security_settings";
     /// Selective factory reset (written as the first entry after the erase).
     pub const RESET: &str = "factory_reset";
+    /// The owner's browser shell: turned on / off, opened, closed, refused (never what was typed).
+    pub const TERMINAL: &str = "terminal";
 
     pub const ALL: &[&str] = &[
         SIGN_IN,
@@ -89,6 +91,7 @@ pub mod kind {
         INVITE_CREATE,
         INVITE_ACCEPT,
         INVITE_REVOKE,
+        TERMINAL,
     ];
 }
 

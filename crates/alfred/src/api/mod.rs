@@ -24,6 +24,7 @@ mod reset;
 mod resources;
 mod rest;
 mod security;
+mod terminal;
 mod themes;
 pub use security::{audit_agent_call, needs_step_up, step_up_challenge, ReqCtx};
 #[cfg(test)]
@@ -69,6 +70,8 @@ pub struct App {
     pub discovery: Arc<crate::discovery::Discovery>,
     /// Setup flows (built-in integrations + plugins).
     pub flows: Arc<crate::flows::FlowManager>,
+    /// The owner's browser shell (docs/terminal.md).
+    pub terminal: Arc<crate::terminal::Terminal>,
 }
 
 impl App {
@@ -138,6 +141,7 @@ pub fn router(state: AppState) -> axum::Router {
         .merge(zwave_matter::routes())
         .merge(zigbee2mqtt::routes())
         .merge(wifi::routes())
+        .merge(terminal::routes())
         .merge(themes::routes())
         .merge(zones::routes())
         .route("/api/websocket", axum::routing::get(ws::handler))

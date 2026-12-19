@@ -1083,5 +1083,19 @@
   "invites.error.too_many": "Too many attempts, try again in {s} s",
   "onboarding.error.already": "This hub is already set up. Sign in instead.",
   "onboarding.error.restoring": "A backup is being restored; the hub restarts when it is done.",
-  "onboarding.error.setup_code": "Wrong setup code (run `sudo alfred setup-code` on the hub, or check its log)."
+  "onboarding.error.setup_code": "Wrong setup code (run `sudo alfred setup-code` on the hub, or check its log).",
+  "terminal.error.owner": "Only the owner can use the terminal.",
+  "terminal.error.config": "The terminal is switched off in the hub's configuration.",
+  "terminal.error.unsupported": "The terminal is not available on this system.",
+  "terminal.error.away": "The terminal works only on your home network: open Alfred by the hub's local address, not through remote access or a proxy.",
+  "terminal.error.session": "Sign in with your password in a browser to use the terminal. Access tokens and the phone app can't use it.",
+  "terminal.error.origin": "This request did not come from the hub's own page. Open Alfred by the hub's address and try again.",
+  "terminal.error.disabled": "The terminal is turned off.",
+  "terminal.error.busy": "A terminal is already open in another window.",
+  "terminal.error.ticket": "This opening has expired. Open the terminal again.",
+  "terminal.error.incomplete": "Enter your password and, if you use two-factor sign-in, a code from your authenticator app.",
+  "terminal.error.mismatch": "Wrong password or code. Each code works only once, so wait for a new one before you try again.",
+  "terminal.error.throttled": "Too many attempts, try again in {s} s",
+  "terminal.opened.title": "Terminal opened",
+  "terminal.opened.message": "{name} opened a terminal on the hub from {ip}. If this wasn't you, turn the terminal off and change your password."
 }

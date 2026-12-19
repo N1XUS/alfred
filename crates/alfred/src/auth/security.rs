@@ -134,6 +134,17 @@ impl std::fmt::Display for StepUpFailed {
 
 impl std::error::Error for StepUpFailed {}
 
+/// Why [`Auth::reauthenticate`] refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reauth {
+    /// Too many wrong attempts; seconds to wait.
+    Throttled(i64),
+    /// Password or (with two-factor on) code missing.
+    Incomplete,
+    /// Wrong password or code (which one is not said).
+    Mismatch,
+}
+
 impl Auth {
     pub(super) fn load_security(&self) {
         let s: SecuritySettings = self.storage.get(K_SECURITY).ok().flatten().unwrap_or_default();
@@ -236,6 +247,34 @@ impl Auth {
             self.fail(&throttle);
             self.fail(client);
             bail!("wrong password");
+        }
+        self.failures.lock().remove(&throttle);
+        Ok(())
+    }
+
+    /// Full re-entry before the owner's terminal is turned on or opened: the password and,
+    /// with two-factor on, also a current authenticator code. An earlier step-up does not
+    /// count. Same throttle as step-up; it is cleared only when everything matched, so a
+    /// known password does not buy free guesses at the code.
+    pub fn reauthenticate(&self, user_id: &str, password: &str, code: &str, client: &str) -> std::result::Result<(), Reauth> {
+        let throttle = format!("stepup|{user_id}");
+        let wait = self.wait_secs(&throttle, FREE_FAILURES_PAIR);
+        if wait > 0 {
+            return Err(Reauth::Throttled(wait));
+        }
+        let u = self.user(user_id).ok_or(Reauth::Mismatch)?;
+        let code = code.trim();
+        if password.is_empty() || (u.totp.is_some() && code.is_empty()) {
+            return Err(Reauth::Incomplete);
+        }
+        let password_ok = PasswordHash::new(&u.password_hash).is_ok_and(|h| argon().verify_password(password.as_bytes(), &h).is_ok());
+        // Six-digit app codes only, each accepted once; not used up by a wrong password.
+        let ok = password_ok
+            && (u.totp.is_none() || (code.len() == 6 && code.bytes().all(|d| d.is_ascii_digit()) && self.check_second_factor(user_id, code).unwrap_or(false)));
+        if !ok {
+            self.fail(&throttle);
+            self.fail(client);
+            return Err(Reauth::Mismatch);
         }
         self.failures.lock().remove(&throttle);
         Ok(())

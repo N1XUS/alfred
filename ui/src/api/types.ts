@@ -46,6 +46,18 @@ export interface NewTempGrant {
   note?: string;
 }
 
+/** The owner's browser shell (GET /api/terminal). */
+export interface TerminalStatus {
+  enabled: boolean;
+  /** Why it can't be used here (text: `hub.terminal.error.<code>`); null when it can. */
+  blocked: "config" | "unsupported" | "away" | "session" | null;
+  /** Two-factor is on: an authenticator code is needed besides the password. */
+  code_required: boolean;
+  active: { since: string; ip: string } | null;
+  idle_secs: number;
+  max_secs: number;
+}
+
 export type AccessOutcome = "ok" | "denied" | "failed";
 
 /** One access-log entry (GET /api/audit). Never carries secrets. */

@@ -150,6 +150,12 @@ export function accessSentence(e: AccessEntry, name: (id: string) => string = (i
       return t("admin.access.s.refused", { ...p, what: e.action ?? t("admin.access.a_request") });
     case "security_settings":
       return t("admin.access.s.security_settings", { ...p, detail: colon(e.action) });
+    case "terminal": {
+      if (denied) return t("admin.access.s.terminal_refused", p);
+      if (e.outcome === "failed") return t("admin.access.s.terminal_failed", p);
+      const what = e.action === "enable" || e.action === "disable" || e.action === "close" ? e.action : "open";
+      return t("admin.access.s.terminal", { ...p, what });
+    }
     case "factory_reset":
       if (denied) return t("admin.access.s.reset_refused", p);
       return t("admin.access.s.reset", { ...p, detail: paren(e.action?.replace(/_/g, " ")) });
