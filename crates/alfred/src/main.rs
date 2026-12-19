@@ -499,6 +499,12 @@ async fn run(dir: PathBuf, cfg: alfred::config::FileConfig, demo: bool) -> Resul
         storage.set("core/initialized", &true)?;
     }
 
+    let terminal = alfred::terminal::Terminal::new(
+        storage.clone(),
+        alfred::terminal::allowed(cfg.terminal, std::env::var_os(alfred::terminal::ENV).map(|v| v.to_string_lossy().into_owned()).as_deref()),
+        &dir,
+    );
+
     let state = AppState(Arc::new(App {
         hub: hub.clone(),
         engine,
@@ -511,6 +517,7 @@ async fn run(dir: PathBuf, cfg: alfred::config::FileConfig, demo: bool) -> Resul
         cfg: cfg.clone(),
         discovery: discovery.clone(),
         flows: alfred::flows::FlowManager::new(integrations.clone(), plugins.clone()),
+        terminal: terminal.clone(),
     }));
     let app = alfred::api::router(state);
     let listener = bind(&cfg.http.bind, cfg.http.port).await?;
@@ -590,6 +597,8 @@ async fn run(dir: PathBuf, cfg: alfred::config::FileConfig, demo: bool) -> Resul
         }
     };
     serve_until(both_servers(http, https), shutdown, SHUTDOWN_GRACE).await?;
+    // No shell outlives the hub (a restart replaces the process, so children would stay).
+    terminal.shutdown().await;
 
     // Switch off heat sources heating turned on while every integration (MQTT,
     // Zigbee, …) is still up to carry the command; unloading comes after.

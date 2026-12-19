@@ -1083,5 +1083,19 @@
   "invites.error.too_many": "Demasiados intentos, vuelve a intentarlo en {s} s",
   "onboarding.error.already": "Este hub ya está configurado. Inicia sesión.",
   "onboarding.error.restoring": "Se está restaurando una copia de seguridad; el hub se reiniciará al terminar.",
-  "onboarding.error.setup_code": "Código de configuración incorrecto (ejecuta `sudo alfred setup-code` en el hub o revisa su registro)."
+  "onboarding.error.setup_code": "Código de configuración incorrecto (ejecuta `sudo alfred setup-code` en el hub o revisa su registro).",
+  "terminal.error.owner": "Solo el propietario puede usar el terminal.",
+  "terminal.error.config": "El terminal está desactivado en la configuración del hub.",
+  "terminal.error.unsupported": "El terminal no está disponible en este sistema.",
+  "terminal.error.away": "El terminal solo funciona en la red de casa: abre Alfred con la dirección local del hub, no por acceso remoto ni un proxy.",
+  "terminal.error.session": "Inicia sesión con tu contraseña en un navegador para usar el terminal. Los tokens de acceso y la app del teléfono no pueden usarlo.",
+  "terminal.error.origin": "Esta solicitud no viene de la página del propio hub. Abre Alfred con la dirección del hub e inténtalo de nuevo.",
+  "terminal.error.disabled": "El terminal está desactivado.",
+  "terminal.error.busy": "Ya hay un terminal abierto en otra ventana.",
+  "terminal.error.ticket": "Esta apertura ha caducado. Abre el terminal de nuevo.",
+  "terminal.error.incomplete": "Introduce tu contraseña y, si usas la verificación en dos pasos, un código de tu app de autenticación.",
+  "terminal.error.mismatch": "Contraseña o código incorrectos. Cada código sirve una sola vez: espera a uno nuevo antes de volver a intentarlo.",
+  "terminal.error.throttled": "Demasiados intentos, vuelve a intentarlo en {s} s",
+  "terminal.opened.title": "Terminal abierto",
+  "terminal.opened.message": "{name} ha abierto un terminal en el hub desde {ip}. Si no has sido tú, desactiva el terminal y cambia tu contraseña."
 }

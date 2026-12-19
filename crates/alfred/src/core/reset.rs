@@ -201,6 +201,7 @@ const PREFIXES: &[(&str, Option<Category>)] = &[
     ("auth/trusted_networks", Some(C::Network)),
     ("auth/security", Some(C::Settings)),
     ("auth/schema", None),
+    ("terminal/", Some(C::Settings)),
     ("access/audit/", Some(C::AccessLog)),
     ("ai/audit/", Some(C::AccessLog)),
     ("ai/config", Some(C::Ai)),

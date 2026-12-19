@@ -47,7 +47,8 @@ fn setup_full(users: bool, only: Option<Vec<Arc<dyn crate::integrations::Integra
         user = auth.issue(&u.id, "t", TokenKind::Session).unwrap();
     }
     let flows = crate::flows::FlowManager::new(integrations.clone(), plugins.clone());
-    let state = AppState(Arc::new(App { hub, engine, integrations, plugins, store, ai, auth, remote, cfg: Default::default(), discovery, flows }));
+    let terminal = crate::terminal::Terminal::new(hub.storage.clone(), true, dir.path());
+    let state = AppState(Arc::new(App { hub, engine, integrations, plugins, store, ai, auth, remote, cfg: Default::default(), discovery, flows, terminal }));
     T { app: router(state.clone()), state, admin, user, _dir: dir }
 }
 
@@ -1405,6 +1406,8 @@ mod reset;
 /// Dashboard resources (custom cards).
 mod resources;
 mod security;
+/// The owner's browser shell.
+mod terminal;
 /// UI themes: per-user appearance, admin-only theme management.
 mod themes;
 /// Automation webhook triggers (#46).

@@ -1083,5 +1083,19 @@
   "invites.error.too_many": "Prea multe încercări, încearcă din nou peste {s} s",
   "onboarding.error.already": "Acest hub este deja configurat. Conectează-te.",
   "onboarding.error.restoring": "Se restaurează o copie de rezervă; hubul repornește când se termină.",
-  "onboarding.error.setup_code": "Cod de configurare greșit (rulează `sudo alfred setup-code` pe hub sau verifică jurnalul lui)."
+  "onboarding.error.setup_code": "Cod de configurare greșit (rulează `sudo alfred setup-code` pe hub sau verifică jurnalul lui).",
+  "terminal.error.owner": "Doar proprietarul poate folosi terminalul.",
+  "terminal.error.config": "Terminalul este dezactivat în configurația hubului.",
+  "terminal.error.unsupported": "Terminalul nu este disponibil pe acest sistem.",
+  "terminal.error.away": "Terminalul funcționează doar în rețeaua de acasă: deschideți Alfred la adresa locală a hubului, nu prin acces de la distanță sau proxy.",
+  "terminal.error.session": "Conectați-vă cu parola într-un browser ca să folosiți terminalul. Tokenurile de acces și aplicația de telefon nu îl pot folosi.",
+  "terminal.error.origin": "Această cerere nu a venit din pagina hubului. Deschideți Alfred la adresa hubului și încercați din nou.",
+  "terminal.error.disabled": "Terminalul este oprit.",
+  "terminal.error.busy": "Un terminal este deja deschis în altă fereastră.",
+  "terminal.error.ticket": "Această deschidere a expirat. Deschideți din nou terminalul.",
+  "terminal.error.incomplete": "Introduceți parola și, dacă folosiți autentificarea în doi pași, un cod din aplicația de autentificare.",
+  "terminal.error.mismatch": "Parolă sau cod greșit. Fiecare cod funcționează o singură dată, așa că așteptați unul nou înainte să încercați din nou.",
+  "terminal.error.throttled": "Prea multe încercări, încercați din nou peste {s} s",
+  "terminal.opened.title": "Terminal deschis",
+  "terminal.opened.message": "{name} a deschis un terminal pe hub de la {ip}. Dacă nu ați fost dvs., opriți terminalul și schimbați-vă parola."
 }

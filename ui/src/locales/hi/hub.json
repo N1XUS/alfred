@@ -1083,5 +1083,19 @@
   "invites.error.too_many": "बहुत अधिक प्रयास, {s} सेकंड बाद फिर कोशिश करें",
   "onboarding.error.already": "यह हब पहले से सेट है। साइन इन करें।",
   "onboarding.error.restoring": "बैकअप बहाल किया जा रहा है; पूरा होने पर हब फिर से शुरू होगा।",
-  "onboarding.error.setup_code": "गलत सेटअप कोड (हब पर `sudo alfred setup-code` चलाएँ, या उसका लॉग देखें)।"
+  "onboarding.error.setup_code": "गलत सेटअप कोड (हब पर `sudo alfred setup-code` चलाएँ, या उसका लॉग देखें)।",
+  "terminal.error.owner": "टर्मिनल का उपयोग केवल मालिक कर सकता है।",
+  "terminal.error.config": "टर्मिनल हब के कॉन्फ़िगरेशन में बंद है।",
+  "terminal.error.unsupported": "इस सिस्टम पर टर्मिनल उपलब्ध नहीं है।",
+  "terminal.error.away": "टर्मिनल केवल घर के नेटवर्क पर चलता है: Alfred को हब के स्थानीय पते से खोलें, रिमोट एक्सेस या प्रॉक्सी से नहीं।",
+  "terminal.error.session": "टर्मिनल के लिए ब्राउज़र में पासवर्ड से साइन इन करें। एक्सेस टोकन और फ़ोन ऐप इसका उपयोग नहीं कर सकते।",
+  "terminal.error.origin": "यह अनुरोध हब के अपने पेज से नहीं आया। Alfred को हब के पते से खोलकर फिर कोशिश करें।",
+  "terminal.error.disabled": "टर्मिनल बंद है।",
+  "terminal.error.busy": "टर्मिनल पहले से दूसरी विंडो में खुला है।",
+  "terminal.error.ticket": "खोलने का समय समाप्त हो गया। टर्मिनल फिर से खोलें।",
+  "terminal.error.incomplete": "अपना पासवर्ड डालें और, यदि दो-चरणीय साइन-इन चालू है, तो प्रमाणक ऐप का कोड भी।",
+  "terminal.error.mismatch": "पासवर्ड या कोड गलत है। हर कोड केवल एक बार चलता है, इसलिए नया कोड आने के बाद फिर कोशिश करें।",
+  "terminal.error.throttled": "बहुत अधिक प्रयास, {s} सेकंड बाद फिर कोशिश करें",
+  "terminal.opened.title": "टर्मिनल खोला गया",
+  "terminal.opened.message": "{name} ने {ip} से हब पर टर्मिनल खोला। यदि यह आप नहीं थे, तो टर्मिनल बंद करें और अपना पासवर्ड बदलें।"
 }

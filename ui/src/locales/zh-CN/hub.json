@@ -1083,5 +1083,19 @@
   "invites.error.too_many": "尝试次数过多，请在 {s} 秒后重试",
   "onboarding.error.already": "此中枢已设置完成，请直接登录。",
   "onboarding.error.restoring": "正在恢复备份；完成后中枢会重新启动。",
-  "onboarding.error.setup_code": "设置码错误（在中枢上运行 `sudo alfred setup-code`，或查看其日志）。"
+  "onboarding.error.setup_code": "设置码错误（在中枢上运行 `sudo alfred setup-code`，或查看其日志）。",
+  "terminal.error.owner": "只有所有者可以使用终端。",
+  "terminal.error.config": "终端已在中枢配置中关闭。",
+  "terminal.error.unsupported": "此系统不支持终端。",
+  "terminal.error.away": "终端仅可在家庭网络中使用：请通过中枢的本地地址打开 Alfred，不要通过远程访问或代理。",
+  "terminal.error.session": "请在浏览器中用密码登录后再使用终端。访问令牌和手机应用无法使用终端。",
+  "terminal.error.origin": "此请求并非来自中枢自己的页面。请通过中枢地址打开 Alfred 后重试。",
+  "terminal.error.disabled": "终端已关闭。",
+  "terminal.error.busy": "终端已在另一个窗口中打开。",
+  "terminal.error.ticket": "本次打开已过期，请重新打开终端。",
+  "terminal.error.incomplete": "请输入密码；如果启用了两步验证，还需输入身份验证器应用中的代码。",
+  "terminal.error.mismatch": "密码或代码错误。每个代码只能使用一次，请等待新代码后再试。",
+  "terminal.error.throttled": "尝试次数过多，请在 {s} 秒后重试",
+  "terminal.opened.title": "终端已打开",
+  "terminal.opened.message": "{name} 从 {ip} 打开了中枢的终端。如果不是你本人，请关闭终端并更改密码。"
 }

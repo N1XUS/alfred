@@ -1083,5 +1083,19 @@
   "invites.error.too_many": "試行回数が多すぎます。{s} 秒後にもう一度お試しください",
   "onboarding.error.already": "このハブはセットアップ済みです。サインインしてください。",
   "onboarding.error.restoring": "バックアップを復元しています。完了するとハブが再起動します。",
-  "onboarding.error.setup_code": "セットアップコードが違います（ハブで `sudo alfred setup-code` を実行するか、ログを確認してください）。"
+  "onboarding.error.setup_code": "セットアップコードが違います（ハブで `sudo alfred setup-code` を実行するか、ログを確認してください）。",
+  "terminal.error.owner": "ターミナルを使えるのはオーナーだけです。",
+  "terminal.error.config": "ターミナルはハブの設定ファイルで無効になっています。",
+  "terminal.error.unsupported": "このシステムではターミナルを利用できません。",
+  "terminal.error.away": "ターミナルは自宅のネットワークでのみ使えます。リモートアクセスやプロキシ経由ではなく、ハブのローカルアドレスで Alfred を開いてください。",
+  "terminal.error.session": "ターミナルを使うには、ブラウザーでパスワードを使ってサインインしてください。アクセストークンやスマホアプリでは使えません。",
+  "terminal.error.origin": "このリクエストはハブ自身のページから送られたものではありません。ハブのアドレスで Alfred を開いて、もう一度お試しください。",
+  "terminal.error.disabled": "ターミナルはオフです。",
+  "terminal.error.busy": "ターミナルはすでに別のウィンドウで開いています。",
+  "terminal.error.ticket": "有効期限が切れました。ターミナルを開き直してください。",
+  "terminal.error.incomplete": "パスワードを入力してください。2 要素認証を使っている場合は、認証アプリのコードも必要です。",
+  "terminal.error.mismatch": "パスワードまたはコードが違います。コードは 1 回しか使えないため、新しいコードを待ってからもう一度お試しください。",
+  "terminal.error.throttled": "試行回数が多すぎます。{s} 秒後にもう一度お試しください",
+  "terminal.opened.title": "ターミナルが開かれました",
+  "terminal.opened.message": "{name}が {ip} からハブのターミナルを開きました。心当たりがない場合は、ターミナルをオフにしてパスワードを変更してください。"
 }

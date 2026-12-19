@@ -1083,5 +1083,19 @@
   "invites.error.too_many": "Troppi tentativi, riprova tra {s} s",
   "onboarding.error.already": "Questo hub è già configurato. Accedi.",
   "onboarding.error.restoring": "È in corso il ripristino di un backup; l'hub si riavvierà al termine.",
-  "onboarding.error.setup_code": "Codice di configurazione errato (esegui `sudo alfred setup-code` sull'hub o controllane il log)."
+  "onboarding.error.setup_code": "Codice di configurazione errato (esegui `sudo alfred setup-code` sull'hub o controllane il log).",
+  "terminal.error.owner": "Solo il proprietario può usare il terminale.",
+  "terminal.error.config": "Il terminale è disattivato nella configurazione dell'hub.",
+  "terminal.error.unsupported": "Il terminale non è disponibile su questo sistema.",
+  "terminal.error.away": "Il terminale funziona solo nella rete di casa: apri Alfred dall'indirizzo locale dell'hub, non dall'accesso remoto o da un proxy.",
+  "terminal.error.session": "Accedi con la password in un browser per usare il terminale. I token di accesso e l'app del telefono non possono usarlo.",
+  "terminal.error.origin": "Questa richiesta non arriva dalla pagina dell'hub. Apri Alfred dall'indirizzo dell'hub e riprova.",
+  "terminal.error.disabled": "Il terminale è disattivato.",
+  "terminal.error.busy": "Un terminale è già aperto in un'altra finestra.",
+  "terminal.error.ticket": "Questa apertura è scaduta. Apri di nuovo il terminale.",
+  "terminal.error.incomplete": "Inserisci la password e, se usi l'accesso a due fattori, un codice dell'app di autenticazione.",
+  "terminal.error.mismatch": "Password o codice errati. Ogni codice vale una sola volta: aspettane uno nuovo prima di riprovare.",
+  "terminal.error.throttled": "Troppi tentativi, riprova tra {s} s",
+  "terminal.opened.title": "Terminale aperto",
+  "terminal.opened.message": "{name} ha aperto un terminale sull'hub da {ip}. Se non sei stato tu, disattiva il terminale e cambia la password."
 }
