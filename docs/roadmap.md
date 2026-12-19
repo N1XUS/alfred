@@ -78,7 +78,7 @@ Created 2026-12-06. Source: `docs/ha-gap-analysis.md`. Status: ⏳ in progress �
 - ✅ Blueprints (HA format, import, selector forms)
 - ✅ Core domains/helpers: timer, schedule, group, min_max, utility_meter, integration, derivative, threshold, generic_thermostat, switch_as_x, input_datetime, alarm (manual), local todo, update, valve/siren/text/date/time
 - ✅ LG webOS + Samsung Tizen TVs — real-TV pairing + discovery test postponed by user (2026-12-06); also check macOS Local Network permission for SSDP
-- ⏳ Voice: swappable STT/TTS adapters (Wyoming remote + Pi-local Vosk closed vocab), pipelines, browser mic, tts.speak, ESPHome satellites, hardware wizard, bench tool
+- ⏳ Voice: one-button voice commands on the hub (Vosk helper, uk + en; not yet tried on the Pi 2), swappable STT/TTS adapters (Wyoming remote), pipelines, browser mic, tts.speak, ESPHome satellites, hardware wizard, bench tool
 
 ## Stage 1 — ecosystem exposure + standard radios
 - ✅ HomeKit Bridge (HAP server: pairing QR/setup code, accessories for light/switch/sensor/climate/cover/lock/fan/alarm/TV/remote, per-entity include/exclude)

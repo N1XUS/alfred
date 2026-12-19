@@ -241,9 +241,9 @@ async fn recommendation(State(s): State<AppState>, _a: Admin) -> Json<Value> {
         "configured": { "stt": open_stt, "tts": tts, "wake": ids(&|p| p.kind == ProviderKind::WakeWord), "closed_vocabulary_stt": closed_stt },
         "recommended": rec_name,
         "presets": [
-            preset("local", "voice.preset.local.title", "voice.preset.local.summary", &["voice.preset.local.req_hardware", "voice.preset.local.req_vosk", "voice.preset.local.req_piper"], "docs/voice.md#a-local-closed-vocabulary-on-the-hub"),
-            preset("remote", "voice.preset.remote.title", "voice.preset.remote.summary", &["voice.preset.remote.req_machine", "voice.preset.remote.req_runtime", "voice.preset.remote.req_services"], "docs/voice.md#b-another-machine-whisper--piper"),
-            preset("both", "voice.preset.both.title", "voice.preset.both.summary", &["voice.preset.both.req"], "docs/voice.md#c-both"),
+            preset("local", "voice.preset.local.title", "voice.preset.local.summary", &["voice.preset.local.req_hardware", "voice.preset.local.req_vosk", "voice.preset.local.req_piper"], "docs/voice.md#turn-on-voice-commands"),
+            preset("remote", "voice.preset.remote.title", "voice.preset.remote.summary", &["voice.preset.remote.req_machine", "voice.preset.remote.req_runtime", "voice.preset.remote.req_services"], "docs/voice.md#whisper--piper"),
+            preset("both", "voice.preset.both.title", "voice.preset.both.summary", &["voice.preset.both.req"], "docs/voice.md#both"),
         ]
     }))
 }

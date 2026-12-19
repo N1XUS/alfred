@@ -1,81 +1,98 @@
 # Voice
 
-Local voice control: speech-to-text (STT), text-to-speech (TTS), and wake word. Everything runs as [Wyoming](https://github.com/rhasspy/wyoming) services, the same protocol HA Assist uses. The hub only orchestrates the pipeline. It runs no ML itself, so it still fits on a Pi 2.
+Talk to your home. Two ways, usable together:
+
+| | Voice commands on the hub | Full speech recognition on another computer |
+|---|---|---|
+| Set up | one button | speech services you run yourself |
+| Understands | commands and questions about your devices and rooms | anything |
+| Languages | Ukrainian, English | what the service supports |
+| Internet | only for the download | none |
+
+## Turn on voice commands
+
+1. Settings → **Voice** → pick the language you speak → **Turn on voice commands**.
+2. Wait for the download (Ukrainian about 80 MB, English about 45 MB).
+3. **Speak a command**, or use the mic button on the Assistant page.
+
+- Microphone in the browser needs a secure address: the card links to Settings → System → Secure access (docs/https.md).
+- Nothing you say leaves the hub. The hub contacts `github.com` (engine) and `alphacephei.com` (language model) for the download only.
+- Names the engine cannot hear are listed on the card: add a second name made of everyday words; rooms are renamed on their own page.
+- No spoken answer without a text-to-speech service: the answer is shown as text.
+- **Turn off** keeps the files; **Turn off and delete files** frees the storage. Changing the language downloads the other model, then deletes the old one.
+- Backups keep the choice, not the files: after a restore the card and Repairs offer the download again.
+- Admins only; on / off / language changes are in the audit log.
+
+| Needs | Ukrainian | English |
+|---|---|---|
+| Storage after unpacking | ~141 MB | ~78 MB |
+| Memory while on (checked before the start) | 260 MB free | 180 MB free |
+
+## How it works
 
 - Code:
   - `crates/alfred/src/voice/`:
-    - `wyoming.rs`: client
-    - `stt.rs` / `tts.rs`: provider traits, TTS cache
-    - `pipeline.rs`: the run itself
-    - `ws.rs`: `assist_pipeline/*` WebSocket commands
-    - `grammar.rs`: closed-vocabulary sentences
-    - `recommend.rs`: wizard rules
-    - `bench.rs` / `cli.rs`: benchmark
-  - `integrations/wyoming.rs`: the integration
-  - `integrations/esphome/voice.rs`: satellites
-- UI:
-  - Settings → **Voice**: wizard, pipelines, test, bench, grammar
-  - Assistant page: mic button
-- Two speech options. Both are first-class; pick one per hardware, or run both:
+    - `engine/`: voice commands on the hub: `manifest.rs` (files, sizes, SHA-256), `install.rs` (download, unpack), `helper.rs` (helper process, transcripts), `mod.rs` (on / off, supervision)
+    - `spoken.rs`: sentences for the engine, from device names and the intent templates
+    - `pipeline.rs`: the run itself; `ws.rs`: `assist_pipeline/*` WebSocket commands
+    - `stt.rs` / `tts.rs`: provider traits, TTS cache; `wyoming.rs`: client for external services
+    - `grammar.rs`: sentence file for an external `wyoming-vosk`
+    - `recommend.rs`: setup on another computer; `bench.rs` / `cli.rs`: benchmark
+  - `crates/alfred/src/intents/`: language tables (`en.rs`, `uk.rs`): patterns, templates, replies
+  - `crates/alfred-voice`: the helper program
+  - `integrations/wyoming.rs`, `integrations/esphome/voice.rs` (satellites)
+- Engine: [Vosk](https://alphacephei.com/vosk/) 0.3.45 with a small model. Files are pinned by size and SHA-256 in `manifest.rs`; a file that differs is never unpacked.
+- Helper: the hub is a static musl binary and cannot load `libvosk.so` (glibc), so a small program does:
+  - embedded in the hub, written to `<config dir>/voice/engine/`, talks over stdin / stdout, opens no port, gets an empty environment
+  - killed first when memory runs out (`oom_score_adj` 900); restarted with growing pauses; after repeated crashes it stays off and Repairs says so
+  - stays loaded while voice commands are on
+- What counts as a command:
+  - only complete sentences from `spoken.rs`, with enough certainty for every word; everything else is an empty transcript, so the next recogniser in the chain gets its turn
+  - extra everyday words ("decoys") are in the grammar so that other speech is not pressed into a command
+  - words the model lacks are left out of the grammar. The Ukrainian model has no "ввімкни", "включи", "зачини": spoken forms it does know ("увімкни", "включить", "закрий") are used; typed text accepts all of them
+- The published Ukrainian model numbers `graph/words.txt` differently from its graph, which turns a grammar into other words; `install.rs` (`align_vocabulary`) renumbers it after unpacking.
+- Registers as `stt.alfred_voice` and the pipeline `builtin`, made preferred; turning it off puts the previous preferred pipeline back.
+- Licences: the Ukrainian archive carries an Apache 2.0 `COPYING` file; the English archive names no licence.
 
-| Preset | STT | Conversation | Hub load | Understands |
-|---|---|---|---|---|
-| **A. local** | `wyoming-vosk`, restricted to generated sentences | offline intents (no LLM) | ~90 MB RSS for vosk, about 20 ms per command | only commands about your entities |
-| **B. remote** | `wyoming-faster-whisper` on another machine | Assistant (LLM if configured, otherwise intents) | none | anything |
-| **C. both** | vosk first, whisper fallback | Assistant | vosk | commands fast, everything else through whisper |
+### Building it in
 
-## Quick start (wizard)
+- `scripts/build-voice-helper.sh [armv7|aarch64|x86_64]` before the hub; `build-pi.sh`, `release.sh`, CI and the Dockerfile do it. Needs the `*-linux-gnu*` Rust target of the architecture.
+- A hub built without the helper works as before; the card says "not available on this device".
+- Docker image: Debian instead of Alpine, because Vosk needs glibc.
 
-1. Start the services you want (sections below).
-2. Integrations → **Wyoming** → Set up:
-   - host + port; setup calls `describe` and creates `stt.*`, `tts.*` and `wake_word.*` entities
-   - or click the service under "Discovered" (mDNS `_wyoming._tcp`)
-   - `closed_vocabulary` is auto-on when the program name contains "vosk"
-3. Settings → Voice → **Set up voice**:
-   - shows hardware (arch, CPU, cores, RAM from `/proc`, sysctl on macOS), the configured services, and the discovered ones
-   - recommends a preset (`GET /api/voice/recommendation`):
-     - armv6/armv7, or < 2 GB RAM → **A**; **C** if whisper is already reachable
-     - x86_64, or aarch64 with ≥ 4 GB → **B**
-     - any remote STT configured or discovered → **B** (or **C** on low-power hardware)
-   - creates the pipeline and makes it preferred (`POST /api/voice/setup {preset}`), then runs a TTS test and a 5-clip bench
-4. Assistant page → mic button. Speak, and the reply is spoken back.
+### Measured (Mac, **not** a Pi)
 
-## A. Local closed vocabulary on the hub
+Real engine and models in a Linux aarch64 container on an Apple-silicon Mac, synthetic voices, a C stand-in for the helper with the same protocol:
 
-`wyoming-vosk` in sentence-restricted mode, next to the hub on the same Pi.
+| | Ukrainian | English |
+|---|---|---|
+| Model load (warm cache) | 0.22–0.25 s | 0.18–0.20 s |
+| Helper memory (RSS) | 205–208 MB | 129–137 MB |
+| Recognition per phrase (1–3 s of speech) | 20–55 ms | 15–35 ms |
 
-- The hub writes `<config dir>/voice/sentences/en.yaml` (override with `[voice] sentences_dir`):
-  - built from entity names, aliases, areas and the offline intent patterns (on/off, brightness %, temperature, covers, locks, scenes, "which lights are on", temperature/state queries)
-  - written in JSON syntax, which is valid YAML, so names like "on" or "off" are not coerced
-  - names with digits are skipped; hidden and disabled entities are left out
-- Regenerated with a 10 s debounce on entity add, remove, rename or alias change, plus a 10 min sweep. Written atomically and only when it changed. vosk reloads the file on mtime change, so no restart is needed.
-- A recognised sentence maps straight to an intent (the `intents` agent). No LLM, no network.
-- Install on a Pi 2 (Raspberry Pi OS armhf, Python 3.11):
-  ```sh
-  sudo apt install python3-venv python3-dev
-  python3 -m venv ~/wyoming-vosk && . ~/wyoming-vosk/bin/activate
-  pip install -U pip wheel        # piwheels serves armv7 wheels for vosk/rapidfuzz
-  # wyoming-vosk is not on PyPI: install from git, with the "limited" extra
-  pip install "wyoming-vosk[limited] @ git+https://github.com/rhasspy/wyoming-vosk"
-  # if pip can't find the pinned vosk wheel:
-  #   pip install --no-deps "wyoming-vosk @ git+…" && pip install vosk wyoming hassil rapidfuzz unicode-rbnf pyphonetics pyyaml
-  mkdir -p ~/vosk-data && cd ~/vosk-data
-  wget https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip && unzip vosk-model-small-en-us-0.15.zip
-  ```
-  - Run it as the same user as Alfred, or make the sentences dir readable:
-  ```sh
-  ~/wyoming-vosk/bin/python -m wyoming_vosk \
-    --uri tcp://127.0.0.1:10400 \
-    --data-dir ~/vosk-data --database-dir ~/vosk-db \
-    --sentences-dir /var/lib/alfred/voice/sentences \
-    --language en --preload-language en \
-    --limit-sentences --correct-sentences --allow-unknown
-  ```
-  - `--allow-unknown` is **required**. Without it, vosk forces every utterance onto the closest sentence ("tell me a joke" → "turn on lights"). With it, out-of-grammar speech gives an empty transcript: preset A answers "no text recognized", and preset C falls back to whisper.
-  - systemd: `Restart=always`, `After=network.target`, and the command above as `ExecStart`.
-- Then add Integrations → Wyoming → `127.0.0.1:10400`.
+- 42 recorded phrases (25 uk, 17 en): all commands right, all other speech rejected. Clean synthetic speech: expect less from a real room.
+- Repeat with `cargo test -p alfred real_engine -- --ignored` (variables: `voice/engine/tests.rs`).
+- Not measured yet: Raspberry Pi 2.
 
-## B. Another machine: whisper + piper
+## Full speech recognition on another computer
+
+Runs as [Wyoming](https://github.com/rhasspy/wyoming) services, the protocol HA Assist uses. Settings → Voice → **Advanced**:
+
+1. Start the services (next section).
+2. Found services are listed there (mDNS `_wyoming._tcp`): **Add**. Otherwise Integrations → **Wyoming** → host + port.
+3. **Use this setup**: creates the pipeline, makes it preferred, runs a spoken test and a short benchmark.
+
+- `POST /api/voice/setup {preset}`: `remote` (the other computer only) or `both` (commands on the hub, everything else there). `GET /api/voice/recommendation` suggests one from the hardware.
+- "both" uses voice commands on the hub (or an external closed-vocabulary service) first.
+
+### An external `wyoming-vosk`
+
+Existing setups keep working:
+
+- The hub writes `<config dir>/voice/sentences/en.yaml` (override with `[voice] sentences_dir`): English sentences from names, aliases, areas and the intent templates; rewritten 10 s after a rename, and every 10 min when something changed.
+- Run the service with `--sentences-dir`, `--limit-sentences`, `--correct-sentences` and `--allow-unknown`. The last one is **required**: without it every utterance becomes the closest sentence.
+
+### Whisper + Piper
 
 Docker on a desktop or server on the LAN (x86_64 or aarch64):
 
@@ -105,11 +122,11 @@ services:
 - Add each one in Integrations → Wyoming (host:port), or click it under Discovered if it announces `_wyoming._tcp`.
 - Piper on the Pi itself works for TTS (slow but usable). Whisper on a Pi 2 does not.
 
-## C. Both
+### Both
 
-- Run A on the hub and B elsewhere. The wizard creates `stt_engines: ["stt.vosk", "stt.faster_whisper"]`.
+- `stt_engines: ["stt.alfred_voice", "stt.faster_whisper"]`.
 - Fallback chain: the next provider runs when the previous one gives an empty transcript or `confidence < stt_min_confidence` (0 = off). The audio is buffered once and replayed to the next provider.
-- Commands go through vosk (~20 ms). Free speech goes on to whisper.
+- Commands are recognised on the hub. Free speech goes on to whisper.
 
 ## Pipelines
 
@@ -147,6 +164,8 @@ services:
 | `GET/POST /api/voice/pipelines`, `PUT/DELETE …/{id}`, `POST …/{id}/preferred` | read: user; write: admin | |
 | `POST /api/voice/run` | user | text run (`{text, pipeline?, tts?}`) |
 | `POST /api/voice/tts` | user | `{text, engine?, voice?}` → proxy URL |
+| `GET /api/voice/engine` | admin | voice commands: phase, progress, error, unheard names |
+| `POST /api/voice/engine/enable` `{language}`, `…/cancel`, `…/disable` `{remove}` | admin | turn on / change language, stop a download, turn off |
 | `GET /api/voice/recommendation`, `POST /api/voice/setup` | admin | wizard |
 | `POST /api/voice/bench`, `POST /api/voice/corpus` | admin | benchmark |
 | `GET /api/voice/grammar`, `POST …/regenerate` | admin | sentence file status / preview |
@@ -253,11 +272,13 @@ Hub on Apple M4 Pro (aarch64, 14 cores). Docker whisper `tiny-int8` and piper `e
 - Offline intents run inside the same gate (`intents::GATE`) when started by voice, and act as the speaker (`intents::ACTOR`, #44): scripts / scenes they start check every step against the speaker's (or satellite's) rights.
 - No confirmation prompt by voice: without `allow_sensitive`, sensitive actions and scripts with sensitive steps are refused up front with "do that in the app" (`voice.sensitive_use_app`, translated in the app; `intent-end` carries `i18n`).
 - TTS proxy tokens are random, expire, and are capped in number. Cache files are named by hash and never listed.
-- No ML runs in the hub. All Wyoming connections have connect/read timeouts and frame caps (64 KiB header line, 1 MiB data, 4 MiB payload).
+- Voice commands on the hub: the engine runs in its own process without the hub's environment or a network port; downloads are HTTPS, pinned by SHA-256, and unpacked with path checks. The same gates apply in every language.
+- All Wyoming connections have connect/read timeouts and frame caps (64 KiB header line, 1 MiB data, 4 MiB payload).
 
 ## Limits / not yet
 
-- Grammar is English only (`LANGUAGES = ["en"]`). Other languages need sentence templates.
+- Voice commands: Ukrainian and English. Another language needs a table in `intents/` and a model in `manifest.rs`.
+- The sentence file for an external `wyoming-vosk` is English only.
 - No UDP satellite audio. No Wyoming satellites (`wyoming-satellite`) yet. No browser wake word.
 - Service CPU in bench needs a local PID (not available for Docker on macOS).
 - Free-text offline intents typed in the Assistant are not wrapped in the voice gate; they keep the existing text-path checks.
