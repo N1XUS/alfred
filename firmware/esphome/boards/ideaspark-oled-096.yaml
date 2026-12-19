@@ -1,0 +1,20 @@
+# Ideaspark ESP32 with a built-in 0.96" SSD1306 screen (128×64; the top 16 rows may be yellow).
+# Run on a real board: not yet.
+
+esp32:
+  board: esp32dev
+  flash_size: 4MB
+  framework:
+    type: esp-idf
+
+i2c:
+  sda: GPIO21
+  scl: GPIO22
+  frequency: 400kHz
+
+display:
+  - platform: ssd1306_i2c
+    id: screen
+    model: SSD1306 128x64
+    address: 0x3C
+    contrast: 30%                  # dim: gentler at night and on the panel

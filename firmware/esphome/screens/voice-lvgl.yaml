@@ -1,0 +1,70 @@
+# Voice on any colour screen, from about 200 pixels wide; tap anywhere to talk if it has touch.
+# The board file provides the display, and the touchscreen if there is one.
+
+substitutions:
+  text_size: "22"                  # a board file or a device can change it
+
+font:
+  - file: gfonts://Roboto
+    id: text_font
+    size: ${text_size}
+    bpp: 4
+    glyphsets:
+      - GF_Latin_Core
+      - GF_Cyrillic_Core
+
+lvgl:
+  bg_color: 0x101418
+  widgets:
+    - label:
+        id: heard
+        align: TOP_MID
+        y: 8%
+        width: 90%
+        long_mode: WRAP
+        text_align: CENTER
+        text_font: text_font
+        text_color: 0x9AA4AE
+        text: ""
+    - label:
+        id: status
+        align: CENTER
+        width: 90%
+        long_mode: WRAP
+        text_align: CENTER
+        text_font: text_font
+        text_color: 0xFFFFFF
+        text: ${text_offline}
+    - obj:                         # invisible, over everything: the whole screen is the button
+        width: 100%
+        height: 100%
+        bg_opa: TRANSP
+        border_width: 0
+        clickable: true
+        on_press:
+          - script.execute: talk
+
+script:
+  - id: show_offline
+    then:
+      - lvgl.label.update: { id: status, text: "${text_offline}" }
+  - id: show_idle
+    then:
+      - lvgl.label.update: { id: heard, text: "" }
+      - lvgl.label.update: { id: status, text: "${text_hint}" }
+  - id: show_listening
+    then:
+      - lvgl.label.update: { id: heard, text: "" }
+      - lvgl.label.update: { id: status, text: "${text_listening}" }
+  - id: show_heard
+    parameters: { text: string }
+    then:
+      - lvgl.label.update: { id: heard, text: !lambda return text; }
+      - lvgl.label.update: { id: status, text: "…" }
+  - id: show_reply
+    parameters: { text: string }
+    then:
+      - lvgl.label.update: { id: status, text: !lambda return text; }
+  - id: show_failed
+    then:
+      - lvgl.label.update: { id: status, text: "${text_failed}" }

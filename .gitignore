@@ -8,3 +8,5 @@ node_modules
 .claude/settings.local.json
 __pycache__/
 .claude/worktrees/
+/firmware/esphome/secrets.yaml
+/firmware/esphome/.esphome/

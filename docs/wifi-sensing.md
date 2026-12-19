@@ -43,6 +43,8 @@ Without calibration Alfred learns the empty-room level from quiet periods (works
 
 ### Template: one node per room
 
+- Ready-made for several boards, with or without a small screen: `firmware/esphome/presence.yaml`, docs/esp32-boards.md.
+
 ```yaml
 # kitchen-csi.yaml — copy per room, change name / friendly_name / area
 esphome:

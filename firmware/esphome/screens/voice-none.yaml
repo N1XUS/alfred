@@ -1,0 +1,23 @@
+# Voice without a screen: the conversation goes to the log only.
+
+script:
+  - id: show_offline
+    then:
+      - logger.log: "Alfred: not connected"
+  - id: show_idle
+    then:
+      - logger.log: "Alfred: ready"
+  - id: show_listening
+    then:
+      - logger.log: "Alfred: listening"
+  - id: show_heard
+    parameters: { text: string }
+    then:
+      - logger.log: { format: "Heard: %s", args: [text.c_str()] }
+  - id: show_reply
+    parameters: { text: string }
+    then:
+      - logger.log: { format: "Reply: %s", args: [text.c_str()] }
+  - id: show_failed
+    then:
+      - logger.log: "Alfred: that did not work"

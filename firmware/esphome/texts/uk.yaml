@@ -1,0 +1,5 @@
+substitutions:
+  text_hint: 'Скажіть "Hey Alfred"'
+  text_listening: Слухаю…
+  text_failed: Не вийшло
+  text_offline: Немає зв’язку з Alfred

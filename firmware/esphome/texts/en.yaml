@@ -1,0 +1,5 @@
+substitutions:
+  text_hint: 'Say "Hey Alfred"'
+  text_listening: Listening…
+  text_failed: That did not work
+  text_offline: No connection to Alfred

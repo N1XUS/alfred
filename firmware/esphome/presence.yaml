@@ -1,0 +1,13 @@
+# A device: room presence over Wi-Fi. One board per room.
+# Guide: docs/esp32-boards.md; how presence works: docs/wifi-sensing.md
+
+substitutions:
+  name: bedroom-presence
+  friendly_name: Bedroom Presence
+  area: Bedroom                    # becomes the room in Alfred
+
+packages:
+  base: !include features/base.yaml
+  board: !include boards/ideaspark-oled-096.yaml
+  feature: !include features/presence.yaml
+  screen: !include screens/presence-128x64.yaml   # no screen: delete this line

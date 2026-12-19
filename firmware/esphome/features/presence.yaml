@@ -1,0 +1,24 @@
+# Room presence from Wi-Fi movement (docs/wifi-sensing.md). Any ESP32 except the ESP8266.
+
+wifi:
+  power_save_mode: none            # the detector needs a steady stream of packets
+
+espectre:
+  evaluation_interval: 1s          # one reading a second is what Alfred needs
+  motion_on_hits: 2                # counted in readings: 2 = about 2 seconds
+
+sensor:
+  - platform: espectre
+    movement:
+      id: movement
+      name: Movement               # Alfred finds the board by this name
+
+binary_sensor:
+  - platform: espectre
+    motion:
+      id: motion
+      name: Motion
+
+button:
+  - platform: espectre
+    name: Recalibrate              # Alfred presses it when you calibrate the room

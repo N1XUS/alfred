@@ -1,0 +1,14 @@
+# Any ESP32 board without a screen, for presence. Set the two values in the device file:
+#   esp32dev / esp32, esp32-s3-devkitc-1 / esp32s3, esp32-c3-devkitm-1 / esp32c3,
+#   esp32-c6-devkitc-1 / esp32c6
+# Run on a real board: not yet.
+
+substitutions:
+  esp_board: esp32dev
+  esp_variant: esp32
+
+esp32:
+  board: ${esp_board}
+  variant: ${esp_variant}
+  framework:
+    type: esp-idf

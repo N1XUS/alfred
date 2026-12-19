@@ -1,0 +1,14 @@
+# A device: pick a board, a feature, a screen and a language, then name it.
+# Guide: docs/esp32-boards.md
+
+substitutions:
+  name: voice-panel
+  friendly_name: Voice Panel
+  area: Living Room                # the room it may control; must match a room in Alfred
+
+packages:
+  base: !include features/base.yaml
+  board: !include boards/es3c28p.yaml
+  feature: !include features/voice.yaml
+  screen: !include screens/voice-lvgl.yaml      # no screen: screens/voice-none.yaml
+  texts: !include texts/uk.yaml                 # or texts/en.yaml

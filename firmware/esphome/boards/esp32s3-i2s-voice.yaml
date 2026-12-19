@@ -1,0 +1,72 @@
+# Self-built voice board: ESP32-S3 with 8 MB PSRAM (N16R8 or N8R8), an INMP441 microphone
+# and a MAX98357A amplifier, no screen. BOOT starts listening.
+# Wired differently: change the pins in the device file.
+# Run on a real board: not yet.
+
+substitutions:
+  mic_clock_pin: GPIO4             # INMP441 SCK
+  mic_select_pin: GPIO5            # INMP441 WS (its L/R pin to GND)
+  mic_data_pin: GPIO6              # INMP441 SD
+  speaker_clock_pin: GPIO15        # MAX98357A BCLK
+  speaker_select_pin: GPIO16       # MAX98357A LRC
+  speaker_data_pin: GPIO7          # MAX98357A DIN
+
+esp32:
+  board: esp32-s3-devkitc-1
+  variant: esp32s3
+  flash_size: 8MB
+  cpu_frequency: 240MHz
+  framework:
+    type: esp-idf
+
+psram:
+  mode: octal
+  speed: 80MHz
+
+i2s_audio:
+  - id: mic_bus
+    i2s_bclk_pin: ${mic_clock_pin}
+    i2s_lrclk_pin: ${mic_select_pin}
+  - id: speaker_bus
+    i2s_bclk_pin: ${speaker_clock_pin}
+    i2s_lrclk_pin: ${speaker_select_pin}
+
+microphone:
+  - platform: i2s_audio
+    id: mic
+    i2s_audio_id: mic_bus
+    adc_type: external
+    i2s_din_pin: ${mic_data_pin}
+    channel: left
+    sample_rate: 16000
+    bits_per_sample: 32bit
+
+speaker:
+  - platform: i2s_audio
+    id: loudspeaker
+    i2s_audio_id: speaker_bus
+    dac_type: external
+    i2s_dout_pin: ${speaker_data_pin}
+    channel: mono
+    sample_rate: 16000
+    bits_per_sample: 16bit
+
+binary_sensor:
+  - platform: gpio
+    id: talk_button
+    internal: true
+    pin:
+      number: GPIO0
+      mode: INPUT_PULLUP
+      inverted: true
+      ignore_strapping_warning: true
+    on_press:
+      - script.execute: talk
+
+script:
+  - id: led_listening
+    then:
+      - logger.log: "No LED on this board"
+  - id: led_off
+    then:
+      - logger.log: "No LED on this board"

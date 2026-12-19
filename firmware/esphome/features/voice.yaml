@@ -1,0 +1,89 @@
+# Voice: wake word on the board, then the conversation with Alfred.
+#
+# The board file provides: microphone `mic`, speaker `loudspeaker`,
+#   scripts `led_listening` and `led_off` (empty if it has no LED).
+# The screen file provides: scripts `show_offline`, `show_idle`, `show_listening`,
+#   `show_heard(text)`, `show_reply(text)`, `show_failed`.
+# Anything that should start listening (a button, a tap) runs the script `talk`.
+
+substitutions:
+  # Community model, pinned to a version. If it misses you or wakes by itself, adjust the
+  # cutoff (higher = fewer false wake-ups), or use an official one: hey_jarvis, okay_nabu.
+  wake_word_model: https://github.com/TaterTotterson/microWakeWords/raw/022fd4bdf98a61570ce8fffa6fe52482e1629e9d/microWakeWords/hey_alfred.json
+  wake_word_cutoff: 97%
+
+micro_wake_word:
+  id: wake_word_detector
+  models:
+    - model: ${wake_word_model}
+      probability_cutoff: ${wake_word_cutoff}
+  vad:                             # ignore sounds that are not speech
+  on_wake_word_detected:
+    - voice_assistant.start:
+        wake_word: !lambda return wake_word;
+
+voice_assistant:
+  id: assistant
+  microphone: mic
+  speaker: loudspeaker
+  micro_wake_word: wake_word_detector
+  noise_suppression_level: 2
+  auto_gain: 31dBFS
+  on_client_connected:
+    - script.execute: ready
+  on_client_disconnected:
+    - micro_wake_word.stop
+    - script.execute: show_offline
+  on_listening:
+    - script.execute: led_listening
+    - script.execute: show_listening
+  on_stt_end:
+    - script.execute:
+        id: show_heard
+        text: !lambda return x;
+  on_tts_start:
+    - script.execute:
+        id: show_reply
+        text: !lambda return x;
+  on_error:
+    - script.execute: show_failed
+  on_end:
+    - script.execute: ready
+
+script:
+  - id: talk
+    then:
+      - if:
+          condition: voice_assistant.is_running
+          then:
+            - voice_assistant.stop
+          else:
+            - micro_wake_word.stop
+            - voice_assistant.start
+
+  # Listen for the wake word again, and keep the answer readable for a moment.
+  - id: ready
+    mode: restart
+    then:
+      - script.execute: led_off
+      - wait_until:
+          condition:
+            and:
+              - not:
+                  voice_assistant.is_running:
+              - not:
+                  speaker.is_playing: loudspeaker
+          timeout: 60s
+      - if:
+          condition:
+            not:
+              voice_assistant.is_running:
+          then:
+            - micro_wake_word.start
+      - delay: 6s
+      - if:
+          condition:
+            not:
+              voice_assistant.is_running:
+          then:
+            - script.execute: show_idle

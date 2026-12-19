@@ -1,0 +1,25 @@
+# Presence on a small one-colour 128×64 screen: room, movement level, dot = movement now.
+# The board file provides the display `screen`.
+
+font:
+  - file: gfonts://Roboto
+    id: small_font
+    size: 13
+    glyphsets: [GF_Latin_Core, GF_Cyrillic_Core]
+
+display:
+  - id: !extend screen
+    update_interval: 1s
+    lambda: |-
+      it.print(64, 0, id(small_font), TextAlign::TOP_CENTER, "${area}");
+      if (!id(movement).has_state()) {
+        it.print(64, 32, id(small_font), TextAlign::TOP_CENTER, "...");
+        return;
+      }
+      const float score = clamp(id(movement).state, 0.0f, 1.0f);
+      it.rectangle(0, 24, 128, 12);
+      it.filled_rectangle(2, 26, (int) (124 * score), 8);
+      if (id(motion).state)
+        it.filled_circle(64, 52, 8);
+      else
+        it.circle(64, 52, 8);
