@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/alfred", "crates/alfred-tunnel", "crates/alfred-relay", "crates/alfred-plugin"]
+members = ["crates/alfred", "crates/alfred-tunnel", "crates/alfred-relay", "crates/alfred-plugin", "crates/alfred-voice"]
 
 [workspace.package]
 version = "0.1.0"
