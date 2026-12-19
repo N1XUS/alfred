@@ -17,6 +17,7 @@ import type { SafeMode } from "../../api/types.ts";
 import { Loading, Panel, Loaded, SETTINGS_GRID, useLoad } from "../../components/common.tsx";
 import { confirm } from "../../components/confirm.tsx";
 import { HttpsPanel } from "../../components/HttpsPanel.tsx";
+import { TerminalPanel } from "../../components/TerminalPanel.tsx";
 import { UpdatePanel } from "../../components/UpdatePanel.tsx";
 import { FirmwarePanel } from "../../components/FirmwarePanel.tsx";
 import { BackupsPanel } from "../../components/BackupsPanel.tsx";
@@ -289,6 +290,7 @@ export function SystemSection() {
         {isAdmin() && <div id="settings-resources" class="scroll-mt-4"><DashboardResourcesPanel /></div>}
         {isAdmin() && <div id="settings-update" class="scroll-mt-4"><UpdatePanel /></div>}
         <div id="settings-firmware" class="scroll-mt-4"><FirmwarePanel /></div>
+        {isOwner() && <div id="settings-terminal" class="scroll-mt-4 lg:col-span-2"><TerminalPanel /></div>}
         {isOwner() && <div id="settings-reset" class="scroll-mt-4"><ResetPanel /></div>}
       </div>
       <Panel>
