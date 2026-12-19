@@ -1097,5 +1097,19 @@
   "terminal.error.mismatch": "كلمة المرور أو الرمز غير صحيح. يعمل كل رمز مرة واحدة فقط، فانتظر رمزًا جديدًا قبل المحاولة مجددًا.",
   "terminal.error.throttled": "محاولات كثيرة جدًا، حاول مرة أخرى بعد {s} ث",
   "terminal.opened.title": "فُتحت الطرفية",
-  "terminal.opened.message": "فتح {name} طرفية على المحور من {ip}. إن لم تكن أنت، فأوقف الطرفية وغيّر كلمة المرور."
+  "terminal.opened.message": "فتح {name} طرفية على المحور من {ip}. إن لم تكن أنت، فأوقف الطرفية وغيّر كلمة المرور.",
+  "voice.engine.error.unavailable": "الأوامر الصوتية غير متاحة على هذا الجهاز.",
+  "voice.engine.error.no_internet": "لم ينجح التنزيل. تحقق من اتصال المحور بالإنترنت وحاول مرة أخرى.",
+  "voice.engine.error.damaged": "الملف الذي تم تنزيله تالف أو تم تغييره، لذلك لم يتم تثبيت أي شيء. حاول مرة أخرى.",
+  "voice.engine.error.disk_full": "مساحة تخزين المحور ممتلئة.",
+  "voice.engine.error.no_space": "المساحة الحرة غير كافية: المطلوب {need} MB والمتاح {free} MB.",
+  "voice.engine.error.no_memory": "الذاكرة الحرة غير كافية: المطلوب {need} MB والمتاح {free} MB.",
+  "voice.engine.error.no_start": "تعذّر تشغيل محرك الكلام على هذا الجهاز.",
+  "voice.engine.error.crashed": "كان محرك الكلام يتوقف باستمرار، لذلك تم إيقافه.",
+  "voice.engine.error.missing": "ملفات الكلام غير موجودة على هذا المحور. النسخ الاحتياطية لا تحتويها. نزّلها مرة أخرى.",
+  "voice.engine.error.language": "الأوامر الصوتية لا تدعم هذه اللغة بعد.",
+  "voice.engine.error.busy": "يجري إعداد الأوامر الصوتية الآن.",
+  "voice.engine.error.not_running": "الأوامر الصوتية لا تعمل الآن.",
+  "repairs.voice.title": "الأوامر الصوتية لا تعمل",
+  "voice.missing.commands": "الأوامر الصوتية على المحور: فعّلها أولًا"
 }

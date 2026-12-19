@@ -97,8 +97,12 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-zigbuild
+      # Voice commands: the glibc speech helper that the static hub embeds.
+      - run: rustup target add armv7-unknown-linux-gnueabihf
+      - run: scripts/build-voice-helper.sh armv7
       - run: cargo zigbuild -p alfred --profile "$PROFILE" --target armv7-unknown-linux-musleabihf
       - name: Binary size
         run: |
           bin=target/armv7-unknown-linux-musleabihf/$PROFILE/alfred
           echo "armv7 \`alfred\` ($PROFILE profile): $(du -h "$bin" | cut -f1) ($(stat -c %s "$bin") bytes)" >> "$GITHUB_STEP_SUMMARY"
+          ls -l target/voice-helper/arm >> "$GITHUB_STEP_SUMMARY"

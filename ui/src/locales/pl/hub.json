@@ -1097,5 +1097,19 @@
   "terminal.error.mismatch": "Błędne hasło lub kod. Każdy kod działa tylko raz, więc przed kolejną próbą poczekaj na nowy.",
   "terminal.error.throttled": "Zbyt wiele prób, spróbuj ponownie za {s} s",
   "terminal.opened.title": "Otwarto terminal",
-  "terminal.opened.message": "{name}: otwarto terminal na hubie z adresu {ip}. Jeśli to nie Ty, wyłącz terminal i zmień hasło."
+  "terminal.opened.message": "{name}: otwarto terminal na hubie z adresu {ip}. Jeśli to nie Ty, wyłącz terminal i zmień hasło.",
+  "voice.engine.error.unavailable": "Polecenia głosowe nie są dostępne na tym urządzeniu.",
+  "voice.engine.error.no_internet": "Pobieranie nie powiodło się. Sprawdź połączenie huba z internetem i spróbuj ponownie.",
+  "voice.engine.error.damaged": "Pobrany plik jest uszkodzony lub został zmieniony, więc nic nie zainstalowano. Spróbuj ponownie.",
+  "voice.engine.error.disk_full": "Pamięć masowa huba jest pełna.",
+  "voice.engine.error.no_space": "Za mało wolnego miejsca: potrzeba {need} MB, wolne {free} MB.",
+  "voice.engine.error.no_memory": "Za mało wolnej pamięci: potrzeba {need} MB, wolne {free} MB.",
+  "voice.engine.error.no_start": "Silnik mowy nie mógł się uruchomić na tym urządzeniu.",
+  "voice.engine.error.crashed": "Silnik mowy ciągle się zatrzymywał, więc został wyłączony.",
+  "voice.engine.error.missing": "Na tym hubie nie ma plików mowy. Kopie zapasowe ich nie zawierają. Pobierz je ponownie.",
+  "voice.engine.error.language": "Polecenia głosowe nie obsługują jeszcze tego języka.",
+  "voice.engine.error.busy": "Polecenia głosowe są właśnie konfigurowane.",
+  "voice.engine.error.not_running": "Polecenia głosowe teraz nie działają.",
+  "repairs.voice.title": "Polecenia głosowe nie działają",
+  "voice.missing.commands": "polecenia głosowe na hubie: najpierw je włącz"
 }

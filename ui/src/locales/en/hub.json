@@ -1097,5 +1097,19 @@
   "terminal.error.mismatch": "Wrong password or code. Each code works only once, so wait for a new one before you try again.",
   "terminal.error.throttled": "Too many attempts, try again in {s} s",
   "terminal.opened.title": "Terminal opened",
-  "terminal.opened.message": "{name} opened a terminal on the hub from {ip}. If this wasn't you, turn the terminal off and change your password."
+  "terminal.opened.message": "{name} opened a terminal on the hub from {ip}. If this wasn't you, turn the terminal off and change your password.",
+  "voice.engine.error.unavailable": "Voice commands are not available on this device.",
+  "voice.engine.error.no_internet": "The download did not work. Check the hub's internet connection and try again.",
+  "voice.engine.error.damaged": "The downloaded file is damaged or was changed, so nothing was installed. Try again.",
+  "voice.engine.error.disk_full": "The hub's storage is full.",
+  "voice.engine.error.no_space": "Not enough free storage: {need} MB needed, {free} MB free.",
+  "voice.engine.error.no_memory": "Not enough free memory: {need} MB needed, {free} MB free.",
+  "voice.engine.error.no_start": "The speech engine could not start on this device.",
+  "voice.engine.error.crashed": "The speech engine kept stopping, so it was turned off.",
+  "voice.engine.error.missing": "The speech files are not on this hub. Backups do not contain them. Download them again.",
+  "voice.engine.error.language": "Voice commands do not support this language yet.",
+  "voice.engine.error.busy": "Voice commands are being set up right now.",
+  "voice.engine.error.not_running": "Voice commands are not running right now.",
+  "repairs.voice.title": "Voice commands are not working",
+  "voice.missing.commands": "voice commands on the hub: turn them on first"
 }

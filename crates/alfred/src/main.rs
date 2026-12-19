@@ -469,7 +469,10 @@ async fn run(dir: PathBuf, cfg: alfred::config::FileConfig, demo: bool) -> Resul
             })
         }));
     }
-    alfred::voice::Voice::init(&hub, ai.clone(), cfg.http.port, &cfg.voice);
+    let voice = alfred::voice::Voice::init(&hub, ai.clone(), cfg.http.port, &cfg.voice);
+    if !safe {
+        voice.engine.boot();
+    }
     // After integrations + plugins: their matchers feed the shared watchers.
     let discovery = alfred::discovery::Discovery::new(hub.clone(), integrations.clone(), plugins.clone(), cfg.discovery.clone());
     if !safe {
@@ -615,6 +618,7 @@ async fn run(dir: PathBuf, cfg: alfred::config::FileConfig, demo: bool) -> Resul
     remote.cloudflare.stop();
     discovery.shutdown();
     plugins.shutdown().await;
+    voice.engine.shutdown().await;
     integrations.shutdown();
     hub.snapshot_states();
     // Give the recorder a moment to flush.

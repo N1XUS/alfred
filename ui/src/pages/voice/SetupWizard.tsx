@@ -1,5 +1,5 @@
 // i18n: strict
-// Settings → Voice: setup wizard (hardware + Wyoming discovery + presets).
+// Settings → Voice → Advanced: full speech recognition on another computer (Wyoming discovery + presets).
 import { Icon } from "@rivetjs/kit/icon";
 import { signal } from "@rivetjs/reactivity";
 import { clientEffect, For } from "@rivetjs/runtime/dom";
@@ -7,7 +7,7 @@ import { Button } from "@rivetjs/ui/button";
 import { Chip } from "@rivetjs/ui/chip";
 import { Spinner } from "@rivetjs/ui/spinner";
 import { toast } from "@rivetjs/ui/toast";
-import { BookOpen, CircleCheck, CircleX, Cpu, Plus, Radar, RefreshCw, Sparkles, Wand2 } from "lucide";
+import { CircleCheck, CircleX, Cpu, Plus, Radar, RefreshCw, Sparkles, Wand2 } from "lucide";
 import { api, errorMessage } from "../../api/client.ts";
 import { attempt } from "../../api/store.ts";
 import { voiceApi, type BenchReport, type Pipeline, type PresetId, type Recommendation, type VoiceDiscovered, type VoicePreset } from "../../api/voice.ts";
@@ -106,7 +106,7 @@ export function SetupWizard(props: { onChanged: () => Promise<void> }) {
   return (
     <Panel>
       <SectionTitle
-        title={t("voice.wizard.title")}
+        title={t("voice.advanced.remote_title")}
         icon={Wand2}
         actions={
           <Button size="sm" variant="ghost" onPress={() => void load()}>
@@ -122,6 +122,7 @@ export function SetupWizard(props: { onChanged: () => Promise<void> }) {
           <Loading label={t("voice.wizard.checking")} />
         ) : (
           <div class="flex flex-col gap-5">
+            <p class="text-sm text-muted">{t("voice.advanced.remote_intro")}</p>
             <div class="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-xl bg-surface-secondary px-4 py-3 text-sm">
               <span class="flex items-center gap-2 font-medium">
                 <Icon icon={Cpu} size={16} class="text-muted" />
@@ -137,10 +138,10 @@ export function SetupWizard(props: { onChanged: () => Promise<void> }) {
             <div>
               <p class="mb-2 flex items-center gap-2 text-sm font-medium">
                 <Icon icon={Radar} size={15} class="text-muted" />
-                {t("voice.wizard.services")}
+                {t("voice.advanced.found")}
               </p>
               {rec()!.discovered.length ? (
-                <div class="grid gap-2 md:grid-cols-2">
+                <div class="grid gap-2 xl:grid-cols-2">
                   <For each={rec()!.discovered} by={(d) => d.id}>
                     {(d) => (
                       <div class="flex items-center gap-3 rounded-xl border border-dashed border-accent/40 px-3 py-2">
@@ -167,13 +168,13 @@ export function SetupWizard(props: { onChanged: () => Promise<void> }) {
                   {t("voice.wizard.none_found")}{" "}
                   {rec()!.configured.stt.length + rec()!.configured.tts.length
                     ? t("voice.wizard.configured", { list: [...rec()!.configured.stt, ...rec()!.configured.tts, ...rec()!.configured.wake].join(", ") })
-                    : t("voice.wizard.start_service")}
+                    : t("voice.advanced.start_service")}
                 </p>
               )}
             </div>
 
-            <div class="grid gap-3 lg:grid-cols-3">
-              <For each={rec()!.presets} by={(p) => p.id}>
+            <div class="grid gap-3 xl:grid-cols-2">
+              <For each={rec()!.presets.filter((p) => p.id !== "local")} by={(p) => p.id}>
                 {(p) => <PresetCard preset={p()} running={running()} onChoose={() => void choose(p())} />}
               </For>
             </div>
@@ -215,7 +216,7 @@ function texts(items: HubText[] | undefined, english: string[]): string[] {
 function PresetCard(props: { preset: VoicePreset; running: PresetId | null; onChoose: () => void }) {
   return (
     <div class={["flex flex-col gap-3 rounded-2xl border p-4", props.preset.recommended ? "border-accent/60 bg-accent-soft/30" : "border-separator"]}>
-      <div class="flex items-start justify-between gap-2">
+      <div class="flex flex-wrap items-start justify-between gap-2">
         <p class="font-semibold">{hubText(props.preset, "title")}</p>
         {props.preset.recommended && (
           <Chip size="sm" variant="soft" color="accent">
@@ -247,12 +248,6 @@ function PresetCard(props: { preset: VoicePreset; running: PresetId | null; onCh
       ) : props.preset.missing.length ? (
         <p class="text-xs text-warning">{t("voice.wizard.missing", { list: texts(props.preset.missing_items, props.preset.missing).join(", ") })}</p>
       ) : null}
-      <p class="flex items-center gap-1.5 text-xs text-muted">
-        <Icon icon={BookOpen} size={13} />
-        <code dir="ltr" class="break-all rounded bg-surface-secondary px-1 py-0.5 font-mono text-[11px]">
-          {props.preset.docs}
-        </code>
-      </p>
       <div class="mt-auto pt-1">
         <Button
           size="sm"

@@ -1097,5 +1097,19 @@
   "terminal.error.mismatch": "パスワードまたはコードが違います。コードは 1 回しか使えないため、新しいコードを待ってからもう一度お試しください。",
   "terminal.error.throttled": "試行回数が多すぎます。{s} 秒後にもう一度お試しください",
   "terminal.opened.title": "ターミナルが開かれました",
-  "terminal.opened.message": "{name}が {ip} からハブのターミナルを開きました。心当たりがない場合は、ターミナルをオフにしてパスワードを変更してください。"
+  "terminal.opened.message": "{name}が {ip} からハブのターミナルを開きました。心当たりがない場合は、ターミナルをオフにしてパスワードを変更してください。",
+  "voice.engine.error.unavailable": "この機器では音声コマンドを利用できません。",
+  "voice.engine.error.no_internet": "ダウンロードできませんでした。ハブのインターネット接続を確認して、もう一度お試しください。",
+  "voice.engine.error.damaged": "ダウンロードしたファイルが破損しているか変更されているため、何もインストールしていません。もう一度お試しください。",
+  "voice.engine.error.disk_full": "ハブのストレージがいっぱいです。",
+  "voice.engine.error.no_space": "空き容量が足りません：必要 {need} MB、空き {free} MB。",
+  "voice.engine.error.no_memory": "空きメモリが足りません：必要 {need} MB、空き {free} MB。",
+  "voice.engine.error.no_start": "この機器で音声エンジンを起動できませんでした。",
+  "voice.engine.error.crashed": "音声エンジンが何度も停止したため、オフにしました。",
+  "voice.engine.error.missing": "このハブに音声ファイルがありません。バックアップには含まれないため、もう一度ダウンロードしてください。",
+  "voice.engine.error.language": "音声コマンドはまだこの言語に対応していません。",
+  "voice.engine.error.busy": "音声コマンドを設定中です。",
+  "voice.engine.error.not_running": "音声コマンドは現在動作していません。",
+  "repairs.voice.title": "音声コマンドが動作していません",
+  "voice.missing.commands": "ハブの音声コマンド：先にオンにしてください"
 }

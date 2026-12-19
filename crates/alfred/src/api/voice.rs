@@ -2,7 +2,8 @@
 //! wizard, closed-vocabulary grammar, and the TTS audio proxy. Streaming runs
 //! use the WebSocket (`assist_pipeline/run`).
 
-use super::{not_found, Admin, ApiError, ApiResult, AppState, CurrentUser, MsgApiError};
+use super::{not_found, Admin, ApiError, ApiResult, AppState, CurrentUser, MsgApiError, ReqCtx};
+use crate::auth::audit::{kind, Outcome};
 use crate::i18n::Msg;
 use crate::voice::{bench, grammar, recommend, Pipeline, ProviderKind, Voice, AGENT_ASSISTANT};
 use axum::extract::{Path, State};
@@ -28,6 +29,10 @@ pub fn routes() -> Router<AppState> {
         .route("/api/voice/corpus", post(corpus))
         .route("/api/voice/recommendation", get(recommendation))
         .route("/api/voice/setup", post(setup))
+        .route("/api/voice/engine", get(engine_status))
+        .route("/api/voice/engine/enable", post(engine_enable))
+        .route("/api/voice/engine/cancel", post(engine_cancel))
+        .route("/api/voice/engine/disable", post(engine_disable))
         .route("/api/voice/grammar", get(grammar_status))
         .route("/api/voice/grammar/regenerate", post(grammar_regenerate))
         .route("/api/tts_proxy/{file}", get(tts_proxy))
@@ -205,7 +210,7 @@ async fn recommendation(State(s): State<AppState>, _a: Admin) -> Json<Value> {
     let missing = |preset: &str| -> Vec<Msg> {
         let mut m = vec![];
         if matches!(preset, "local" | "both") && closed_stt.is_empty() {
-            m.push(Msg::new("voice.missing.closed_stt"));
+            m.push(Msg::new("voice.missing.commands"));
         }
         if matches!(preset, "remote" | "both") && open_stt.is_empty() {
             m.push(Msg::new("voice.missing.open_stt"));
@@ -236,9 +241,9 @@ async fn recommendation(State(s): State<AppState>, _a: Admin) -> Json<Value> {
         "configured": { "stt": open_stt, "tts": tts, "wake": ids(&|p| p.kind == ProviderKind::WakeWord), "closed_vocabulary_stt": closed_stt },
         "recommended": rec_name,
         "presets": [
-            preset("local", "voice.preset.local.title", "voice.preset.local.summary", &["voice.preset.local.req_hardware", "voice.preset.local.req_vosk", "voice.preset.local.req_piper"], "docs/voice.md#a-local-closed-vocabulary-on-the-hub"),
-            preset("remote", "voice.preset.remote.title", "voice.preset.remote.summary", &["voice.preset.remote.req_machine", "voice.preset.remote.req_runtime", "voice.preset.remote.req_services"], "docs/voice.md#b-another-machine-whisper--piper"),
-            preset("both", "voice.preset.both.title", "voice.preset.both.summary", &["voice.preset.both.req"], "docs/voice.md#c-both"),
+            preset("local", "voice.preset.local.title", "voice.preset.local.summary", &["voice.preset.local.req_hardware", "voice.preset.local.req_vosk", "voice.preset.local.req_piper"], "docs/voice.md#turn-on-voice-commands"),
+            preset("remote", "voice.preset.remote.title", "voice.preset.remote.summary", &["voice.preset.remote.req_machine", "voice.preset.remote.req_runtime", "voice.preset.remote.req_services"], "docs/voice.md#whisper--piper"),
+            preset("both", "voice.preset.both.title", "voice.preset.both.summary", &["voice.preset.both.req"], "docs/voice.md#both"),
         ]
     }))
 }
@@ -253,7 +258,7 @@ struct SetupReq {
 async fn setup(State(s): State<AppState>, _a: Admin, Json(r): Json<SetupReq>) -> Result<Json<Pipeline>, MsgApiError> {
     let v = voice(&s);
     let ps = v.providers();
-    let lang = r.language.filter(|l| !l.is_empty()).unwrap_or_else(|| "en".into());
+    let lang = r.language.filter(|l| !l.is_empty()).or_else(|| v.engine.language()).unwrap_or_else(|| "en".into());
     let pick = |closed: bool| {
         ps.iter()
             .filter(|p| p.kind == ProviderKind::Stt && p.closed_vocabulary == closed && p.supports(&lang))
@@ -263,9 +268,9 @@ async fn setup(State(s): State<AppState>, _a: Admin, Json(r): Json<SetupReq>) ->
     let bad = |key: &'static str| MsgApiError::msg(StatusCode::BAD_REQUEST, Msg::new(key));
     let (closed, open) = (pick(true), pick(false));
     let (stt, name) = match r.preset.as_str() {
-        "local" => (vec![closed.ok_or_else(|| bad("voice.setup.no_closed_stt"))?], "Local commands"),
+        "local" => (vec![closed.ok_or_else(|| bad("voice.missing.commands"))?], "Local commands"),
         "remote" => (vec![open.ok_or_else(|| bad("voice.setup.no_open_stt"))?], "Full speech"),
-        "both" => (vec![closed.ok_or_else(|| bad("voice.setup.no_closed_stt"))?, open.ok_or_else(|| bad("voice.setup.no_open_stt"))?], "Local + whisper"),
+        "both" => (vec![closed.ok_or_else(|| bad("voice.missing.commands"))?, open.ok_or_else(|| bad("voice.setup.no_open_stt"))?], "Local + whisper"),
         _ => return Err(ApiError(StatusCode::BAD_REQUEST, "preset must be local, remote or both".into()).into()),
     };
     let tts = ps.iter().filter(|p| p.kind == ProviderKind::Tts).max_by_key(|p| (p.available, p.supports(&lang))).map(|p| p.entity_id.clone());
@@ -286,6 +291,50 @@ async fn setup(State(s): State<AppState>, _a: Admin, Json(r): Json<SetupReq>) ->
         let _ = tokio::task::spawn_blocking(move || grammar::regenerate(&hub)).await;
     }
     Ok(Json(p))
+}
+
+// ------------------------------------------------------------ built-in voice commands
+
+async fn engine_status(State(s): State<AppState>, _a: Admin) -> Json<Value> {
+    Json(voice(&s).engine.status())
+}
+
+fn engine_audit(s: &AppState, req: &ReqCtx, a: &Admin, what: String) {
+    s.auth.audit.record(req.entry(kind::SETTINGS, Outcome::Ok).user(&a.0).action(what));
+}
+
+#[derive(Deserialize)]
+struct EngineEnable {
+    language: String,
+}
+
+/// Turn voice commands on or change their language; `GET /api/voice/engine` has the progress.
+async fn engine_enable(State(s): State<AppState>, a: Admin, req: ReqCtx, Json(r): Json<EngineEnable>) -> Result<Json<Value>, MsgApiError> {
+    let v = voice(&s);
+    v.engine.enable(&r.language)?;
+    engine_audit(&s, &req, &a, format!("voice commands: turn on ({})", r.language.chars().take(16).collect::<String>()));
+    Ok(Json(v.engine.status()))
+}
+
+async fn engine_cancel(State(s): State<AppState>, a: Admin, req: ReqCtx) -> Json<Value> {
+    let v = voice(&s);
+    v.engine.cancel();
+    engine_audit(&s, &req, &a, "voice commands: cancel setup".into());
+    Json(v.engine.status())
+}
+
+#[derive(Deserialize)]
+struct EngineDisable {
+    /// Also delete the downloaded files.
+    #[serde(default)]
+    remove: bool,
+}
+
+async fn engine_disable(State(s): State<AppState>, a: Admin, req: ReqCtx, Json(r): Json<EngineDisable>) -> Result<Json<Value>, MsgApiError> {
+    let v = voice(&s);
+    v.engine.disable(r.remove).await?;
+    engine_audit(&s, &req, &a, if r.remove { "voice commands: turn off and delete files" } else { "voice commands: turn off" }.into());
+    Ok(Json(v.engine.status()))
 }
 
 async fn grammar_status(State(s): State<AppState>, _a: Admin) -> ApiResult<Json<Value>> {

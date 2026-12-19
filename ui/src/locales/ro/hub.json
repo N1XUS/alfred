@@ -1097,5 +1097,19 @@
   "terminal.error.mismatch": "Parolă sau cod greșit. Fiecare cod funcționează o singură dată, așa că așteptați unul nou înainte să încercați din nou.",
   "terminal.error.throttled": "Prea multe încercări, încercați din nou peste {s} s",
   "terminal.opened.title": "Terminal deschis",
-  "terminal.opened.message": "{name} a deschis un terminal pe hub de la {ip}. Dacă nu ați fost dvs., opriți terminalul și schimbați-vă parola."
+  "terminal.opened.message": "{name} a deschis un terminal pe hub de la {ip}. Dacă nu ați fost dvs., opriți terminalul și schimbați-vă parola.",
+  "voice.engine.error.unavailable": "Comenzile vocale nu sunt disponibile pe acest dispozitiv.",
+  "voice.engine.error.no_internet": "Descărcarea nu a reușit. Verifică conexiunea la internet a hubului și încearcă din nou.",
+  "voice.engine.error.damaged": "Fișierul descărcat este deteriorat sau a fost modificat, așa că nu s-a instalat nimic. Încearcă din nou.",
+  "voice.engine.error.disk_full": "Spațiul de stocare al hubului este plin.",
+  "voice.engine.error.no_space": "Spațiu liber insuficient: sunt necesari {need} MB, liberi {free} MB.",
+  "voice.engine.error.no_memory": "Memorie liberă insuficientă: sunt necesari {need} MB, liberi {free} MB.",
+  "voice.engine.error.no_start": "Motorul vocal nu a putut porni pe acest dispozitiv.",
+  "voice.engine.error.crashed": "Motorul vocal se oprea mereu, așa că a fost dezactivat.",
+  "voice.engine.error.missing": "Fișierele vocale nu sunt pe acest hub. Copiile de rezervă nu le conțin. Descarcă-le din nou.",
+  "voice.engine.error.language": "Comenzile vocale nu acceptă încă această limbă.",
+  "voice.engine.error.busy": "Comenzile vocale se configurează chiar acum.",
+  "voice.engine.error.not_running": "Comenzile vocale nu rulează acum.",
+  "repairs.voice.title": "Comenzile vocale nu funcționează",
+  "voice.missing.commands": "comenzile vocale de pe hub: pornește-le mai întâi"
 }

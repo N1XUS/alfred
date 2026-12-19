@@ -138,9 +138,41 @@ export interface GrammarInfo {
   preview: string;
 }
 
+/** A name of the home the speech engine has no word for. */
+export interface Unheard {
+  kind: "entity" | "area";
+  id: string;
+  name: string;
+}
+/** Voice commands on the hub itself (`GET /api/voice/engine`). */
+export interface SpeechEngine {
+  /** False: this build or processor cannot run the speech engine (`unavailable` says why). */
+  available: boolean;
+  unavailable: HubText | null;
+  enabled: boolean;
+  language: string | null;
+  phase: "off" | "downloading" | "unpacking" | "starting" | "ready" | "failed";
+  /** Setting up or changing the language; can be cancelled. */
+  busy: boolean;
+  progress: { done: number; total: number };
+  error: HubText | null;
+  /** `download_bytes`: what is still missing on the hub. */
+  languages: { code: string; installed: boolean; download_bytes: number; disk_bytes: number; memory_mb: number }[];
+  entity_id: string;
+  pipeline: string;
+  memory_kb: number | null;
+  sentences: number;
+  unheard: Unheard[];
+  examples: string[];
+}
+
 const enc = encodeURIComponent;
 
 export const voiceApi = {
+  engine: () => request<SpeechEngine>("voice/engine"),
+  enableEngine: (language: string) => request<SpeechEngine>("voice/engine/enable", { method: "POST", body: { language } }),
+  cancelEngine: () => request<SpeechEngine>("voice/engine/cancel", { method: "POST", body: {} }),
+  disableEngine: (remove: boolean) => request<SpeechEngine>("voice/engine/disable", { method: "POST", body: { remove } }),
   providers: () => request<Providers>("voice/providers"),
   pipelines: () => request<{ pipelines: Pipeline[]; preferred: string | null }>("voice/pipelines"),
   createPipeline: (p: PipelineInput) => request<Pipeline>("voice/pipelines", { method: "POST", body: p }),

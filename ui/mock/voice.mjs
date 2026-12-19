@@ -133,6 +133,74 @@ let grammar = {
   ].join("\n"),
 };
 
+// ---------- voice commands on the hub (Settings → Voice, first card) ----------
+
+const msg = (key, text) => ({ text, i18n: { text: key } });
+const speech = {
+  available: true,
+  unavailable: null,
+  enabled: false,
+  language: null,
+  phase: "off",
+  busy: false,
+  progress: { done: 0, total: 0 },
+  error: null,
+  languages: [
+    { code: "uk", installed: false, download_bytes: 81_000_000, disk_bytes: 141_000_000, memory_mb: 260 },
+    { code: "en", installed: false, download_bytes: 44_000_000, disk_bytes: 78_400_000, memory_mb: 180 },
+  ],
+  entity_id: "stt.alfred_voice",
+  pipeline: "builtin",
+  memory_kb: null,
+  sentences: 0,
+  unheard: [],
+  examples: [],
+};
+let speechJob = null;
+/** `MOCK_VOICE=fail` shows the error state first, `MOCK_VOICE=none` a device without the engine. */
+let speechFails = process.env.MOCK_VOICE === "fail";
+if (process.env.MOCK_VOICE === "none") Object.assign(speech, { available: false, unavailable: msg("voice.engine.error.unavailable", "Voice commands are not available on this device.") });
+
+function speechEnable(language) {
+  const lang = speech.languages.find((l) => l.code === language);
+  const before = { phase: speech.phase === "ready" ? "ready" : "off" };
+  Object.assign(speech, { busy: true, phase: "downloading", error: null, progress: { done: 0, total: lang.download_bytes } });
+  speechJob = setInterval(() => {
+    const p = speech.progress;
+    if (speech.phase === "downloading" && p.done < p.total) {
+      p.done = Math.min(p.total, p.done + 9_000_000);
+      if (speechFails && p.done > p.total / 2) {
+        speechFails = false;
+        clearInterval(speechJob);
+        Object.assign(speech, {
+          busy: false,
+          phase: before.phase === "ready" ? "ready" : "failed",
+          error: msg("voice.engine.error.no_internet", "The download did not work. Check the hub's internet connection and try again."),
+        });
+      }
+    } else if (speech.phase === "downloading") speech.phase = "unpacking";
+    else if (speech.phase === "unpacking") speech.phase = "starting";
+    else {
+      clearInterval(speechJob);
+      for (const l of speech.languages) Object.assign(l, { installed: l === lang, download_bytes: l === lang ? 0 : l.code === "uk" ? 78_000_000 : 41_000_000 });
+      const uk = language === "uk";
+      Object.assign(speech, {
+        busy: false,
+        enabled: true,
+        language,
+        phase: "ready",
+        memory_kb: uk ? 208_000 : 137_000,
+        sentences: 1842,
+        unheard: [
+          { kind: "area", id: "bedroom", name: "Bedroom №2" },
+          { kind: "entity", id: "light.kitchen", name: "Sonos" },
+        ],
+        examples: uk ? ["увімкни світло на кухні", "вимкни люстру", "закрий штори"] : ["turn on the kitchen lights", "turn off the lamp", "close the blinds"],
+      });
+    }
+  }, 400);
+}
+
 // ---------- TTS: short sine-tone WAVs ----------
 
 const ttsFiles = new Map(); // token -> Buffer
@@ -246,6 +314,20 @@ export async function voiceHttp({ seg, method, body, user, res }) {
   const [, a, b, c] = seg;
 
   if (a === "providers" && method === "GET") return json(res, 200, currentProviders()), true;
+
+  if (a === "engine") {
+    if (!admin()) return true;
+    if (b === "enable") speechEnable(String(body.language));
+    if (b === "cancel" && speech.busy) {
+      clearInterval(speechJob);
+      Object.assign(speech, { busy: false, phase: speech.enabled ? "ready" : "off" });
+    }
+    if (b === "disable") {
+      Object.assign(speech, { enabled: false, language: null, phase: "off", error: null, memory_kb: null, examples: [], unheard: [], sentences: 0 });
+      if (body.remove) for (const l of speech.languages) Object.assign(l, { installed: false, download_bytes: l.code === "uk" ? 81_000_000 : 44_000_000 });
+    }
+    return json(res, 200, speech), true;
+  }
 
   if (a === "pipelines") {
     if (!b && method === "GET") return json(res, 200, { pipelines, preferred }), true;

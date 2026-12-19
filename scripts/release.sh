@@ -21,6 +21,7 @@
 #   x86_64  x86_64-unknown-linux-musl        PCs, NUCs, VMs
 # Env: TARGETS="armv7 aarch64 x86_64" to choose, SKIP_BUILD=1 to package existing builds,
 #      SKIP_UI=1 to reuse the current ui/dist, NOTES=file for release notes,
+#      NO_VOICE=1 to build without the speech helper (needs the *-linux-gnu* Rust targets otherwise),
 #      ALLOW_DIRTY=1 to package from a tree with uncommitted changes (not for real releases).
 #
 # Signing (in-app updates only accept releases signed with this key):
@@ -79,6 +80,9 @@ fi
 
 if [ "${SKIP_BUILD:-0}" != 1 ]; then
   [ "${SKIP_UI:-0}" = 1 ] || (cd ui && npm ci && npm run build)
+  # Voice commands on the hub: scripts/build-voice-helper.sh says which Rust target is missing.
+  # shellcheck disable=SC2086
+  if [ "${NO_VOICE:-0}" = 1 ]; then rm -rf target/voice-helper; else scripts/build-voice-helper.sh $TARGETS; fi
   for a in $TARGETS; do cargo zigbuild -p alfred --release --target "$(triple "$a")"; done
 fi
 

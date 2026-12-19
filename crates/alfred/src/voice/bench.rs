@@ -70,7 +70,7 @@ pub async fn corpus(voice: &Arc<Voice>, p: &Pipeline, count: usize) -> Result<Ve
     let engine = voice.tts_engine(p).ok_or_else(|| anyhow::anyhow!("the corpus generator needs a TTS provider (e.g. wyoming-piper)"))?;
     let tts = voice.tts(&engine)?;
     let sel = voice.tts_voice(p, &engine);
-    let phrases = super::grammar::examples(&hub, count.clamp(1, MAX_CLIPS));
+    let phrases = super::grammar::examples(&hub, &p.language, count.clamp(1, MAX_CLIPS));
     if phrases.is_empty() {
         bail!("no entities to build command phrases from");
     }

@@ -1,0 +1,22 @@
+[package]
+name = "alfred-voice"
+description = "Alfred's speech helper: runs libvosk in its own process, for the hub (which is static and cannot load it)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "alfred-voice"
+path = "src/main.rs"
+
+# Stand-in for the system's libatomic.so.1, which a plain Raspberry Pi OS may lack (see atomic.rs).
+[lib]
+name = "alfred_atomic"
+path = "src/atomic.rs"
+crate-type = ["cdylib"]
+test = false
+doctest = false
+
+[dependencies]
+libc = "0.2"

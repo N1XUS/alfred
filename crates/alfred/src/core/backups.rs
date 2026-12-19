@@ -332,7 +332,9 @@ fn write_archive(hub: &Hub, path: &Path) -> Result<()> {
             if n.starts_with('.') || n == "logs" || n.ends_with(".redb") || n.ends_with(".pre-restore") || n.ends_with(".pre-reset") {
                 continue;
             }
-            if e.file_type()?.is_dir() {
+            if e.file_type()?.is_dir() && n == "voice" {
+                append_voice(&mut tar, &e.path())?;
+            } else if e.file_type()?.is_dir() {
                 tar.append_dir_all(&n, e.path())?;
             } else {
                 tar.append_path_with_name(e.path(), &n)?;
@@ -343,6 +345,34 @@ fn write_archive(hub: &Hub, path: &Path) -> Result<()> {
     })();
     let _ = std::fs::remove_file(&snap);
     res
+}
+
+/// File names in a fresh archive.
+#[cfg(test)]
+pub fn archive_names_for_test(hub: &Hub) -> Vec<String> {
+    let path = hub.config_dir.join(".test.tar.gz");
+    write_archive(hub, &path).unwrap();
+    let mut a = tar::Archive::new(flate2::read::GzDecoder::new(std::fs::File::open(&path).unwrap()));
+    a.entries().unwrap().map(|e| e.unwrap().path().unwrap().to_string_lossy().into_owned()).collect()
+}
+
+/// `voice/` without the speech engine and models: up to 160 MB that can be downloaded again
+/// (the UI offers it after a restore).
+fn append_voice<W: Write>(tar: &mut tar::Builder<W>, dir: &Path) -> Result<()> {
+    tar.append_dir("voice", dir)?;
+    for e in std::fs::read_dir(dir)? {
+        let e = e?;
+        let name = Path::new("voice").join(e.file_name());
+        if e.file_name() == "engine" {
+            continue;
+        }
+        if e.file_type()?.is_dir() {
+            tar.append_dir_all(name, e.path())?;
+        } else {
+            tar.append_path_with_name(e.path(), name)?;
+        }
+    }
+    Ok(())
 }
 
 fn derive_key(password: &str, salt: &[u8]) -> Result<Key> {

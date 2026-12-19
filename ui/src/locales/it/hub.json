@@ -1097,5 +1097,19 @@
   "terminal.error.mismatch": "Password o codice errati. Ogni codice vale una sola volta: aspettane uno nuovo prima di riprovare.",
   "terminal.error.throttled": "Troppi tentativi, riprova tra {s} s",
   "terminal.opened.title": "Terminale aperto",
-  "terminal.opened.message": "{name} ha aperto un terminale sull'hub da {ip}. Se non sei stato tu, disattiva il terminale e cambia la password."
+  "terminal.opened.message": "{name} ha aperto un terminale sull'hub da {ip}. Se non sei stato tu, disattiva il terminale e cambia la password.",
+  "voice.engine.error.unavailable": "I comandi vocali non sono disponibili su questo dispositivo.",
+  "voice.engine.error.no_internet": "Il download non è riuscito. Controlla la connessione a internet dell'hub e riprova.",
+  "voice.engine.error.damaged": "Il file scaricato è danneggiato o è stato modificato, quindi non è stato installato nulla. Riprova.",
+  "voice.engine.error.disk_full": "Lo spazio di archiviazione dell'hub è pieno.",
+  "voice.engine.error.no_space": "Spazio libero insufficiente: servono {need} MB, liberi {free} MB.",
+  "voice.engine.error.no_memory": "Memoria libera insufficiente: servono {need} MB, liberi {free} MB.",
+  "voice.engine.error.no_start": "Il motore vocale non è riuscito ad avviarsi su questo dispositivo.",
+  "voice.engine.error.crashed": "Il motore vocale continuava a fermarsi, quindi è stato disattivato.",
+  "voice.engine.error.missing": "I file vocali non sono su questo hub. I backup non li contengono. Scaricali di nuovo.",
+  "voice.engine.error.language": "I comandi vocali non supportano ancora questa lingua.",
+  "voice.engine.error.busy": "I comandi vocali sono in fase di configurazione.",
+  "voice.engine.error.not_running": "I comandi vocali non sono in esecuzione al momento.",
+  "repairs.voice.title": "I comandi vocali non funzionano",
+  "voice.missing.commands": "comandi vocali sull'hub: attivali prima"
 }

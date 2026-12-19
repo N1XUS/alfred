@@ -1097,5 +1097,19 @@
   "terminal.error.mismatch": "पासवर्ड या कोड गलत है। हर कोड केवल एक बार चलता है, इसलिए नया कोड आने के बाद फिर कोशिश करें।",
   "terminal.error.throttled": "बहुत अधिक प्रयास, {s} सेकंड बाद फिर कोशिश करें",
   "terminal.opened.title": "टर्मिनल खोला गया",
-  "terminal.opened.message": "{name} ने {ip} से हब पर टर्मिनल खोला। यदि यह आप नहीं थे, तो टर्मिनल बंद करें और अपना पासवर्ड बदलें।"
+  "terminal.opened.message": "{name} ने {ip} से हब पर टर्मिनल खोला। यदि यह आप नहीं थे, तो टर्मिनल बंद करें और अपना पासवर्ड बदलें।",
+  "voice.engine.error.unavailable": "इस डिवाइस पर वॉइस कमांड उपलब्ध नहीं हैं।",
+  "voice.engine.error.no_internet": "डाउनलोड नहीं हो सका। हब का इंटरनेट कनेक्शन जाँचें और फिर कोशिश करें।",
+  "voice.engine.error.damaged": "डाउनलोड की गई फ़ाइल खराब है या बदली गई है, इसलिए कुछ भी इंस्टॉल नहीं हुआ। फिर कोशिश करें।",
+  "voice.engine.error.disk_full": "हब का स्टोरेज भर गया है।",
+  "voice.engine.error.no_space": "खाली स्टोरेज कम है: {need} MB चाहिए, {free} MB खाली है।",
+  "voice.engine.error.no_memory": "खाली मेमोरी कम है: {need} MB चाहिए, {free} MB खाली है।",
+  "voice.engine.error.no_start": "स्पीच इंजन इस डिवाइस पर शुरू नहीं हो सका।",
+  "voice.engine.error.crashed": "स्पीच इंजन बार-बार रुक रहा था, इसलिए उसे बंद कर दिया गया।",
+  "voice.engine.error.missing": "इस हब पर स्पीच फ़ाइलें नहीं हैं। बैकअप में ये नहीं होतीं। इन्हें फिर से डाउनलोड करें।",
+  "voice.engine.error.language": "वॉइस कमांड अभी इस भाषा में उपलब्ध नहीं हैं।",
+  "voice.engine.error.busy": "वॉइस कमांड अभी सेट किए जा रहे हैं।",
+  "voice.engine.error.not_running": "वॉइस कमांड अभी नहीं चल रहे हैं।",
+  "repairs.voice.title": "वॉइस कमांड काम नहीं कर रहे हैं",
+  "voice.missing.commands": "हब पर वॉइस कमांड: पहले उन्हें चालू करें"
 }

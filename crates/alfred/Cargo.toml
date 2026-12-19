@@ -98,6 +98,9 @@ tokio-util = { version = "0.7", features = ["io"] }
 [target.'cfg(target_env = "musl")'.dependencies]
 mimalloc = { version = "0.1.52", default-features = false }
 
+[build-dependencies]
+flate2 = "1"
+
 [dev-dependencies]
 # Fake APNs (HTTP/2 cleartext) server in the phone-app tests
 axum = { workspace = true, features = ["http2"] }

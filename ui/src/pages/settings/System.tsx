@@ -286,7 +286,7 @@ export function SystemSection() {
           {isAdmin() && <p class="mt-3 text-xs text-muted">{t("admin.system.maintenance.diagnostics_hint")}</p>}
         </Panel>
         {isAdmin() && <div id="settings-backups" class="scroll-mt-4"><BackupsPanel /></div>}
-        <HttpsPanel />
+        <div id="settings-https" class="scroll-mt-4"><HttpsPanel /></div>
         {isAdmin() && <div id="settings-resources" class="scroll-mt-4"><DashboardResourcesPanel /></div>}
         {isAdmin() && <div id="settings-update" class="scroll-mt-4"><UpdatePanel /></div>}
         <div id="settings-firmware" class="scroll-mt-4"><FirmwarePanel /></div>
