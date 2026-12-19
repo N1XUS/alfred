@@ -141,7 +141,7 @@ export function SetupWizard(props: { onChanged: () => Promise<void> }) {
                 {t("voice.advanced.found")}
               </p>
               {rec()!.discovered.length ? (
-                <div class="grid gap-2 md:grid-cols-2">
+                <div class="grid gap-2 xl:grid-cols-2">
                   <For each={rec()!.discovered} by={(d) => d.id}>
                     {(d) => (
                       <div class="flex items-center gap-3 rounded-xl border border-dashed border-accent/40 px-3 py-2">
@@ -173,7 +173,7 @@ export function SetupWizard(props: { onChanged: () => Promise<void> }) {
               )}
             </div>
 
-            <div class="grid gap-3 lg:grid-cols-2">
+            <div class="grid gap-3 xl:grid-cols-2">
               <For each={rec()!.presets.filter((p) => p.id !== "local")} by={(p) => p.id}>
                 {(p) => <PresetCard preset={p()} running={running()} onChoose={() => void choose(p())} />}
               </For>
@@ -216,7 +216,7 @@ function texts(items: HubText[] | undefined, english: string[]): string[] {
 function PresetCard(props: { preset: VoicePreset; running: PresetId | null; onChoose: () => void }) {
   return (
     <div class={["flex flex-col gap-3 rounded-2xl border p-4", props.preset.recommended ? "border-accent/60 bg-accent-soft/30" : "border-separator"]}>
-      <div class="flex items-start justify-between gap-2">
+      <div class="flex flex-wrap items-start justify-between gap-2">
         <p class="font-semibold">{hubText(props.preset, "title")}</p>
         {props.preset.recommended && (
           <Chip size="sm" variant="soft" color="accent">

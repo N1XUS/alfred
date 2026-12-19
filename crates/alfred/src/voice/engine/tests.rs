@@ -391,6 +391,16 @@ async fn starts_with_the_hub_and_asks_for_files_after_a_restore() {
     let s = t.engine().status();
     assert!(s["phase"] == "failed" && s["enabled"] == true && s["error"].to_string().contains("missing"), "{s:#}");
     assert!(s["languages"][0]["download_bytes"].as_u64().unwrap() > 0);
+    // A cancelled download does not hide that.
+    let good = t.files.0.lock()["model-uk"].clone();
+    let Serve::Ok(b) = good.clone() else { unreachable!() };
+    t.files.0.lock().insert("model-uk".into(), Serve::Stuck(b));
+    t.engine().enable("uk").unwrap();
+    t.until("downloading", |s| s["progress"]["done"].as_u64() > Some(0)).await;
+    t.engine().cancel();
+    let s = t.until("idle", |s| s["busy"] == false).await;
+    assert!(s["phase"] == "failed" && s["error"].to_string().contains("missing"), "{s:#}");
+    t.files.0.lock().insert("model-uk".into(), good);
     assert_eq!(t.enable("uk").await["phase"], "ready");
 }
 

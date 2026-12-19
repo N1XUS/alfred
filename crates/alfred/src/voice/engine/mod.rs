@@ -295,6 +295,11 @@ impl Engine {
                     if e.is::<Cancelled>() {
                         // Back to how it was.
                         st.phase = Some(if running { Phase::Ready } else { Phase::Off });
+                        drop(st);
+                        if !running {
+                            // Turned on before but not running (files gone, gave up): say so again.
+                            me.boot();
+                        }
                     } else {
                         tracing::warn!("voice commands: {e:#}");
                         st.error = Some(message(&e));
