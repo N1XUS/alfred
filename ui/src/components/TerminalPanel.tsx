@@ -42,6 +42,7 @@ function exitText(e: TerminalExit): string {
 function Session(props: { ticket: string; onEnd: (e: TerminalExit | null) => void }) {
   const host = ref<HTMLDivElement>();
   const bar = ref<HTMLDivElement>();
+  const root = ref<HTMLDivElement>();
   const ready = signal(false);
   const ctrl = signal(false);
   const reader = signal(storedReader());
@@ -62,7 +63,10 @@ function Session(props: { ticket: string; onEnd: (e: TerminalExit | null) => voi
           screenReader: storedReader(),
           label: t("admin.terminal.label"),
           tooMuchOutput: t("admin.terminal.too_much_output"),
-          onReady: () => ready.set(true),
+          onReady: () => {
+            ready.set(true);
+            root()?.scrollIntoView({ block: "nearest" });
+          },
           onExit: (e) => props.onEnd(e),
           onCtrlUsed: () => ctrl.set(false),
           onLeave: () => bar()?.querySelector<HTMLElement>("button")?.focus(),
@@ -91,7 +95,7 @@ function Session(props: { ticket: string; onEnd: (e: TerminalExit | null) => voi
   );
 
   return (
-    <div class="mt-4 flex flex-col gap-3">
+    <div ref={root} class="mt-4 flex scroll-my-4 flex-col gap-3">
       <div class="relative h-[55dvh] min-h-64 overflow-hidden rounded-xl border border-border bg-white p-2 dark:bg-[#0d1117]" dir="ltr">
         <div ref={host} class="h-full" />
         {!ready() && (
@@ -153,6 +157,7 @@ export function TerminalPanel() {
   const error = signal("");
   const ticket = signal("");
   const ended = signal<TerminalExit | null>(null);
+  const closing = signal(false);
 
   const ask = (what: "enable" | "open") => {
     purpose.set(what);
@@ -189,10 +194,17 @@ export function TerminalPanel() {
     }
     await status.reload();
   };
-  const onEnd = (e: TerminalExit | null) => {
-    ticket.set("");
+  const onEnd = async (e: TerminalExit | null) => {
     ended.set(e);
-    void status.reload();
+    closing.set(true);
+    ticket.set("");
+    // The hub takes a moment to stop the programs; until then it still reports the session that just closed.
+    for (let i = 0; i < 6; i++) {
+      await status.reload();
+      if (!status.data()?.active || e?.reason === "refused") break;
+      await new Promise((r) => setTimeout(r, 400));
+    }
+    closing.set(false);
   };
 
   const facts = (s: TerminalStatus) => (
@@ -227,7 +239,7 @@ export function TerminalPanel() {
                 </Alert.Content>
               </Alert>
             )}
-            {!ticket() && s().active && (
+            {!ticket() && !closing() && s().active && (
               <p class="text-sm">{t("admin.terminal.active", { since: dateTime(s().active!.since), ip: s().active!.ip })}</p>
             )}
             {!ticket() && ended() && (
@@ -248,13 +260,13 @@ export function TerminalPanel() {
                     {t("admin.terminal.enable")}
                   </Button>
                 )}
-                {!s().blocked && s().enabled && !s().active && (
-                  <Button variant="primary" onPress={() => ask("open")}>
+                {!s().blocked && s().enabled && (closing() || !s().active) && (
+                  <Button variant="primary" isPending={closing()} onPress={() => ask("open")}>
                     <Icon icon={SquareTerminal} size={16} />
                     {t("admin.terminal.open")}
                   </Button>
                 )}
-                {s().active && s().blocked !== "session" && (
+                {!closing() && s().active && s().blocked !== "session" && (
                   <Button variant="danger-soft" onPress={() => void act(() => api.endTerminal())}>
                     {t("admin.terminal.end_other")}
                   </Button>
@@ -275,7 +287,7 @@ export function TerminalPanel() {
           </div>
         )}
       </Loaded>
-      {ticket() && <Session ticket={ticket()} onEnd={onEnd} />}
+      {ticket() && <Session ticket={ticket()} onEnd={(e) => void onEnd(e)} />}
 
       <FormDialog
         open={asking}

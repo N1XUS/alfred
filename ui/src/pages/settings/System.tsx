@@ -290,7 +290,6 @@ export function SystemSection() {
         {isAdmin() && <div id="settings-resources" class="scroll-mt-4"><DashboardResourcesPanel /></div>}
         {isAdmin() && <div id="settings-update" class="scroll-mt-4"><UpdatePanel /></div>}
         <div id="settings-firmware" class="scroll-mt-4"><FirmwarePanel /></div>
-        {isOwner() && <div id="settings-terminal" class="scroll-mt-4 lg:col-span-2"><TerminalPanel /></div>}
         {isOwner() && <div id="settings-reset" class="scroll-mt-4"><ResetPanel /></div>}
       </div>
       <Panel>
@@ -328,6 +327,8 @@ export function SystemSection() {
           )
         }
       </Panel>
+      {/* Full width: a terminal needs its 80 columns. */}
+      {isOwner() && <div id="settings-terminal" class="scroll-mt-4 lg:col-span-2"><TerminalPanel /></div>}
     </div>
   );
 }
