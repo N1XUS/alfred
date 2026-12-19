@@ -6,18 +6,32 @@ RUN npm ci
 COPY ui/ ./
 RUN npm run build
 
-# Same compiler as rust-toolchain.toml (bump both together).
+# Speech helper for voice commands: needs glibc, the hub itself is a static musl binary.
+# Same compiler as rust-toolchain.toml (bump all three together).
+FROM rust:1.97-slim-bookworm AS voice
+WORKDIR /src
+COPY . .
+RUN cargo build -p alfred-voice --release \
+  && mkdir /helper \
+  && cp target/release/alfred-voice /helper/alfred-voice \
+  && cp target/release/libalfred_atomic.so /helper/libatomic.so.1
+
 FROM rust:1.97-alpine AS build
 RUN apk add --no-cache musl-dev
 WORKDIR /src
 COPY . .
 COPY --from=ui /src/ui/dist ui/dist
-RUN cargo build -p alfred --release
+COPY --from=voice /helper /helper
+RUN ALFRED_VOICE_HELPER_DIR=/helper cargo build -p alfred --release
 
-FROM alpine:3
+# Debian, not Alpine: the speech engine is a glibc library.
+FROM debian:bookworm-slim
 # python3: runtime for Python plugins (command = ["python3", "main.py"]; the bundled examples and the
 # embedded Python SDK). Drop it if you only run Rust / Node plugins.
-RUN apk add --no-cache ca-certificates tzdata python3 && adduser -D -h /data alfred
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends ca-certificates tzdata python3 libstdc++6 \
+  && rm -rf /var/lib/apt/lists/* \
+  && useradd --uid 1000 --create-home --home-dir /data --shell /bin/sh alfred
 COPY --from=build /src/target/release/alfred /usr/local/bin/alfred
 USER alfred
 ENV ALFRED_CONFIG=/data
