@@ -1,12 +1,19 @@
-//! Local intent engine: offline Assist for common English commands, no LLM.
+//! Local intent engine: offline Assist for common commands, no LLM. The languages it
+//! understands are tables ([`lang`]); the sentence's script picks the table, and everything
+//! after the pattern match (name resolution, permission gate, service calls) is shared.
 //!
 //! [`handle`] returns `None` when the sentence is not understood or names
 //! nothing that exists, so callers can fall back to the AI assistant.
 
+pub mod en;
+pub mod lang;
+pub mod uk;
+#[cfg(test)]
+mod uk_tests;
+
 use crate::core::services::is_on_state;
 use crate::core::{Context, Hub, State, Target};
-use once_cell::sync::Lazy;
-use regex::Regex;
+use lang::{fill, Kind, Lang, Want, LANGS};
 use serde::Serialize;
 use serde_json::{json, Map, Value};
 use std::collections::HashSet;
@@ -44,12 +51,13 @@ pub fn normalize(text: &str) -> String {
         }
     }
     let mut s = out.split_whitespace().collect::<Vec<_>>().join(" ");
-    for p in ["hey alfred ", "ok alfred ", "alfred ", "please ", "can you ", "could you ", "would you ", "please "] {
+    let l = lang::lang_of(&s);
+    for p in l.prefixes {
         if let Some(r) = s.strip_prefix(p) {
             s = r.to_owned();
         }
     }
-    for p in [" please", " for me"] {
+    for p in l.suffixes {
         if let Some(r) = s.strip_suffix(p) {
             s = r.to_owned();
         }
@@ -57,14 +65,12 @@ pub fn normalize(text: &str) -> String {
     s
 }
 
-const STOPWORDS: &[&str] = &["the", "a", "an", "my", "our", "please"];
-
-/// Stemmed significant tokens.
+/// Significant word roots. Every word uses the rules of its own script, so "лампа Philips" works.
 fn tokens(s: &str) -> Vec<String> {
-    normalize(s)
+    lang::digits(&normalize(s))
         .split(' ')
-        .filter(|t| !t.is_empty() && !STOPWORDS.contains(t))
-        .map(|t| if t.len() > 3 && t.ends_with('s') && !t.ends_with("ss") { t[..t.len() - 1].to_owned() } else { t.to_owned() })
+        .filter(|t| !t.is_empty() && !LANGS.iter().any(|l| l.stopwords.contains(t)))
+        .map(|t| (lang::lang_of(t).stem)(t))
         .collect()
 }
 
@@ -153,10 +159,9 @@ fn names_of(hub: &Arc<Hub>, s: &State) -> Vec<String> {
     n
 }
 
-fn resolve(hub: &Arc<Hub>, phrase: &str, domains: &[&str]) -> Resolved {
-    static ALL_LIGHTS: Lazy<Regex> = Lazy::new(|| Regex::new(r"^(?:all )?(?:of )?(?:the )?lights?(?: (?:in|on) (?:the )?(.+))?$").expect("regex"));
-    static AREA_LIGHTS: Lazy<Regex> = Lazy::new(|| Regex::new(r"^(?:all )?(?:of )?(?:the )?(.+?) lights?$").expect("regex"));
+fn resolve(hub: &Arc<Hub>, l: &Lang, phrase: &str, domains: &[&str]) -> Resolved {
     let phrase = phrase.trim();
+    let lights_in = |area: &str| fill(l.replies.lights_in, &[("w", area)]);
     let mut scored: Vec<(f64, String, String)> = hub
         .states
         .all()
@@ -183,33 +188,33 @@ fn resolve(hub: &Arc<Hub>, phrase: &str, domains: &[&str]) -> Resolved {
     }
 
     if domains.contains(&"light") {
-        if let Some(c) = ALL_LIGHTS.captures(phrase) {
-            return match c.get(1) {
+        if let Some(c) = l.compiled().all_lights.captures(phrase) {
+            return match c.name("a") {
                 None => {
                     let ids: Vec<String> =
                         hub.states.domain("light").iter().filter(|s| visible(hub, s) && s.state != "unavailable").map(|s| s.entity_id.clone()).collect();
                     if ids.is_empty() {
                         Resolved::NotFound
                     } else {
-                        Resolved::Found(ids, "all lights".into())
+                        Resolved::Found(ids, l.replies.all_lights.into())
                     }
                 }
                 Some(a) => match area_named(hub, a.as_str()) {
-                    Some(area) => found_or_none(entities_in_area(hub, &area.id, &["light"]), format!("the lights in {}", area.name)),
+                    Some(area) => found_or_none(entities_in_area(hub, &area.id, &["light"]), lights_in(&area.name)),
                     None => Resolved::NotFound,
                 },
             };
         }
-        if let Some(area) = AREA_LIGHTS.captures(phrase).and_then(|c| area_named(hub, &c[1])) {
-            return found_or_none(entities_in_area(hub, &area.id, &["light"]), format!("the lights in {}", area.name));
+        if let Some(area) = l.compiled().area_lights.captures(phrase).and_then(|c| area_named(hub, &c["a"])) {
+            return found_or_none(entities_in_area(hub, &area.id, &["light"]), lights_in(&area.name));
         }
     }
-    if let Some(area) = area_named(hub, phrase.strip_prefix("all ").unwrap_or(phrase)) {
+    if let Some(area) = area_named(hub, l.all_prefix.iter().find_map(|p| phrase.strip_prefix(p)).unwrap_or(phrase)) {
         // A bare area: its lights if it has any, else every matching entity.
         if domains.contains(&"light") {
             let lights = entities_in_area(hub, &area.id, &["light"]);
             if !lights.is_empty() {
-                return Resolved::Found(lights, format!("the lights in {}", area.name));
+                return Resolved::Found(lights, lights_in(&area.name));
             }
         }
         return found_or_none(entities_in_area(hub, &area.id, domains), area.name);
@@ -236,12 +241,12 @@ fn friendly(hub: &Arc<Hub>, id: &str) -> String {
     hub.states.get(id).map(|s| s.name()).unwrap_or_else(|| id.to_owned())
 }
 
-/// "A", "A and B", "A, B and C".
-fn join_names(names: &[String]) -> String {
+/// "A", "A and B", "A, B and C" (`word` = " and " / " or ").
+fn join_names(names: &[String], word: &str) -> String {
     match names {
         [] => String::new(),
         [a] => a.clone(),
-        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+        [rest @ .., last] => format!("{}{word}{last}", rest.join(", ")),
     }
 }
 
@@ -249,31 +254,24 @@ fn result(intent: &str, reply: String, entities: Vec<String>, changed: Vec<Strin
     Some(IntentResult { reply, intent: intent.into(), entities, changed, msg: None })
 }
 
-fn clarify(hub: &Arc<Hub>, ids: Vec<String>) -> Option<IntentResult> {
+fn clarify(hub: &Arc<Hub>, l: &Lang, ids: Vec<String>) -> Option<IntentResult> {
     let names: Vec<String> = ids.iter().take(3).map(|i| friendly(hub, i)).collect();
-    let list = match names.as_slice() {
-        [a, b] => format!("{a} or {b}"),
-        [a, b, c] => format!("{a}, {b} or {c}"),
-        _ => join_names(&names),
-    };
-    result("clarify", format!("Which one did you mean: {list}?"), ids, vec![])
+    result("clarify", fill(l.replies.which, &[("w", &join_names(&names, l.replies.or))]), ids, vec![])
 }
 
 /// Display value of a state ("20.6 °C", "open").
-fn describe(s: &State) -> String {
+fn describe(s: &State, l: &Lang) -> String {
     let unit = s.attributes.get("unit_of_measurement").and_then(Value::as_str).filter(|u| !u.is_empty());
     let dc = s.attributes.get("device_class").and_then(Value::as_str).unwrap_or("");
     let st = s.state.as_str();
-    let text = match (s.domain(), dc, st) {
+    let key = match (s.domain(), dc, st) {
         ("binary_sensor", "door" | "window" | "opening" | "garage_door", "on") => "open",
         ("binary_sensor", "door" | "window" | "opening" | "garage_door", "off") => "closed",
-        ("binary_sensor", "motion" | "occupancy" | "presence", "on") => "detecting motion",
+        ("binary_sensor", "motion" | "occupancy" | "presence", "on") => "motion",
         ("binary_sensor", "motion" | "occupancy" | "presence", "off") => "clear",
-        (_, _, "not_home") => "away",
-        (_, _, "above_horizon") => "above the horizon",
-        (_, _, "below_horizon") => "below the horizon",
         _ => st,
     };
+    let text = l.replies.states.iter().find(|(k, _)| *k == key).map(|(_, w)| *w).unwrap_or(key);
     match unit {
         Some(u) => format!("{text} {u}"),
         None => text.replace('_', " "),
@@ -326,37 +324,52 @@ pub async fn scoped<F: std::future::Future>(gate: Gate, actor: Option<Arc<crate:
     GATE.scope(gate, ACTOR.scope(actor, fut)).await
 }
 
-async fn call(hub: &Arc<Hub>, domain: &str, service: &str, ids: &[String], data: Value, ctx: &Context) -> Result<Vec<String>, Refusal> {
+enum CallError {
+    /// The permission gate said no.
+    Denied(Refusal),
+    Failed(String),
+}
+
+async fn call(hub: &Arc<Hub>, domain: &str, service: &str, ids: &[String], data: Value, ctx: &Context) -> Result<Vec<String>, CallError> {
     if let Ok(Err(e)) = GATE.try_with(|g| g(domain, service, ids)) {
-        return Err(e);
+        return Err(CallError::Denied(e));
     }
     let actor = ACTOR.try_with(|a| a.clone()).ok().flatten();
     let before = snapshot(hub, ids);
     hub.call_service_by(actor.as_ref(), domain, service, Target::entities(ids.iter().cloned()), data.as_object().cloned().unwrap_or_default(), ctx.clone())
         .await
-        .map_err(|e| Refusal::from(format!("{e:#}")))?;
+        .map_err(|e| CallError::Failed(format!("{e:#}")))?;
     let after = snapshot(hub, ids);
     Ok(ids.iter().zip(before.iter().zip(after.iter())).filter(|(_, (b, a))| b != a).map(|(id, _)| id.clone()).collect())
 }
 
-/// Run a service and build the reply.
-#[allow(clippy::too_many_arguments)]
-async fn act(
-    hub: &Arc<Hub>,
-    intent: &str,
-    domain: &str,
-    service: &str,
-    ids: Vec<String>,
+/// What [`act`] calls and says.
+struct Act<'a> {
+    intent: &'a str,
+    domain: &'a str,
+    service: &'a str,
     data: Value,
-    ctx: &Context,
-    done: impl FnOnce(&str) -> String,
-    label: String,
-) -> Option<IntentResult> {
+    /// Reply template and its values next to `{w}`.
+    reply: &'a str,
+    vals: &'a [(&'a str, &'a str)],
+}
+
+/// Run a service and build the reply. `found` = entities and their label.
+async fn act(hub: &Arc<Hub>, l: &Lang, ctx: &Context, (ids, label): (Vec<String>, String), a: Act<'_>) -> Option<IntentResult> {
     let what = if ids.len() == 1 { friendly(hub, &ids[0]) } else { label };
-    match call(hub, domain, service, &ids, data, ctx).await {
-        Ok(changed) => result(intent, done(&what), ids, changed),
-        Err(Refusal { msg: Some(m), .. }) => Some(IntentResult { reply: m.en(), intent: intent.into(), entities: ids, changed: vec![], msg: Some(m) }),
-        Err(e) => result(intent, format!("Sorry, I couldn't do that: {}", e.text), ids, vec![]),
+    let r = &l.replies;
+    match call(hub, a.domain, a.service, &ids, a.data, ctx).await {
+        Ok(changed) => {
+            let mut vals = a.vals.to_vec();
+            vals.push(("w", &what));
+            result(a.intent, fill(a.reply, &vals), ids, changed)
+        }
+        Err(CallError::Denied(Refusal { msg: Some(m), .. })) => {
+            let reply = r.hub.iter().find(|(k, _)| *k == m.key).map(|(_, t)| (*t).to_owned()).unwrap_or_else(|| m.en());
+            Some(IntentResult { reply, intent: a.intent.into(), entities: ids, changed: vec![], msg: Some(m) })
+        }
+        Err(CallError::Denied(e)) => result(a.intent, fill(r.denied, &[("e", &e.text)]), ids, vec![]),
+        Err(CallError::Failed(e)) => result(a.intent, fill(r.failed, &[("e", &e)]), ids, vec![]),
     }
 }
 
@@ -364,317 +377,221 @@ fn domain_of(id: &str) -> &str {
     id.split('.').next().unwrap_or("")
 }
 
-static RE_ON_OFF: Lazy<Regex> = Lazy::new(|| Regex::new(r"^(?:turn|switch|put) (on|off) (?:the )?(.+)$").expect("regex"));
-static RE_ON_OFF_SUFFIX: Lazy<Regex> = Lazy::new(|| Regex::new(r"^(?:turn|switch|put) (?:the )?(.+) (on|off)$").expect("regex"));
-static RE_TOGGLE: Lazy<Regex> = Lazy::new(|| Regex::new(r"^toggle (?:the )?(.+)$").expect("regex"));
-static RE_BRIGHTNESS_OF: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"^(?:set|change|put) (?:the )?brightness (?:of|for) (?:the )?(.+?) to (\d+(?:\.\d+)?)(?: ?%| percent)?$").expect("regex"));
-static RE_BRIGHTNESS: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"^(?:set|dim|brighten|change|put) (?:the )?(.+?)(?: brightness)? to (\d+(?:\.\d+)?)(?: ?%| percent)$").expect("regex"));
-static RE_DEGREES: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"^(?:set|change|put|turn) (?:the )?(.+?) to (\d+(?:\.\d+)?) ?(?:degrees?|deg)(?: celsius| fahrenheit| c| f)?$").expect("regex"));
-static RE_SET_PLAIN: Lazy<Regex> = Lazy::new(|| Regex::new(r"^(?:set|change|put) (?:the )?(.+?) to (\d+(?:\.\d+)?)$").expect("regex"));
-static RE_OPEN_CLOSE: Lazy<Regex> = Lazy::new(|| Regex::new(r"^(open|close|shut) (?:the )?(.+)$").expect("regex"));
-static RE_LOCK: Lazy<Regex> = Lazy::new(|| Regex::new(r"^(lock|unlock) (?:the )?(.+)$").expect("regex"));
-static RE_ACTIVATE: Lazy<Regex> = Lazy::new(|| Regex::new(r"^(?:activate|run|start|trigger|execute) (?:the )?(.+?)(?: (scene|script))?$").expect("regex"));
-static RE_TEMP_IN: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"^(?:what is|whats|what s|how warm is it|how cold is it|hows) (?:the )?(?:temperature|temp) (?:in|of) (?:the )?(.+)$|^how (?:warm|cold) is (?:it in )?(?:the )?(.+)$").expect("regex")
-});
-static RE_LIGHTS_ON: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"^(?:which|what) lights are (?:on|turned on|still on)$|^are (?:there )?any lights (?:on|still on)$").expect("regex"));
-static RE_IS: Lazy<Regex> = Lazy::new(|| Regex::new(r"^(?:is|are) (?:the )?(.+?) (on|off|open|closed|locked|unlocked|home|away)$").expect("regex"));
-static RE_WHAT: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"^(?:what is|whats|what s|what are|how is|hows|tell me) (?:the )?(?:state of (?:the )?|status of (?:the )?|value of (?:the )?)?(.+)$")
-        .expect("regex")
-});
+/// Keep the entities of the first one's domain.
+fn same_domain(ids: Vec<String>) -> (String, Vec<String>) {
+    let dom = domain_of(&ids[0]).to_owned();
+    let ids = ids.into_iter().filter(|i| domain_of(i) == dom).collect();
+    (dom, ids)
+}
+
+/// A parsed sentence: what it asks for, the target phrase and the number in it.
+struct Parsed {
+    lang: &'static Lang,
+    kind: Kind,
+    target: String,
+    number: String,
+}
+
+fn parse(text: &str) -> Option<Parsed> {
+    let t = lang::digits(&normalize(text));
+    if t.is_empty() {
+        return None;
+    }
+    let l = lang::lang_of(&t);
+    let (kind, c) = l.compiled().patterns.iter().find_map(|(k, re)| re.captures(&t).map(|c| (*k, c)))?;
+    let question = matches!(kind, Kind::LightsOn | Kind::TempIn | Kind::Is(_) | Kind::What);
+    if !question && t.split(' ').any(|w| l.negations.contains(&w)) {
+        return None;
+    }
+    let group = |n: &str| c.name(n).map(|m| m.as_str().trim().to_owned()).unwrap_or_default();
+    Some(Parsed { lang: l, kind, target: group("t"), number: group("n") })
+}
 
 /// Understand and execute `text`. `None`: not understood (or names nothing
 /// known) — fall back to the AI assistant.
 pub async fn handle(hub: &Arc<Hub>, text: &str, ctx: Context) -> Option<IntentResult> {
-    let t = normalize(text);
-    if t.is_empty() {
-        return None;
-    }
-
-    if RE_LIGHTS_ON.is_match(&t) {
-        let mut on: Vec<State> = hub.states.domain("light").into_iter().filter(|s| s.state == "on" && visible(hub, s)).collect();
-        on.sort_by(|a, b| a.entity_id.cmp(&b.entity_id));
-        let names: Vec<String> = on.iter().map(State::name).collect();
-        let reply = match names.len() {
-            0 => "No lights are on.".to_owned(),
-            1 => format!("{} is on.", names[0]),
-            _ => format!("{} are on.", join_names(&names)),
+    let Parsed { lang: l, kind, target, number } = parse(text)?;
+    let r = &l.replies;
+    let ctx = &ctx;
+    // Entities the target names, or leave: ask which one / not understood.
+    macro_rules! find {
+        ($domains:expr) => {
+            match resolve(hub, l, &target, $domains) {
+                Resolved::Found(ids, label) => (ids, label),
+                Resolved::Ambiguous(ids) => return clarify(hub, l, ids),
+                Resolved::NotFound => return None,
+            }
         };
-        return result("list_lights_on", reply, on.into_iter().map(|s| s.entity_id).collect(), vec![]);
     }
-
-    if let Some(c) = RE_TEMP_IN.captures(&t) {
-        let area_phrase = c.get(1).or_else(|| c.get(2))?.as_str();
-        let area = area_named(hub, area_phrase)?;
-        let ids = hub.registry.entities_in_area(&area.id);
-        let temps: Vec<(String, f64, String)> = ids
-            .iter()
-            .filter_map(|id| hub.states.get(id))
-            .filter_map(|s| {
-                let unit = s.attributes.get("unit_of_measurement").and_then(Value::as_str).unwrap_or("°C").to_owned();
-                match s.domain() {
-                    "sensor" if s.attributes.get("device_class").and_then(Value::as_str) == Some("temperature") => {
-                        s.as_f64().map(|v| (s.entity_id.clone(), v, unit))
-                    }
-                    "climate" => s.attr_f64("current_temperature").map(|v| (s.entity_id.clone(), v, unit)),
-                    _ => None,
-                }
-            })
-            .collect();
-        // Prefer dedicated sensors over thermostat readings.
-        let sensors: Vec<&(String, f64, String)> = temps.iter().filter(|x| x.0.starts_with("sensor.")).collect();
-        let use_: Vec<&(String, f64, String)> = if sensors.is_empty() { temps.iter().collect() } else { sensors };
-        if use_.is_empty() {
-            return result("get_temperature", format!("I don't know the temperature in {}.", area.name), vec![], vec![]);
+    match kind {
+        Kind::LightsOn => {
+            let mut on: Vec<State> = hub.states.domain("light").into_iter().filter(|s| s.state == "on" && visible(hub, s)).collect();
+            on.sort_by(|a, b| a.entity_id.cmp(&b.entity_id));
+            let names: Vec<String> = on.iter().map(State::name).collect();
+            let tpl = match names.len() {
+                0 => r.no_lights_on,
+                1 => r.one_light_on,
+                _ => r.lights_on,
+            };
+            result("list_lights_on", fill(tpl, &[("w", &join_names(&names, r.and))]), on.into_iter().map(|s| s.entity_id).collect(), vec![])
         }
-        let avg = use_.iter().map(|x| x.1).sum::<f64>() / use_.len() as f64;
-        let avg = (avg * 10.0).round() / 10.0;
-        return result(
-            "get_temperature",
-            format!("The temperature in {} is {} {}.", area.name, crate::integrations::demo::fmt_num(avg), use_[0].2),
-            use_.iter().map(|x| x.0.clone()).collect(),
-            vec![],
-        );
+        Kind::TempIn => temperature_in(hub, l, &target),
+        Kind::On | Kind::Off | Kind::Toggle => {
+            let found = find!(ON_OFF_DOMAINS);
+            let (service, reply) = match kind {
+                Kind::On => ("turn_on", r.turned_on),
+                Kind::Off => ("turn_off", r.turned_off),
+                _ => ("toggle", r.toggled),
+            };
+            act(hub, l, ctx, found, Act { intent: service, domain: "homeassistant", service, data: json!({}), reply, vals: &[] }).await
+        }
+        Kind::Brightness => {
+            // "set the blinds to 50 percent": no such light, but a position.
+            let (ids, label) = match resolve(hub, l, &target, &["light"]) {
+                Resolved::NotFound => find!(&["cover", "fan"]),
+                Resolved::Found(ids, label) => (ids, label),
+                Resolved::Ambiguous(ids) => return clarify(hub, l, ids),
+            };
+            set_number(hub, l, ctx, (ids, label), number.parse().ok()?).await
+        }
+        Kind::Degrees => {
+            let found = find!(&["climate", "water_heater"]);
+            set_number(hub, l, ctx, found, number.parse().ok()?).await
+        }
+        Kind::SetPlain => {
+            let found = find!(&["climate", "water_heater", "light", "cover", "fan", "number", "input_number"]);
+            set_number(hub, l, ctx, found, number.parse().ok()?).await
+        }
+        Kind::Open | Kind::Close => {
+            let (ids, label) = find!(&["cover", "valve"]);
+            let (dom, ids) = same_domain(ids);
+            let open = kind == Kind::Open;
+            let service = match (dom.as_str(), open) {
+                ("valve", true) => "open_valve",
+                ("valve", false) => "close_valve",
+                (_, true) => "open_cover",
+                (_, false) => "close_cover",
+            };
+            let (intent, reply) = if open { ("open_cover", r.opened) } else { ("close_cover", r.closed) };
+            act(hub, l, ctx, (ids, label), Act { intent, domain: &dom, service, data: json!({}), reply, vals: &[] }).await
+        }
+        Kind::Lock | Kind::Unlock => {
+            let found = find!(&["lock"]);
+            let (service, reply) = if kind == Kind::Lock { ("lock", r.locked) } else { ("unlock", r.unlocked) };
+            act(hub, l, ctx, found, Act { intent: service, domain: "lock", service, data: json!({}), reply, vals: &[] }).await
+        }
+        Kind::Activate | Kind::ActivateScene | Kind::ActivateScript => {
+            let domains: &[&str] = match kind {
+                Kind::ActivateScene => &["scene"],
+                Kind::ActivateScript => &["script"],
+                _ => &["scene", "script"],
+            };
+            let (ids, label) = find!(domains);
+            let ids = vec![ids[0].clone()];
+            let dom = domain_of(&ids[0]).to_owned();
+            act(hub, l, ctx, (ids, label), Act { intent: "activate", domain: &dom, service: "turn_on", data: json!({}), reply: r.activated, vals: &[] }).await
+        }
+        Kind::Is(want) => {
+            let (ids, _) = find!(&all_domains(hub));
+            let s = hub.states.get(&ids[0])?;
+            let on = is_on_state(s.domain(), &s.state);
+            let yes = match want {
+                Want::On => on,
+                Want::Off => !on && !s.is_unavailable(),
+                Want::Open => matches!(s.state.as_str(), "open" | "opening" | "unlocked") || (s.domain() == "binary_sensor" && s.state == "on"),
+                Want::Closed => matches!(s.state.as_str(), "closed" | "closing") || (s.domain() == "binary_sensor" && s.state == "off"),
+                Want::Away => s.state == "not_home",
+                Want::Home | Want::Locked | Want::Unlocked => s.state == want.word(),
+            };
+            let reply = fill(if yes { r.yes } else { r.no }, &[("w", &s.name()), ("s", &describe(&s, l))]);
+            result("query_state", reply, vec![s.entity_id.clone()], vec![])
+        }
+        Kind::What => {
+            let (ids, _) = find!(&all_domains(hub));
+            let s = hub.states.get(&ids[0])?;
+            result("get_state", fill(r.state, &[("w", &s.name()), ("s", &describe(&s, l))]), vec![s.entity_id.clone()], vec![])
+        }
     }
+}
 
-    let on_off = RE_ON_OFF
-        .captures(&t)
-        .map(|c| (c[1].to_owned(), c[2].to_owned()))
-        .or_else(|| RE_ON_OFF_SUFFIX.captures(&t).map(|c| (c[2].to_owned(), c[1].to_owned())));
-    if let Some((which, target)) = on_off {
-        let service = if which == "on" { "turn_on" } else { "turn_off" };
-        return match resolve(hub, &target, ON_OFF_DOMAINS) {
-            Resolved::Found(ids, label) => act(hub, service, "homeassistant", service, ids, json!({}), &ctx, |w| format!("Turned {which} {w}."), label).await,
-            Resolved::Ambiguous(ids) => clarify(hub, ids),
-            Resolved::NotFound => None,
-        };
-    }
-    if let Some(c) = RE_TOGGLE.captures(&t) {
-        return match resolve(hub, &c[1], ON_OFF_DOMAINS) {
-            Resolved::Found(ids, label) => act(hub, "toggle", "homeassistant", "toggle", ids, json!({}), &ctx, |w| format!("Toggled {w}."), label).await,
-            Resolved::Ambiguous(ids) => clarify(hub, ids),
-            Resolved::NotFound => None,
-        };
-    }
+/// "set … to N": brightness, target temperature, position, speed or value, by domain.
+async fn set_number(hub: &Arc<Hub>, l: &Lang, ctx: &Context, (ids, label): (Vec<String>, String), v: f64) -> Option<IntentResult> {
+    let r = &l.replies;
+    let (dom, ids) = same_domain(ids);
+    let pct = v.clamp(0.0, 100.0);
+    let (intent, service, data) = match dom.as_str() {
+        "climate" | "water_heater" => ("set_temperature", "set_temperature", json!({ "temperature": v })),
+        "light" => ("set_brightness", "turn_on", json!({ "brightness_pct": pct })),
+        "cover" => ("set_position", "set_cover_position", json!({ "position": pct })),
+        "fan" => ("set_percentage", "set_percentage", json!({ "percentage": pct })),
+        _ => ("set_value", "set_value", json!({ "value": v })),
+    };
+    let unit = || hub.states.get(&ids[0]).and_then(|s| s.attributes.get("unit_of_measurement").and_then(Value::as_str).map(str::to_owned));
+    let (reply, n, unit) = match intent {
+        "set_temperature" => (r.set_unit, v, unit().unwrap_or_else(|| r.degrees.into())),
+        "set_value" => (r.set_value, v, String::new()),
+        _ => (r.set_percent, pct, String::new()),
+    };
+    let n = crate::integrations::demo::fmt_num(n);
+    act(hub, l, ctx, (ids, label), Act { intent, domain: &dom, service, data, reply, vals: &[("n", &n), ("u", &unit)] }).await
+}
 
-    let brightness = RE_BRIGHTNESS_OF.captures(&t).or_else(|| RE_BRIGHTNESS.captures(&t));
-    if let Some(c) = brightness {
-        let pct: f64 = c[2].parse().ok()?;
-        let pct = pct.clamp(0.0, 100.0);
-        return match resolve(hub, &c[1], &["light"]) {
-            Resolved::Found(ids, label) => {
-                let p = crate::integrations::demo::fmt_num(pct);
-                act(hub, "set_brightness", "light", "turn_on", ids, json!({ "brightness_pct": pct }), &ctx, |w| format!("Set {w} to {p}%."), label).await
+fn temperature_in(hub: &Arc<Hub>, l: &Lang, area: &str) -> Option<IntentResult> {
+    let area = area_named(hub, area)?;
+    let temps: Vec<(String, f64, String)> = hub
+        .registry
+        .entities_in_area(&area.id)
+        .iter()
+        .filter_map(|id| hub.states.get(id))
+        .filter_map(|s| {
+            let unit = s.attributes.get("unit_of_measurement").and_then(Value::as_str).unwrap_or("°C").to_owned();
+            match s.domain() {
+                "sensor" if s.attributes.get("device_class").and_then(Value::as_str) == Some("temperature") => {
+                    s.as_f64().map(|v| (s.entity_id.clone(), v, unit))
+                }
+                "climate" => s.attr_f64("current_temperature").map(|v| (s.entity_id.clone(), v, unit)),
+                _ => None,
             }
-            Resolved::Ambiguous(ids) => clarify(hub, ids),
-            Resolved::NotFound => None,
-        };
+        })
+        .collect();
+    // Prefer dedicated sensors over thermostat readings.
+    let sensors: Vec<&(String, f64, String)> = temps.iter().filter(|x| x.0.starts_with("sensor.")).collect();
+    let use_: Vec<&(String, f64, String)> = if sensors.is_empty() { temps.iter().collect() } else { sensors };
+    if use_.is_empty() {
+        return result("get_temperature", fill(l.replies.no_temperature, &[("w", &area.name)]), vec![], vec![]);
     }
+    let avg = use_.iter().map(|x| x.1).sum::<f64>() / use_.len() as f64;
+    let n = crate::integrations::demo::fmt_num((avg * 10.0).round() / 10.0);
+    let reply = fill(l.replies.temperature, &[("w", &area.name), ("n", &n), ("u", &use_[0].2)]);
+    result("get_temperature", reply, use_.iter().map(|x| x.0.clone()).collect(), vec![])
+}
 
-    let degrees = RE_DEGREES
-        .captures(&t)
-        .map(|c| (c[1].to_owned(), c[2].to_owned(), true))
-        .or_else(|| RE_SET_PLAIN.captures(&t).map(|c| (c[1].to_owned(), c[2].to_owned(), false)));
-    if let Some((target, value, explicit_degrees)) = degrees {
-        let v: f64 = value.parse().ok()?;
-        let domains: &[&str] =
-            if explicit_degrees { &["climate", "water_heater"] } else { &["climate", "water_heater", "light", "cover", "fan", "number", "input_number"] };
-        let (ids, label) = match resolve(hub, &target, domains) {
-            Resolved::Found(ids, label) => (ids, label),
-            Resolved::Ambiguous(ids) => return clarify(hub, ids),
-            Resolved::NotFound => return None,
-        };
-        let n = crate::integrations::demo::fmt_num(v);
-        let dom = domain_of(&ids[0]).to_owned();
-        let ids: Vec<String> = ids.into_iter().filter(|i| domain_of(i) == dom).collect();
-        return match dom.as_str() {
-            "climate" | "water_heater" => {
-                let unit = hub
-                    .states
-                    .get(&ids[0])
-                    .and_then(|s| s.attributes.get("unit_of_measurement").and_then(Value::as_str).map(str::to_owned))
-                    .unwrap_or_else(|| "degrees".into());
-                act(hub, "set_temperature", &dom, "set_temperature", ids, json!({ "temperature": v }), &ctx, |w| format!("Set {w} to {n} {unit}."), label).await
-            }
-            "light" => {
-                act(
-                    hub,
-                    "set_brightness",
-                    "light",
-                    "turn_on",
-                    ids,
-                    json!({ "brightness_pct": v.clamp(0.0, 100.0) }),
-                    &ctx,
-                    |w| format!("Set {w} to {n}%."),
-                    label,
-                )
-                .await
-            }
-            "cover" => {
-                act(
-                    hub,
-                    "set_position",
-                    "cover",
-                    "set_cover_position",
-                    ids,
-                    json!({ "position": v.clamp(0.0, 100.0) }),
-                    &ctx,
-                    |w| format!("Set {w} to {n}%."),
-                    label,
-                )
-                .await
-            }
-            "fan" => {
-                act(
-                    hub,
-                    "set_percentage",
-                    "fan",
-                    "set_percentage",
-                    ids,
-                    json!({ "percentage": v.clamp(0.0, 100.0) }),
-                    &ctx,
-                    |w| format!("Set {w} to {n}%."),
-                    label,
-                )
-                .await
-            }
-            _ => act(hub, "set_value", &dom, "set_value", ids, json!({ "value": v }), &ctx, |w| format!("Set {w} to {n}."), label).await,
-        };
-    }
-
-    if let Some(c) = RE_OPEN_CLOSE.captures(&t) {
-        let open = &c[1] == "open";
-        return match resolve(hub, &c[2], &["cover", "valve"]) {
-            Resolved::Found(ids, label) => {
-                let dom = domain_of(&ids[0]).to_owned();
-                let ids: Vec<String> = ids.into_iter().filter(|i| domain_of(i) == dom).collect();
-                let svc = match (dom.as_str(), open) {
-                    ("valve", true) => "open_valve",
-                    ("valve", false) => "close_valve",
-                    (_, true) => "open_cover",
-                    (_, false) => "close_cover",
-                };
-                let verb = if open { "Opened" } else { "Closed" };
-                act(hub, if open { "open_cover" } else { "close_cover" }, &dom, svc, ids, json!({}), &ctx, |w| format!("{verb} {w}."), label).await
-            }
-            Resolved::Ambiguous(ids) => clarify(hub, ids),
-            Resolved::NotFound => None,
-        };
-    }
-
-    if let Some(c) = RE_LOCK.captures(&t) {
-        let svc = c[1].to_owned();
-        return match resolve(hub, &c[2], &["lock"]) {
-            Resolved::Found(ids, label) => {
-                let verb = if svc == "lock" { "Locked" } else { "Unlocked" };
-                act(hub, &svc, "lock", &svc, ids, json!({}), &ctx, |w| format!("{verb} {w}."), label).await
-            }
-            Resolved::Ambiguous(ids) => clarify(hub, ids),
-            Resolved::NotFound => None,
-        };
-    }
-
-    if let Some(c) = RE_ACTIVATE.captures(&t) {
-        let domains: &[&str] = match c.get(2).map(|m| m.as_str()) {
-            Some("scene") => &["scene"],
-            Some("script") => &["script"],
-            _ => &["scene", "script"],
-        };
-        return match resolve(hub, &c[1], domains) {
-            Resolved::Found(ids, label) => {
-                let ids = vec![ids[0].clone()];
-                let dom = domain_of(&ids[0]).to_owned();
-                act(hub, "activate", &dom, "turn_on", ids, json!({}), &ctx, |w| format!("Activated {w}."), label).await
-            }
-            Resolved::Ambiguous(ids) => clarify(hub, ids),
-            Resolved::NotFound => None,
-        };
-    }
-
-    if let Some(c) = RE_IS.captures(&t) {
-        let want = c[2].to_owned();
-        let (ids, _) = match resolve(hub, &c[1], &all_domains(hub)) {
-            Resolved::Found(ids, label) => (ids, label),
-            Resolved::Ambiguous(ids) => return clarify(hub, ids),
-            Resolved::NotFound => return None,
-        };
-        let s = hub.states.get(&ids[0])?;
-        let on = is_on_state(s.domain(), &s.state);
-        let yes = match want.as_str() {
-            "on" => on,
-            "off" => !on && !s.is_unavailable(),
-            "open" => matches!(s.state.as_str(), "open" | "opening" | "unlocked") || (s.domain() == "binary_sensor" && s.state == "on"),
-            "closed" => matches!(s.state.as_str(), "closed" | "closing") || (s.domain() == "binary_sensor" && s.state == "off"),
-            "home" => s.state == "home",
-            "away" => s.state == "not_home",
-            w => s.state == w,
-        };
-        let reply = format!("{}, {} is {}.", if yes { "Yes" } else { "No" }, s.name(), describe(&s));
-        return result("query_state", reply, vec![s.entity_id.clone()], vec![]);
-    }
-
-    if let Some(c) = RE_WHAT.captures(&t) {
-        let (ids, _) = match resolve(hub, &c[1], &all_domains(hub)) {
-            Resolved::Found(ids, label) => (ids, label),
-            Resolved::Ambiguous(ids) => return clarify(hub, ids),
-            Resolved::NotFound => return None,
-        };
-        let s = hub.states.get(&ids[0])?;
-        return result("get_state", format!("{} is {}.", s.name(), describe(&s)), vec![s.entity_id.clone()], vec![]);
-    }
-    None
+/// The answer to a sentence nothing understood, in its language.
+pub fn not_understood(text: &str) -> &'static str {
+    lang::lang_of(text).replies.not_understood
 }
 
 /// Which intent a sentence would trigger, without a hub: `(intent, target
 /// phrase)`. Used by the voice benchmark to compare transcripts with labels.
 pub fn classify(text: &str) -> Option<(String, String)> {
-    let t = normalize(text);
-    if t.is_empty() {
-        return None;
-    }
-    let r = |i: &str, s: &str| Some((i.to_owned(), s.trim().to_owned()));
-    if RE_LIGHTS_ON.is_match(&t) {
-        return r("list_lights_on", "");
-    }
-    if let Some(c) = RE_TEMP_IN.captures(&t) {
-        return r("get_temperature", c.get(1).or_else(|| c.get(2))?.as_str());
-    }
-    if let Some(c) = RE_ON_OFF.captures(&t) {
-        return r(&format!("turn_{}", &c[1]), &c[2]);
-    }
-    if let Some(c) = RE_ON_OFF_SUFFIX.captures(&t) {
-        return r(&format!("turn_{}", &c[2]), &c[1]);
-    }
-    if let Some(c) = RE_TOGGLE.captures(&t) {
-        return r("toggle", &c[1]);
-    }
-    if let Some(c) = RE_BRIGHTNESS_OF.captures(&t).or_else(|| RE_BRIGHTNESS.captures(&t)) {
-        return r("set_brightness", &format!("{} {}", &c[1], &c[2]));
-    }
-    if let Some(c) = RE_DEGREES.captures(&t).or_else(|| RE_SET_PLAIN.captures(&t)) {
-        return r("set_value", &format!("{} {}", &c[1], &c[2]));
-    }
-    if let Some(c) = RE_OPEN_CLOSE.captures(&t) {
-        return r(if &c[1] == "open" { "open" } else { "close" }, &c[2]);
-    }
-    if let Some(c) = RE_LOCK.captures(&t) {
-        return r(&c[1], &c[2]);
-    }
-    if let Some(c) = RE_ACTIVATE.captures(&t) {
-        return r("activate", &c[1]);
-    }
-    if let Some(c) = RE_IS.captures(&t) {
-        return r("query_state", &format!("{} {}", &c[1], &c[2]));
-    }
-    if let Some(c) = RE_WHAT.captures(&t) {
-        return r("get_state", &c[1]);
-    }
-    None
+    let Parsed { kind, target, number, .. } = parse(text)?;
+    let (intent, target) = match kind {
+        Kind::LightsOn => ("list_lights_on", String::new()),
+        Kind::TempIn => ("get_temperature", target),
+        Kind::On => ("turn_on", target),
+        Kind::Off => ("turn_off", target),
+        Kind::Toggle => ("toggle", target),
+        Kind::Brightness => ("set_brightness", format!("{target} {number}")),
+        Kind::Degrees | Kind::SetPlain => ("set_value", format!("{target} {number}")),
+        Kind::Open => ("open", target),
+        Kind::Close => ("close", target),
+        Kind::Lock => ("lock", target),
+        Kind::Unlock => ("unlock", target),
+        Kind::Activate | Kind::ActivateScene | Kind::ActivateScript => ("activate", target),
+        Kind::Is(want) => ("query_state", format!("{target} {}", want.word())),
+        Kind::What => ("get_state", target),
+    };
+    Some((intent.to_owned(), target))
 }
 
 fn all_domains(hub: &Arc<Hub>) -> Vec<&'static str> {

@@ -579,7 +579,7 @@ impl Assistant {
         };
         let reply = match &r {
             Some(r) => r.reply.clone(),
-            None => "Sorry, I didn't understand. Offline I can turn things on or off, set brightness or temperature, open or close covers, run scenes and scripts, and tell you states. Configure AI in Settings → AI for anything else.".to_owned(),
+            None => crate::intents::not_understood(text).to_owned(),
         };
         let traces: Vec<ToolTrace> = r
             .iter()
