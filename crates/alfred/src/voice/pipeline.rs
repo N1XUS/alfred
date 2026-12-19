@@ -172,7 +172,10 @@ async fn stages(voice: &Arc<Voice>, req: &mut RunRequest, em: &Emitter, out: &mu
     if text.trim().is_empty() {
         return Err(fail_msg("tts-failed", Msg::new("voice.run.nothing_to_say")));
     }
-    let engine = voice.tts_engine(&p).ok_or_else(|| fail_msg("tts-not-supported", Msg::new("voice.run.no_tts")))?;
+    let Some(engine) = voice.tts_engine(&p) else {
+        // Spoken replies are optional: without a voice the text reply is the result.
+        return if out.reply.is_some() { Ok(()) } else { Err(fail_msg("tts-not-supported", Msg::new("voice.run.no_tts"))) };
+    };
     let sel = voice.tts_voice(&p, &engine);
     em.emit("tts-start", json!({ "engine": engine, "language": p.language, "voice": sel.name, "tts_input": text }));
     let o = voice.speak(&engine, &sel, &text).await.map_err(|e| fail("tts-failed", format!("{e:#}")))?;

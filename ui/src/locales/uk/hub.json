@@ -1083,5 +1083,18 @@
   "invites.error.too_many": "Забагато спроб, спробуйте знову через {s} с",
   "onboarding.error.already": "Цей хаб уже налаштовано. Увійдіть.",
   "onboarding.error.restoring": "Відновлюється резервна копія; хаб перезапуститься, коли все буде готово.",
-  "onboarding.error.setup_code": "Неправильний код налаштування (виконайте `sudo alfred setup-code` на хабі або перегляньте його журнал)."
+  "onboarding.error.setup_code": "Неправильний код налаштування (виконайте `sudo alfred setup-code` на хабі або перегляньте його журнал).",
+  "voice.engine.error.unavailable": "Голосові команди недоступні на цьому пристрої.",
+  "voice.engine.error.no_internet": "Не вдалося завантажити. Перевірте інтернет на хабі й спробуйте ще раз.",
+  "voice.engine.error.damaged": "Завантажений файл пошкоджено або змінено, тому нічого не встановлено. Спробуйте ще раз.",
+  "voice.engine.error.disk_full": "На хабі закінчилося місце.",
+  "voice.engine.error.no_space": "Замало вільного місця: потрібно {need} МБ, вільно {free} МБ.",
+  "voice.engine.error.no_memory": "Замало вільної пам'яті: потрібно {need} МБ, вільно {free} МБ.",
+  "voice.engine.error.no_start": "Рушій мовлення не зміг запуститися на цьому пристрої.",
+  "voice.engine.error.crashed": "Рушій мовлення постійно зупинявся, тому його вимкнено.",
+  "voice.engine.error.missing": "На цьому хабі немає файлів мовлення. Резервні копії їх не містять. Завантажте їх знову.",
+  "voice.engine.error.language": "Голосові команди ще не підтримують цю мову.",
+  "voice.engine.error.busy": "Голосові команди саме налаштовуються.",
+  "voice.engine.error.not_running": "Голосові команди зараз не працюють.",
+  "repairs.voice.title": "Голосові команди не працюють"
 }

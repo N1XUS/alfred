@@ -1083,5 +1083,18 @@
   "invites.error.too_many": "Demasiadas tentativas, tente de novo dentro de {s} s",
   "onboarding.error.already": "Este hub já está configurado. Inicie sessão.",
   "onboarding.error.restoring": "Está a ser restaurada uma cópia de segurança; o hub reinicia quando terminar.",
-  "onboarding.error.setup_code": "Código de configuração errado (execute `sudo alfred setup-code` no hub ou consulte o respetivo registo)."
+  "onboarding.error.setup_code": "Código de configuração errado (execute `sudo alfred setup-code` no hub ou consulte o respetivo registo).",
+  "voice.engine.error.unavailable": "Os comandos de voz não estão disponíveis neste dispositivo.",
+  "voice.engine.error.no_internet": "O download não funcionou. Verifique a ligação à internet do hub e tente novamente.",
+  "voice.engine.error.damaged": "O ficheiro transferido está danificado ou foi alterado, por isso nada foi instalado. Tente novamente.",
+  "voice.engine.error.disk_full": "O armazenamento do hub está cheio.",
+  "voice.engine.error.no_space": "Espaço livre insuficiente: são necessários {need} MB, há {free} MB livres.",
+  "voice.engine.error.no_memory": "Memória livre insuficiente: são necessários {need} MB, há {free} MB livres.",
+  "voice.engine.error.no_start": "O motor de voz não conseguiu iniciar neste dispositivo.",
+  "voice.engine.error.crashed": "O motor de voz parava constantemente, por isso foi desligado.",
+  "voice.engine.error.missing": "Os ficheiros de voz não estão neste hub. As cópias de segurança não os incluem. Transfira-os novamente.",
+  "voice.engine.error.language": "Os comandos de voz ainda não suportam este idioma.",
+  "voice.engine.error.busy": "Os comandos de voz estão a ser configurados neste momento.",
+  "voice.engine.error.not_running": "Os comandos de voz não estão em execução neste momento.",
+  "repairs.voice.title": "Os comandos de voz não estão a funcionar"
 }

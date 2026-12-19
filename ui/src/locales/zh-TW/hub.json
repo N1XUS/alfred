@@ -1083,5 +1083,18 @@
   "invites.error.too_many": "嘗試次數過多，請在 {s} 秒後重試",
   "onboarding.error.already": "此中樞已設定完成，請直接登入。",
   "onboarding.error.restoring": "正在還原備份；完成後中樞會重新啟動。",
-  "onboarding.error.setup_code": "設定碼錯誤（在中樞上執行 `sudo alfred setup-code`，或查看其記錄）。"
+  "onboarding.error.setup_code": "設定碼錯誤（在中樞上執行 `sudo alfred setup-code`，或查看其記錄）。",
+  "voice.engine.error.unavailable": "此裝置不支援語音指令。",
+  "voice.engine.error.no_internet": "下載失敗。請檢查中樞的網路連線後再試一次。",
+  "voice.engine.error.damaged": "下載的檔案已損毀或遭變更，因此未安裝任何內容。請再試一次。",
+  "voice.engine.error.disk_full": "中樞的儲存空間已滿。",
+  "voice.engine.error.no_space": "可用儲存空間不足：需要 {need} MB，剩餘 {free} MB。",
+  "voice.engine.error.no_memory": "可用記憶體不足：需要 {need} MB，剩餘 {free} MB。",
+  "voice.engine.error.no_start": "語音引擎無法在此裝置上啟動。",
+  "voice.engine.error.crashed": "語音引擎不斷停止，已將其關閉。",
+  "voice.engine.error.missing": "此中樞上沒有語音檔案。備份不包含這些檔案，請重新下載。",
+  "voice.engine.error.language": "語音指令尚不支援此語言。",
+  "voice.engine.error.busy": "正在設定語音指令。",
+  "voice.engine.error.not_running": "語音指令目前未執行。",
+  "repairs.voice.title": "語音指令無法使用"
 }

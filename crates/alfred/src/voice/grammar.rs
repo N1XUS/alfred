@@ -14,15 +14,15 @@ use chrono::{DateTime, Utc};
 use parking_lot::Mutex;
 use serde::Serialize;
 use serde_json::{json, Map, Value};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-/// Languages with sentence templates.
+/// Languages of the wyoming-vosk sentence file (the built-in engine uses [`super::spoken`]).
 pub const LANGUAGES: &[&str] = &["en"];
 /// Cap per name list (keeps the expanded sentence set small enough for a Pi).
-const MAX_NAMES: usize = 400;
+pub(super) const MAX_NAMES: usize = 400;
 
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
 pub struct GrammarStatus {
@@ -39,7 +39,7 @@ pub struct Grammar {
     status: Mutex<GrammarStatus>,
 }
 
-const ONOFF: &[&str] = &["light", "switch", "fan", "input_boolean", "media_player", "climate", "siren", "humidifier"];
+pub(super) const ONOFF: &[&str] = &["light", "switch", "fan", "input_boolean", "media_player", "climate", "siren", "humidifier"];
 
 fn clean(name: &str) -> Option<String> {
     let s: String = name.to_lowercase().chars().map(|c| if c.is_alphanumeric() || c == ' ' { c } else { ' ' }).collect();
@@ -49,6 +49,11 @@ fn clean(name: &str) -> Option<String> {
 }
 
 fn names(hub: &Arc<Hub>, s: &State) -> Vec<String> {
+    raw_names(hub, s).iter().filter_map(|x| clean(x)).collect()
+}
+
+/// Everything a visible entity is called (empty: hidden or disabled).
+pub(super) fn raw_names(hub: &Arc<Hub>, s: &State) -> Vec<String> {
     let mut n = vec![s.name()];
     if let Some(e) = hub.registry.entity(&s.entity_id) {
         if e.hidden || e.disabled {
@@ -60,7 +65,7 @@ fn names(hub: &Arc<Hub>, s: &State) -> Vec<String> {
     if let Some(a) = s.attributes.get("aliases").and_then(Value::as_array) {
         n.extend(a.iter().filter_map(|x| x.as_str().map(str::to_owned)));
     }
-    n.iter().filter_map(|x| clean(x)).collect()
+    n
 }
 
 /// Name lists by role.
@@ -117,36 +122,10 @@ fn list(values: &BTreeSet<String>) -> Value {
 /// (sentence templates, lists, approximate expanded count) for a language.
 pub fn generate(hub: &Arc<Hub>, language: &str) -> (Value, usize) {
     let v = vocab(hub);
-    let mut sentences: Vec<Value> = vec![];
     let mut lists = Map::new();
-    let mut count = 0usize;
-    if !LANGUAGES.iter().any(|l| super::lang_match(l, language)) {
+    let Some(l) = crate::intents::lang::lang(language).filter(|l| LANGUAGES.contains(&l.code)) else {
         return (json!({ "language": language, "sentences": [], "lists": {} }), 0);
-    }
-    let mut add = |tpl: &str, n: usize| {
-        if n > 0 {
-            sentences.push(json!(tpl));
-            count += n;
-        }
     };
-    let (on, li, cl, co, lo, sc, se, ar) =
-        (v.onoff.len(), v.lights.len(), v.climate.len(), v.covers.len(), v.locks.len(), v.scenes.len(), v.sensors.len(), v.areas.len());
-    // These mirror the RE_* patterns in intents.rs (see the test below).
-    add("(turn|switch) (on|off) [the] {onoff}", on * 8);
-    add("turn [the] {onoff} (on|off)", on * 4);
-    add("toggle [the] {onoff}", on * 2);
-    add("(turn|switch) (on|off) [all] [the] lights in [the] {area}", ar * 16);
-    add("(turn|switch) (on|off) [the] {area} lights", ar * 8);
-    add("(turn|switch) (on|off) [all] [the] lights", 8);
-    add("set [the] {light} [brightness] to {percent} percent", li * 22);
-    add("set [the] {climate} to {temperature} degrees", cl * 42);
-    add("(open|close) [the] {cover}", co * 4);
-    add("(lock|unlock) [the] {lock}", lo * 4);
-    add("(activate|run) [the] {scene}", sc * 4);
-    add("what is the temperature in [the] {area}", ar * 2);
-    add("(which|what) lights are on", 2);
-    add("is [the] {any} (on|off|open|closed)", (on + co + lo + se) * 8);
-    add("what is [the] {sensor}", se * 2);
     lists.insert("onoff".into(), list(&v.onoff));
     lists.insert("light".into(), list(&v.lights));
     lists.insert("climate".into(), list(&v.climate));
@@ -159,62 +138,24 @@ pub fn generate(hub: &Arc<Hub>, language: &str) -> (Value, usize) {
     lists.insert("any".into(), list(&any));
     lists.insert("percent".into(), json!({ "range": { "from": 0, "to": 100, "step": 10 } }));
     lists.insert("temperature".into(), json!({ "range": { "from": 10, "to": 30, "step": 1 } }));
-    // hassil rejects references to empty lists: drop them with their sentences.
-    let empty: Vec<String> =
-        lists.iter().filter(|(_, l)| l.get("values").and_then(Value::as_array).is_some_and(|a| a.is_empty())).map(|(k, _)| k.clone()).collect();
-    sentences.retain(|s| !empty.iter().any(|e| s.as_str().unwrap_or("").contains(&format!("{{{e}}}"))));
-    for e in &empty {
-        lists.remove(e);
-    }
+    // hassil rejects references to empty lists: those sentences count 0 and are left out.
+    let len = |name: &str| match lists.get(name) {
+        Some(x) => x["values"].as_array().map_or_else(
+            || ((x["range"]["to"].as_i64().unwrap_or(0) - x["range"]["from"].as_i64().unwrap_or(0)) / x["range"]["step"].as_i64().unwrap_or(1) + 1) as usize,
+            Vec::len,
+        ),
+        None => 0,
+    };
+    let used = super::spoken::hassil(l, &len);
+    let count = used.iter().map(|(_, n)| n).sum();
+    let sentences: Vec<&str> = used.into_iter().map(|(t, _)| t).collect();
+    lists.retain(|_, x| x["values"].as_array().is_none_or(|a| !a.is_empty()));
     (json!({ "language": language, "sentences": sentences, "lists": lists }), count)
 }
 
 /// Concrete example commands from the user's own entities (corpus generator, tests).
-pub fn examples(hub: &Arc<Hub>, max: usize) -> Vec<String> {
-    let v = vocab(hub);
-    let first = |s: &BTreeSet<String>, n: usize| s.iter().take(n).cloned().collect::<Vec<_>>();
-    let mut out: Vec<String> = vec![];
-    for n in first(&v.onoff, 6) {
-        out.push(format!("turn on the {n}"));
-        out.push(format!("turn off the {n}"));
-    }
-    for n in first(&v.lights, 3) {
-        out.push(format!("set the {n} to 50 percent"));
-    }
-    for n in first(&v.climate, 2) {
-        out.push(format!("set the {n} to 21 degrees"));
-    }
-    for n in first(&v.covers, 3) {
-        out.push(format!("open the {n}"));
-        out.push(format!("close the {n}"));
-    }
-    for n in first(&v.scenes, 3) {
-        out.push(format!("activate {n}"));
-    }
-    for n in first(&v.areas, 3) {
-        out.push(format!("what is the temperature in the {n}"));
-        out.push(format!("turn off the lights in the {n}"));
-    }
-    out.push("which lights are on".into());
-    // Interleave kinds so a small `max` still covers several intents.
-    let mut by_kind: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    for s in out {
-        let k = crate::intents::classify(&s).map(|c| c.0).unwrap_or_default();
-        by_kind.entry(k).or_default().push(s);
-    }
-    let mut mixed = vec![];
-    let mut i = 0;
-    while mixed.len() < max && by_kind.values().any(|v| v.len() > i) {
-        for v in by_kind.values() {
-            if let Some(s) = v.get(i) {
-                if mixed.len() < max {
-                    mixed.push(s.clone());
-                }
-            }
-        }
-        i += 1;
-    }
-    mixed
+pub fn examples(hub: &Arc<Hub>, language: &str, max: usize) -> Vec<String> {
+    super::spoken::example_commands(hub, crate::intents::lang::lang(language).unwrap_or(&crate::intents::en::LANG), max)
 }
 
 impl Grammar {
@@ -323,6 +264,9 @@ pub fn spawn(hub: Arc<Hub>) {
                     if let Err(e) = regenerate(&h) {
                         tracing::warn!("voice: sentence file: {e:#}");
                     }
+                    let engine = super::Voice::get(&h).engine.clone();
+                    drop(h);
+                    engine.refresh().await;
                 }
             }
         }

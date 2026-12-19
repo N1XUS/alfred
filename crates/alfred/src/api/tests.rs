@@ -1474,3 +1474,28 @@ async fn template_help_and_error_position() {
     assert_eq!(r["i18n"]["params"]["kib"], 1024, "{r}");
     assert!(r["message"].as_str().unwrap().contains("too large"), "{r}");
 }
+
+/// Turning voice commands on or off is for admins, and recorded.
+#[tokio::test]
+async fn voice_commands_are_admin_only_and_audited() {
+    let t = setup();
+    for (m, p, b) in [
+        ("GET", "/api/voice/engine", None),
+        ("POST", "/api/voice/engine/enable", Some(json!({ "language": "uk" }))),
+        ("POST", "/api/voice/engine/cancel", Some(json!({}))),
+        ("POST", "/api/voice/engine/disable", Some(json!({ "remove": true }))),
+    ] {
+        let (st, _) = call(&t, m, p, Some(&t.user), b, None).await;
+        assert_eq!(st, StatusCode::FORBIDDEN, "{m} {p}");
+    }
+    let (st, s) = call(&t, "GET", "/api/voice/engine", Some(&t.admin), None, None).await;
+    assert_eq!((st, &s["phase"]), (StatusCode::OK, &json!("off")));
+    // The test build has no helper: a clear answer, with a message key for the UI.
+    let (st, r) = call(&t, "POST", "/api/voice/engine/enable", Some(&t.admin), Some(json!({ "language": "uk" })), None).await;
+    assert!(st == StatusCode::BAD_REQUEST && r["message"].as_str().unwrap().contains("not available on this device"), "{r}");
+    let (st, _) = call(&t, "POST", "/api/voice/engine/disable", Some(&t.admin), Some(json!({})), None).await;
+    assert_eq!(st, StatusCode::OK);
+    t.state.auth.audit.flush();
+    let (_, log) = call(&t, "GET", "/api/audit", Some(&t.admin), None, None).await;
+    assert!(log.to_string().contains("voice commands: turn off"), "{log}");
+}

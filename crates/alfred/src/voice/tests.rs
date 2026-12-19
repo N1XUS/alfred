@@ -284,7 +284,12 @@ async fn no_speech_and_wake_word() {
 async fn text_run_and_missing_tts() {
     let h = hub().await;
     let (out, ev) = go(&h, Stage::Intent, Stage::Tts, Some("turn on the kitchen light"), vec![], false).await;
-    assert_eq!(out.error.unwrap().0, "tts-not-supported");
+    // No voice installed: the text reply is enough.
+    assert!(out.error.is_none() && out.tts.is_none() && out.reply.is_some(), "{out:?}");
+    assert_eq!(*kinds(&ev).last().unwrap(), "run-end");
+    // A run that is only about speaking still says why it cannot.
+    let (only, _) = go(&h, Stage::Tts, Stage::Tts, Some("hello"), vec![], false).await;
+    assert_eq!(only.error.unwrap().0, "tts-not-supported");
     assert!(kinds(&ev).contains(&"intent-end"));
     assert_eq!(h.hub.states.get("light.kitchen_light").unwrap().state, "on");
 }
@@ -300,7 +305,7 @@ async fn grammar_from_entities_and_bench() {
     assert!(!lists.contains_key("cover"), "empty lists are dropped");
     let st = h.voice.grammar.write(&h.hub, "en").unwrap();
     assert!(std::path::Path::new(&st.path).is_file());
-    for ex in grammar::examples(&h.hub, 20) {
+    for ex in grammar::examples(&h.hub, "en", 20) {
         assert!(crate::intents::classify(&ex).is_some(), "example not understood: {ex}");
     }
 

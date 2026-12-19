@@ -144,6 +144,8 @@ pub static LANG: Lang = Lang {
         tpl("what is [the] {sensor}"),
         tpl_built_in("is [the] {lock} (locked|unlocked)"),
     ],
+    // The English model has a real "unknown word" sound; nothing to add.
+    decoys: &[],
     examples: &[
         ("onoff", Case::Object, &["turn on the {n}", "turn off the {n}"]),
         ("light", Case::Object, &["set the {n} to 50 percent"]),

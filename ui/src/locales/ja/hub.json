@@ -1083,5 +1083,18 @@
   "invites.error.too_many": "試行回数が多すぎます。{s} 秒後にもう一度お試しください",
   "onboarding.error.already": "このハブはセットアップ済みです。サインインしてください。",
   "onboarding.error.restoring": "バックアップを復元しています。完了するとハブが再起動します。",
-  "onboarding.error.setup_code": "セットアップコードが違います（ハブで `sudo alfred setup-code` を実行するか、ログを確認してください）。"
+  "onboarding.error.setup_code": "セットアップコードが違います（ハブで `sudo alfred setup-code` を実行するか、ログを確認してください）。",
+  "voice.engine.error.unavailable": "この機器では音声コマンドを利用できません。",
+  "voice.engine.error.no_internet": "ダウンロードできませんでした。ハブのインターネット接続を確認して、もう一度お試しください。",
+  "voice.engine.error.damaged": "ダウンロードしたファイルが破損しているか変更されているため、何もインストールしていません。もう一度お試しください。",
+  "voice.engine.error.disk_full": "ハブのストレージがいっぱいです。",
+  "voice.engine.error.no_space": "空き容量が足りません：必要 {need} MB、空き {free} MB。",
+  "voice.engine.error.no_memory": "空きメモリが足りません：必要 {need} MB、空き {free} MB。",
+  "voice.engine.error.no_start": "この機器で音声エンジンを起動できませんでした。",
+  "voice.engine.error.crashed": "音声エンジンが何度も停止したため、オフにしました。",
+  "voice.engine.error.missing": "このハブに音声ファイルがありません。バックアップには含まれないため、もう一度ダウンロードしてください。",
+  "voice.engine.error.language": "音声コマンドはまだこの言語に対応していません。",
+  "voice.engine.error.busy": "音声コマンドを設定中です。",
+  "voice.engine.error.not_running": "音声コマンドは現在動作していません。",
+  "repairs.voice.title": "音声コマンドが動作していません"
 }

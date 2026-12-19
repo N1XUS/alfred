@@ -2,7 +2,8 @@
 //! wizard, closed-vocabulary grammar, and the TTS audio proxy. Streaming runs
 //! use the WebSocket (`assist_pipeline/run`).
 
-use super::{not_found, Admin, ApiError, ApiResult, AppState, CurrentUser, MsgApiError};
+use super::{not_found, Admin, ApiError, ApiResult, AppState, CurrentUser, MsgApiError, ReqCtx};
+use crate::auth::audit::{kind, Outcome};
 use crate::i18n::Msg;
 use crate::voice::{bench, grammar, recommend, Pipeline, ProviderKind, Voice, AGENT_ASSISTANT};
 use axum::extract::{Path, State};
@@ -28,6 +29,10 @@ pub fn routes() -> Router<AppState> {
         .route("/api/voice/corpus", post(corpus))
         .route("/api/voice/recommendation", get(recommendation))
         .route("/api/voice/setup", post(setup))
+        .route("/api/voice/engine", get(engine_status))
+        .route("/api/voice/engine/enable", post(engine_enable))
+        .route("/api/voice/engine/cancel", post(engine_cancel))
+        .route("/api/voice/engine/disable", post(engine_disable))
         .route("/api/voice/grammar", get(grammar_status))
         .route("/api/voice/grammar/regenerate", post(grammar_regenerate))
         .route("/api/tts_proxy/{file}", get(tts_proxy))
@@ -286,6 +291,50 @@ async fn setup(State(s): State<AppState>, _a: Admin, Json(r): Json<SetupReq>) ->
         let _ = tokio::task::spawn_blocking(move || grammar::regenerate(&hub)).await;
     }
     Ok(Json(p))
+}
+
+// ------------------------------------------------------------ built-in voice commands
+
+async fn engine_status(State(s): State<AppState>, _a: Admin) -> Json<Value> {
+    Json(voice(&s).engine.status())
+}
+
+fn engine_audit(s: &AppState, req: &ReqCtx, a: &Admin, what: String) {
+    s.auth.audit.record(req.entry(kind::SETTINGS, Outcome::Ok).user(&a.0).action(what));
+}
+
+#[derive(Deserialize)]
+struct EngineEnable {
+    language: String,
+}
+
+/// Turn voice commands on or change their language; `GET /api/voice/engine` has the progress.
+async fn engine_enable(State(s): State<AppState>, a: Admin, req: ReqCtx, Json(r): Json<EngineEnable>) -> Result<Json<Value>, MsgApiError> {
+    let v = voice(&s);
+    v.engine.enable(&r.language)?;
+    engine_audit(&s, &req, &a, format!("voice commands: turn on ({})", r.language.chars().take(16).collect::<String>()));
+    Ok(Json(v.engine.status()))
+}
+
+async fn engine_cancel(State(s): State<AppState>, a: Admin, req: ReqCtx) -> Json<Value> {
+    let v = voice(&s);
+    v.engine.cancel();
+    engine_audit(&s, &req, &a, "voice commands: cancel setup".into());
+    Json(v.engine.status())
+}
+
+#[derive(Deserialize)]
+struct EngineDisable {
+    /// Also delete the downloaded files.
+    #[serde(default)]
+    remove: bool,
+}
+
+async fn engine_disable(State(s): State<AppState>, a: Admin, req: ReqCtx, Json(r): Json<EngineDisable>) -> Result<Json<Value>, MsgApiError> {
+    let v = voice(&s);
+    v.engine.disable(r.remove).await?;
+    engine_audit(&s, &req, &a, if r.remove { "voice commands: turn off and delete files" } else { "voice commands: turn off" }.into());
+    Ok(Json(v.engine.status()))
 }
 
 async fn grammar_status(State(s): State<AppState>, _a: Admin) -> ApiResult<Json<Value>> {

@@ -446,6 +446,13 @@ fn tunnel_issues(hub: &Hub, now: DateTime<Utc>, out: &mut Vec<Issue>) {
 }
 
 /// Every current issue (most severe first), minus the ignored ones.
+/// Voice commands are turned on but the speech engine gave up or its files are gone.
+fn voice_issues(hub: &Hub, out: &mut Vec<Issue>) {
+    if let Some(why) = crate::voice::Voice::existing(hub).and_then(|v| v.engine.problem()) {
+        out.push(Issue::msg("voice:engine", Severity::Warning, Msg::new("repairs.voice.title"), why).fix(link("#/settings/voice", "repairs.fix.open")));
+    }
+}
+
 pub fn collect(hub: &Hub, engine: Option<&Engine>, im: Option<&IntegrationManager>, auth: Option<&Auth>) -> Report {
     let now = Utc::now();
     let mut v = Vec::new();
@@ -461,6 +468,7 @@ pub fn collect(hub: &Hub, engine: Option<&Engine>, im: Option<&IntegrationManage
     system_issues(hub, now, &mut v);
     tunnel_issues(hub, now, &mut v);
     update_issues(&mut v);
+    voice_issues(hub, &mut v);
     firmware_issues(hub, &mut v);
     if let Some(e) = engine {
         automation_issues(e, now, &mut v);

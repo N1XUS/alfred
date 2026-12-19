@@ -1083,5 +1083,18 @@
   "invites.error.too_many": "尝试次数过多，请在 {s} 秒后重试",
   "onboarding.error.already": "此中枢已设置完成，请直接登录。",
   "onboarding.error.restoring": "正在恢复备份；完成后中枢会重新启动。",
-  "onboarding.error.setup_code": "设置码错误（在中枢上运行 `sudo alfred setup-code`，或查看其日志）。"
+  "onboarding.error.setup_code": "设置码错误（在中枢上运行 `sudo alfred setup-code`，或查看其日志）。",
+  "voice.engine.error.unavailable": "此设备不支持语音命令。",
+  "voice.engine.error.no_internet": "下载失败。请检查中枢的网络连接后重试。",
+  "voice.engine.error.damaged": "下载的文件已损坏或被更改，因此未安装任何内容。请重试。",
+  "voice.engine.error.disk_full": "中枢的存储空间已满。",
+  "voice.engine.error.no_space": "可用存储空间不足：需要 {need} MB，剩余 {free} MB。",
+  "voice.engine.error.no_memory": "可用内存不足：需要 {need} MB，剩余 {free} MB。",
+  "voice.engine.error.no_start": "语音引擎无法在此设备上启动。",
+  "voice.engine.error.crashed": "语音引擎反复停止，已将其关闭。",
+  "voice.engine.error.missing": "此中枢上没有语音文件。备份不包含这些文件，请重新下载。",
+  "voice.engine.error.language": "语音命令暂不支持此语言。",
+  "voice.engine.error.busy": "正在设置语音命令。",
+  "voice.engine.error.not_running": "语音命令当前未运行。",
+  "repairs.voice.title": "语音命令无法使用"
 }

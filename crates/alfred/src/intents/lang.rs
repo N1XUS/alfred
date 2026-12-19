@@ -121,7 +121,7 @@ pub const fn tpl_built_in(text: &'static str) -> Template {
 
 pub struct Lang {
     pub code: &'static str,
-    /// The sentence is written in this language's script (checked in [`LANGS`] order).
+    /// The sentence is written in this language's script.
     pub is_script: fn(char) -> bool,
     /// Polite openings / endings, removed once each, in this order.
     pub prefixes: &'static [&'static str],
@@ -147,13 +147,16 @@ pub struct Lang {
     pub stem: fn(&str) -> String,
     /// Spoken forms of a lowercase name (the first is the most likely one).
     pub forms: fn(&str, Case) -> Vec<String>,
-    /// A device name with its room, for names several rooms share.
+    /// A device name with its room ("kitchen lamp").
     pub in_area: fn(&str, &str) -> Vec<String>,
     /// 0–100 in words.
     pub spell: fn(u32) -> String,
     /// "21 degrees" in words.
     pub spell_degrees: fn(u32) -> String,
     pub templates: &'static [Template],
+    /// Common words that are in no command. With them in the grammar, small talk is heard as
+    /// these instead of being squeezed into command words (and then refused as unknown).
+    pub decoys: &'static [&'static str],
     /// Example commands by role (`{n}` = the name in its spoken form): onoff, light, climate, cover, scene, area.
     pub examples: &'static [(&'static str, Case, &'static [&'static str])],
     pub example_lights_on: &'static str,
@@ -168,9 +171,9 @@ pub fn lang(tag: &str) -> Option<&'static Lang> {
     LANGS.iter().copied().find(|l| crate::voice::lang_match(l.code, tag))
 }
 
-/// The language a sentence is written in.
+/// The language of a sentence, by the script of its first letter ("turn on Люстра" is English).
 pub fn lang_of(text: &str) -> &'static Lang {
-    LANGS.iter().copied().find(|l| text.chars().any(l.is_script)).unwrap_or(&super::en::LANG)
+    text.chars().find_map(|c| LANGS.iter().copied().find(|l| (l.is_script)(c))).unwrap_or(&super::en::LANG)
 }
 
 pub struct Compiled {

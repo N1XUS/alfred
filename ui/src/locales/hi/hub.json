@@ -1083,5 +1083,18 @@
   "invites.error.too_many": "बहुत अधिक प्रयास, {s} सेकंड बाद फिर कोशिश करें",
   "onboarding.error.already": "यह हब पहले से सेट है। साइन इन करें।",
   "onboarding.error.restoring": "बैकअप बहाल किया जा रहा है; पूरा होने पर हब फिर से शुरू होगा।",
-  "onboarding.error.setup_code": "गलत सेटअप कोड (हब पर `sudo alfred setup-code` चलाएँ, या उसका लॉग देखें)।"
+  "onboarding.error.setup_code": "गलत सेटअप कोड (हब पर `sudo alfred setup-code` चलाएँ, या उसका लॉग देखें)।",
+  "voice.engine.error.unavailable": "इस डिवाइस पर वॉइस कमांड उपलब्ध नहीं हैं।",
+  "voice.engine.error.no_internet": "डाउनलोड नहीं हो सका। हब का इंटरनेट कनेक्शन जाँचें और फिर कोशिश करें।",
+  "voice.engine.error.damaged": "डाउनलोड की गई फ़ाइल खराब है या बदली गई है, इसलिए कुछ भी इंस्टॉल नहीं हुआ। फिर कोशिश करें।",
+  "voice.engine.error.disk_full": "हब का स्टोरेज भर गया है।",
+  "voice.engine.error.no_space": "खाली स्टोरेज कम है: {need} MB चाहिए, {free} MB खाली है।",
+  "voice.engine.error.no_memory": "खाली मेमोरी कम है: {need} MB चाहिए, {free} MB खाली है।",
+  "voice.engine.error.no_start": "स्पीच इंजन इस डिवाइस पर शुरू नहीं हो सका।",
+  "voice.engine.error.crashed": "स्पीच इंजन बार-बार रुक रहा था, इसलिए उसे बंद कर दिया गया।",
+  "voice.engine.error.missing": "इस हब पर स्पीच फ़ाइलें नहीं हैं। बैकअप में ये नहीं होतीं। इन्हें फिर से डाउनलोड करें।",
+  "voice.engine.error.language": "वॉइस कमांड अभी इस भाषा में उपलब्ध नहीं हैं।",
+  "voice.engine.error.busy": "वॉइस कमांड अभी सेट किए जा रहे हैं।",
+  "voice.engine.error.not_running": "वॉइस कमांड अभी नहीं चल रहे हैं।",
+  "repairs.voice.title": "वॉइस कमांड काम नहीं कर रहे हैं"
 }

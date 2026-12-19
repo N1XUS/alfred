@@ -1,5 +1,6 @@
 //! Voice assistant: pipelines (wake word → STT → conversation → TTS) over
-//! external speech services (Wyoming protocol). The hub does no ML: it
+//! external speech services (Wyoming protocol) or the built-in command
+//! recogniser, which runs in its own process ([`engine`]). The hub itself
 //! orchestrates, runs a cheap energy VAD, caches TTS audio and generates the
 //! closed-vocabulary sentence file for a local wyoming-vosk.
 //!
@@ -9,9 +10,11 @@
 pub mod audio;
 pub mod bench;
 pub mod cli;
+pub mod engine;
 pub mod grammar;
 pub mod pipeline;
 pub mod recommend;
+pub mod spoken;
 pub mod stt;
 pub mod tts;
 pub mod ws;
@@ -156,6 +159,7 @@ pub struct Voice {
     pub tts_cache: TtsCache,
     settings: RwLock<Settings>,
     pub grammar: grammar::Grammar,
+    pub engine: Arc<engine::Engine>,
 }
 
 type Instances = Vec<(Weak<Hub>, Arc<Voice>)>;
@@ -176,18 +180,25 @@ impl Voice {
             tts_cache: TtsCache::new(hub.config_dir.join("tts_cache"), 50 * 1024 * 1024, Duration::from_secs(900)),
             settings: RwLock::new(Settings { internal_url: None, http_port: 8123 }),
             grammar: grammar::Grammar::new(hub.config_dir.join("voice").join("sentences")),
+            engine: engine::Engine::new(hub),
         });
         reg.push((Arc::downgrade(hub), v.clone()));
         v
+    }
+
+    /// The voice manager if there already is one.
+    pub fn existing(hub: &Hub) -> Option<Arc<Voice>> {
+        REGISTRY.lock().iter().find(|(h, _)| std::ptr::eq(h.as_ptr(), hub)).map(|(_, v)| v.clone())
     }
 
     /// Wire the voice subsystem into a running hub: assistant, settings,
     /// `tts.speak`, grammar regeneration.
     pub fn init(hub: &Arc<Hub>, ai: Arc<Assistant>, http_port: u16, cfg: &crate::config::VoiceFileConfig) -> Arc<Voice> {
         let dir = cfg.sentences_dir.clone().map(std::path::PathBuf::from).unwrap_or_else(|| hub.config_dir.join("voice").join("sentences"));
+        let old = Voice::get(hub);
         let v = Arc::new(Voice {
             hub: Arc::downgrade(hub),
-            providers: RwLock::new(Voice::get(hub).providers.read().clone()),
+            providers: RwLock::new(old.providers.read().clone()),
             assistant: RwLock::new(Some(ai)),
             tts_cache: TtsCache::new(
                 hub.config_dir.join("tts_cache"),
@@ -196,6 +207,7 @@ impl Voice {
             ),
             settings: RwLock::new(Settings { internal_url: cfg.internal_url.clone().filter(|u| !u.is_empty()), http_port }),
             grammar: grammar::Grammar::new(dir),
+            engine: old.engine.clone(),
         });
         {
             let mut reg = REGISTRY.lock();
@@ -255,6 +267,9 @@ impl Voice {
 
     pub fn stt(&self, entity_id: &str) -> Result<Arc<dyn SttProvider>> {
         let p = self.provider(entity_id).filter(|p| p.kind == ProviderKind::Stt).ok_or_else(|| anyhow!("speech-to-text provider {entity_id} not found"))?;
+        if p.entry_id == engine::ENTRY_ID {
+            return Ok(Arc::new(engine::helper::LocalStt { engine: self.engine.clone() }));
+        }
         Ok(Arc::new(WyomingStt { id: p.entity_id.clone(), host: p.host, port: p.port, model: None, closed: p.closed_vocabulary }))
     }
 
@@ -302,6 +317,11 @@ impl Voice {
         }
         v.sort_by(|a, b| a.name.cmp(&b.name));
         v
+    }
+
+    /// The pipeline explicitly chosen as preferred, if any.
+    pub fn saved_preferred(&self) -> Option<String> {
+        self.hub().ok()?.storage.get(K_PREFERRED).ok().flatten()
     }
 
     pub fn preferred_id(&self) -> Option<String> {
@@ -355,7 +375,7 @@ impl Voice {
     pub fn delete_pipeline(&self, id: &str) -> Result<bool> {
         let hub = self.hub()?;
         let ok = hub.storage.delete(&format!("{K_PIPE}{id}"))?;
-        if self.preferred_id().as_deref() == Some(id) {
+        if self.saved_preferred().as_deref() == Some(id) {
             hub.storage.delete(K_PREFERRED)?;
         }
         Ok(ok)

@@ -397,10 +397,12 @@ fn parse(text: &str) -> Option<Parsed> {
     if t.is_empty() {
         return None;
     }
-    let l = lang::lang_of(&t);
-    let (kind, c) = l.compiled().patterns.iter().find_map(|(k, re)| re.captures(&t).map(|c| (*k, c)))?;
+    // The first word's language, then the others ("Sonos увімкни").
+    let first = lang::lang_of(&t);
+    let order = std::iter::once(first).chain(LANGS.iter().copied().filter(|l| l.code != first.code));
+    let (l, kind, c) = order.flat_map(|l| l.compiled().patterns.iter().map(move |p| (l, p))).find_map(|(l, (k, re))| re.captures(&t).map(|c| (l, *k, c)))?;
     let question = matches!(kind, Kind::LightsOn | Kind::TempIn | Kind::Is(_) | Kind::What);
-    if !question && t.split(' ').any(|w| l.negations.contains(&w)) {
+    if !question && t.split(' ').any(|w| LANGS.iter().any(|l| l.negations.contains(&w))) {
         return None;
     }
     let group = |n: &str| c.name(n).map(|m| m.as_str().trim().to_owned()).unwrap_or_default();

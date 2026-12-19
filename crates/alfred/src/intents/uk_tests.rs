@@ -87,6 +87,24 @@ async fn phrases() {
     }
 }
 
+/// Names in one script, the sentence in the other.
+#[tokio::test]
+async fn mixed_scripts() {
+    let (h, _d) = home().await;
+    let id = h.register_entity("test", Some("sonos"), "media_player", "Sonos", None, None, None);
+    h.set_state(&id, "off", json!({ "friendly_name": "Sonos" }).as_object().cloned().unwrap(), Context::new());
+    for (text, name, reply) in [
+        ("turn on the Люстра", "Люстра", "Turned on Люстра."),
+        ("увімкни Sonos", "Sonos", "Увімкнено: Sonos."),
+        ("Sonos увімкни", "Sonos", "Увімкнено: Sonos."),
+        ("is the Люстра on", "Люстра", "No, Люстра is off."),
+    ] {
+        let r = handle(&h, text, Context::new()).await.unwrap_or_else(|| panic!("not understood: {text}"));
+        assert_eq!(r.reply, reply);
+        assert_eq!(h.states.get(&r.entities[0]).unwrap().name(), name);
+    }
+}
+
 #[tokio::test]
 async fn questions_answer_in_ukrainian() {
     let (h, _d) = home().await;
@@ -145,12 +163,12 @@ async fn same_gate_as_english() {
         Err(Refusal::msg(crate::i18n::Msg::new("voice.sensitive_use_app")))
     });
     let uk = GATE.scope(gate.clone(), handle(&h, "відімкни вхідні двері", Context::new())).await.unwrap();
-    let en = GATE.scope(gate, handle(&h, "unlock the Вхідні двері", Context::new())).await;
+    let en = GATE.scope(gate, handle(&h, "unlock the Вхідні двері", Context::new())).await.unwrap();
     assert!(uk.changed.is_empty() && uk.msg.is_some());
     assert!(uk.reply.starts_with("Цю дію не можна"), "{}", uk.reply);
-    assert_eq!(seen.lock()[0], format!("lock.unlock {:?}", vec![door]));
-    // A sentence in two scripts is read as Ukrainian: it must not slip past the gate either.
-    assert!(en.is_none() || seen.lock().len() == 2);
+    let call = format!("lock.unlock {:?}", vec![door]);
+    assert_eq!(*seen.lock(), [call.clone(), call]);
+    assert!(en.changed.is_empty() && en.reply.contains("sensitive"), "{}", en.reply);
     let gate: Gate = Arc::new(|_: &str, _: &str, _: &[String]| Err("assistant control is disabled".into()));
     let r = GATE.scope(gate, handle(&h, "вимкни люстру", Context::new())).await.unwrap();
     assert_eq!(r.reply, "Це не дозволено.");

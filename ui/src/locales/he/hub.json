@@ -1083,5 +1083,18 @@
   "invites.error.too_many": "יותר מדי ניסיונות, נסו שוב בעוד {s} שניות",
   "onboarding.error.already": "הרכזת הזו כבר מוגדרת. התחברו במקום זאת.",
   "onboarding.error.restoring": "גיבוי משוחזר כעת; הרכזת תופעל מחדש בסיום.",
-  "onboarding.error.setup_code": "קוד הגדרה שגוי (הריצו `sudo alfred setup-code` ברכזת, או בדקו את היומן שלה)."
+  "onboarding.error.setup_code": "קוד הגדרה שגוי (הריצו `sudo alfred setup-code` ברכזת, או בדקו את היומן שלה).",
+  "voice.engine.error.unavailable": "פקודות קוליות אינן זמינות במכשיר הזה.",
+  "voice.engine.error.no_internet": "ההורדה לא הצליחה. בדקו את חיבור האינטרנט של הרכזת ונסו שוב.",
+  "voice.engine.error.damaged": "הקובץ שהורד פגום או שונה, ולכן לא הותקן דבר. נסו שוב.",
+  "voice.engine.error.disk_full": "שטח האחסון של הרכזת מלא.",
+  "voice.engine.error.no_space": "אין מספיק שטח אחסון פנוי: נדרשים {need} MB, פנויים {free} MB.",
+  "voice.engine.error.no_memory": "אין מספיק זיכרון פנוי: נדרשים {need} MB, פנויים {free} MB.",
+  "voice.engine.error.no_start": "מנוע הדיבור לא הצליח לפעול במכשיר הזה.",
+  "voice.engine.error.crashed": "מנוע הדיבור נעצר שוב ושוב, ולכן כובה.",
+  "voice.engine.error.missing": "קובצי הדיבור אינם ברכזת הזו. הגיבויים אינם כוללים אותם. הורידו אותם שוב.",
+  "voice.engine.error.language": "פקודות קוליות עדיין לא תומכות בשפה הזו.",
+  "voice.engine.error.busy": "הפקודות הקוליות מוגדרות ברגע זה.",
+  "voice.engine.error.not_running": "הפקודות הקוליות אינן פועלות כרגע.",
+  "repairs.voice.title": "הפקודות הקוליות אינן עובדות"
 }
