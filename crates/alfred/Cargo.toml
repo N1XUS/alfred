@@ -94,6 +94,10 @@ ring = "0.17"
 
 tokio-util = { version = "0.7", features = ["io"] }
 
+# Static musl builds (the Pi): musl's own allocator kept growing under the hub's load (see main.rs).
+[target.'cfg(target_env = "musl")'.dependencies]
+mimalloc = { version = "0.1.52", default-features = false }
+
 [dev-dependencies]
 # Fake APNs (HTTP/2 cleartext) server in the phone-app tests
 axum = { workspace = true, features = ["http2"] }

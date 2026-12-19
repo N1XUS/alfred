@@ -13,6 +13,12 @@ use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
 use tracing_subscriber::EnvFilter;
 
+/// With musl's own allocator the hub's memory kept growing (about 3 MB an hour on a Pi 2) although
+/// the same load stays flat on macOS and with mimalloc. Other platforms keep the system allocator.
+#[cfg(target_env = "musl")]
+#[global_allocator]
+static ALLOC: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 #[derive(Parser)]
 #[command(name = "alfred", version, about = "Fast, AI-native home automation hub")]
 struct Cli {
