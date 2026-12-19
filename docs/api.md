@@ -462,6 +462,10 @@ AI permissions: continuing someone else's `conversation_id` fails (owner or admi
   - Stages `.reset-pending.json` (ids only, no secrets); applied at the next start before anything opens the DB; outcome in `.reset-result.json`, failures as repair `system:reset`
 - `GET /api/health` also returns `uptime_s` (the UI waits for a new process after reset / restore)
 
+### Terminal (owner only, home network only; see docs/terminal.md)
+
+- `GET /api/terminal`, `POST /api/terminal/enable` / `ticket` `{ password, code? }`, `POST /api/terminal/disable`, `DELETE /api/terminal/session`, WebSocket `GET /api/terminal/ws` (ticket in the first message)
+
 ### Repairs (admin)
 
 - `GET /api/repairs` → `{ issues: [{ id, severity: "error"|"warning"|"info", title, description, entities?, fix? }], ignored: n }`, most severe first; computed live
@@ -548,7 +552,7 @@ Who signed in, what they unlocked, which links were opened, who changed access. 
 
 `AccessEntry = { id, at, kind, outcome, user_id?, user?, source: "local"\|"relay"\|"system", ip?, surface? (rest, ws, assistant, mcp, link, camera), target?, target_id?, action?, reason? }`.
 
-Kinds: `sign_in` (ok / failed; an unknown username is not recorded, only "unknown account"), `sign_out`, `token_create`, `token_revoke`, `password_change`, `mfa_change`, `guest_link_create`, `guest_link_redeem` (ok / failed: wrong PIN, used, expired, home only, too many attempts), `guest_link_revoke`, `invite_create` (ok / denied), `invite_accept` (ok / failed: invalid or throttled code), `invite_revoke`, `user_create`, `user_update` (role, scope, name, password set, home only, end date), `user_delete`, `guest_cleanup`, `ownership_transfer`, `grant_add`, `grant_remove`, `grant_expired`, `service_call` (sensitive actions only: locks, alarm, entry covers / valves, sirens; from REST, WS, the assistant and MCP; ok / failed / denied), `approval` (assistant approvals and declines in the app), `camera_view` (snapshot / stream / live view; one entry per user and camera per 10 min), `step_up`, `access_denied` (admin-only endpoints refused), `security_settings`.
+Kinds: `sign_in` (ok / failed; an unknown username is not recorded, only "unknown account"), `sign_out`, `token_create`, `token_revoke`, `password_change`, `mfa_change`, `guest_link_create`, `guest_link_redeem` (ok / failed: wrong PIN, used, expired, home only, too many attempts), `guest_link_revoke`, `invite_create` (ok / denied), `invite_accept` (ok / failed: invalid or throttled code), `invite_revoke`, `user_create`, `user_update` (role, scope, name, password set, home only, end date), `user_delete`, `guest_cleanup`, `ownership_transfer`, `grant_add`, `grant_remove`, `grant_expired`, `service_call` (sensitive actions only: locks, alarm, entry covers / valves, sirens; from REST, WS, the assistant and MCP; ok / failed / denied), `approval` (assistant approvals and declines in the app), `camera_view` (snapshot / stream / live view; one entry per user and camera per 10 min), `step_up`, `access_denied` (admin-only endpoints refused), `security_settings`, `terminal` (`action`: `enable` / `disable` / `open` / `close`; ok / failed: wrong password / denied).
 
 - Never logged: passwords, PINs, codes, tokens, link codes. Free text is cut to 200 characters and token-like words are replaced by `[redacted]`.
 - Refusals (`denied`) are rate-limited: one per person and action per minute.
