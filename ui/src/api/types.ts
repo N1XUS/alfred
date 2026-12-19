@@ -361,6 +361,8 @@ export interface EntityEntry {
 }
 
 export interface EntityPatch {
+  /** Extra names for voice and the assistant (replaces the list). */
+  aliases?: string[];
   name?: string | null;
   icon?: string | null;
   area_id?: string | null;
