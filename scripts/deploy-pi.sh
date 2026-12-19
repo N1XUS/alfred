@@ -4,6 +4,7 @@
 # restarts the hub and rolls back if it does not come up.
 #   scripts/deploy-pi.sh                 # build + deploy
 #   SKIP_BUILD=1 scripts/deploy-pi.sh    # deploy the last build
+#   NO_VOICE=1 scripts/deploy-pi.sh      # build without the speech helper (voice commands), see build-pi.sh
 # Env: ALFRED_HOST (default alfred@alfred.local), ALFRED_SSH_KEY (default ~/.ssh/alfred_pi).
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -22,6 +23,7 @@ ui_deps() {
 if [ "${SKIP_BUILD:-0}" != 1 ]; then
   ui_deps
   (cd ui && npm run build)
+  if [ "${NO_VOICE:-0}" = 1 ]; then rm -rf target/voice-helper; else scripts/build-voice-helper.sh "${TARGET%%-*}"; fi
   cargo zigbuild -p alfred --release --target "$TARGET"
 fi
 BIN="target/$TARGET/release/alfred"
