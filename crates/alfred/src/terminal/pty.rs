@@ -485,8 +485,9 @@ mod tests {
     async fn dropping_the_shell_kills_the_session() {
         let dir = tempfile::tempdir().unwrap();
         let s = Shell::spawn(Path::new("/bin/sh"), dir.path(), Size::clamped(80, 24)).unwrap();
-        // Closing the terminal alone would not end this one.
-        s.pty.write_all(b"(trap '' HUP TERM; sleep 603) &\n").await.unwrap();
+        // Closing the terminal alone would not end this one. (The last `:` keeps dash from
+        // replacing the subshell with `sleep`, which would leave two processes instead of three.)
+        s.pty.write_all(b"(trap '' HUP TERM; sleep 603; :) &\n").await.unwrap();
         let until = std::time::Instant::now() + Duration::from_secs(10);
         while live_members(s.pid(), &mut HashSet::new()).len() < 3 {
             assert!(std::time::Instant::now() < until, "job did not start");
