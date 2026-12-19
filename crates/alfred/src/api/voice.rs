@@ -210,7 +210,7 @@ async fn recommendation(State(s): State<AppState>, _a: Admin) -> Json<Value> {
     let missing = |preset: &str| -> Vec<Msg> {
         let mut m = vec![];
         if matches!(preset, "local" | "both") && closed_stt.is_empty() {
-            m.push(Msg::new("voice.missing.closed_stt"));
+            m.push(Msg::new("voice.missing.commands"));
         }
         if matches!(preset, "remote" | "both") && open_stt.is_empty() {
             m.push(Msg::new("voice.missing.open_stt"));
@@ -258,7 +258,7 @@ struct SetupReq {
 async fn setup(State(s): State<AppState>, _a: Admin, Json(r): Json<SetupReq>) -> Result<Json<Pipeline>, MsgApiError> {
     let v = voice(&s);
     let ps = v.providers();
-    let lang = r.language.filter(|l| !l.is_empty()).unwrap_or_else(|| "en".into());
+    let lang = r.language.filter(|l| !l.is_empty()).or_else(|| v.engine.language()).unwrap_or_else(|| "en".into());
     let pick = |closed: bool| {
         ps.iter()
             .filter(|p| p.kind == ProviderKind::Stt && p.closed_vocabulary == closed && p.supports(&lang))
@@ -268,9 +268,9 @@ async fn setup(State(s): State<AppState>, _a: Admin, Json(r): Json<SetupReq>) ->
     let bad = |key: &'static str| MsgApiError::msg(StatusCode::BAD_REQUEST, Msg::new(key));
     let (closed, open) = (pick(true), pick(false));
     let (stt, name) = match r.preset.as_str() {
-        "local" => (vec![closed.ok_or_else(|| bad("voice.setup.no_closed_stt"))?], "Local commands"),
+        "local" => (vec![closed.ok_or_else(|| bad("voice.missing.commands"))?], "Local commands"),
         "remote" => (vec![open.ok_or_else(|| bad("voice.setup.no_open_stt"))?], "Full speech"),
-        "both" => (vec![closed.ok_or_else(|| bad("voice.setup.no_closed_stt"))?, open.ok_or_else(|| bad("voice.setup.no_open_stt"))?], "Local + whisper"),
+        "both" => (vec![closed.ok_or_else(|| bad("voice.missing.commands"))?, open.ok_or_else(|| bad("voice.setup.no_open_stt"))?], "Local + whisper"),
         _ => return Err(ApiError(StatusCode::BAD_REQUEST, "preset must be local, remote or both".into()).into()),
     };
     let tts = ps.iter().filter(|p| p.kind == ProviderKind::Tts).max_by_key(|p| (p.available, p.supports(&lang))).map(|p| p.entity_id.clone());

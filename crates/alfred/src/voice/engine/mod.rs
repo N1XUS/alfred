@@ -178,6 +178,11 @@ impl Engine {
         self.hub.upgrade()?.storage.get(K_CONFIG).ok().flatten()
     }
 
+    /// The language voice commands are turned on for.
+    pub fn language(&self) -> Option<String> {
+        self.config().map(|c| c.language)
+    }
+
     pub fn answer_timeout(&self) -> Duration {
         self.env.read().answer_timeout
     }

@@ -1096,5 +1096,6 @@
   "voice.engine.error.language": "Polecenia głosowe nie obsługują jeszcze tego języka.",
   "voice.engine.error.busy": "Polecenia głosowe są właśnie konfigurowane.",
   "voice.engine.error.not_running": "Polecenia głosowe teraz nie działają.",
-  "repairs.voice.title": "Polecenia głosowe nie działają"
+  "repairs.voice.title": "Polecenia głosowe nie działają",
+  "voice.missing.commands": "polecenia głosowe na hubie: najpierw je włącz"
 }

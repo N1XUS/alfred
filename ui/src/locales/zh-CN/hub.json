@@ -1096,5 +1096,6 @@
   "voice.engine.error.language": "语音命令暂不支持此语言。",
   "voice.engine.error.busy": "正在设置语音命令。",
   "voice.engine.error.not_running": "语音命令当前未运行。",
-  "repairs.voice.title": "语音命令无法使用"
+  "repairs.voice.title": "语音命令无法使用",
+  "voice.missing.commands": "中枢上的语音命令：请先开启"
 }

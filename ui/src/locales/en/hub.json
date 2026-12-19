@@ -1096,5 +1096,6 @@
   "voice.engine.error.language": "Voice commands do not support this language yet.",
   "voice.engine.error.busy": "Voice commands are being set up right now.",
   "voice.engine.error.not_running": "Voice commands are not running right now.",
-  "repairs.voice.title": "Voice commands are not working"
+  "repairs.voice.title": "Voice commands are not working",
+  "voice.missing.commands": "voice commands on the hub: turn them on first"
 }

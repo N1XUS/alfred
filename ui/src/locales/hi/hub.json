@@ -1096,5 +1096,6 @@
   "voice.engine.error.language": "वॉइस कमांड अभी इस भाषा में उपलब्ध नहीं हैं।",
   "voice.engine.error.busy": "वॉइस कमांड अभी सेट किए जा रहे हैं।",
   "voice.engine.error.not_running": "वॉइस कमांड अभी नहीं चल रहे हैं।",
-  "repairs.voice.title": "वॉइस कमांड काम नहीं कर रहे हैं"
+  "repairs.voice.title": "वॉइस कमांड काम नहीं कर रहे हैं",
+  "voice.missing.commands": "हब पर वॉइस कमांड: पहले उन्हें चालू करें"
 }

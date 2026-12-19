@@ -1096,5 +1096,6 @@
   "voice.engine.error.language": "الأوامر الصوتية لا تدعم هذه اللغة بعد.",
   "voice.engine.error.busy": "يجري إعداد الأوامر الصوتية الآن.",
   "voice.engine.error.not_running": "الأوامر الصوتية لا تعمل الآن.",
-  "repairs.voice.title": "الأوامر الصوتية لا تعمل"
+  "repairs.voice.title": "الأوامر الصوتية لا تعمل",
+  "voice.missing.commands": "الأوامر الصوتية على المحور: فعّلها أولًا"
 }

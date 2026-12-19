@@ -1096,5 +1096,6 @@
   "voice.engine.error.language": "語音指令尚不支援此語言。",
   "voice.engine.error.busy": "正在設定語音指令。",
   "voice.engine.error.not_running": "語音指令目前未執行。",
-  "repairs.voice.title": "語音指令無法使用"
+  "repairs.voice.title": "語音指令無法使用",
+  "voice.missing.commands": "中樞上的語音命令：請先開啟"
 }

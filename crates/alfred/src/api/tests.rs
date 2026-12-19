@@ -1499,3 +1499,33 @@ async fn voice_commands_are_admin_only_and_audited() {
     let (_, log) = call(&t, "GET", "/api/audit", Some(&t.admin), None, None).await;
     assert!(log.to_string().contains("voice commands: turn off"), "{log}");
 }
+
+/// "Both" without a language uses the one voice commands are turned on for.
+#[tokio::test]
+async fn voice_setup_uses_the_language_of_the_commands() {
+    use crate::voice::{Provider, ProviderKind, Voice};
+    let t = setup();
+    let both = || call(&t, "POST", "/api/voice/setup", Some(&t.admin), Some(json!({ "preset": "both" })), None);
+    let (st, r) = both().await;
+    assert!(st == StatusCode::BAD_REQUEST && r["message"].as_str().unwrap().contains("turn them on first"), "{r}");
+    t.state.hub.storage.set("voice/engine", &json!({ "language": "uk", "previous": null })).unwrap();
+    for (id, closed, languages) in [("stt.alfred_voice", true, vec!["uk".to_owned()]), ("stt.whisper", false, vec![])] {
+        Voice::get(&t.state.hub).register_provider(Provider {
+            entity_id: id.into(),
+            kind: ProviderKind::Stt,
+            name: id.into(),
+            program: String::new(),
+            host: String::new(),
+            port: 0,
+            entry_id: id.into(),
+            available: true,
+            closed_vocabulary: closed,
+            languages,
+            models: vec![],
+            voices: vec![],
+            generation: 0,
+        });
+    }
+    let (st, p) = both().await;
+    assert_eq!((st, &p["language"], &p["stt_engines"]), (StatusCode::OK, &json!("uk"), &json!(["stt.alfred_voice", "stt.whisper"])), "{p}");
+}

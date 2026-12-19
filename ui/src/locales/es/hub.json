@@ -1096,5 +1096,6 @@
   "voice.engine.error.language": "Los comandos de voz aún no admiten este idioma.",
   "voice.engine.error.busy": "Los comandos de voz se están configurando en este momento.",
   "voice.engine.error.not_running": "Los comandos de voz no están en marcha en este momento.",
-  "repairs.voice.title": "Los comandos de voz no funcionan"
+  "repairs.voice.title": "Los comandos de voz no funcionan",
+  "voice.missing.commands": "comandos de voz en el hub: actívalos primero"
 }
