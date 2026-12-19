@@ -6,6 +6,7 @@ Settings › System › Terminal (owner only): a real interactive shell on the h
 
 - Runs as the hub's service user (`alfred` with `scripts/install.sh`), under the same systemd limits as the hub (`NoNewPrivileges`, `ProtectSystem=strict`): no `sudo`, no `apt`, writes only in `/var/lib/alfred`
 - Can read **everything the hub stores**, saved passwords, keys and tokens included. Don't paste commands you don't understand
+- Can **replace the hub program**: without sudo, through the update folder (`/var/lib/alfred/update`). No root that way, but whoever got in can stay in after the terminal is turned off. A terminal you didn't open: change the password and reinstall the hub
 - For anything that needs root: SSH, as before
 - Shell: first existing of `$SHELL`, `/bin/bash`, `/bin/sh` (`nologin` / `false` skipped). Starts in the service user's home
 - Linux and macOS; elsewhere "not available on this system"
@@ -31,7 +32,7 @@ Settings › System › Terminal (owner only): a real interactive shell on the h
 
 - Ends after 10 min without typing (output does not count) or 1 h in all; on closing the tab or leaving the page, sign-out, revoked sign-in, password change, ownership transfer, turning the terminal off, "End that session" from another window, hub shutdown
 - Ending: hang-up, 400 ms, then SIGKILL for every process of the shell's session and everything below it; the shell is reaped. Reconnecting = a new shell
-- Environment: only `TERM`, `HOME`, `PATH`, `LANG`, `SHELL`; no hub variables (`ANTHROPIC_API_KEY` …). Every descriptor except the terminal is closed; ambient capabilities dropped
+- Environment: only `TERM`, `HOME`, `PATH`, `LANG`, `SHELL`; no hub variables (`ANTHROPIC_API_KEY` …). Every descriptor except the terminal is closed; ambient capabilities dropped; signals at their defaults, so Ctrl-C works even when the hub was started with `&`
 - Output: at most 256 KiB sent and not yet drawn by the browser, then the program writing it waits (`yes`, `cat /dev/zero` don't grow the hub)
 - Access log (`terminal`): turned on / off, opened, closed (reason, minutes), wrong passwords, refusals, with user and address. Never what is typed or shown. Opening also notifies the owner
 - UI: keys row (Esc, Tab, Ctrl, arrows) for phones, light / dark, screen-reader mode, F6 leaves the terminal with the keyboard

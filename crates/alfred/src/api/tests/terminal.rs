@@ -809,6 +809,19 @@ async fn a_flood_of_output_stays_bounded() {
     assert_gone(&t, p, "flood").await;
 }
 
+/// A hub started in the background (`alfred run &` in a script) has Ctrl-C ignored, and ignored
+/// signals are inherited: programs in the terminal could then not be interrupted.
+#[tokio::test]
+async fn signals_the_hub_ignores_work_in_the_shell() {
+    // SAFETY: plain call; nothing in the hub or its tests uses SIGQUIT.
+    unsafe { libc::signal(libc::SIGQUIT, libc::SIG_IGN) };
+    let t = hub_on(Limits::default());
+    let mut ws = serve(&t).await.open(&t).await;
+    type_in(&mut ws, "/bin/sh -c 'kill -QUIT $$; echo surv\"\"ived'\n").await;
+    let out = read_rest(&mut ws).await;
+    assert!(!out.contains("survived"), "{out}");
+}
+
 #[tokio::test]
 async fn unread_input_does_not_pile_up() {
     let t = hub_on(Limits::default());

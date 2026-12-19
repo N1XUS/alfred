@@ -144,13 +144,18 @@ fn max_fd() -> i32 {
 }
 
 /// Runs in the child between fork and exec: own session with the terminal as its
-/// controlling terminal, and every descriptor above stderr closed by the exec. (Marked
-/// close-on-exec rather than closed: the standard library still reports a failed exec
-/// through one of them.)
+/// controlling terminal, default signal handling, and every descriptor above stderr closed
+/// by the exec. (Marked close-on-exec rather than closed: the standard library still reports
+/// a failed exec through one of them.)
 fn child_setup(max_fd: i32) -> io::Result<()> {
     // SAFETY: system calls on integers only.
     unsafe {
         cvt(libc::setsid())?;
+        // Ignored signals survive an exec: a hub started in the background (`alfred run &`) would
+        // pass on an ignored Ctrl-C. KILL and STOP refuse, which is fine.
+        for sig in 1..32 {
+            libc::signal(sig, libc::SIG_DFL);
+        }
         cvt(libc::ioctl(0, libc::TIOCSCTTY as _, 0))?;
         #[cfg(target_os = "linux")]
         {
