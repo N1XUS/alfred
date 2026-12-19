@@ -9,6 +9,7 @@ import { Button } from "@rivetjs/ui/button";
 import { Chip } from "@rivetjs/ui/chip";
 import { ProgressBar } from "@rivetjs/ui/progress-bar";
 import { TextField } from "@rivetjs/ui/textfield";
+import { toast } from "@rivetjs/ui/toast";
 import { Download, Mic, MicVocal, Power, ShieldCheck, Square, Trash2 } from "lucide";
 import { api, errorMessage } from "../../api/client.ts";
 import { attempt, registry, upsertRegistry } from "../../api/store.ts";
@@ -38,6 +39,8 @@ export function CommandsCard(props: { onChanged: () => Promise<void> }) {
     st.set(s);
     loadError.set("");
     if (!untrack(language)) language.set(s.language ?? (s.languages.some((l) => l.code === locale()) ? locale() : "en"));
+    // The download takes a while, so the person may be looking elsewhere on the page by now.
+    if (was?.busy && !s.busy && s.error) toast.danger(t("voice.cmd.failed"), { description: hubText(s.error, "text"), timeout: 10_000 });
     if (was && was.phase !== s.phase && !s.busy) void props.onChanged();
   };
   const poll = async () => {

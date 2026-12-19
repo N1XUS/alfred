@@ -533,8 +533,16 @@ impl Engine {
     async fn launch(self: &Arc<Self>, m: &Manifest, model: &Model) -> Result<(Arc<Client>, Child)> {
         self.check_memory(model)?;
         let me = self.clone();
-        let (bin, atomic) = tokio::task::spawn_blocking(move || me.helper_files()).await??;
         let lib = self.dir.join(&m.engine.root).join("libvosk.so");
+        let l = lib.clone();
+        let (bin, atomic) = tokio::task::spawn_blocking(move || {
+            // On every start, so that a library unpacked by an earlier version is repaired too.
+            if cfg!(target_os = "linux") && install::clear_exec_stack(&l)? {
+                tracing::info!("voice engine: cleared the executable-stack mark of the library");
+            }
+            me.helper_files()
+        })
+        .await??;
         let started = Instant::now();
         let (client, child) = helper::launch(&bin, atomic.as_deref(), &lib, &self.dir.join(&model.archive.root)).await?;
         {

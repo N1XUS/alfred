@@ -208,6 +208,38 @@ pub fn unzip(zip: &Path, root: &str, dest: &Path, max_bytes: u64, cancelled: &dy
     Ok(())
 }
 
+/// The 32-bit ARM `libvosk.so` asks for an executable stack, and newer C libraries (glibc 2.41,
+/// Debian 13) refuse to load such a library. Nothing in it runs code on the stack: the mark comes
+/// from assembly files without a stack note. Clear it; returns whether it was set.
+pub fn clear_exec_stack(lib: &Path) -> Result<bool> {
+    const GNU_STACK: u32 = 0x6474_e551;
+    const EXEC: u32 = 1;
+    let mut f = File::options().read(true).write(true).open(lib)?;
+    let mut h = [0u8; 64];
+    f.read_exact(&mut h)?;
+    // ELF, little endian, 32 or 64 bit.
+    if !h.starts_with(b"\x7fELF") || !matches!(h[4], 1 | 2) || h[5] != 1 {
+        bail!("engine: not a library for this device");
+    }
+    let wide = h[4] == 2;
+    let (table, sizes, flags_at) = if wide { (u64::from_le_bytes(h[32..40].try_into()?), 54, 4) } else { (u32_at(&h, 28)? as u64, 42, 24) };
+    let (entry, count) = (u16_at(&h, sizes)? as u64, u16_at(&h, sizes + 2)? as u64);
+    for i in 0..count {
+        let at = table + i * entry;
+        let mut e = [0u8; 32];
+        f.seek(SeekFrom::Start(at))?;
+        f.read_exact(&mut e)?;
+        let flags = u32_at(&e, flags_at)?;
+        if u32_at(&e, 0)? == GNU_STACK && flags & EXEC != 0 {
+            f.seek(SeekFrom::Start(at + flags_at as u64))?;
+            f.write_all(&(flags & !EXEC).to_le_bytes())?;
+            f.sync_all()?;
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// Some Vosk models (the Ukrainian one) ship a `words.txt` whose ids do not match the decoding
 /// graph, so a recogniser built from a grammar hears the wrong words. The language model in the
 /// same archive carries both ids (graph id in, `words.txt` id out): renumber the list with it and
@@ -361,6 +393,50 @@ pub mod tests {
         r.unwrap();
         assert_eq!(std::fs::read(d.path().join("out/a.txt")).unwrap(), b"hi");
         assert_eq!(std::fs::read(d.path().join("out/sub/b.bin")).unwrap(), big);
+    }
+
+    /// Just the headers the loader reads: a code segment, then the stack entry with `flags`.
+    fn elf(wide: bool, flags: u32) -> Vec<u8> {
+        let (table, entry, size) = if wide { (64usize, 56usize, 54) } else { (52, 32, 42) };
+        let mut b = vec![0u8; table + 2 * entry];
+        b[..6].copy_from_slice(&[0x7f, b'E', b'L', b'F', if wide { 2 } else { 1 }, 1]);
+        b[if wide { 32 } else { 28 }] = table as u8;
+        b[size] = entry as u8;
+        b[size + 2] = 2;
+        let at = if wide { 4 } else { 24 };
+        for (i, (kind, fl)) in [(1u32, 5u32), (0x6474_e551, flags)].into_iter().enumerate() {
+            let o = table + i * entry;
+            b[o..o + 4].copy_from_slice(&kind.to_le_bytes());
+            b[o + at..o + at + 4].copy_from_slice(&fl.to_le_bytes());
+        }
+        b
+    }
+
+    #[test]
+    fn clears_only_the_executable_stack_mark() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("lib.so");
+        for wide in [false, true] {
+            std::fs::write(&p, elf(wide, 7)).unwrap();
+            assert!(clear_exec_stack(&p).unwrap());
+            // Nothing else changed: the code segment keeps its execute bit.
+            assert_eq!(std::fs::read(&p).unwrap(), elf(wide, 6));
+            assert!(!clear_exec_stack(&p).unwrap(), "once is enough");
+            assert_eq!(std::fs::read(&p).unwrap(), elf(wide, 6));
+        }
+        std::fs::write(&p, [b'x'; 100]).unwrap();
+        assert!(clear_exec_stack(&p).is_err());
+        // The real file, where it is at hand.
+        if let Ok(dir) = std::env::var("ALFRED_TEST_VOSK_DIR") {
+            let a = &super::super::manifest::Manifest::pinned("arm").unwrap().engine;
+            unzip(&Path::new(&dir).join(format!("{}.zip", a.root)), &a.root, &d.path().join("real"), a.unpacked, &|| false).unwrap();
+            let lib = d.path().join("real/libvosk.so");
+            let before = std::fs::read(&lib).unwrap();
+            assert!(clear_exec_stack(&lib).unwrap());
+            let after = std::fs::read(&lib).unwrap();
+            assert_eq!(before.len(), after.len());
+            assert_eq!(before.iter().zip(&after).filter(|(x, y)| x != y).map(|(x, y)| (*x, *y)).collect::<Vec<_>>(), [(7, 6)]);
+        }
     }
 
     #[test]

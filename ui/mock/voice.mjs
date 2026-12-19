@@ -157,7 +157,7 @@ const speech = {
   examples: [],
 };
 let speechJob = null;
-/** `MOCK_VOICE=fail` shows the error state first, `MOCK_VOICE=none` a device without the engine. */
+/** `MOCK_VOICE=fail` shows the error state first, `MOCK_VOICE=fail-start` an engine that never starts, `MOCK_VOICE=none` a device without the engine. */
 let speechFails = process.env.MOCK_VOICE === "fail";
 if (process.env.MOCK_VOICE === "none") Object.assign(speech, { available: false, unavailable: msg("voice.engine.error.unavailable", "Voice commands are not available on this device.") });
 
@@ -180,6 +180,10 @@ function speechEnable(language) {
       }
     } else if (speech.phase === "downloading") speech.phase = "unpacking";
     else if (speech.phase === "unpacking") speech.phase = "starting";
+    else if (process.env.MOCK_VOICE === "fail-start") {
+      clearInterval(speechJob);
+      Object.assign(speech, { busy: false, phase: "failed", error: msg("voice.engine.error.no_start", "The speech engine could not start on this device.") });
+    }
     else {
       clearInterval(speechJob);
       for (const l of speech.languages) Object.assign(l, { installed: l === lang, download_bytes: l === lang ? 0 : l.code === "uk" ? 78_000_000 : 41_000_000 });
