@@ -9,7 +9,7 @@ Describe your home in a few answers and Alfred builds it: rooms, a 3D house you 
   <img src="docs/images/home-light.jpg" alt="Alfred's home screen: a 3D model of the ground floor with each room's temperature, the lights that are on, and a box to ask Alfred anything">
 </picture>
 
-> **Early days.** Alfred runs in its author's home and has not had its first public release yet, so for now you build it yourself or use Docker. Expect rough edges, and please [report them](https://github.com/N1XUS/alfred/issues).
+> **Early days.** Alfred runs in its author's home and this is its first public version. Expect rough edges, and please [report them](https://github.com/N1XUS/alfred/issues).
 
 ## What you get
 
@@ -38,11 +38,10 @@ The interface speaks 14 languages. Voice commands work on the hub itself in Engl
 With Docker, using a made-up house full of devices:
 
 ```bash
-docker build -t alfred -f deploy/hub/Dockerfile https://github.com/N1XUS/alfred.git
-docker run --rm -p 8123:8123 -e ALFRED_DEMO=1 alfred
+docker run --rm -p 8123:8123 -e ALFRED_DEMO=1 ghcr.io/n1xus/alfred
 ```
 
-The first command compiles Alfred, which takes a while. Then open http://localhost:8123. The log of the second command shows the setup code for the first account.
+Then open http://localhost:8123. The log shows the setup code for the first account.
 
 ## Install
 
