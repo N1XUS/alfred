@@ -1,0 +1,104 @@
+# Builds the Linux binaries of a release for all processors and tries the installer with them.
+# Nothing is published or signed here: the signing key never leaves the maintainer's computer.
+# scripts/release.sh takes the binaries from a run of this workflow (docs/updates.md).
+name: Release build
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/release-build.yml
+      - scripts/release.sh
+      - scripts/get.sh
+      - scripts/test-get.sh
+      - scripts/apply-update.sh
+      - scripts/build-voice-helper.sh
+      - deploy/hub/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  ui:
+    name: UI
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - run: npm ci
+        working-directory: ui
+      - run: npm run build
+        working-directory: ui
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ui-dist
+          path: ui/dist
+          retention-days: 1
+
+  build:
+    name: Build (${{ matrix.arch }})
+    needs: ui
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: armv7, musl: armv7-unknown-linux-musleabihf, gnu: armv7-unknown-linux-gnueabihf }
+          - { arch: aarch64, musl: aarch64-unknown-linux-musl, gnu: aarch64-unknown-linux-gnu }
+          - { arch: x86_64, musl: x86_64-unknown-linux-musl, gnu: x86_64-unknown-linux-gnu }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: ui-dist
+          path: ui/dist
+      - run: rustup toolchain install
+      - run: rustup target add ${{ matrix.musl }} ${{ matrix.gnu }}
+      - uses: mlugg/setup-zig@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-zigbuild
+      - run: scripts/build-voice-helper.sh ${{ matrix.arch }}
+      # The key that updates must be signed with, and where to look for them, are part of the binary.
+      - name: Build the hub
+        run: |
+          export ALFRED_RELEASE_PUBKEY="$(tr -d '[:space:]' < deploy/release-key.pub)"
+          export ALFRED_RELEASE_FEED="https://github.com/$GITHUB_REPOSITORY/releases/latest/download"
+          cargo zigbuild -p alfred --release --target ${{ matrix.musl }}
+          mkdir -p out/${{ matrix.musl }}/release
+          cp target/${{ matrix.musl }}/release/alfred out/${{ matrix.musl }}/release/
+          ls -l out/${{ matrix.musl }}/release/alfred
+      - uses: actions/upload-artifact@v7
+        with:
+          name: hub-${{ matrix.arch }}
+          path: out
+          if-no-files-found: error
+          retention-days: 14
+
+  installer:
+    name: Installer (install, upgrade, rollback, uninstall)
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: hub-*
+          path: target
+          merge-multiple: true
+      - run: chmod +x target/*/release/alfred
+      - name: Package, unsigned
+        run: SKIP_BUILD=1 UNSIGNED=1 TARGETS="armv7 aarch64 x86_64" GITHUB_REPO="$GITHUB_REPOSITORY" scripts/release.sh
+      - run: ARCH=x86_64 scripts/test-get.sh

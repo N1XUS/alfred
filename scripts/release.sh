@@ -20,7 +20,10 @@
 #   aarch64 aarch64-unknown-linux-musl       Pi 3/4/5 on 64-bit OS, ARM servers
 #   x86_64  x86_64-unknown-linux-musl        PCs, NUCs, VMs
 # Env: TARGETS="armv7 aarch64 x86_64" to choose, SKIP_BUILD=1 to package existing builds,
-#      SKIP_UI=1 to reuse the current ui/dist, NOTES=file for release notes,
+#      FROM_RUN=<id> to take the binaries of a "Release build" run on GitHub for this very commit
+#      (all processors, no Rust targets needed here),
+#      SKIP_UI=1 to reuse the current ui/dist, NOTES=file for release notes (default: this version's
+#      section of CHANGELOG.md),
 #      NO_VOICE=1 to build without the speech helper (needs the *-linux-gnu* Rust targets otherwise),
 #      ALLOW_DIRTY=1 to package from a tree with uncommitted changes (not for real releases).
 #
@@ -55,6 +58,22 @@ triple() {
   esac
 }
 
+if [ -n "${FROM_RUN:-}" ]; then
+  # Only a finished, green run of our own workflow, started for exactly this commit, is good enough to sign.
+  want="completed success $(git rev-parse HEAD) .github/workflows/release-build.yml workflow_dispatch"
+  got="$(gh api "repos/$REPO/actions/runs/$FROM_RUN" --jq '[.status, .conclusion, .head_sha, (.path | split("@")[0]), .event] | join(" ")')"
+  [ "$got" = "$want" ] || { echo "run $FROM_RUN does not fit this commit:"; echo "  want: $want"; echo "  got:  $got"; exit 1; }
+  DL="$(mktemp -d)"
+  gh run download "$FROM_RUN" --repo "$REPO" --pattern 'hub-*' --dir "$DL"
+  TARGETS="${TARGETS:-armv7 aarch64 x86_64}"
+  for a in $TARGETS; do
+    mkdir -p "target/$(triple "$a")/release"
+    install -m 0755 "$DL/hub-$a/$(triple "$a")/release/alfred" "target/$(triple "$a")/release/alfred"
+  done
+  rm -rf "$DL"
+  SKIP_BUILD=1
+fi
+
 if [ -z "${TARGETS:-}" ]; then
   installed="$(rustup target list --installed 2>/dev/null || true)"
   TARGETS=""
@@ -86,11 +105,19 @@ if [ "${SKIP_BUILD:-0}" != 1 ]; then
   for a in $TARGETS; do cargo zigbuild -p alfred --release --target "$(triple "$a")"; done
 fi
 
+# Release notes: this version's section of the changelog, shown on GitHub and before an in-app update.
+NOTES_TMP=""
+if [ -z "${NOTES:-}" ] && [ -f CHANGELOG.md ]; then
+  NOTES_TMP="$(mktemp)"
+  awk -v v="$VERSION" '/^## /{on = ($2 == v); next} on' CHANGELOG.md | sed -e '/./,$!d' >"$NOTES_TMP"
+  if [ -s "$NOTES_TMP" ]; then NOTES="$NOTES_TMP"; else echo "note: CHANGELOG.md has no section for $VERSION"; fi
+fi
+
 OUT="dist/release/$TAG"
 rm -rf "$OUT"
 mkdir -p "$OUT"
 STAGE="$(mktemp -d)"
-trap 'rm -rf "$STAGE"' EXIT
+trap 'rm -rf "$STAGE" ${NOTES_TMP:+"$NOTES_TMP"}' EXIT
 
 for a in $TARGETS; do
   bin="target/$(triple "$a")/release/alfred"
