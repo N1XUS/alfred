@@ -88,4 +88,3 @@ python3 -m unittest discover -s sdk/testing   # Python fake hub
 CI (`.github/workflows/ci.yml`) runs the same gates, plus an armv7 musl build (pull requests: the faster `ci-pi` profile; `main`: `release`).
 
 Translations: [docs/i18n.md](docs/i18n.md).
-
