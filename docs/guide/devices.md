@@ -23,3 +23,7 @@
 ## Put it in a room
 
 Give each device a room when you add it. Rooms are how Alfred understands "turn off the kitchen", and how devices appear in the 3D house.
+
+## Replace a broken device
+
+Add the new one first. Then open the old device and choose **Replace with…**: the new device takes over its name, room, history and automations. You see what moves before anything changes, and can undo it. Phones cannot be replaced this way. More: [Replace a device](../replace-device.md).
