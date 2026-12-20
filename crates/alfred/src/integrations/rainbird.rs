@@ -35,7 +35,7 @@ const MAX_DELAY_DAYS: f64 = 14.0;
 // ---------------------------------------------------------------- framing
 
 fn aes256_cbc(key: &[u8; 32], iv: &[u8; 16], data: &mut [u8], encrypt: bool) {
-    use aes::cipher::{BlockDecrypt, BlockEncrypt, KeyInit};
+    use aes::cipher::{BlockCipherDecrypt, BlockCipherEncrypt, KeyInit};
     let cipher = aes::Aes256::new(key.into());
     let mut prev = *iv;
     for chunk in data.chunks_mut(16) {
@@ -43,12 +43,12 @@ fn aes256_cbc(key: &[u8; 32], iv: &[u8; 16], data: &mut [u8], encrypt: bool) {
             for (b, p) in chunk.iter_mut().zip(prev.iter()) {
                 *b ^= p;
             }
-            cipher.encrypt_block(aes::Block::from_mut_slice(chunk));
+            cipher.encrypt_block(chunk.try_into().expect("16-byte chunk"));
             prev.copy_from_slice(chunk);
         } else {
             let mut cur = [0u8; 16];
             cur.copy_from_slice(chunk);
-            cipher.decrypt_block(aes::Block::from_mut_slice(chunk));
+            cipher.decrypt_block(chunk.try_into().expect("16-byte chunk"));
             for (b, p) in chunk.iter_mut().zip(prev.iter()) {
                 *b ^= p;
             }

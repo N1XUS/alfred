@@ -25,9 +25,9 @@
 //! client nonce) → HMAC(local_key, device nonce); key = AES(local_key, nonce_a ^ nonce_b)
 //! (3.4: ECB; 3.5: GCM with iv = client_nonce[..12], ciphertext only).
 
-use aes::cipher::{generic_array::GenericArray, BlockDecrypt, BlockEncrypt, KeyInit};
+use aes::cipher::{BlockCipherDecrypt, BlockCipherEncrypt, KeyInit};
 use aes::Aes128;
-use aes_gcm::aead::AeadInPlace;
+use aes_gcm::aead::AeadInOut;
 use aes_gcm::Aes128Gcm;
 use anyhow::{anyhow, bail, Result};
 use base64::Engine;
@@ -119,14 +119,14 @@ impl Version {
 // ------------------------------------------------------------------ crypto primitives
 
 pub fn ecb_encrypt(key: &[u8; 16], data: &[u8], pad: bool) -> Vec<u8> {
-    let c = Aes128::new(GenericArray::from_slice(key));
+    let c = Aes128::new(key.into());
     let mut buf = data.to_vec();
     if pad {
         let n = 16 - data.len() % 16;
         buf.extend(std::iter::repeat_n(n as u8, n));
     }
     for chunk in buf.chunks_exact_mut(16) {
-        c.encrypt_block(GenericArray::from_mut_slice(chunk));
+        c.encrypt_block(chunk.try_into().expect("16-byte chunk"));
     }
     buf
 }
@@ -140,10 +140,10 @@ pub fn ecb_decrypt(key: &[u8; 16], data: &[u8]) -> Result<Vec<u8>> {
     if data.len() % 16 != 0 {
         bail!("ciphertext length {} is not a multiple of 16", data.len());
     }
-    let c = Aes128::new(GenericArray::from_slice(key));
+    let c = Aes128::new(key.into());
     let mut buf = data.to_vec();
     for chunk in buf.chunks_exact_mut(16) {
-        c.decrypt_block(GenericArray::from_mut_slice(chunk));
+        c.decrypt_block(chunk.try_into().expect("16-byte chunk"));
     }
     if let Some(&n) = buf.last() {
         let n = n as usize;
@@ -156,22 +156,21 @@ pub fn ecb_decrypt(key: &[u8; 16], data: &[u8]) -> Result<Vec<u8>> {
 
 /// AES-128-GCM seal. Returns `ciphertext || tag`.
 pub fn gcm_seal(key: &[u8; 16], iv: &[u8; 12], aad: &[u8], pt: &[u8]) -> Vec<u8> {
-    let c = Aes128Gcm::new(GenericArray::from_slice(key));
+    let c = Aes128Gcm::new(key.into());
     let mut buf = pt.to_vec();
     // Encrypting in memory cannot fail for sizes we use (< 64 GiB).
-    let tag = c.encrypt_in_place_detached(GenericArray::from_slice(iv), aad, &mut buf).unwrap_or_default();
+    let tag = c.encrypt_inout_detached(iv.into(), aad, buf.as_mut_slice().into()).unwrap_or_default();
     buf.extend_from_slice(&tag);
     buf
 }
 
 pub fn gcm_open(key: &[u8; 16], iv: &[u8], aad: &[u8], ct: &[u8], tag: &[u8]) -> Result<Vec<u8>> {
-    if iv.len() != 12 || tag.len() != 16 {
+    let (Ok(iv), Ok(tag)) = (iv.try_into(), tag.try_into()) else {
         bail!("bad GCM iv/tag length");
-    }
-    let c = Aes128Gcm::new(GenericArray::from_slice(key));
+    };
+    let c = Aes128Gcm::new(key.into());
     let mut buf = ct.to_vec();
-    c.decrypt_in_place_detached(GenericArray::from_slice(iv), aad, &mut buf, GenericArray::from_slice(tag))
-        .map_err(|_| anyhow!("GCM tag mismatch (wrong key?)"))?;
+    c.decrypt_inout_detached(iv, aad, buf.as_mut_slice().into(), tag).map_err(|_| anyhow!("GCM tag mismatch (wrong key?)"))?;
     Ok(buf)
 }
 
