@@ -87,7 +87,7 @@ tiny-skia = { version = "0.11", default-features = false, features = ["std", "pn
 chacha20poly1305 = { version = "0.10", default-features = false, features = ["alloc"] }
 hkdf = "0.12"
 ed25519-dalek = { version = "2", default-features = false, features = ["std", "zeroize"] }
-x25519-dalek = { version = "2", features = ["static_secrets"] }
+x25519-dalek = { version = "3", features = ["static_secrets"] }
 num-bigint = { version = "0.4", default-features = false, features = ["std"] }
 # Phone app push (APNs ES256 provider tokens); already in the tree via rustls / rcgen
 ring = "0.17"
