@@ -7,7 +7,7 @@
 # A thin wrapper: scripts/get.sh does the work (user, units, update helper, preflight checks,
 # health check, rollback), so a local install and the one-line installer never drift apart.
 # With a binary, get.sh takes the units and update helper from this checkout: copy scripts/
-# and deploy/hub/ along with it (see README, "Raspberry Pi 2 (from source)").
+# and deploy/hub/ along with it (see CONTRIBUTING.md, "Build for a Raspberry Pi").
 set -eu
 HERE="$(cd "$(dirname "$0")" && pwd)"
 [ -f "$HERE/get.sh" ] || { echo "missing $HERE/get.sh (copy scripts/get.sh next to this script)" >&2; exit 1; }
