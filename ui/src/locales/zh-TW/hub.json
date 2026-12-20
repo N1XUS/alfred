@@ -1111,5 +1111,11 @@
   "voice.engine.error.busy": "正在設定語音指令。",
   "voice.engine.error.not_running": "語音指令目前未執行。",
   "repairs.voice.title": "語音指令無法使用",
-  "voice.missing.commands": "中樞上的語音命令：請先開啟"
+  "voice.missing.commands": "中樞上的語音命令：請先開啟",
+  "replace.error.same": "請選擇兩個不同的裝置。",
+  "replace.error.unknown": "沒有裝置「{id}」。",
+  "replace.error.phone": "目前還不能用這種方式更換手機。請在設定中配對新手機，並在那裡移除舊手機。",
+  "replace.error.parent": "其中一個裝置透過另一個連接，因此無法取代它。",
+  "replace.error.no_match": "這兩個裝置沒有同類實體，沒有可轉移的內容。",
+  "replace.error.changed": "這些裝置之後已有變更，無法再執行此操作。"
 }

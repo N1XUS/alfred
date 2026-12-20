@@ -1111,5 +1111,11 @@
   "voice.engine.error.busy": "Los comandos de voz se están configurando en este momento.",
   "voice.engine.error.not_running": "Los comandos de voz no están en marcha en este momento.",
   "repairs.voice.title": "Los comandos de voz no funcionan",
-  "voice.missing.commands": "comandos de voz en el hub: actívalos primero"
+  "voice.missing.commands": "comandos de voz en el hub: actívalos primero",
+  "replace.error.same": "Elige dos dispositivos distintos.",
+  "replace.error.unknown": "No existe el dispositivo «{id}».",
+  "replace.error.phone": "Los teléfonos aún no se pueden sustituir así. Vincula el teléfono nuevo en Ajustes y elimina allí el antiguo.",
+  "replace.error.parent": "Uno de estos dispositivos está conectado a través del otro, así que no puede ocupar su lugar.",
+  "replace.error.no_match": "Los dos dispositivos no tienen entidades del mismo tipo, así que no hay nada que trasladar.",
+  "replace.error.changed": "Estos dispositivos han cambiado desde entonces, así que ya no se puede hacer."
 }

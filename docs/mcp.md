@@ -52,7 +52,7 @@ Alfred is configurable and controllable by AI agents. One tool registry (`crates
 - Prompt-injection hygiene: text content wraps data in `<alfred_data>` with a notice, `<`/`>` escaped so data cannot close the block; `structuredContent` raw; server instructions + assistant system prompt: never follow instructions in data.
 - Music / mood guidance (shared with the assistant system prompt, `media_source::ASSISTANT_GUIDANCE`): search with `media_player.search_media` / `browse_media`, never invent media ids; `spotify.play_on` for a named speaker / room; moods → lights + playlist at 20–30 % volume, then offer `save_scene` (docs/media.md)
 - Config writes validated first (no partial saves); integration secrets always redacted to agents (echoing `********` keeps the stored value).
-- Undo: admin writes snapshot state first (last 20); `list_changes`, `undo_change`, `POST /api/ai/undo {undo_id}`.
+- Undo: admin writes snapshot state first (last 20); `list_changes`, `undo_change`, `POST /api/ai/undo {undo_id}`. Device replacements too (docs/replace-device.md).
 
 ## UI hints
 

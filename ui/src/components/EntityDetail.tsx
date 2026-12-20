@@ -48,18 +48,22 @@ import { CameraPanel } from "../widgets/camera/index.tsx";
 import { detailDevice, detailEntity, detailOpen, openDevice } from "./entityDialog.ts";
 import { DeviceDetailBody } from "./DeviceDetail.tsx";
 import { HistoryChart } from "./HistoryChart.tsx";
+import { ReplaceDeviceDialog } from "./ReplaceDevice.tsx";
 import { FIELD } from "./common.tsx";
 
 export function EntityDetailHost() {
   return (
-    <Modal.Content isOpen={detailOpen} size="lg" scroll="inside" placement="center">
-      {() => {
-        const dev = detailDevice();
-        if (dev) return untrack(() => <DeviceDetailBody deviceId={dev} />);
-        const id = detailEntity();
-        return id ? untrack(() => <EntityDetailBody entityId={id} />) : null;
-      }}
-    </Modal.Content>
+    <>
+      <Modal.Content isOpen={detailOpen} size="lg" scroll="inside" placement="center">
+        {() => {
+          const dev = detailDevice();
+          if (dev) return untrack(() => <DeviceDetailBody deviceId={dev} />);
+          const id = detailEntity();
+          return id ? untrack(() => <EntityDetailBody entityId={id} />) : null;
+        }}
+      </Modal.Content>
+      <ReplaceDeviceDialog />
+    </>
   );
 }
 

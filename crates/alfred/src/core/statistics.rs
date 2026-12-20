@@ -109,6 +109,8 @@ fn at(ms: i64) -> DateTime<Utc> {
 
 /// Compile one row for [start, end). `prev` is the previous row (for sums and the
 /// starting value). Returns None when there is no numeric data.
+///
+/// [`REPLACED`] points start the meter over.
 pub fn compute(hub: &Hub, entity_id: &str, kind: Kind, start: DateTime<Utc>, end: DateTime<Utc>, prev: Option<&Value>) -> Result<Option<Value>> {
     let pts = hub.storage.history(entity_id, start, end, 20_000)?;
     Ok(rollup(&numeric(&pts, start), kind, end, prev, increasing(hub.states.get(entity_id).as_ref())))
@@ -119,13 +121,32 @@ pub fn compute(hub: &Hub, entity_id: &str, kind: Kind, start: DateTime<Utc>, end
 /// keeping both read as a drop, i.e. a phantom meter reset, and skewed min/max.
 fn numeric(pts: &[HistoryPoint], start: DateTime<Utc>) -> Vec<(DateTime<Utc>, f64)> {
     let skip = usize::from(pts.len() >= 2 && pts[1].last_changed <= start);
-    pts.iter().skip(skip).filter_map(|p| p.state.parse::<f64>().ok().filter(|v| v.is_finite()).map(|v| (p.last_changed.max(start), v))).collect()
+    pts.iter()
+        .skip(skip)
+        .filter_map(|p| {
+            let v = if p.attributes.contains_key(REPLACED) { Some(f64::NAN) } else { p.state.parse::<f64>().ok().filter(|v| v.is_finite()) };
+            v.map(|v| (p.last_changed.max(start), v))
+        })
+        .collect()
+}
+
+/// Attribute of the history point written when other hardware takes an entity over
+/// (`device.replace`): its meter starts at a different reading, and the step between the two
+/// meters is not consumption. Reads as NaN in [`numeric`].
+const REPLACED: &str = "meter_replaced";
+
+/// Mark that `entity_id` is read from another meter from now on.
+pub fn mark_replaced(hub: &Hub, entity_id: &str) -> Result<()> {
+    let attributes = Map::from_iter([(REPLACED.to_owned(), json!(true))]);
+    let p = HistoryPoint { state: crate::core::STATE_UNAVAILABLE.into(), attributes, last_changed: Utc::now() };
+    hub.storage.history_append(&[(entity_id.to_owned(), p)])
 }
 
 /// One row from the points of a period ending at `end` (shared by both tiers).
 fn rollup(vals: &[(DateTime<Utc>, f64)], kind: Kind, end: DateTime<Utc>, prev: Option<&Value>, inc: bool) -> Option<Value> {
     match kind {
         Kind::Mean => {
+            let vals: Vec<_> = vals.iter().copied().filter(|(_, v)| !v.is_nan()).collect();
             if vals.is_empty() {
                 return None;
             }
@@ -145,14 +166,21 @@ fn rollup(vals: &[(DateTime<Utc>, f64)], kind: Kind, end: DateTime<Utc>, prev: O
         Kind::Sum => {
             let prev_last = prev.and_then(|p| p.get("last")).and_then(Value::as_f64);
             let prev_sum = prev.and_then(|p| p.get("sum")).and_then(Value::as_f64).unwrap_or(0.0);
-            let first = prev_last.or_else(|| vals.first().map(|x| x.1))?;
-            let mut last = first;
+            let mut last = prev_last;
+            if last.is_none() && vals.iter().all(|(_, v)| v.is_nan()) {
+                return None;
+            }
             let mut change = 0.0;
             for (_, v) in vals {
-                let d = v - last;
+                if v.is_nan() {
+                    // Another meter from here on: its first reading is the new baseline.
+                    last = None;
+                    continue;
+                }
+                let d = last.map_or(0.0, |l| v - l);
                 // Meter reset (device reboot, daily counter): count the new reading from zero.
                 change += if inc && d < 0.0 { *v } else { d };
-                last = *v;
+                last = Some(*v);
             }
             Some(json!({ "last": last, "change": round(change), "sum": round(prev_sum + change) }))
         }
@@ -470,6 +498,33 @@ mod tests {
         assert_eq!(r["change"], 2.5); // 1.5 + 0.5 (from reset) + 0.5
         assert_eq!(r["sum"], 52.5);
         assert_eq!(r["last"], 1.0);
+    }
+
+    /// Another meter under the same entity: the step between their readings is no consumption.
+    #[test]
+    fn replaced_meter_starts_a_new_baseline() {
+        let (h, _d) = hub();
+        let t = hour_floor(Utc::now()) - Duration::hours(5);
+        let min = |m: i64| t + Duration::minutes(m);
+        pt(&h, "sensor.e", min(1), 100.0);
+        pt(&h, "sensor.e", min(10), 101.0);
+        let attributes = Map::from_iter([(REPLACED.to_owned(), json!(true))]);
+        h.storage.history_append(&[("sensor.e".into(), HistoryPoint { state: "unavailable".into(), attributes, last_changed: min(20) })]).unwrap();
+        let row = |from: i64, to: i64, prev: Option<&Value>| {
+            rollup(&numeric(&h.storage.history("sensor.e", min(from), min(to), 100).unwrap(), min(from)), Kind::Sum, min(to), prev, true)
+        };
+        // The new meter reports only in the next hour.
+        let first = row(0, 60, None).unwrap();
+        assert_eq!((first["change"].clone(), first["last"].clone()), (json!(1.0), Value::Null));
+        assert!(row(60, 120, Some(&first)).is_none(), "nothing read yet");
+        pt(&h, "sensor.e", min(130), 500.0);
+        pt(&h, "sensor.e", min(140), 502.0);
+        let next = row(120, 180, Some(&first)).unwrap();
+        assert_eq!((next["change"].clone(), next["sum"].clone(), next["last"].clone()), (json!(2.0), json!(3.0), json!(502.0)));
+        // Or within the same one; a lower reading is no reset either.
+        pt(&h, "sensor.e", min(30), 7.0);
+        pt(&h, "sensor.e", min(40), 8.0);
+        assert_eq!(row(0, 60, None).unwrap()["change"], 2.0);
     }
 
     #[test]

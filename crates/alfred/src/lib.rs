@@ -28,6 +28,7 @@ pub mod onboarding;
 pub mod plugins;
 pub mod remote;
 pub mod repairs;
+pub mod replace;
 pub mod savings;
 pub mod smart_charge;
 pub mod smart_mow;

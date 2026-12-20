@@ -1111,5 +1111,11 @@
   "voice.engine.error.busy": "Voice commands are being set up right now.",
   "voice.engine.error.not_running": "Voice commands are not running right now.",
   "repairs.voice.title": "Voice commands are not working",
-  "voice.missing.commands": "voice commands on the hub: turn them on first"
+  "voice.missing.commands": "voice commands on the hub: turn them on first",
+  "replace.error.same": "Pick two different devices.",
+  "replace.error.unknown": "There is no device “{id}”.",
+  "replace.error.phone": "Phones cannot be replaced this way yet. Pair the new phone in Settings and remove the old one there.",
+  "replace.error.parent": "One of these devices is connected through the other, so it cannot take its place.",
+  "replace.error.no_match": "The two devices have no entities of the same kind, so there is nothing to move.",
+  "replace.error.changed": "These devices have changed since, so this cannot be done any more."
 }

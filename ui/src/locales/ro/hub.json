@@ -1111,5 +1111,11 @@
   "voice.engine.error.busy": "Comenzile vocale se configurează chiar acum.",
   "voice.engine.error.not_running": "Comenzile vocale nu rulează acum.",
   "repairs.voice.title": "Comenzile vocale nu funcționează",
-  "voice.missing.commands": "comenzile vocale de pe hub: pornește-le mai întâi"
+  "voice.missing.commands": "comenzile vocale de pe hub: pornește-le mai întâi",
+  "replace.error.same": "Alege două dispozitive diferite.",
+  "replace.error.unknown": "Nu există dispozitivul „{id}”.",
+  "replace.error.phone": "Telefoanele nu pot fi încă înlocuite așa. Asociază telefonul nou în Setări și elimină-l acolo pe cel vechi.",
+  "replace.error.parent": "Unul dintre aceste dispozitive este conectat prin celălalt, deci nu îi poate lua locul.",
+  "replace.error.no_match": "Cele două dispozitive nu au entități de același fel, deci nu e nimic de mutat.",
+  "replace.error.changed": "Aceste dispozitive s-au schimbat între timp, deci nu se mai poate face."
 }

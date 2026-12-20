@@ -173,6 +173,13 @@ async function loadRegistries(): Promise<void> {
   if (en.status === "fulfilled") registry.set(en.value);
 }
 
+/** After a change that moves entities between devices (docs/replace-device.md). */
+export async function refreshDevices(): Promise<void> {
+  const [dv, en] = await Promise.all([api.devices(), api.entities()]);
+  devices.set(dv);
+  registry.set(en);
+}
+
 export async function refreshAreas(): Promise<void> {
   areas.set(await api.areas());
 }

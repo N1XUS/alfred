@@ -18,6 +18,7 @@
   "climate.set_schedule": "control",
   "command_line.x": "sensitive",
   "cover.open_cover": "control",
+  "device.replace": "admin",
   "device_tracker.see": "admin",
   "energy.cheapest_window": "control",
   "energy.get_prices": "control",

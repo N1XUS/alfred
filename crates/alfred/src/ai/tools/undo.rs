@@ -31,6 +31,7 @@ pub enum Snapshot {
     Floors { before: Vec<super::labels::Floor> },
     Labels { before: Vec<super::labels::Label>, entities: Vec<(String, Vec<String>)> },
     Zone { id: String, before: Option<crate::integrations::zone::ZoneCfg> },
+    Replace(Box<crate::replace::Replaced>),
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -43,14 +44,21 @@ pub struct Change {
     pub snapshot: Snapshot,
 }
 
+impl Change {
+    pub fn new(user_id: Option<String>, tool: &str, summary: String, snapshot: Snapshot) -> Self {
+        Self { id: ulid::Ulid::new().to_string().to_lowercase(), at: Utc::now(), user_id, tool: tool.into(), summary, snapshot }
+    }
+}
+
+#[derive(Clone)]
 pub struct UndoLog {
     storage: Storage,
-    lock: Mutex<()>,
+    lock: Arc<Mutex<()>>,
 }
 
 impl UndoLog {
     pub fn new(storage: Storage) -> Self {
-        Self { storage, lock: Mutex::new(()) }
+        Self { storage, lock: Default::default() }
     }
 
     pub fn list(&self) -> Vec<Change> {
@@ -61,16 +69,33 @@ impl UndoLog {
 
     /// Record a change; returns its undo id.
     pub fn push(&self, user_id: Option<String>, tool: &str, summary: String, snapshot: Snapshot) -> String {
-        let _g = self.lock.lock();
-        let mut v: Vec<Change> = self.storage.get(K_UNDO).ok().flatten().unwrap_or_default();
-        let id = ulid::Ulid::new().to_string().to_lowercase();
-        v.push(Change { id: id.clone(), at: Utc::now(), user_id, tool: tool.into(), summary, snapshot });
-        let excess = v.len().saturating_sub(KEEP);
-        v.drain(..excess);
-        if let Err(e) = self.storage.set(K_UNDO, &v) {
+        let c = Change::new(user_id, tool, summary, snapshot);
+        let id = c.id.clone();
+        if let Err(e) = self.record(c) {
             tracing::warn!("undo log write failed: {e:#}");
         }
         id
+    }
+
+    /// Add a prepared change (once: a repeated id is ignored).
+    pub fn record(&self, c: Change) -> Result<()> {
+        let _g = self.lock.lock();
+        let mut v: Vec<Change> = self.storage.get(K_UNDO).ok().flatten().unwrap_or_default();
+        if v.iter().any(|x| x.id == c.id) {
+            return Ok(());
+        }
+        v.push(c);
+        let excess = v.len().saturating_sub(KEEP);
+        v.drain(..excess);
+        self.storage.set(K_UNDO, &v)
+    }
+
+    /// Drop a change that was undone.
+    pub fn forget(&self, id: &str) -> Result<()> {
+        let _g = self.lock.lock();
+        let mut v: Vec<Change> = self.storage.get(K_UNDO)?.unwrap_or_default();
+        v.retain(|c| c.id != id);
+        self.storage.set(K_UNDO, &v)
     }
 
     /// Remove a change (default: newest) and return it.
@@ -94,6 +119,11 @@ impl UndoLog {
         integrations: Option<&Arc<crate::integrations::IntegrationManager>>,
         id: Option<&str>,
     ) -> Result<Value> {
+        let list = self.list();
+        if let Some(c) = list.iter().find(|c| id.is_none_or(|id| c.id == id)).filter(|c| matches!(c.snapshot, Snapshot::Replace(_))) {
+            crate::replace::undo(hub, engine, integrations, self, c).await?;
+            return Ok(undone(c));
+        }
         let c = self.take(id)?;
         match c.snapshot.clone() {
             Snapshot::Automation { id, before } => match before {
@@ -139,7 +169,14 @@ impl UndoLog {
             }
             Snapshot::Entity { id, before } => {
                 if let Some(e) = before {
-                    hub.registry.update_entity(&id, |x| *x = e);
+                    hub.registry.update_entity(&id, |x| {
+                        // Which hardware it is read from is not part of the edit: the device may
+                        // have been replaced since.
+                        let now = std::mem::replace(x, e);
+                        if now.unique_id.is_some() {
+                            (x.platform, x.unique_id, x.device_id) = (now.platform, now.unique_id, now.device_id);
+                        }
+                    });
                     hub.refresh_entity(&id);
                 }
             }
@@ -152,6 +189,7 @@ impl UndoLog {
                 Some(z) => drop(crate::integrations::zone::update(hub, &id, z)?),
                 None => drop(crate::integrations::zone::delete(hub, &id)?),
             },
+            Snapshot::Replace(_) => unreachable!("handled above"),
             Snapshot::Labels { before, entities } => {
                 super::labels::set_labels(hub, &before)?;
                 for (e, ids) in entities {
@@ -159,6 +197,10 @@ impl UndoLog {
                 }
             }
         }
-        Ok(json!({ "ok": true, "undone": c.id, "summary": c.summary, "ui_hint": { "kind": "undone", "summary": c.summary } }))
+        Ok(undone(&c))
     }
+}
+
+fn undone(c: &Change) -> Value {
+    json!({ "ok": true, "undone": c.id, "summary": c.summary, "ui_hint": { "kind": "undone", "summary": c.summary } })
 }

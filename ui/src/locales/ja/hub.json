@@ -1111,5 +1111,11 @@
   "voice.engine.error.busy": "音声コマンドを設定中です。",
   "voice.engine.error.not_running": "音声コマンドは現在動作していません。",
   "repairs.voice.title": "音声コマンドが動作していません",
-  "voice.missing.commands": "ハブの音声コマンド：先にオンにしてください"
+  "voice.missing.commands": "ハブの音声コマンド：先にオンにしてください",
+  "replace.error.same": "異なる 2 つのデバイスを選んでください。",
+  "replace.error.unknown": "デバイス「{id}」はありません。",
+  "replace.error.phone": "スマートフォンはまだこの方法で交換できません。設定で新しいスマートフォンをペアリングし、古いものをそこで削除してください。",
+  "replace.error.parent": "一方のデバイスがもう一方を経由して接続されているため、置き換えられません。",
+  "replace.error.no_match": "2 つのデバイスに同じ種類のエンティティがないため、引き継ぐものがありません。",
+  "replace.error.changed": "その後デバイスが変更されたため、この操作はもうできません。"
 }
