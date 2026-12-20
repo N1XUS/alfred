@@ -210,13 +210,13 @@ function MessageRow(props: { n: HubNotification }) {
     <Row
       icon={BellRing}
       tone={props.n.read ? undefined : "text-accent"}
-      title={hubText(n, "title")}
-      detail={hubText(n, "message")}
+      title={hubDeep(n, "title")}
+      detail={hubDeep(n, "message")}
       meta={relativeTime(n.created_at)}
       unread={!props.n.read}
       onOpen={open}
       action={
-        <Button isIconOnly size="sm" variant="ghost" aria-label={t("shell.inbox.dismiss_item", { title: hubText(n, "title") })} onPress={() => void attempt(() => dismissNotification(n.notification_id), t("shell.inbox.dismiss_failed"))}>
+        <Button isIconOnly size="sm" variant="ghost" aria-label={t("shell.inbox.dismiss_item", { title: hubDeep(n, "title") })} onPress={() => void attempt(() => dismissNotification(n.notification_id), t("shell.inbox.dismiss_failed"))}>
           <Icon icon={X} size={14} />
         </Button>
       }

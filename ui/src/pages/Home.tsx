@@ -11,7 +11,7 @@ import { Dropdown } from "@rivetjs/ui/dropdown";
 import { Label } from "@rivetjs/ui/label";
 import { Segment } from "@rivetjs/ui/segment";
 import { Skeleton } from "@rivetjs/ui/skeleton";
-import { BellRing, Box, ChevronDown, ChevronRight, DoorOpen, FileUp, Flame, House, LayoutGrid, Lightbulb, Map as MapIcon, Plus, ShieldCheck, Sparkles, User, Workflow } from "lucide";
+import { BellRing, Box, ChevronDown, ChevronRight, ClipboardCheck, DoorOpen, FileUp, Flame, House, LayoutGrid, Lightbulb, Map as MapIcon, Plus, ShieldCheck, Sparkles, User, Workflow } from "lucide";
 import { fmtPower, heating, watchHeating } from "../api/heating.ts";
 import { house, houseError, loadHouse, type HouseResponse } from "../api/house.ts";
 import { callService, chatAllowed, entityName, isAdmin } from "../api/store.ts";
@@ -21,6 +21,8 @@ import { energyHasContent, homeViews } from "../lib/nav.ts";
 import { refreshRepairs, repairs } from "../lib/repairs.ts";
 import { IdeasCard } from "../components/home/IdeasCard.tsx";
 import { BriefCard } from "../components/home/BriefCard.tsx";
+import { CheckCard } from "../components/home/CheckCard.tsx";
+import { check, refreshCheck } from "../lib/allClear.ts";
 import { brief, refreshBrief } from "../lib/brief.ts";
 import { InterviewCard } from "../components/home/Interview.tsx";
 import { interview, interviewClosed, interviewFloor, loadInterview, restartInterview } from "../api/interview.ts";
@@ -63,7 +65,7 @@ const AnswerSheet = lazyComponent(
   lazyOptions(() => null, "the answer"),
 );
 
-type MetricId = "summary" | "heating" | "lights" | "openings" | "alerts" | "ideas" | "brief";
+type MetricId = "summary" | "heating" | "lights" | "openings" | "alerts" | "ideas" | "brief" | "check";
 type CardState = { kind: "room"; id: string } | { kind: "device"; id: string } | { kind: "metric"; id: MetricId } | null;
 type CardSignal = ReturnType<typeof signal<CardState>>;
 
@@ -106,7 +108,8 @@ export function Home() {
     const iv = interview();
     if (iv?.active && iv.step === "floors" && !iv.house_from_interview) void restartInterview().catch(() => {});
   });
-  // `#/?chat=<id>` (sidebar recents) opens that conversation in the sheet; `#/?room=<id>` (sidebar rooms) its card.
+  // `#/?chat=<id>` (sidebar recents) opens that conversation in the sheet; `#/?room=<id>` (sidebar rooms) its card;
+  // `#/?check=1` (a house check notification) the house check.
   clientEffect(() => {
     const q = route().query;
     const id = q.get("chat");
@@ -115,6 +118,9 @@ export function Home() {
     const room = q.get("room");
     if (room) {
       card.set({ kind: "room", id: room });
+      navigate("/", { replace: true });
+    } else if (q.get("check")) {
+      card.set({ kind: "metric", id: "check" });
       navigate("/", { replace: true });
     }
   });
@@ -467,6 +473,7 @@ function CardFor(props: { c: NonNullable<CardState>; card: CardSignal; live: () 
   if (c.id === "heating") return <HeatingCard onClose={close} />;
   if (c.id === "ideas") return <IdeasCard onClose={close} />;
   if (c.id === "brief") return <BriefCard onClose={close} />;
+  if (c.id === "check") return <CheckCard onClose={close} />;
   if (c.id === "lights")
     return (
       <ListCard
@@ -527,6 +534,7 @@ const hubValue = () => t("home.summary.hub_value", { n: hubIssues().length });
 /** The summary line, expanded: heating in words + numbers, then one row per area of the home. */
 function SummaryCard(props: { card: CardSignal; live: () => Map<string, RoomLive>; onClose: () => void }) {
   const h = () => heating();
+  clientEffect(() => void refreshCheck().catch(() => {}));
   const occupiedRooms = computed(() =>
     (house()?.derived?.rooms ?? []).filter((r) => props.live().get(r.id)?.occupied).map((r) => ({ id: r.id, name: r.name })),
   );
@@ -569,6 +577,15 @@ function SummaryCard(props: { card: CardSignal; live: () => Map<string, RoomLive
         <Show when={!!h()?.configured}>{row(Flame, t("home.heating.title"), () => fmtPower(h()!.power_w, h()!.power_measured), "heating", () => (h()!.power_w > 50 ? "heat" : undefined))}</Show>
         {row(Lightbulb, t("home.lights.title"), () => t("home.lights.subtitle", { n: lightsOn().length }), "lights", () => (lightsOn().length ? "warn" : undefined))}
         {row(DoorOpen, t("home.openings.title"), () => t("home.openings.subtitle", { n: openings().length }), "openings", () => (openings().length ? "warn" : undefined))}
+        <Show when={!!check()}>
+          {row(
+            ClipboardCheck,
+            t("home.check.title"),
+            () => (check()!.all_clear ? t("home.check.ok") : t("home.check.count", { n: check()!.findings.length })),
+            "check",
+            () => (check()!.all_clear ? undefined : "warn"),
+          )}
+        </Show>
         <Show when={alertCount() > 0}>{row(BellRing, t("home.alerts.title"), () => `${alertCount()}`, "alerts", () => (alerts().length ? "danger" : "warn"))}</Show>
         <Show when={(brief()?.total ?? 0) > 0 || (brief()?.attention.length ?? 0) > 0}>
           {row(

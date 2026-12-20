@@ -1206,7 +1206,43 @@ function tvMock(s, domain, service, body) {
   }
 }
 
+/** House check (crates/alfred/src/all_clear.rs): lights, locks and open doors / windows, enough for the card. */
+const checkSettings = { away: true, sleeping: true, exclude: [], auto_fix: [] };
+function checkFindings() {
+  const of = (s) => {
+    const d = s.entity_id.split(".")[0];
+    if (d === "light" && s.state === "on") return { kind: "light", fix: "light.turn_off" };
+    if (d === "lock" && s.state !== "locked") return s.state === "unavailable" ? { kind: "unavailable" } : { kind: "lock", fix: "lock.lock" };
+    if (d === "binary_sensor" && s.state === "on" && ["door", "window", "opening", "garage_door"].includes(s.attributes.device_class)) return { kind: "opening" };
+    return null;
+  };
+  const order = ["lock", "opening", "light", "unavailable"];
+  return [...states.values()]
+    .filter((s) => !checkSettings.exclude.includes(s.entity_id) && !Array.isArray(s.attributes.entity_id))
+    .flatMap((s) => {
+      const f = of(s);
+      const area = areas.find((a) => a.id === reg.get(s.entity_id)?.area_id)?.name;
+      return f ? [{ ...f, entity_id: s.entity_id, name: s.attributes.friendly_name ?? s.entity_id, area, state: s.state }] : [];
+    })
+    .sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind) || a.name.localeCompare(b.name));
+}
+async function houseCheck(service, body) {
+  if (service === "check_settings") {
+    for (const k of Object.keys(checkSettings)) if (k in body) checkSettings[k] = body[k];
+    return { ...checkSettings };
+  }
+  const found = checkFindings();
+  if (service === "check") return { mode: "sleeping", all_clear: !found.length, text: "", findings: found, settings: { ...checkSettings } };
+  const todo = found.filter((f) => f.fix && (!body.entities || body.entities.includes(f.entity_id)));
+  for (const f of todo) await callService(...f.fix.split("."), { entity_id: f.entity_id });
+  const left = checkFindings();
+  const still = (f) => left.some((x) => x.entity_id === f.entity_id);
+  const failed = todo.filter(still).map((f) => ({ ...f, reason: "no_effect" }));
+  return { ok: !failed.length, fixed: todo.filter((f) => !still(f)), failed, skipped: [], left };
+}
+
 async function callService(domain, service, body) {
+  if (domain === "house" && ["check", "fix", "check_settings"].includes(service)) return { changed_states: [], response: await houseCheck(service, body) };
   let ids = body.entity_id ?? body.target?.entity_id ?? [];
   if (typeof ids === "string") ids = [ids];
   const areaIds = [].concat(body.area_id ?? body.target?.area_id ?? []);

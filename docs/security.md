@@ -38,6 +38,7 @@ Roles, scopes and sensitive grants: `docs/design/user-roles.md`. This page: who 
 ## Assistant / MCP
 - `run_script` / `call_service` on scripts: entities in variables count as targets (allowlist + scope)
 - Learned context (house state, occupied rooms, next arrival) only for callers who may see `sensor.learned_house_state`; anomalies / suggestions admin only
+- House check (`docs/all-clear.md`): `house.check` / `house.fix` `control`, whole-home access only; findings filtered by `can_view`, each fix re-checked as the caller, never unlock / open / disarm; `house.check_settings` admin. Its notices go only to people who may see `sensor.learned_house_state`, never over the event bus; notification targets (ntfy, Telegram, …) get a count, without names or that the house is empty
 - `why`: other users' names only for admins
 - `get_state`: camera / image `access_token` and tokenized `entity_picture` removed
 - OAuth consent / refresh: members and above (not restricted / guest)

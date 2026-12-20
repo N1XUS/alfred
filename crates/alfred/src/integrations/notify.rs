@@ -204,6 +204,17 @@ fn register_persistent_notification_services(hub: &Arc<Hub>) {
     );
 }
 
+/// Send to every configured target (ntfy, Telegram, Pushover, webhook), not the UI: `{sent, errors}`.
+pub async fn send_everywhere(m: &Message) -> Value {
+    let targets: Vec<(String, Target)> = TARGETS.lock().values().cloned().collect();
+    let results = futures::future::join_all(targets.iter().map(|(name, t)| async move { (name.clone(), send(t, m).await) })).await;
+    let errors: Vec<String> = results.into_iter().filter_map(|(n, r)| r.err().map(|e| format!("{n}: {e:#}"))).collect();
+    if !errors.is_empty() {
+        tracing::warn!("notify.notify: {}", errors.join("; "));
+    }
+    json!({ "sent": targets.len() - errors.len(), "errors": errors })
+}
+
 fn register_base_services(hub: &Arc<Hub>) {
     if hub.services.handler("notify", "notify").is_some() {
         return;
@@ -232,17 +243,7 @@ fn register_base_services(hub: &Arc<Hub>) {
         crate::service_fn!(|hub, call| {
             let m = message_from(&call)?;
             notify_ui(&hub, &m);
-            let targets: Vec<(String, Target)> = TARGETS.lock().values().cloned().collect();
-            let results = futures::future::join_all(targets.iter().map(|(name, t)| {
-                let m = &m;
-                async move { (name.clone(), send(t, m).await) }
-            }))
-            .await;
-            let errors: Vec<String> = results.into_iter().filter_map(|(n, r)| r.err().map(|e| format!("{n}: {e:#}"))).collect();
-            if !errors.is_empty() {
-                tracing::warn!("notify.notify: {}", errors.join("; "));
-            }
-            Ok(json!({ "sent": targets.len() - errors.len(), "errors": errors }))
+            Ok(send_everywhere(&m).await)
         }),
     );
 }

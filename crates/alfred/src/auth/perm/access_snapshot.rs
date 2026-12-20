@@ -84,6 +84,7 @@ async fn full_hub() -> (Arc<Hub>, Vec<SetupCtx>, tempfile::TempDir) {
     let ai = crate::ai::Assistant::new(hub.clone(), engine.clone());
     crate::voice::Voice::init(&hub, ai, 0, &Default::default());
     let auth = Arc::new(crate::auth::Auth::new(hub.storage.clone()));
+    crate::all_clear::AllClear::start(hub.clone(), auth.clone());
     crate::mobile::Mobile::init(&hub, integrations.clone(), auth);
     crate::integrations::helpers_ext::register_forwarding_service(&hub, "utility_meter", "reset", "Reset", "", json!({}));
 
