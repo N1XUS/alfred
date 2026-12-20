@@ -1,0 +1,18 @@
+# Image made from the binaries of a published release (.github/workflows/release-image.yml).
+# To build Alfred from source in Docker use Dockerfile.
+FROM debian:bookworm-slim
+# python3: runtime for Python plugins, as in Dockerfile.
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends ca-certificates tzdata python3 libstdc++6 \
+  && rm -rf /var/lib/apt/lists/* \
+  && useradd --uid 1000 --create-home --home-dir /data --shell /bin/sh alfred
+ARG TARGETARCH
+COPY bin/${TARGETARCH}/alfred /usr/local/bin/alfred
+USER alfred
+ENV ALFRED_CONFIG=/data
+# Real house: start empty. Set ALFRED_DEMO=1 to look around in a made-up house.
+ENV ALFRED_DEMO=0
+VOLUME /data
+EXPOSE 8123 8443
+ENTRYPOINT ["/usr/local/bin/alfred"]
+CMD ["run"]
