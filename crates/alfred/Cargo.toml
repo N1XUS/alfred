@@ -34,7 +34,7 @@ axum = { workspace = true }
 sha2 = { workspace = true }
 hex = { workspace = true }
 rand = { workspace = true }
-tower-http = { version = "0.6", features = ["compression-gzip", "cors"] }
+tower-http = { version = "0.7", features = ["compression-gzip", "cors"] }
 async-stream = "0.3"
 clap = { version = "4", features = ["derive", "env"] }
 # YAML (HA config import, blueprints, packages): maintained fork of the deprecated serde_yaml 0.9
@@ -65,8 +65,8 @@ prost = { version = "0.13", default-features = false, features = ["derive", "std
 mdns-sd = "0.11"
 if-addrs = "0.13"
 # Tuya local protocol (pure-Rust crypto)
-aes = "0.8"
-aes-gcm = "0.10"
+aes = "0.9"
+aes-gcm = "0.11"
 hmac = "0.12"
 md-5 = "0.10"
 # KLAP v2 (TP-Link) auth hash; already in the tree via axum / tungstenite
@@ -87,7 +87,7 @@ tiny-skia = { version = "0.11", default-features = false, features = ["std", "pn
 chacha20poly1305 = { version = "0.10", default-features = false, features = ["alloc"] }
 hkdf = "0.12"
 ed25519-dalek = { version = "2", default-features = false, features = ["std", "zeroize"] }
-x25519-dalek = { version = "2", features = ["static_secrets"] }
+x25519-dalek = { version = "3", features = ["static_secrets"] }
 num-bigint = { version = "0.4", default-features = false, features = ["std"] }
 # Phone app push (APNs ES256 provider tokens); already in the tree via rustls / rcgen
 ring = "0.17"

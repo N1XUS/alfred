@@ -259,6 +259,22 @@ impl Storage {
         Ok(out)
     }
 
+    /// Write several kv entries in one synced transaction: all of them or none.
+    pub fn set_many(&self, items: &[(&str, Value)]) -> Result<()> {
+        let w = self.db.begin_write()?;
+        {
+            let mut t = w.open_table(KV)?;
+            for (k, v) in items {
+                t.insert(*k, serde_json::to_vec(v)?.as_slice())?;
+            }
+        }
+        commit(w, &self.writes, Durability::Immediate)?;
+        for (k, _) in items {
+            self.count_area(k);
+        }
+        Ok(())
+    }
+
     /// Write many kv entries in one transaction without a disk sync of its own
     /// (like [`Self::set_lazy`]): for append-only logs written in batches.
     pub fn set_many_lazy<T: Serialize>(&self, items: &[(String, T)]) -> Result<()> {

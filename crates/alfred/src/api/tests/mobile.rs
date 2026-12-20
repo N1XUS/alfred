@@ -1063,3 +1063,54 @@ async fn notification_actions_run_as_the_phones_user() {
     assert_eq!(st, StatusCode::OK);
     assert!(wait_for(|| lock(&hub) == "unlocked").await, "admin at home unlocks");
 }
+
+/// All clear (docs/all-clear.md): a phone gets what its user may see, buttons for what they may
+/// control; a tap fixes as that user, only what the notice was about, and reports back.
+#[tokio::test]
+async fn all_clear_buttons_fix_as_the_phones_user() {
+    use crate::all_clear::{AllClear, Mode, Settings};
+    use crate::integrations::helpers_ext::testutil::{set, virtual_entity};
+    let t = mobile_setup();
+    let hub = t.state.hub.clone();
+    for (id, state, name) in [("lock.front", "unlocked", "Front door"), ("light.hall", "on", "Hall"), ("light.attic", "off", "Attic")] {
+        virtual_entity(&hub, id, state, json!({ "friendly_name": name }));
+    }
+    let mut bob = add_phone(&t, &t.user, "Bob's iPhone", Some("b0b1")).await;
+    let anna = add_phone(&t, &t.admin, "Admin's iPhone", Some("ad02")).await;
+    push_actions(&t, &bob, json!([])).await;
+    let (base, seen) = fake_apns().await;
+    Mobile::of(&hub).set_apns_base_for_tests(Some(base));
+    for p in [&bob, &anna] {
+        Mobile::of(&hub).set_push_e2e(&p.device_id, false).await.unwrap();
+    }
+    let last = |token: &str| seen.lock().iter().rev().find(|x| x.0 == token).map(|x| x.2.clone());
+    let actions = |v: &Value| v["alfred"]["actions"].as_array().cloned().unwrap_or_default();
+
+    let ac = AllClear::start(hub.clone(), t.state.auth.clone());
+    ac.run(Mode::Away, &Settings::default()).await;
+    let a = last("ad02").unwrap();
+    assert_eq!(a["aps"]["alert"]["title"], "Everyone left: 2 things to check");
+    let titles: Vec<Value> = actions(&a).iter().map(|x| x["title"].clone()).collect();
+    assert_eq!(titles, ["Lock Front door", "Turn off Hall"]);
+    let b = last("b0b1").unwrap();
+    assert_eq!(b["aps"]["alert"]["body"], "Not locked: Front door. Lights on: Hall.");
+    assert_eq!(actions(&b).len(), 1, "a member without the lock grant gets no lock button: {b}");
+    assert_eq!(seen.lock().len(), 2, "one each");
+
+    // Someone came home and lit the attic: the button is not about that.
+    set(&hub, "light.attic", "on");
+    let id = actions(&b)[0]["id"].as_str().unwrap().to_owned();
+    // An event fired by hand carries no phone user.
+    hub.bus.fire(crate::core::Event::new(
+        crate::mobile::EVENT_ACTION,
+        json!({ "action": id.replace(":light", ":lock"), "device_id": bob.device_id }),
+        crate::core::Context::new(),
+    ));
+    let (st, v) = hook(&t, &mut bob, "notification_action", json!({ "action": id })).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    assert!(wait_for(|| seen.lock().len() == 3).await);
+    let b = last("b0b1").unwrap();
+    assert_eq!(b["aps"]["alert"]["body"], "Not locked: Front door. Done: Hall.");
+    let state = |e: &str| hub.states.get(e).unwrap().state;
+    assert_eq!((state("light.hall").as_str(), state("light.attic").as_str(), state("lock.front").as_str()), ("off", "on", "unlocked"));
+}

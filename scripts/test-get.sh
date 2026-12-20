@@ -56,7 +56,9 @@ cmd="${args[0]:-}"; unit="${args[1]:-}"
 running() { [ -f $PID ] && kill -0 "$(cat $PID)" 2>/dev/null; }
 stop() { if running; then kill "$(cat $PID)"; for _ in $(seq 1 50); do running || break; sleep 0.1; done; fi; rm -f $PID; }
 start() {
-  runuser -u alfred -- env ALFRED_CONFIG=/var/lib/alfred ALFRED_DEMO=0 /usr/local/bin/alfred run >>/run/alfred.log 2>&1 &
+  # systemd starts services itself, so they never inherit the caller's files. Here the hub would keep the
+  # installer's lock (descriptor 9) for as long as it runs, and every later install would wait for it.
+  runuser -u alfred -- env ALFRED_CONFIG=/var/lib/alfred ALFRED_DEMO=0 /usr/local/bin/alfred run >>/run/alfred.log 2>&1 9>&- &
   echo $! >$PID
 }
 case "$cmd" in

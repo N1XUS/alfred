@@ -38,6 +38,7 @@ Roles, scopes and sensitive grants: `docs/design/user-roles.md`. This page: who 
 ## Assistant / MCP
 - `run_script` / `call_service` on scripts: entities in variables count as targets (allowlist + scope)
 - Learned context (house state, occupied rooms, next arrival) only for callers who may see `sensor.learned_house_state`; anomalies / suggestions admin only
+- House check (`docs/all-clear.md`): `house.check` / `house.fix` `control`, whole-home access only; findings filtered by `can_view`, each fix re-checked as the caller, never unlock / open / disarm; `house.check_settings` admin. Its notices go only to people who may see `sensor.learned_house_state`, never over the event bus; notification targets (ntfy, Telegram, …) get a count, without names or that the house is empty
 - `why`: other users' names only for admins
 - `get_state`: camera / image `access_token` and tokenized `entity_picture` removed
 - OAuth consent / refresh: members and above (not restricted / guest)
@@ -87,7 +88,7 @@ Roles, scopes and sensitive grants: `docs/design/user-roles.md`. This page: who 
 - Restore before onboarding (`POST /api/onboarding/restore`): only while no account exists (rechecked after upload; flag blocks onboarding meanwhile); setup code exactly when onboarding needs one (any proxy / relay header → code), shared throttle with onboarding; same size cap and staging as owner restore
 - Restore unpacks regular files / folders only (no symlinks, hard links, devices); absolute / `..` paths refused
 
-## Hub updates (README: Raspberry Pi)
+## Hub updates (docs/updates.md)
 - Upload (`POST /api/system/update`) and online install: owner only; status / check: admins (#51)
 - Uploaded build must carry a detached Ed25519 signature (`X-Alfred-Signature`, `alfred-linux-<arch>.tar.gz.sig` from `scripts/release.sh`) over `alfred-upload-v1 sha256:<hex>` of the file, checked against the release key (baked in / `[update] public_key`); domain tag → a `release.json` signature never passes; hashed while streaming
 - Online install (#52): release archive streamed to `<config>/update/download-*.part` (cap 64 MiB and the signed size, SHA-256 while streaming), size + hash checked against the signed `release.json`, binary extracted file-to-file; temp files removed on every error; never whole in RAM

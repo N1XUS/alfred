@@ -14,6 +14,7 @@ import { mcpHttp, mcpWs } from "./mcp.mjs"; // MCP tokens / audit / confirmation
 import { camerasHttp, camerasUpgrade, camerasWs, registerCamerasMock } from "./cameras.mjs"; // cameras / Frigate / ONVIF mock
 import { mediaHttp, registerMediaMock } from "./media.mjs"; // media players / browse / groups mock (mock/media.mjs)
 import { registerWifiMock, wifiHttp } from "./wifi.mjs"; // Wi-Fi lights / plugs mock (mock/wifi.mjs)
+import { registerReplaceMock, relatedDevice, replaceService, replaceUndo } from "./replace.mjs"; // device.replace mock
 
 const PORT = Number(process.env.MOCK_PORT ?? 8124);
 let needsOnboarding = process.env.MOCK_ONBOARDING === "1";
@@ -108,6 +109,8 @@ function add(entity_id, state, attributes, area_id = null, extra = {}) {
     ...extra,
   });
 }
+
+registerReplaceMock({ devices, reg, states, add, areas: () => areas });
 
 // Hue-style color bulb: hs + white, effects (HA conventions: supported_color_modes, effect_list, LightEntityFeature.EFFECT = 4).
 add(
@@ -1203,7 +1206,43 @@ function tvMock(s, domain, service, body) {
   }
 }
 
+/** House check (crates/alfred/src/all_clear.rs): lights, locks and open doors / windows, enough for the card. */
+const checkSettings = { away: true, sleeping: true, exclude: [], auto_fix: [] };
+function checkFindings() {
+  const of = (s) => {
+    const d = s.entity_id.split(".")[0];
+    if (d === "light" && s.state === "on") return { kind: "light", fix: "light.turn_off" };
+    if (d === "lock" && s.state !== "locked") return s.state === "unavailable" ? { kind: "unavailable" } : { kind: "lock", fix: "lock.lock" };
+    if (d === "binary_sensor" && s.state === "on" && ["door", "window", "opening", "garage_door"].includes(s.attributes.device_class)) return { kind: "opening" };
+    return null;
+  };
+  const order = ["lock", "opening", "light", "unavailable"];
+  return [...states.values()]
+    .filter((s) => !checkSettings.exclude.includes(s.entity_id) && !Array.isArray(s.attributes.entity_id))
+    .flatMap((s) => {
+      const f = of(s);
+      const area = areas.find((a) => a.id === reg.get(s.entity_id)?.area_id)?.name;
+      return f ? [{ ...f, entity_id: s.entity_id, name: s.attributes.friendly_name ?? s.entity_id, area, state: s.state }] : [];
+    })
+    .sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind) || a.name.localeCompare(b.name));
+}
+async function houseCheck(service, body) {
+  if (service === "check_settings") {
+    for (const k of Object.keys(checkSettings)) if (k in body) checkSettings[k] = body[k];
+    return { ...checkSettings };
+  }
+  const found = checkFindings();
+  if (service === "check") return { mode: "sleeping", all_clear: !found.length, text: "", findings: found, settings: { ...checkSettings } };
+  const todo = found.filter((f) => f.fix && (!body.entities || body.entities.includes(f.entity_id)));
+  for (const f of todo) await callService(...f.fix.split("."), { entity_id: f.entity_id });
+  const left = checkFindings();
+  const still = (f) => left.some((x) => x.entity_id === f.entity_id);
+  const failed = todo.filter(still).map((f) => ({ ...f, reason: "no_effect" }));
+  return { ok: !failed.length, fixed: todo.filter((f) => !still(f)), failed, skipped: [], left };
+}
+
 async function callService(domain, service, body) {
+  if (domain === "house" && ["check", "fix", "check_settings"].includes(service)) return { changed_states: [], response: await houseCheck(service, body) };
   let ids = body.entity_id ?? body.target?.entity_id ?? [];
   if (typeof ids === "string") ids = [ids];
   const areaIds = [].concat(body.area_id ?? body.target?.area_id ?? []);
@@ -1766,7 +1805,7 @@ const server = createServer(async (req, res) => {
               fields: { brightness: { description: "0-255", example: 200, required: false } },
             },
           ]);
-        return send(res, 200, await callService(seg[1], seg[2], body));
+        return send(res, 200, replaceService(seg[1], seg[2], body, user) ?? (await callService(seg[1], seg[2], body)));
       case "events":
         return send(res, 200, {});
       case "history": {
@@ -1819,6 +1858,10 @@ const server = createServer(async (req, res) => {
         }
         break;
       case "devices":
+        if (seg[2] === "related") {
+          const r = relatedDevice(seg[1]);
+          return r ? send(res, 200, r) : fail(res, 404, "Device not found", "not_found");
+        }
         return send(res, 200, devices);
       case "entities":
         if (m === "GET") return send(res, 200, [...reg.values()]);
@@ -2129,6 +2172,7 @@ const server = createServer(async (req, res) => {
           return send(res, 200, p);
         }
       case "ai":
+        if (seg[1] === "undo" && replaceUndo(body.undo_id)) return send(res, 200, { ok: true, summary: "Replaced" });
         if (seg[1] === "config") {
           if (m === "PUT") {
             if (!user.is_admin) return fail(res, 403, "admin only", "forbidden");

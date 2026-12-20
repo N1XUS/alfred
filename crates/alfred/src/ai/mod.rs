@@ -263,6 +263,8 @@ pub fn ai_sensitive_action(domain: &str, service: &str, entity_domains: &[&str])
     SENSITIVE_SERVICE_DOMAINS.contains(&domain)
         // undo puts back any state (a lock, a cover); pause turns an automation off; send_evening messages outside
         || (domain == "brief" && matches!(service, "undo" | "pause" | "send_evening"))
+        // the all-clear fixes may lock a lock or close the garage; its settings let the hub do so by itself
+        || (domain == "house" && matches!(service, "fix" | "check_settings"))
         || sensitive_service_name(domain, service)
         || (domain == crate::integrations::wifi_sensing::DOMAIN && crate::integrations::wifi_sensing::needs_confirmation(service))
         || (matches!(domain, "cover" | "valve") && opening(service))
@@ -985,6 +987,7 @@ impl Assistant {
     }
 
     fn register_services(self: &Arc<Self>) {
+        crate::replace::register(&self.toolbox);
         let me = Arc::downgrade(self);
         self.hub.register_service_access(
             crate::core::Access::Control,

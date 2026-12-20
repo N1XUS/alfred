@@ -334,7 +334,7 @@ pub fn dedup_by_ip(v: Vec<(SocketAddr, Vec<u8>)>) -> Vec<(SocketAddr, Vec<u8>)> 
 /// AES-128-CBC with PKCS#7 padding (KLAP, Tapo securePassthrough, miIO), on
 /// the `aes` block cipher already in the tree.
 pub fn aes128_cbc_encrypt(key: &[u8; 16], iv: &[u8; 16], data: &[u8]) -> Vec<u8> {
-    use aes::cipher::{BlockEncrypt, KeyInit};
+    use aes::cipher::{BlockCipherEncrypt, KeyInit};
     let cipher = aes::Aes128::new(key.into());
     let pad = 16 - data.len() % 16;
     let mut buf = data.to_vec();
@@ -344,8 +344,7 @@ pub fn aes128_cbc_encrypt(key: &[u8; 16], iv: &[u8; 16], data: &[u8]) -> Vec<u8>
         for (b, p) in chunk.iter_mut().zip(prev.iter()) {
             *b ^= p;
         }
-        let block = aes::Block::from_mut_slice(chunk);
-        cipher.encrypt_block(block);
+        cipher.encrypt_block(chunk.try_into().expect("16-byte chunk"));
         prev.copy_from_slice(chunk);
     }
     buf
@@ -353,7 +352,7 @@ pub fn aes128_cbc_encrypt(key: &[u8; 16], iv: &[u8; 16], data: &[u8]) -> Vec<u8>
 
 /// Inverse of [`aes128_cbc_encrypt`]; fails on bad length or padding.
 pub fn aes128_cbc_decrypt(key: &[u8; 16], iv: &[u8; 16], data: &[u8]) -> Result<Vec<u8>> {
-    use aes::cipher::{BlockDecrypt, KeyInit};
+    use aes::cipher::{BlockCipherDecrypt, KeyInit};
     if data.is_empty() || data.len() % 16 != 0 {
         bail!("ciphertext length {} is not a multiple of 16", data.len());
     }
@@ -363,7 +362,7 @@ pub fn aes128_cbc_decrypt(key: &[u8; 16], iv: &[u8; 16], data: &[u8]) -> Result<
     for chunk in out.chunks_mut(16) {
         let mut cur = [0u8; 16];
         cur.copy_from_slice(chunk);
-        cipher.decrypt_block(aes::Block::from_mut_slice(chunk));
+        cipher.decrypt_block(chunk.try_into().expect("16-byte chunk"));
         for (b, p) in chunk.iter_mut().zip(prev.iter()) {
             *b ^= p;
         }

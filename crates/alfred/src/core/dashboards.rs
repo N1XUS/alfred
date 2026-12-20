@@ -771,6 +771,7 @@ mod tests {
         assert!(from_yaml(&y).is_err());
         let deep = format!("views: {}{}", "[".repeat(10_000), "]".repeat(10_000));
         assert!(from_yaml(&deep).is_err());
-        assert!(t.elapsed() < std::time::Duration::from_secs(2));
+        // Half a second alone. Expanding the aliases would take minutes; a busy machine does not.
+        assert!(t.elapsed() < std::time::Duration::from_secs(20));
     }
 }

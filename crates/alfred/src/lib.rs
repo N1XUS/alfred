@@ -1,6 +1,7 @@
 //! Alfred — fast, AI-native home automation hub.
 
 pub mod ai;
+pub mod all_clear;
 pub mod api;
 pub mod auth;
 pub mod automation;
@@ -28,6 +29,7 @@ pub mod onboarding;
 pub mod plugins;
 pub mod remote;
 pub mod repairs;
+pub mod replace;
 pub mod savings;
 pub mod smart_charge;
 pub mod smart_mow;
