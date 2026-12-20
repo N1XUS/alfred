@@ -9,7 +9,7 @@ import { clientEffect, For } from "@rivetjs/runtime/dom";
 import { Button } from "@rivetjs/ui/button";
 import { Modal } from "@rivetjs/ui/modal";
 import { Skeleton } from "@rivetjs/ui/skeleton";
-import { ChevronRight, Cpu, Download, Film, Play, Workflow } from "lucide";
+import { ChevronRight, Cpu, Download, Film, Play, Replace, Workflow } from "lucide";
 import { api, errorMessage } from "../api/client.ts";
 import { downloadDeviceDiagnostics } from "../api/flows.ts";
 import { attempt, entityName, isAdmin, registryById } from "../api/store.ts";
@@ -18,8 +18,9 @@ import { entity } from "../api/ws.ts";
 import { cap, formatState, isActive, isNumeric, relativeTime } from "../lib/format.ts";
 import { t } from "../lib/i18n.ts";
 import { entityIcon } from "../lib/icons.ts";
+import { canReplace } from "../lib/replace.ts";
 import type { Content } from "@rivetjs/runtime/jsx-runtime";
-import { detailOpen, openEntity } from "./entityDialog.ts";
+import { detailOpen, openEntity, openReplace } from "./entityDialog.ts";
 import { HistoryChart } from "./HistoryChart.tsx";
 
 export function DeviceDetailBody(props: { deviceId: string }) {
@@ -152,14 +153,20 @@ export function DeviceDetailBody(props: { deviceId: string }) {
           )
         }
       </Modal.Body>
-      <Modal.Footer>
+      <Modal.Footer class="flex-wrap">
         {isAdmin() && (
-          <Button variant="ghost" class="me-auto" isPending={downloading()} onPress={diagnostics}>
+          <Button variant="ghost" isPending={downloading()} onPress={diagnostics}>
             <Icon icon={Download} size={16} />
             {t("devices.integration.diagnostics")}
           </Button>
         )}
-        <Button slot="close" variant="secondary">
+        {isAdmin() && data() && canReplace(data()!.device) && (
+          <Button variant="ghost" onPress={() => openReplace(props.deviceId)}>
+            <Icon icon={Replace} size={16} />
+            {t("devices.replace.button")}
+          </Button>
+        )}
+        <Button slot="close" variant="secondary" class="ms-auto">
           {t("common.action.close")}
         </Button>
       </Modal.Footer>

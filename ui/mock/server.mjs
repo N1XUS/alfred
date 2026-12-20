@@ -14,6 +14,7 @@ import { mcpHttp, mcpWs } from "./mcp.mjs"; // MCP tokens / audit / confirmation
 import { camerasHttp, camerasUpgrade, camerasWs, registerCamerasMock } from "./cameras.mjs"; // cameras / Frigate / ONVIF mock
 import { mediaHttp, registerMediaMock } from "./media.mjs"; // media players / browse / groups mock (mock/media.mjs)
 import { registerWifiMock, wifiHttp } from "./wifi.mjs"; // Wi-Fi lights / plugs mock (mock/wifi.mjs)
+import { registerReplaceMock, relatedDevice, replaceService, replaceUndo } from "./replace.mjs"; // device.replace mock
 
 const PORT = Number(process.env.MOCK_PORT ?? 8124);
 let needsOnboarding = process.env.MOCK_ONBOARDING === "1";
@@ -108,6 +109,8 @@ function add(entity_id, state, attributes, area_id = null, extra = {}) {
     ...extra,
   });
 }
+
+registerReplaceMock({ devices, reg, states, add, areas: () => areas });
 
 // Hue-style color bulb: hs + white, effects (HA conventions: supported_color_modes, effect_list, LightEntityFeature.EFFECT = 4).
 add(
@@ -1766,7 +1769,7 @@ const server = createServer(async (req, res) => {
               fields: { brightness: { description: "0-255", example: 200, required: false } },
             },
           ]);
-        return send(res, 200, await callService(seg[1], seg[2], body));
+        return send(res, 200, replaceService(seg[1], seg[2], body, user) ?? (await callService(seg[1], seg[2], body)));
       case "events":
         return send(res, 200, {});
       case "history": {
@@ -1819,6 +1822,10 @@ const server = createServer(async (req, res) => {
         }
         break;
       case "devices":
+        if (seg[2] === "related") {
+          const r = relatedDevice(seg[1]);
+          return r ? send(res, 200, r) : fail(res, 404, "Device not found", "not_found");
+        }
         return send(res, 200, devices);
       case "entities":
         if (m === "GET") return send(res, 200, [...reg.values()]);
@@ -2129,6 +2136,7 @@ const server = createServer(async (req, res) => {
           return send(res, 200, p);
         }
       case "ai":
+        if (seg[1] === "undo" && replaceUndo(body.undo_id)) return send(res, 200, { ok: true, summary: "Replaced" });
         if (seg[1] === "config") {
           if (m === "PUT") {
             if (!user.is_admin) return fail(res, 403, "admin only", "forbidden");

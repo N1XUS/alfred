@@ -1111,5 +1111,11 @@
   "voice.engine.error.busy": "正在设置语音命令。",
   "voice.engine.error.not_running": "语音命令当前未运行。",
   "repairs.voice.title": "语音命令无法使用",
-  "voice.missing.commands": "中枢上的语音命令：请先开启"
+  "voice.missing.commands": "中枢上的语音命令：请先开启",
+  "replace.error.same": "请选择两个不同的设备。",
+  "replace.error.unknown": "没有设备“{id}”。",
+  "replace.error.phone": "暂时无法用这种方式替换手机。请在设置中配对新手机，并在那里移除旧手机。",
+  "replace.error.parent": "其中一个设备通过另一个连接，因此无法取代它。",
+  "replace.error.no_match": "这两个设备没有同类实体，没有可转移的内容。",
+  "replace.error.changed": "这些设备此后已发生变化，无法再执行此操作。"
 }

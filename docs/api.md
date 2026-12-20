@@ -91,7 +91,7 @@ All paths relative to hub base. UI must call them **relative** (`api/...`, never
 // Area
 { "id","name","icon","floor" }
 // Device
-{ "id","name","manufacturer","model","sw_version","area_id","platform","identifiers":[...] }
+{ "id","name","name_by_user"? (set in Alfred, wins over the integration's),"manufacturer","model","sw_version","area_id","platform","identifiers":[...] }
 // Service description
 { "domain":"light","service":"turn_on","name":"Turn on","description":"...","fields":{ "brightness": { "description":"0-255","example":200,"required":false } } }
 ```
@@ -148,6 +148,7 @@ AI SSE stream errors: `event: error`, data `{ "message" }`.
 | GET | `/api/geocode?q=…&lang=…` (admin) | – | `{ "results": [{ "name","display_name","lat","lon","kind"?,"bbox"?: [s,w,n,e] }] }`; opt-in (`geocoding.enabled`): off → 403 `geocode.error.disabled`, bad query 400, busy 429 + `Retry-After`, server failure 502 (all with `i18n`) |
 | GET | `/api/devices` | – | `[Device]` |
 | PATCH | `/api/devices/:id` | `{ "name"?,"area_id"? }` | `Device` |
+| POST | `/api/services/device/replace` (admin) | `{ "old_device_id","new_device_id","dry_run"? }` | `response`: what moves / cannot, `undo_id` (docs/replace-device.md); refusals 400 with `i18n` |
 | GET | `/api/entities` | – | `[EntityEntry]` |
 | GET | `/api/entities/:entity_id` | – | `EntityEntry` (404 if neither registered nor live) |
 | PATCH | `/api/entities/:entity_id` (admin) | `{ "name"?,"icon"?,"area_id"?,"hidden"?,"disabled"?,"aliases"?: [string],"options"?: { "<ns>": object\|null } }` (aliases used by the offline assistant) | `EntityEntry` |

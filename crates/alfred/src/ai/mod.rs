@@ -985,6 +985,7 @@ impl Assistant {
     }
 
     fn register_services(self: &Arc<Self>) {
+        crate::replace::register(&self.toolbox);
         let me = Arc::downgrade(self);
         self.hub.register_service_access(
             crate::core::Access::Control,

@@ -81,6 +81,9 @@ pub struct Area {
 pub struct Device {
     pub id: String,
     pub name: String,
+    /// Name chosen in Alfred; wins over the one the integration reports at every setup.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name_by_user: Option<String>,
     #[serde(default)]
     pub manufacturer: Option<String>,
     #[serde(default)]
@@ -103,6 +106,14 @@ pub struct Device {
     pub hw_version: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub serial_number: Option<String>,
+}
+
+impl Device {
+    /// Name it in Alfred: kept when the integration registers the device again.
+    pub fn rename(&mut self, name: impl Into<String>) {
+        self.name = name.into();
+        self.name_by_user = Some(self.name.clone());
+    }
 }
 
 const K_ENTITIES: &str = "registry/entities";
@@ -156,6 +167,29 @@ impl Registry {
     /// Changes on every entity / device / area write (cheap cache key).
     pub fn generation(&self) -> u64 {
         self.generation.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Edit entities and devices together: all or nothing. `f` works on copies; they reach the
+    /// disk in one transaction (with `extra` key / value pairs, e.g. a journal) before
+    /// they are visible in memory, so neither an error nor a crash leaves half an edit.
+    pub fn edit_atomic(
+        &self,
+        extra: &[(&str, serde_json::Value)],
+        f: impl FnOnce(&mut BTreeMap<String, EntityEntry>, &mut BTreeMap<String, Device>) -> Result<()>,
+    ) -> Result<()> {
+        // Same order as `save` (save lock, then maps): never deadlocks with it.
+        let _order = self.save_lock.lock();
+        let mut entities = self.entities.write();
+        let mut devices = self.devices.write();
+        let (mut e, mut d) = (entities.clone(), devices.clone());
+        f(&mut e, &mut d)?;
+        let mut items = vec![(K_ENTITIES, serde_json::to_value(&e)?), (K_DEVICES, serde_json::to_value(&d)?)];
+        items.extend(extra.iter().cloned());
+        self.storage.set_many(&items)?;
+        *entities = e;
+        *devices = d;
+        self.generation.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        Ok(())
     }
 
     // ---- entities ----
@@ -271,6 +305,9 @@ impl Registry {
         if let Some(old) = map.get(&d.id) {
             if old.area_id.is_some() {
                 d.area_id = old.area_id.clone();
+            }
+            if let Some(n) = &old.name_by_user {
+                d.rename(n.clone());
             }
         }
         map.insert(d.id.clone(), d.clone());

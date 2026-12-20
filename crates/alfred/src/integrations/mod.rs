@@ -756,6 +756,55 @@ impl IntegrationManager {
         }
     }
 
+    /// Stop the loaded entries behind `entities` (registry entries), so nothing running keeps
+    /// their entity ids; returns the stopped entry ids for [`Self::resume`]. An integration
+    /// that registers entities while it runs (MQTT, ESPHome, Z-Wave…) does not say which
+    /// entry they came from: then every loaded entry of that platform stops.
+    pub fn suspend(&self, entities: &[crate::core::registry::EntityEntry]) -> Vec<String> {
+        let domains: HashMap<String, String> = self.entries().into_iter().map(|e| (e.entry_id, e.domain)).collect();
+        let mut stop: Vec<String> = vec![];
+        {
+            let loaded = self.loaded.lock();
+            for e in entities {
+                let mut ids: Vec<String> = loaded
+                    .iter()
+                    .filter(|(id, l)| {
+                        let own = domains.get(*id).is_some_and(|d| *d == e.platform)
+                            && e.unique_id.as_deref().and_then(|u| u.strip_prefix(id.as_str())).is_some_and(|r| r.starts_with(':'));
+                        own || l.entities.contains(&e.entity_id)
+                    })
+                    .map(|(id, _)| id.clone())
+                    .collect();
+                if ids.is_empty() {
+                    ids = loaded.keys().filter(|id| domains.get(*id).is_some_and(|d| *d == e.platform)).cloned().collect();
+                }
+                stop.extend(ids);
+            }
+        }
+        stop.sort();
+        stop.dedup();
+        for id in &stop {
+            self.unload(id, false);
+        }
+        stop
+    }
+
+    /// Set up entries stopped by [`Self::suspend`] again, side by side. Waits at most `wait`
+    /// (a dead device may take long to time out); the rest finishes in the background, and
+    /// entries that fail are retried like any other.
+    pub async fn resume(self: &Arc<Self>, entry_ids: Vec<String>, wait: std::time::Duration) {
+        let tasks: Vec<_> = entry_ids
+            .into_iter()
+            .map(|id| {
+                let me = self.clone();
+                tokio::spawn(async move {
+                    me.retry_entry(&id).await;
+                })
+            })
+            .collect();
+        let _ = tokio::time::timeout(wait, futures::future::join_all(tasks)).await;
+    }
+
     pub fn shutdown(&self) {
         let ids: Vec<String> = self.loaded.lock().keys().cloned().collect();
         for id in ids {

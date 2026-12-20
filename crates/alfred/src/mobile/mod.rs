@@ -864,7 +864,7 @@ impl Mobile {
             Ok(())
         };
         let (d, _) = self.update_device(id, rename).await?.ok_or_else(|| anyhow!("phone not found"))?;
-        self.hub.registry.update_device(&d.device_registry_id(), |x| x.name = d.name.clone());
+        self.hub.registry.update_device(&d.device_registry_id(), |x| x.rename(d.name.clone()));
         if let Some(s) = self.hub.states.get(&d.tracker) {
             let mut a = s.attributes.clone();
             a.insert("friendly_name".into(), json!(d.name));

@@ -215,6 +215,7 @@ const PREFIXES: &[(&str, Option<Category>)] = &[
     ("voice/wyoming_info/", Some(C::Integrations)),
     ("registry/entities", Some(C::Devices)),
     ("registry/devices", Some(C::Devices)),
+    ("registry/replace_pending", Some(C::Devices)),
     ("core/states", Some(C::Devices)),
     ("registry/areas", Some(C::Rooms)),
     ("registry/floors", Some(C::Rooms)),

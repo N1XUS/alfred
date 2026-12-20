@@ -663,7 +663,7 @@ pub async fn run(t: &Arc<Toolbox>, grant: &Grant, name: &str, args: &Value, ctx:
                 .registry
                 .update_device(&id, |d| {
                     if let Some(n) = s("name") {
-                        d.name = n;
+                        d.rename(n);
                     }
                     if let Some(a) = area {
                         d.area_id = a;

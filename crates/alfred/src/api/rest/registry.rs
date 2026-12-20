@@ -103,7 +103,7 @@ pub(super) async fn patch_device(State(s): State<AppState>, _a: Admin, Path(id):
         .registry
         .update_device(&id, |d| {
             if let Some(n) = r.name {
-                d.name = n;
+                d.rename(n);
             }
             if let Some(a) = r.area_id {
                 d.area_id = a.filter(|x| !x.is_empty());

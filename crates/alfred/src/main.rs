@@ -441,6 +441,9 @@ async fn run(dir: PathBuf, cfg: alfred::config::FileConfig, demo: bool) -> Resul
         plugins.start().await;
     }
     let ai = alfred::ai::Assistant::new(hub.clone(), engine.clone());
+    if !safe {
+        alfred::replace::finish_pending(&ai.toolbox);
+    }
     {
         // Setup interview: free-form descriptions go to the AI provider when one is set up.
         let ai = Arc::downgrade(&ai);

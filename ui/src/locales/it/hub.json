@@ -1111,5 +1111,11 @@
   "voice.engine.error.busy": "I comandi vocali sono in fase di configurazione.",
   "voice.engine.error.not_running": "I comandi vocali non sono in esecuzione al momento.",
   "repairs.voice.title": "I comandi vocali non funzionano",
-  "voice.missing.commands": "comandi vocali sull'hub: attivali prima"
+  "voice.missing.commands": "comandi vocali sull'hub: attivali prima",
+  "replace.error.same": "Scegli due dispositivi diversi.",
+  "replace.error.unknown": "Non esiste il dispositivo “{id}”.",
+  "replace.error.phone": "I telefoni non si possono ancora sostituire così. Associa il nuovo telefono nelle Impostazioni e rimuovi lì quello vecchio.",
+  "replace.error.parent": "Uno di questi dispositivi è collegato tramite l'altro, quindi non può prenderne il posto.",
+  "replace.error.no_match": "I due dispositivi non hanno entità dello stesso tipo, quindi non c'è nulla da spostare.",
+  "replace.error.changed": "Questi dispositivi sono cambiati nel frattempo, quindi non è più possibile farlo."
 }

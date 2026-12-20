@@ -646,6 +646,7 @@ impl PluginManager {
         let dev = Device {
             id,
             name: if d.name.is_empty() { d.id.clone() } else { d.name },
+            name_by_user: None,
             manufacturer: d.manufacturer,
             model: d.model,
             sw_version: d.sw_version,

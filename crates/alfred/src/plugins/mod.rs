@@ -393,6 +393,41 @@ impl PluginManager {
         Ok(())
     }
 
+    /// Stop the running plugins among `platforms` (a plugin process remembers the entity ids
+    /// it was given); returns them for [`Self::start_plugin`].
+    pub async fn suspend(&self, platforms: &[String]) -> Vec<String> {
+        let running: Vec<String> = self
+            .plugins
+            .lock()
+            .iter()
+            .filter(|(id, p)| platforms.contains(id) && p.supervisor.as_ref().is_some_and(|h| !h.is_finished()))
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in &running {
+            if let Err(e) = self.stop(id).await {
+                tracing::warn!("stopping plugin {id}: {e:#}");
+            }
+        }
+        running
+    }
+
+    /// `entity_ids` changed platform in the registry: list each under the plugin it belongs
+    /// to now, so removing a plugin never deletes an entity it no longer owns.
+    pub fn reassign(&self, entity_ids: &[String]) {
+        let mut ps = self.plugins.lock();
+        for eid in entity_ids {
+            let platform = self.hub.registry.entity(eid).map(|e| e.platform).unwrap_or_default();
+            for (id, p) in ps.iter_mut() {
+                let listed = p.entities.contains(eid);
+                if listed && *id != platform {
+                    p.entities.retain(|e| e != eid);
+                } else if !listed && *id == platform {
+                    p.entities.push(eid.clone());
+                }
+            }
+        }
+    }
+
     pub async fn set_enabled(self: &Arc<Self>, id: &str, enabled: bool) -> Result<()> {
         self.hub.storage.set(&format!("{K_DISABLED}{id}"), &!enabled)?;
         if enabled {

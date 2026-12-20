@@ -295,6 +295,11 @@ impl Engine {
         Ok(a)
     }
 
+    /// Automations and scripts as stored (blueprint instances: their inputs, not the result).
+    pub fn stored(&self) -> (Vec<Automation>, Vec<Script>) {
+        (self.list().iter().map(stored_automation).collect(), self.scripts().iter().map(stored_script).collect())
+    }
+
     /// Effective automation: blueprint instances are instantiated, others returned as is.
     pub fn resolve(&self, a: &Automation) -> Result<Automation> {
         let Some(ub) = &a.use_blueprint else { return Ok(a.clone()) };
