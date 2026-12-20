@@ -797,6 +797,7 @@
   "brief.digest.best": "Mejor jugada: {move}.",
   "brief.digest.title": "Hoy en casa",
   "brief.digest.title_question": "Hoy en casa · Alfred tiene una pregunta",
+  "brief.digest.ai_cost": "La IA ha costado unos {today} hoy y {month} este mes.",
   "brief.best.ev": "{subject} cargó el coche de {from, time} a {to, time} en las horas más baratas; ahorro: {saved}",
   "brief.best.other": "{subject} funcionó de {from, time} a {to, time} con la energía más barata; ahorro: {saved}",
   "brief.attention": "Deshiciste «{name}» {n, plural, =2 {dos veces} one {# vez} other {# veces}} esta semana. ¿Lo pausamos o le dices a Alfred qué cambiar?",
@@ -1139,5 +1140,8 @@
   "replace.error.phone": "Los teléfonos aún no se pueden sustituir así. Vincula el teléfono nuevo en Ajustes y elimina allí el antiguo.",
   "replace.error.parent": "Uno de estos dispositivos está conectado a través del otro, así que no puede ocupar su lugar.",
   "replace.error.no_match": "Los dos dispositivos no tienen entidades del mismo tipo, así que no hay nada que trasladar.",
-  "replace.error.changed": "Estos dispositivos han cambiado desde entonces, así que ya no se puede hacer."
+  "replace.error.changed": "Estos dispositivos han cambiado desde entonces, así que ya no se puede hacer.",
+  "ai.limit.title": "Límite de IA alcanzado",
+  "ai.limit.message": "Las solicitudes de IA de este mes han costado unos {limit}, el límite que fijaste. Las órdenes como «enciende la lámpara» siguen funcionando; lo demás espera al mes que viene o a un límite más alto.",
+  "ai.limit.reply": "Se ha alcanzado el límite mensual de IA de {limit}. Las órdenes como «enciende la lámpara» siguen funcionando."
 }

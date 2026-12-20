@@ -900,6 +900,23 @@ export interface AiConfig {
   share_overview?: boolean;
   /** Read-only: who receives chat messages ("Anthropic", a host name); null = the model runs at home (or no provider). */
   sent_to?: string | null;
+  /** Admin-only: US dollars a month; at the limit only offline commands work. Absent = no limit. */
+  monthly_limit?: number | null;
+}
+
+/** GET ai/usage (admin): requests that left the home, with costs estimated from list prices (US dollars). */
+export interface AiUsage {
+  /** `YYYY-MM` */
+  month: string;
+  currency: string;
+  cost: number;
+  today: number;
+  limit: number | null;
+  limit_reached: boolean;
+  /** Requests without a known price, not in `cost`. */
+  unpriced: number;
+  models: { provider: string; model: string; requests: number; input: number; output: number; cost: number; unpriced: number }[];
+  earlier: { month: string; cost: number }[];
 }
 
 /** GET ai/preview (admin): the texts the hub sends with the saved settings. */
@@ -915,6 +932,8 @@ export interface AiModel {
   name: string;
   /** Effort levels the model accepts; empty = no effort control. */
   efforts: string[];
+  /** Rough US dollars a month at 10 messages a day; absent = price unknown. */
+  monthly_cost?: number;
 }
 
 export interface ToolCall {

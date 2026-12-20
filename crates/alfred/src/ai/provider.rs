@@ -39,6 +39,8 @@ pub struct ProviderCfg {
     pub effort: Option<String>,
     /// SSRF guard (#49): a custom `base_url` may be a local address (LAN / this machine).
     pub allow_local: bool,
+    /// Counts tokens and cost ([`super::usage`]); `None` only where nothing is asked (model list, tests).
+    pub meter: Option<std::sync::Arc<super::usage::Meter>>,
 }
 
 impl ProviderCfg {
@@ -52,6 +54,17 @@ impl ProviderCfg {
         crate::net_guard::check_str(base, self.allow_local())?;
         Ok(crate::net_guard::client(self.allow_local(), timeout))
     }
+
+    /// Count an answer that left the house.
+    fn count(&self, answer: &Value) {
+        let (Some(m), Some(to)) = (&self.meter, super::share::sent_to(&self.kind, &self.model, &self.base_url)) else { return };
+        m.record(&to, &self.kind, super::share::own_api(&self.kind, &self.base_url), &super::usage::tokens_of(&self.kind, &self.model, answer));
+    }
+}
+
+/// OpenAI models that take tools in Chat Completions only with reasoning off (their model pages say so).
+fn tools_need_no_reasoning(model: &str) -> bool {
+    matches!(model, "gpt-6-luna" | "gpt-6-sol")
 }
 
 /// One chat completion round. `messages` is the provider-native history and
@@ -319,6 +332,7 @@ async fn anthropic(cfg: &ProviderCfg, system: &str, messages: &mut Vec<Value>, t
     if !status.is_success() {
         bail!("Anthropic API {status}: {}", v.pointer("/error/message").and_then(Value::as_str).unwrap_or(&v.to_string()));
     }
+    cfg.count(&v);
     let content = v.get("content").cloned().unwrap_or(json!([]));
     // Append the full content (thinking blocks included, unchanged) so the
     // next request replays the turn exactly.
@@ -355,7 +369,10 @@ async fn openai(cfg: &ProviderCfg, system: &str, messages: &mut Vec<Value>, tool
     msgs.extend(messages.iter().cloned());
     let tools_json: Vec<Value> =
         tools.iter().map(|t| json!({ "type": "function", "function": { "name": t.name, "description": t.description, "parameters": t.schema } })).collect();
-    let body = json!({ "model": cfg.model, "messages": msgs, "tools": tools_json });
+    let mut body = json!({ "model": cfg.model, "messages": msgs, "tools": tools_json });
+    if !tools.is_empty() && cfg.kind == "openai" && super::share::own_api(&cfg.kind, &cfg.base_url) && tools_need_no_reasoning(&cfg.model) {
+        body["reasoning_effort"] = json!("none");
+    }
     let mut req = cfg.http(base, Duration::from_secs(300))?.post(format!("{base}/chat/completions")).json(&body);
     if let Some(k) = &cfg.api_key {
         req = req.bearer_auth(k);
@@ -366,6 +383,7 @@ async fn openai(cfg: &ProviderCfg, system: &str, messages: &mut Vec<Value>, tool
     if !status.is_success() {
         bail!("{} API {status}: {}", cfg.kind, v.pointer("/error/message").and_then(Value::as_str).unwrap_or(&v.to_string()));
     }
+    cfg.count(&v);
     let msg = v.pointer("/choices/0/message").cloned().ok_or_else(|| anyhow!("empty completion"))?;
     messages.push(msg.clone());
     let mut turn = Turn { text: msg.get("content").and_then(Value::as_str).unwrap_or("").to_owned(), tool_calls: vec![], refused: false };
@@ -392,6 +410,9 @@ pub struct ModelInfo {
     pub name: String,
     /// Effort levels the model accepts (Anthropic `capabilities.effort`), in order; empty = no effort control.
     pub efforts: Vec<String>,
+    /// Rough US dollars a month ([`super::usage::monthly_estimate`]); absent without a known price.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub monthly_cost: Option<f64>,
 }
 
 const EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
@@ -415,7 +436,7 @@ pub fn parse_anthropic_models(v: &Value) -> Vec<ModelInfo> {
                     } else {
                         vec![]
                     };
-                    Some(ModelInfo { id, name, efforts })
+                    Some(ModelInfo { id, name, efforts, monthly_cost: None })
                 })
                 .collect()
         })
@@ -436,7 +457,7 @@ pub fn parse_openai_models(v: &Value, openai_cloud: bool) -> Vec<ModelInfo> {
                 || ((id.starts_with("gpt-") || id.starts_with("chatgpt-") || (id.starts_with('o') && id[1..].starts_with(|c: char| c.is_ascii_digit())))
                     && !["embedding", "audio", "realtime", "transcribe", "tts", "image", "search", "moderation", "instruct"].iter().any(|x| id.contains(x)))
         })
-        .map(|id| ModelInfo { name: id.clone(), id, efforts: vec![] })
+        .map(|id| ModelInfo { name: id.clone(), id, efforts: vec![], monthly_cost: None })
         .collect();
     out.sort_by(|a, b| a.id.cmp(&b.id));
     out
@@ -632,7 +653,7 @@ mod guard_tests {
     use super::*;
 
     fn cfg(kind: &str, base_url: &str, allow_local: bool) -> ProviderCfg {
-        ProviderCfg { kind: kind.into(), model: "m".into(), base_url: base_url.into(), api_key: Some("k".into()), effort: None, allow_local }
+        ProviderCfg { kind: kind.into(), model: "m".into(), base_url: base_url.into(), api_key: Some("k".into()), effort: None, allow_local, meter: None }
     }
 
     /// SSRF guard (#49): a custom base URL reaches local addresses only when allowed.

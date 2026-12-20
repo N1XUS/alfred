@@ -49,6 +49,13 @@ pub fn sent_to(kind: &str, model: &str, base_url: &str) -> Option<String> {
     }
 }
 
+/// The provider's own address (none typed, or typed in full): its list prices and model rules apply.
+pub fn own_api(kind: &str, base_url: &str) -> bool {
+    let base = base_url.trim();
+    let host = || url::Url::parse(base).ok().and_then(|u| u.host_str().map(str::to_owned));
+    base.is_empty() || matches!((kind, host().as_deref()), ("openai", Some("api.openai.com")) | ("anthropic", Some("api.anthropic.com")))
+}
+
 fn local_ip(ip: std::net::IpAddr) -> bool {
     !crate::net_guard::ip_allowed(ip, false)
 }
@@ -162,6 +169,12 @@ impl Assistant {
         v
     }
 
+    /// Characters every chat request of `caller` carries besides the conversation (for the cost estimate).
+    pub(super) fn chat_chars(&self, caller: &Caller) -> usize {
+        let tools: usize = self.tools(caller).iter().map(|t| t.name.len() + t.description.len() + t.schema.to_string().len()).sum();
+        self.system_prompt(caller).len() + self.home_data(caller, self.config().chat_detail()).len() + tools
+    }
+
     /// What would be sent right now with the saved settings, built by the code that sends it:
     /// `chat` for a message from `caller` (besides the message and the conversation so far),
     /// `automation` for a draft and `insights` for the analysis.
@@ -209,6 +222,8 @@ mod tests {
         }
         assert_eq!(to("openai", "m", "https://openrouter.ai/api/v1").as_deref(), Some("openrouter.ai"));
         assert_eq!(to("ollama", "m", "http://8.8.8.8:11434").as_deref(), Some("8.8.8.8"));
+        assert!(own_api("openai", "") && own_api("openai", "https://api.openai.com/v1"));
+        assert!(!own_api("openai", "https://openrouter.ai/api/v1") && !own_api("anthropic", "https://api.openai.com/v1"));
         assert_eq!(to("openai", "m", "user:pw@not a url").as_deref(), Some("external server"));
     }
 

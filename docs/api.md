@@ -396,9 +396,11 @@ Integration secrets are write-only: `options` values of secret fields (schema pr
 
 | Method | Path | Body | Response |
 |---|---|---|---|
-| GET | `/api/ai/config` | – | `{ "provider":"anthropic"\|"openai"\|"ollama"\|"none","model","base_url","api_key_set":bool,"allow_control":bool,"allow_sensitive":bool,"system_prompt_extra","allow_local":bool }`; `base_url` and `system_prompt_extra` omitted for non-admins; `allow_local`: custom `base_url` may be a local network address (SSRF guard, docs/security.md) |
+| GET | `/api/ai/config` | – | `{ "provider":"anthropic"\|"openai"\|"ollama"\|"none","model","base_url","api_key_set":bool,"allow_control":bool,"allow_sensitive":bool,"system_prompt_extra","allow_local":bool,"monthly_limit"? }`; `base_url`, `system_prompt_extra` and `monthly_limit` omitted for non-admins; `allow_local`: custom `base_url` may be a local network address (SSRF guard, docs/security.md) |
 | PUT | `/api/ai/config` (admin) | same + `"api_key"?` | same |
 | GET | `/api/ai/preview` (admin) | – | `{ "sent_to","chat":{ "instructions","data","tools":[name] },"automation":{ "instructions","data" },"insights":{ … } }`: what the saved settings send, see docs/ai-privacy.md |
+| GET | `/api/ai/usage` (admin) | – | `{ "month":"YYYY-MM","currency":"USD","cost","today","limit","limit_reached":bool,"unpriced","models":[{ "provider","model","requests","input","output","cost","unpriced" }],"earlier":[{ "month","cost" }] }`: estimated cost, see docs/ai-costs.md |
+| POST | `/api/ai/models` (admin) | `{ "provider","base_url"?,"api_key"?,"allow_local"? }` | `{ "models":[{ "id","name","efforts":[],"monthly_cost"? }] }`; `monthly_cost` = rough US dollars |
 | POST | `/api/ai/conversation` | `{ "text","conversation_id"? }` | `{ "conversation_id","reply","tool_calls":[{ "name","input","output" }] }` |
 | POST | `/api/ai/conversation/stream` | same | `text/event-stream`: `event: delta` `data: {"text":"..."}`; `event: tool` `data: {name,input,output}`; `event: done` `data: {conversation_id, reply}` |
 | GET | `/api/ai/conversations` | – | `[{ "id","title","updated_at" }]` |

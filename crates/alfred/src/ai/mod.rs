@@ -4,6 +4,7 @@
 pub mod provider;
 pub mod share;
 pub mod tools;
+pub mod usage;
 
 use crate::automation::{model::validate, Automation, Engine};
 use crate::core::{Context, Hub};
@@ -49,6 +50,10 @@ pub struct AiConfig {
     /// always get it (see [`share`]).
     #[serde(default)]
     pub share_overview: bool,
+    /// US dollars a month; when the counted cost ([`usage`]) reaches it, only offline commands work until
+    /// the next month. `None`: no limit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub monthly_limit: Option<f64>,
 }
 
 fn none() -> String {
@@ -71,6 +76,7 @@ impl Default for AiConfig {
             effort: String::new(),
             allow_local: false,
             share_overview: false,
+            monthly_limit: None,
         }
     }
 }
@@ -92,10 +98,11 @@ fn key_shape_problem(provider: &str, key: &str) -> Option<&'static str> {
     }
 }
 
+/// The model of a new setup: small and cheap; larger ones are a choice in Settings → Assistant.
 pub fn default_model(provider: &str) -> &'static str {
     match provider {
-        "anthropic" => "claude-opus-5-5",
-        "openai" => "gpt-4.1-mini",
+        "anthropic" => "claude-haiku-5-5",
+        "openai" => "gpt-6-luna",
         "ollama" => "qwen3:4b",
         _ => "",
     }
@@ -327,6 +334,7 @@ pub struct Assistant {
     cfg: RwLock<AiConfig>,
     /// Shared tool registry (also served over MCP).
     pub toolbox: Arc<tools::Toolbox>,
+    meter: Arc<usage::Meter>,
 }
 
 /// The reply-language line of the system prompt: the caller's language (user setting or voice
@@ -346,6 +354,14 @@ fn reply_language(caller: Option<&str>, hub: Option<&str>) -> String {
 impl Assistant {
     pub fn new(hub: Arc<Hub>, engine: Arc<Engine>) -> Arc<Self> {
         let mut cfg: AiConfig = hub.storage.get(K_CFG).ok().flatten().unwrap_or_default();
+        // Settings saved without a model ran on the default of their time: Claude setups keep the large model.
+        // (The old OpenAI default shuts down on 2027-01-14, so those move to the new one.)
+        if cfg.model.is_empty() && cfg.provider != "none" {
+            cfg.model = if cfg.provider == "anthropic" { "claude-opus-5-5" } else { default_model(&cfg.provider) }.into();
+            if let Err(e) = hub.storage.set(K_CFG, &cfg) {
+                tracing::warn!("ai: saving the model: {e:#}");
+            }
+        }
         cfg.api_key = hub.storage.get::<String>(K_KEY).ok().flatten();
         // Environment fallback for headless setups.
         if cfg.provider == "none" {
@@ -355,7 +371,8 @@ impl Assistant {
             }
         }
         let toolbox = tools::Toolbox::new(hub.clone(), engine.clone());
-        let a = Arc::new(Self { hub, engine, cfg: RwLock::new(cfg), toolbox });
+        let meter = usage::Meter::new(hub.clone());
+        let a = Arc::new(Self { hub, engine, cfg: RwLock::new(cfg), toolbox, meter });
         a.register_services();
         a
     }
@@ -381,6 +398,13 @@ impl Assistant {
         }
         if !c.effort.is_empty() && !matches!(c.effort.as_str(), "low" | "medium" | "high" | "xhigh" | "max") {
             bail!("effort must be low, medium, high, xhigh or max");
+        }
+        if c.monthly_limit.is_some_and(|l| !l.is_finite() || l <= 0.0) {
+            bail!("monthly_limit must be above 0 (leave it out for no limit)");
+        }
+        // Saved by name, so a later change of the default does not change this home.
+        if c.model.is_empty() {
+            c.model = default_model(&c.provider).into();
         }
         // Pasted keys often carry spaces, newlines or quotes.
         let api_key = api_key.map(|k| k.trim().trim_matches(|c| c == '"' || c == '\'').trim().to_owned());
@@ -414,6 +438,9 @@ impl Assistant {
         if !self.enabled() {
             bail!("AI is not configured. Set a provider in Settings → AI.");
         }
+        if let Some(m) = self.limit_reached() {
+            return Err(crate::i18n::error(m));
+        }
         let c = self.config();
         Ok(ProviderCfg {
             model: if c.model.is_empty() { default_model(&c.provider).to_owned() } else { c.model.clone() },
@@ -422,7 +449,36 @@ impl Assistant {
             api_key: c.api_key,
             effort: (!c.effort.is_empty()).then_some(c.effort),
             allow_local: c.allow_local,
+            meter: Some(self.meter.clone()),
         })
+    }
+
+    /// Tokens and estimated cost this month (`GET /api/ai/usage`).
+    pub fn usage(&self) -> Value {
+        self.meter.view(self.config().monthly_limit)
+    }
+
+    /// The monthly limit is used up (a model at home has none). Admins get one notification.
+    fn limit_reached(&self) -> Option<crate::i18n::Msg> {
+        let c = self.config();
+        let limit = c.monthly_limit?;
+        if c.sent_to().is_none() || self.meter.month_cost() < limit {
+            return None;
+        }
+        if self.meter.tell(limit) {
+            let msg = |key| crate::i18n::Msg::new(key).p("limit", usage::usd(limit));
+            let (title, message) = (msg("ai.limit.title"), msg("ai.limit.message"));
+            self.hub.notify_with(crate::core::notifications::NewNotification {
+                id: Some("ai_limit".into()),
+                title: title.en(),
+                message: message.en(),
+                source: "hub".into(),
+                link: Some("#/settings/assistant".into()),
+                audience: crate::core::notifications::Audience::Admins,
+                i18n: Some(crate::i18n::fields(&[("title", &title), ("message", &message)])),
+            });
+        }
+        Some(crate::i18n::Msg::new("ai.limit.reply").p("limit", usage::usd(limit)))
     }
 
     /// Models for the settings picker. Uses the values in the form (provider, base URL, key) so
@@ -434,6 +490,7 @@ impl Assistant {
         base_url: Option<String>,
         api_key: Option<String>,
         allow_local: Option<bool>,
+        caller: &Caller,
     ) -> Result<Vec<provider::ModelInfo>> {
         let saved = self.config();
         let kind = provider.filter(|p| !p.is_empty()).unwrap_or_else(|| saved.provider.clone());
@@ -444,7 +501,14 @@ impl Assistant {
             None => None,
         };
         let allow_local = allow_local.unwrap_or(kind == saved.provider && base_url == saved.base_url && saved.allow_local);
-        provider::list_models(&ProviderCfg { kind, model: String::new(), base_url, api_key, effort: None, allow_local }).await
+        let own = share::own_api(&kind, &base_url);
+        let mut models =
+            provider::list_models(&ProviderCfg { kind: kind.clone(), model: String::new(), base_url, api_key, effort: None, allow_local, meter: None }).await?;
+        if own {
+            let fixed = self.chat_chars(caller);
+            models.iter_mut().for_each(|m| m.monthly_cost = usage::monthly_estimate(&kind, &m.id, fixed));
+        }
+        Ok(models)
     }
 
     // ------------------------------------------------------------ conversations
@@ -535,6 +599,20 @@ impl Assistant {
                 bail!("AI is not configured. Set a provider in Settings → AI.");
             }
             return self.converse_local(text, conversation_id, &caller, events, None, None).await;
+        }
+        if let Some(m) = self.limit_reached() {
+            if caller.read_only || !files.is_empty() {
+                return Err(crate::i18n::error(m));
+            }
+            // Commands still work; for anything else say why there is no answer.
+            let r = crate::intents::handle(&self.hub, text, self.intent_ctx(&caller, text)).await.unwrap_or_else(|| crate::intents::IntentResult {
+                reply: m.en(),
+                intent: "ai_limit".into(),
+                entities: vec![],
+                changed: vec![],
+                msg: Some(m),
+            });
+            return self.converse_local(text, conversation_id, &caller, events, Some(r), None).await;
         }
         match self.converse_llm(text, files, conversation_id.clone(), &caller, events.clone()).await {
             Ok((id, reply, traces, sent_to)) => {
@@ -703,7 +781,9 @@ impl Assistant {
         let mut traces = vec![];
         let mut reply = String::new();
         for round in 0..MAX_ROUNDS {
-            let last = round + 1 == MAX_ROUNDS;
+            // Out of budget halfway: one more request to sum up, so the cost can pass the limit by a little.
+            let broke = round > 0 && self.limit_reached().is_some();
+            let last = broke || round + 1 == MAX_ROUNDS;
             if last {
                 provider::push_user_note(&pcfg.kind, &mut conv.raw, STEP_LIMIT_NOTE);
             }
@@ -723,7 +803,11 @@ impl Assistant {
                 // Out of rounds: answer the calls so the history stays valid, and say so if the model did not.
                 let results: Vec<_> = turn.tool_calls.into_iter().map(|c| (c, Err("not run: step limit reached for this message".to_owned()))).collect();
                 provider::push_tool_results(&pcfg.kind, &mut conv.raw, &results);
-                let note = "\n\nI stopped here: this message hit my step limit. Say \"continue\" and I will pick up where I left off.";
+                let note = if broke {
+                    "\n\nI stopped here: the monthly AI limit is reached."
+                } else {
+                    "\n\nI stopped here: this message hit my step limit. Say \"continue\" and I will pick up where I left off."
+                };
                 if let Some(tx) = &events {
                     let _ = tx.send(AiEvent::Delta { text: note.into() });
                 }
@@ -1338,7 +1422,12 @@ mod tests {
         let log = seen.clone();
         let app = axum::Router::new().fallback(move |body: String| {
             log.lock().push(body);
-            async { axum::Json(json!({ "choices": [{ "message": { "role": "assistant", "content": "Hi" }, "finish_reason": "stop" }] })) }
+            async {
+                axum::Json(json!({
+                    "choices": [{ "message": { "role": "assistant", "content": "Hi" }, "finish_reason": "stop" }],
+                    "usage": { "prompt_tokens": 100, "completion_tokens": 5 },
+                }))
+            }
         });
         let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base_url = format!("http://{}", l.local_addr().unwrap());
@@ -1375,6 +1464,57 @@ mod tests {
             }
             assert_eq!(done.unwrap().as_deref(), sent_to);
         }
+        // Counted: the two that left the house, without a price. The model at home is not.
+        let u = a.usage();
+        assert_eq!((u["models"].as_array().unwrap().len(), u["unpriced"].as_u64(), u["cost"].as_f64()), (1, Some(2), Some(0.0)), "{u}");
+        assert_eq!((u["models"][0]["input"].as_u64(), u["models"][0]["output"].as_u64()), (Some(200), Some(10)));
+    }
+
+    /// At the monthly limit nothing is asked: commands still work, the rest says why not.
+    #[tokio::test]
+    async fn monthly_limit_leaves_offline_commands() {
+        let (a, _d) = assistant();
+        let attrs: crate::core::Attributes = [("friendly_name".to_owned(), json!("Desk lamp"))].into_iter().collect();
+        a.hub.states.set("light.desk", "on", attrs, false, Context::new());
+        let cfg = |provider: &str, limit| AiConfig { provider: provider.into(), monthly_limit: limit, ..Default::default() };
+        for bad in [0.0, -1.0, f64::NAN] {
+            assert!(a.set_config(cfg("anthropic", Some(bad)), None).is_err(), "{bad}");
+        }
+        a.set_config(cfg("anthropic", Some(2.0)), Some("sk-ant-test".into())).unwrap();
+        assert!(a.provider_cfg().is_ok());
+        a.meter.record("Anthropic", "anthropic", true, &[usage::Tokens { model: "claude-opus-5-5".into(), input: 1_000_000, ..Default::default() }]);
+        assert!(a.usage()["limit_reached"].as_bool().unwrap());
+
+        let r = a.converse("is the desk lamp on?", None, admin(), None).await.unwrap();
+        assert!(r.local && r.sent_to.is_none() && r.reply.to_lowercase().contains("on"), "{}", r.reply);
+        let r = a.converse("write me a poem about rain", None, admin(), None).await.unwrap();
+        assert!(r.local && r.reply.contains("$2.00"), "{}", r.reply);
+        // Callers without the offline engine, and everything that is not chat, get the same reason as an error.
+        let key = |e: &anyhow::Error| crate::i18n::msg_of(e).map(|m| m.key);
+        let e = a.converse("write me a poem", None, Caller::read_only(None), None).await.err().unwrap();
+        assert_eq!(key(&e), Some("ai.limit.reply"));
+        assert_eq!(key(&a.provider_cfg().err().unwrap()), Some("ai.limit.reply"));
+        assert_eq!(a.hub.notifications.list().iter().filter(|n| n.notification_id == "ai_limit").count(), 1);
+
+        // A higher limit, no limit and a model at home all go on.
+        for c in [cfg("anthropic", Some(50.0)), cfg("anthropic", None), cfg("ollama", Some(2.0))] {
+            a.set_config(c, None).unwrap();
+            assert!(a.provider_cfg().is_ok());
+        }
+    }
+
+    /// The cheaper default is for new setups: settings saved without a model keep the one they ran on.
+    #[test]
+    fn old_settings_keep_the_large_model() {
+        let (a, _d) = assistant();
+        let again = |provider: &str| {
+            a.hub.storage.set(K_CFG, &json!({ "provider": provider })).unwrap();
+            Assistant::new(a.hub.clone(), a.engine.clone()).config().model
+        };
+        assert_eq!(again("anthropic"), "claude-opus-5-5");
+        assert_eq!(again("ollama"), default_model("ollama"));
+        a.set_config(AiConfig { provider: "anthropic".into(), ..Default::default() }, None).unwrap();
+        assert_eq!(Assistant::new(a.hub.clone(), a.engine.clone()).config().model, "claude-haiku-5-5");
     }
 
     /// Reply language: the user's setting (or a voice pipeline's), else the hub's, else English.
