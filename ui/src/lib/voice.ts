@@ -32,6 +32,8 @@ export interface VoiceRunResult {
   reply?: string;
   conversationId?: string;
   processedLocally?: boolean;
+  /** Who received the sentence outside the home. */
+  sentTo?: string;
   tts?: TtsOutput;
   error?: { code: string; message: string };
 }
@@ -362,7 +364,9 @@ export async function startVoiceRun(opts: VoiceRunOptions = {}): Promise<VoiceRu
         const msg: { reply: string; i18n?: HubI18n } = { reply, i18n: d.i18n as HubI18n | undefined };
         result.reply = msg.i18n ? hubText(msg, "reply") : reply;
         if (out.conversation_id) result.conversationId = out.conversation_id;
-        result.processedLocally = out.processed_locally === true;
+        // Next to `intent_output`, not inside it.
+        result.processedLocally = d.processed_locally === true;
+        if (typeof d.sent_to === "string") result.sentTo = d.sent_to;
         break;
       }
       case "tts-end":

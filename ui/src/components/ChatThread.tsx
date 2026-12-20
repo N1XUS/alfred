@@ -52,6 +52,7 @@ export function ChatThread(props: { class?: string; avatar?: boolean }) {
                   {() => (m().streaming && !m().tools.length ? null : <Hints m={m()} />)}
                   {m().error && <p class="mt-1 text-sm text-danger">{m().error}</p>}
                   {m().local && !m().streaming && <p class="mt-1 text-[11px] text-muted">{t("chat.thread.answered_offline")}</p>}
+                  {m().sentTo && !m().streaming && <p class="mt-1 text-[11px] text-muted">{t("chat.thread.sent_to", { name: m().sentTo! })}</p>}
                 </ChatMessage.Body>
               </ChatMessage.Assistant>
             )

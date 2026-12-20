@@ -896,6 +896,18 @@ export interface AiConfig {
   effort?: string;
   /** Admin-only: a custom `base_url` may be a local network address (LAN / this hub). */
   allow_local?: boolean;
+  /** Home overview (names, states, learned habits) with every chat message, also to a provider outside the home. */
+  share_overview?: boolean;
+  /** Read-only: who receives chat messages ("Anthropic", a host name); null = the model runs at home (or no provider). */
+  sent_to?: string | null;
+}
+
+/** GET ai/preview (admin): the texts the hub sends with the saved settings. */
+export interface AiPreview {
+  sent_to: string | null;
+  chat: { instructions: string; data: string; tools: string[] };
+  automation: { instructions: string; data: string };
+  insights: { instructions: string; data: string };
 }
 
 export interface AiModel {
@@ -921,6 +933,10 @@ interface ConversationMessage {
   role: "user" | "assistant";
   text: string;
   tool_calls?: ToolCall[];
+  /** Answered by the offline intent engine. */
+  local?: boolean;
+  /** Who received the message outside the home. */
+  sent_to?: string;
   /** Files the user attached (names only; bytes are not kept). */
   attachments?: { name: string; media_type: string; size: number }[];
 }

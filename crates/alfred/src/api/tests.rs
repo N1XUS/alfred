@@ -298,6 +298,12 @@ async fn non_admin_info_is_limited() {
     assert_eq!(st, StatusCode::FORBIDDEN);
     let (st, _) = call(&t, "POST", "/api/ai/insights", Some(&t.user), None, None).await;
     assert_eq!(st, StatusCode::FORBIDDEN);
+    // The preview holds the owner's notes and device names.
+    let (st, _) = call(&t, "GET", "/api/ai/preview", Some(&t.user), None, None).await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+    let (st, v) = call(&t, "GET", "/api/ai/preview", Some(&t.admin), None, None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert!(v["sent_to"].is_null() && v["chat"]["data"].is_string(), "{v}");
 }
 
 #[tokio::test]

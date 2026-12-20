@@ -12,14 +12,18 @@ It does talk to the internet for some features. This is the list.
 
 Off until you choose a provider. With **Claude** or **OpenAI**, every message you send goes to them together with:
 
-- the home's name, time zone, room names,
-- names, rooms and current states of up to 250 devices and sensors that you may see,
-- what Alfred has learned, for people allowed to see it: whether the house is awake, away or asleep, and when it expects someone to wake, leave or return,
-- anything the assistant looks up to answer you, such as history, and files you attach.
+- the conversation so far and files you attach,
+- how many lights, sensors and other devices you have, without their names,
+- your extra instructions for the assistant, if you wrote any,
+- anything the assistant looks up to answer you, such as the state of the kitchen lights or a history. Each answer lists what was looked up and says who received the message.
+
+**Settings → Assistant** shows the exact text. There you can also choose to send a home overview every time: the home's name, rooms, up to 250 devices with their states, and what Alfred has learned about your day.
+
+When you ask for an automation draft, the names and rooms of your devices go along. Savings tips send energy use, costs, tariff and weather, and repeat weekly while you keep them.
 
 With **Ollama** on your own computer, all of it stays at home. Simple commands ("turn off the kitchen lights") also work with no provider, in English and Ukrainian.
 
-Sending less by default is [planned](https://github.com/N1XUS/alfred/issues/8).
+Ollama also offers cloud models. Those leave your home, and Alfred says so.
 
 ## Only when you add or use it
 

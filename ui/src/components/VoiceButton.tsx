@@ -14,6 +14,7 @@ export interface VoiceReply {
   text: string;
   conversationId?: string;
   local?: boolean;
+  sentTo?: string;
   error?: string;
 }
 
@@ -84,7 +85,7 @@ export function VoiceButton(props: {
         if (transcript) props.onReply({ text: r.reply ?? "", error: r.error.message, conversationId: r.conversationId });
         toast.danger(t("chat.voice.assistant"), { description: r.error.message, timeout: 7000 });
       } else if (transcript) {
-        props.onReply({ text: r.reply ?? "", conversationId: r.conversationId, local: r.processedLocally });
+        props.onReply({ text: r.reply ?? "", conversationId: r.conversationId, local: r.processedLocally, sentTo: r.sentTo });
         if (r.tts) playTts(r.tts).catch((err: Error) => toast.warning(t("chat.voice.play_spoken_failed"), { description: err.message }));
       } else if (!r.error) {
         toast.warning(t("chat.voice.no_speech"), { description: t("chat.voice.no_speech_hint") });

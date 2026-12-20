@@ -21,6 +21,10 @@ export function Privacy() {
               Alfred runs on a Raspberry Pi in your home, with no cloud account. Apple Home and Siri work through its built-in HomeKit
               bridge.
             </p>
+            <p class="t-lead mt-6 lg:text-[oklch(0.36_0.025_50)]">
+              If you connect a cloud AI, your message goes to that provider, along with what the assistant looks up to answer it. Settings
+              shows exactly what is sent. With a local model, nothing leaves.
+            </p>
           </div>
         </div>
       </div>

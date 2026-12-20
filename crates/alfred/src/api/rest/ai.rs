@@ -26,6 +26,11 @@ pub(super) async fn put_ai_config(State(s): State<AppState>, _a: Admin, Json(r):
     Ok(Json(s.ai.config_json()))
 }
 
+/// What the saved settings send to the provider, as the code that sends it builds it.
+pub(super) async fn ai_preview(State(s): State<AppState>, Admin(u): Admin, req: ReqCtx) -> ApiResult<Json<Value>> {
+    Ok(Json(s.ai.preview(&caller(&s, &CurrentUser(u), &req))?))
+}
+
 #[derive(Deserialize, Default)]
 pub(super) struct ModelsReq {
     provider: Option<String>,
