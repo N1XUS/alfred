@@ -34,7 +34,7 @@ axum = { workspace = true }
 sha2 = { workspace = true }
 hex = { workspace = true }
 rand = { workspace = true }
-tower-http = { version = "0.6", features = ["compression-gzip", "cors"] }
+tower-http = { version = "0.7", features = ["compression-gzip", "cors"] }
 async-stream = "0.3"
 clap = { version = "4", features = ["derive", "env"] }
 # YAML (HA config import, blueprints, packages): maintained fork of the deprecated serde_yaml 0.9
