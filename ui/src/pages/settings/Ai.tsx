@@ -14,6 +14,7 @@ import { attempt, isAdmin } from "../../api/store.ts";
 import type { AiModel, AiProvider } from "../../api/types.ts";
 import { Panel, FIELD, Loaded, SETTINGS_GRID, useLoad } from "../../components/common.tsx";
 import { AiSharePanel, useAiPreview } from "../../components/AiSharePanel.tsx";
+import { AiUsagePanel, usd, useAiUsage } from "../../components/AiUsagePanel.tsx";
 import { Pick } from "../../components/Pick.tsx";
 import { t, tOr } from "../../lib/i18n.ts";
 import { AdminOnly } from "./AdminOnly.tsx";
@@ -21,9 +22,9 @@ import { AdminOnly } from "./AdminOnly.tsx";
 /** Providers; `label` reads the catalog while rendering. */
 const PROVIDERS: { value: AiProvider; label: string; model: string }[] = [
   { value: "none", model: "", get label() { return t("admin.ai.provider_none"); } },
-  { value: "anthropic", model: "claude-opus-5-5", get label() { return "Anthropic"; } }, // i18n-ignore
-  { value: "openai", model: "gpt-4o-mini", get label() { return t("admin.ai.provider_openai"); } },
-  { value: "ollama", model: "llama3.1", get label() { return t("admin.ai.provider_ollama"); } },
+  { value: "anthropic", model: "claude-haiku-5-5", get label() { return "Anthropic"; } }, // i18n-ignore
+  { value: "openai", model: "gpt-6-luna", get label() { return t("admin.ai.provider_openai"); } },
+  { value: "ollama", model: "qwen3:4b", get label() { return t("admin.ai.provider_ollama"); } },
 ];
 
 export function AiSection() {
@@ -37,6 +38,7 @@ export function AiSection() {
   const shareOverview = signal(false);
   const extra = signal("");
   const effort = signal("");
+  const limit = signal("");
   const saving = signal(false);
   // Model list from the provider (needs a key for cloud providers). null = not loaded / failed → free-text field.
   const models = signal<AiModel[] | null>(null);
@@ -89,11 +91,15 @@ export function AiSection() {
       shareOverview.set(!!c.share_overview);
       extra.set(c.system_prompt_extra ?? "");
       effort.set(c.effort ?? "");
+      limit.set(c.monthly_limit != null ? String(c.monthly_limit) : "");
       void loadModels();
     },
   });
   const cfg = loader.data;
   const preview = isAdmin() ? useAiPreview() : null;
+  const usage = isAdmin() ? useAiUsage() : null;
+  const limitValue = computed(() => (limit().trim() ? Number(limit().trim().replace(",", ".")) : null));
+  const limitInvalid = computed(() => limitValue() !== null && !(Number.isFinite(limitValue()) && limitValue()! > 0));
 
   const save = async () => {
     saving.set(true);
@@ -108,6 +114,7 @@ export function AiSection() {
       allow_sensitive: allowControl() && allowSensitive(),
       share_overview: shareOverview(),
       system_prompt_extra: extra(),
+      monthly_limit: limitValue(),
       // Only send an effort the chosen model supports; otherwise fall back to the model default.
       effort:
         provider() === "anthropic" &&
@@ -127,6 +134,7 @@ export function AiSection() {
       apiKey.set("");
       void loadModels();
       void preview?.reload();
+      void usage?.reload();
     }
   };
 
@@ -180,7 +188,9 @@ export function AiSection() {
                               : t("admin.ai.models_failed", { error: modelsError() })
                             : models()?.length === 0
                               ? t("admin.ai.models_none")
-                              : t("admin.ai.models_hint")
+                              : models()?.some((m) => m.monthly_cost != null)
+                                ? t("admin.ai.models_hint_cost")
+                                : t("admin.ai.models_hint")
                       }
                     >
                       {(m: AiModel) => (
@@ -193,6 +203,9 @@ export function AiSection() {
                               <span class="truncate text-xs text-muted">
                                 {m.id}
                               </span>
+                            )}
+                            {m.monthly_cost != null && (
+                              <span class="truncate text-xs text-muted">{t("admin.ai.model_cost", { cost: usd(m.monthly_cost) })}</span>
                             )}
                           </div>
                         </ComboBox.Item>
@@ -253,6 +266,17 @@ export function AiSection() {
                         }
                       />
                     )}
+                    {isAdmin() && (
+                      <TextField
+                        variant={FIELD}
+                        label={t("admin.ai.limit")}
+                        value={limit}
+                        inputMode="decimal"
+                        isInvalid={limitInvalid()}
+                        errorMessage={t("admin.ai.limit_invalid")}
+                        description={t("admin.ai.limit_hint")}
+                      />
+                    )}
                     {provider() !== "ollama" && (
                       <div class="flex flex-col gap-1">
                         <Switch isSelected={shareOverview} label={t("admin.ai.share_overview")} />
@@ -303,7 +327,7 @@ export function AiSection() {
                   <Button
                     variant="primary"
                     isPending={saving()}
-                    isDisabled={!isAdmin()}
+                    isDisabled={!isAdmin() || limitInvalid()}
                     onPress={save}
                   >
                     <Icon icon={Save} size={16} />
@@ -314,7 +338,12 @@ export function AiSection() {
             </Panel>
         )}
       </Loaded>
-      {preview && cfg() && cfg()!.provider !== "none" && <AiSharePanel of={preview} />}
+      {preview && usage && cfg() && cfg()!.provider !== "none" && (
+        <div class="flex flex-col gap-5 [&>*]:min-w-0">
+          <AiUsagePanel of={usage} />
+          <AiSharePanel of={preview} />
+        </div>
+      )}
       </div>
     </div>
   );

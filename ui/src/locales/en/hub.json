@@ -797,6 +797,7 @@
   "brief.digest.best": "Best move: {move}.",
   "brief.digest.title": "Today at home",
   "brief.digest.title_question": "Today at home · Alfred has a question",
+  "brief.digest.ai_cost": "AI cost about {today} today, {month} this month.",
   "brief.best.ev": "{subject} charged the car {from, time}–{to, time} in the cheapest hours, {saved} saved",
   "brief.best.other": "{subject} ran {from, time}–{to, time} while energy was cheaper, {saved} saved",
   "brief.attention": "You undid “{name}” {n, plural, =2 {twice} other {# times}} this week. Pause it, or tell Alfred what to change?",
@@ -1139,5 +1140,8 @@
   "replace.error.phone": "Phones cannot be replaced this way yet. Pair the new phone in Settings and remove the old one there.",
   "replace.error.parent": "One of these devices is connected through the other, so it cannot take its place.",
   "replace.error.no_match": "The two devices have no entities of the same kind, so there is nothing to move.",
-  "replace.error.changed": "These devices have changed since, so this cannot be done any more."
+  "replace.error.changed": "These devices have changed since, so this cannot be done any more.",
+  "ai.limit.title": "AI limit reached",
+  "ai.limit.message": "This month's AI requests cost about {limit}, the limit you set. Commands such as \"turn on the lamp\" still work; everything else waits until next month or a higher limit.",
+  "ai.limit.reply": "The monthly AI limit of {limit} is reached. Commands such as \"turn on the lamp\" still work."
 }

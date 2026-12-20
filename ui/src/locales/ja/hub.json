@@ -797,6 +797,7 @@
   "brief.digest.best": "一番の節約: {move}。",
   "brief.digest.title": "今日の家の様子",
   "brief.digest.title_question": "今日の家の様子 · Alfredから質問があります",
+  "brief.digest.ai_cost": "AIの費用は今日約{today}、今月{month}です。",
   "brief.best.ev": "{subject}が最も安い{from, time}–{to, time}に車を充電し、{saved}節約しました",
   "brief.best.other": "{subject}がエネルギーの安い{from, time}–{to, time}に稼働し、{saved}節約しました",
   "brief.attention": "今週「{name}」を{n, plural, =2 {2回} other {#回}}元に戻しました。一時停止しますか？それとも変更内容をAlfredに伝えますか？",
@@ -1139,5 +1140,8 @@
   "replace.error.phone": "スマートフォンはまだこの方法で交換できません。設定で新しいスマートフォンをペアリングし、古いものをそこで削除してください。",
   "replace.error.parent": "一方のデバイスがもう一方を経由して接続されているため、置き換えられません。",
   "replace.error.no_match": "2 つのデバイスに同じ種類のエンティティがないため、引き継ぐものがありません。",
-  "replace.error.changed": "その後デバイスが変更されたため、この操作はもうできません。"
+  "replace.error.changed": "その後デバイスが変更されたため、この操作はもうできません。",
+  "ai.limit.title": "AIの上限に達しました",
+  "ai.limit.message": "今月のAIリクエストの費用が、設定した上限の約{limit}に達しました。「ランプをつけて」などの操作は引き続き使えます。それ以外は、来月になるか上限を上げるまで使えません。",
+  "ai.limit.reply": "AIの月間上限{limit}に達しました。「ランプをつけて」などの操作は引き続き使えます。"
 }

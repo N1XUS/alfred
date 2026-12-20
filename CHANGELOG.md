@@ -6,6 +6,9 @@ Newest first. Versions follow [semantic versioning](https://semver.org); before 
 
 - **Assistant privacy:** chat messages to an AI provider outside the home no longer carry the home's name, device names and states or learned habits; the assistant looks up only what it needs. The old behaviour is a switch in Settings → Assistant. Models at home still get the full overview
 - **Settings → Assistant:** shows where messages go and exactly what goes with them; each answer says who received the message
+- **AI costs:** Settings → Assistant shows what the provider cost this month, per model; the evening summary mentions it. Optional monthly limit: when it is reached, only offline commands work until the next month
+- **Cheaper default model:** new setups start with a small model (Claude Haiku 5.5 or GPT-6 Luna); the model list shows a rough monthly cost. Saved Claude settings keep their model. Hubs that get their key only from `ANTHROPIC_API_KEY` move to the small model: pick another in Settings → Assistant
+- **OpenAI:** `gpt-4o-mini` and `gpt-4.1-mini` shut down on 14 January 2027; pick another model if you use one of them
 - **Fixed:** voice commands answered on the hub now say "Answered offline"; one offline answer no longer makes the chat look as if no AI provider is set up
 
 ## 0.1.0

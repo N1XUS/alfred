@@ -6,7 +6,7 @@ pub(super) async fn ai_config(State(s): State<AppState>, u: CurrentUser) -> Json
     let mut v = s.ai.config_json();
     if !u.0.role.is_admin() {
         if let Some(o) = v.as_object_mut() {
-            for k in ["base_url", "system_prompt_extra"] {
+            for k in ["base_url", "system_prompt_extra", "monthly_limit"] {
                 o.remove(k);
             }
         }
@@ -31,6 +31,11 @@ pub(super) async fn ai_preview(State(s): State<AppState>, Admin(u): Admin, req: 
     Ok(Json(s.ai.preview(&caller(&s, &CurrentUser(u), &req))?))
 }
 
+/// Tokens and estimated cost this month.
+pub(super) async fn ai_usage(State(s): State<AppState>, _a: Admin) -> Json<Value> {
+    Json(s.ai.usage())
+}
+
 #[derive(Deserialize, Default)]
 pub(super) struct ModelsReq {
     provider: Option<String>,
@@ -40,9 +45,9 @@ pub(super) struct ModelsReq {
 }
 
 /// Models the provider offers (admin: may use the stored API key).
-pub(super) async fn ai_models(State(s): State<AppState>, _a: Admin, body: Option<Json<ModelsReq>>) -> ApiResult<Json<Value>> {
+pub(super) async fn ai_models(State(s): State<AppState>, Admin(u): Admin, req: ReqCtx, body: Option<Json<ModelsReq>>) -> ApiResult<Json<Value>> {
     let r = body.map(|Json(r)| r).unwrap_or_default();
-    let models = s.ai.list_models(r.provider, r.base_url, r.api_key, r.allow_local).await?;
+    let models = s.ai.list_models(r.provider, r.base_url, r.api_key, r.allow_local, &caller(&s, &CurrentUser(u), &req)).await?;
     Ok(Json(json!({ "models": models })))
 }
 

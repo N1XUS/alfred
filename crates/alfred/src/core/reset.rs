@@ -206,6 +206,7 @@ const PREFIXES: &[(&str, Option<Category>)] = &[
     ("ai/audit/", Some(C::AccessLog)),
     ("ai/config", Some(C::Ai)),
     ("ai/api_key", Some(C::Ai)),
+    ("ai/usage", Some(C::Ai)),
     ("ai/conv/", Some(C::Chats)),
     ("ai/undo", Some(C::Chats)),
     ("config_entries/", Some(C::Integrations)),

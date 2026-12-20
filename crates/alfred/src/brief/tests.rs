@@ -389,3 +389,17 @@ async fn smart_moves_from_any_feature_show_with_the_best_one_in_words() {
     let (_, message) = brief.digest().unwrap();
     assert_eq!(message, format!("Best move: {best}."));
 }
+
+#[tokio::test]
+async fn evening_names_the_ai_cost_but_is_not_sent_for_it() {
+    let (hub, _engine, brief, _d) = setup().await;
+    let used = crate::ai::usage::Tokens { model: "claude-opus-5-5".into(), input: 30_000, ..Default::default() };
+    crate::ai::usage::Meter::new(hub.clone()).record("Anthropic", "anthropic", true, &[used]);
+    assert!(brief.digest().is_none(), "the cost alone is no news");
+    let saved = vec![crate::moves::Amount::money(1.8, "€")];
+    let (from, to) = (Utc::now() - Duration::minutes(1), Utc::now() + Duration::hours(2));
+    let m = crate::moves::Move { domain: "ev".into(), subject: "Garage".into(), from, to, text: "why".into(), saved, i18n: None };
+    crate::moves::record_all(&hub, &[m], Utc::now()).unwrap();
+    let (_, message) = brief.digest().unwrap();
+    assert!(message.contains("AI cost about $0.12 today, $0.12 this month."), "{message}");
+}

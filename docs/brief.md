@@ -13,7 +13,7 @@ Goal (pillars 2 + 3): what Alfred does on its own is visible, explained and undo
 
 ## Evening summary
 - Once a day at `at` (default 20:00, hub time zone; skipped if the hub was off and it's >3 h late) → `notify.notify` (app + every configured target: ntfy, Telegram, Pushover, webhook) or one chosen `notify.<target>`.
-- Text: "Alfred did 6 things today, 2 on request." + heating line (when heating used energy today) + first attention question. Title "Today at home" (+ "· Alfred has a question").
+- Text: "Alfred did 6 things today, 2 on request." + heating line (when heating used energy today) + first attention question + AI cost today and this month (from 1 cent a day, docs/ai-costs.md; never a reason to send). Title "Today at home" (+ "· Alfred has a question").
 - Sent only when something happened today or a question is open; never filler. Counts and automation names only, never chat words (targets are outside services).
 - Settings in kv `brief/evening` {enabled, at, service, last_sent}; on by default. UI: bottom of the brief card (admins): switch, time, target, tonight's preview, "Send now".
 

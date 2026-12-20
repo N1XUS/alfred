@@ -304,6 +304,10 @@ async fn non_admin_info_is_limited() {
     let (st, v) = call(&t, "GET", "/api/ai/preview", Some(&t.admin), None, None).await;
     assert_eq!(st, StatusCode::OK);
     assert!(v["sent_to"].is_null() && v["chat"]["data"].is_string(), "{v}");
+    let (st, _) = call(&t, "GET", "/api/ai/usage", Some(&t.user), None, None).await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+    let (st, v) = call(&t, "GET", "/api/ai/usage", Some(&t.admin), None, None).await;
+    assert_eq!((st, v["cost"].as_f64(), v["limit_reached"].as_bool()), (StatusCode::OK, Some(0.0), Some(false)), "{v}");
 }
 
 #[tokio::test]

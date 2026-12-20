@@ -797,6 +797,7 @@
   "brief.digest.best": "Mossa migliore: {move}.",
   "brief.digest.title": "Oggi a casa",
   "brief.digest.title_question": "Oggi a casa · Alfred ha una domanda",
+  "brief.digest.ai_cost": "L'AI è costata circa {today} oggi, {month} questo mese.",
   "brief.best.ev": "{subject} ha ricaricato l'auto dalle {from, time} alle {to, time} nelle ore più economiche, {saved} risparmiati",
   "brief.best.other": "{subject} ha funzionato dalle {from, time} alle {to, time} con l'energia più economica, {saved} risparmiati",
   "brief.attention": "Hai annullato «{name}» {n, plural, =2 {due volte} one {# volta} other {# volte}} questa settimana. Vuoi metterla in pausa o dire ad Alfred cosa cambiare?",
@@ -1139,5 +1140,8 @@
   "replace.error.phone": "I telefoni non si possono ancora sostituire così. Associa il nuovo telefono nelle Impostazioni e rimuovi lì quello vecchio.",
   "replace.error.parent": "Uno di questi dispositivi è collegato tramite l'altro, quindi non può prenderne il posto.",
   "replace.error.no_match": "I due dispositivi non hanno entità dello stesso tipo, quindi non c'è nulla da spostare.",
-  "replace.error.changed": "Questi dispositivi sono cambiati nel frattempo, quindi non è più possibile farlo."
+  "replace.error.changed": "Questi dispositivi sono cambiati nel frattempo, quindi non è più possibile farlo.",
+  "ai.limit.title": "Limite AI raggiunto",
+  "ai.limit.message": "Le richieste AI di questo mese sono costate circa {limit}, il limite che hai impostato. I comandi come «accendi la lampada» funzionano ancora; il resto attende il mese prossimo o un limite più alto.",
+  "ai.limit.reply": "Il limite mensile AI di {limit} è stato raggiunto. I comandi come «accendi la lampada» funzionano ancora."
 }

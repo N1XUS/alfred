@@ -114,6 +114,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/ai/config", get(ai_config).put(put_ai_config))
         .route("/api/ai/models", post(ai_models))
         .route("/api/ai/preview", get(ai_preview))
+        .route("/api/ai/usage", get(ai_usage))
         .route("/api/ai/conversation", post(ai_converse))
         // Attachments (base64) can be a few MB.
         .route("/api/ai/conversation/stream", post(ai_stream).layer(axum::extract::DefaultBodyLimit::max(32 * 1024 * 1024)))

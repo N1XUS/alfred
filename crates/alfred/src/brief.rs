@@ -425,6 +425,9 @@ impl Brief {
         if let Some(m) = crate::moves::best(&moves_today) {
             parts.push(Text::new("brief.digest.best").t("move", best_msg(m, self.hub.core_config().tz())));
         }
+        if let Some((today, month)) = crate::ai::usage::today_and_month(&self.hub) {
+            parts.push(Text::new("brief.digest.ai_cost").p("today", crate::ai::usage::usd(today)).p("month", crate::ai::usage::usd(month)));
+        }
         parts.extend(week.map(Text::raw));
         if let Some(a) = attention.first() {
             parts.push(attention_msg(a));
