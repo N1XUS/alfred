@@ -297,5 +297,6 @@ test('shutdown: wait timers are cleared, nothing keeps the process alive', async
   hub.close();
   assert.equal(await hub.done, 0);
   assert.ok(stopped);
-  assert.equal(timeouts(), before, 'no 4 s race timers left behind');
+  // Fewer is fine: a timer of an earlier test may run out meanwhile.
+  assert.ok(timeouts() <= before, 'no 4 s race timers left behind');
 });
