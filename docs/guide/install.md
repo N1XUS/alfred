@@ -8,8 +8,6 @@
 
 ## On a Raspberry Pi
 
-> Not available yet: this command works once the first release is published. Until then use [Docker](#with-docker) or [build it yourself](#build-it-yourself).
-
 ```bash
 curl -fsSL https://github.com/N1XUS/alfred/releases/latest/download/install.sh | sudo sh
 ```
@@ -25,18 +23,11 @@ Next: [First run](first-run.md).
 ## With Docker
 
 ```bash
-git clone https://github.com/N1XUS/alfred.git && cd alfred
-```
-
-```bash
-docker build -t alfred -f deploy/hub/Dockerfile .
-```
-
-```bash
-docker run -d --name alfred --restart unless-stopped --network host -v alfred:/data alfred
+docker run -d --name alfred --restart unless-stopped --network host -v alfred:/data ghcr.io/n1xus/alfred
 ```
 
 - `--network host` lets Alfred find devices on your network. It works on Linux only; on a Mac or Windows use `-p 8123:8123 -p 8443:8443` instead and add devices by address.
+- Updates: pull the new image and start the container again; your data is in the `alfred` volume.
 - Setup code for the first account: `docker exec alfred alfred setup-code`
 - To look around with a made-up house, add `-e ALFRED_DEMO=1` on the first start.
 

@@ -38,7 +38,6 @@ export function Install() {
               </li>
             ))}
           </ol>
-          <p class="mt-10 text-sm text-muted">The install command is a placeholder until the installer is published.</p>
         </div>
       </div>
     </section>

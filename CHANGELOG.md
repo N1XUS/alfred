@@ -4,7 +4,9 @@ Newest first. Versions follow [semantic versioning](https://semver.org); before 
 
 ## Unreleased
 
-First public version, in preparation:
+## 0.1.0
+
+First public version.
 
 - **Setup:** interview that draws the house, adds found devices and suggests automations; restore from a backup on the first screen
 - **Home:** 3D house, rooms, dashboards, energy, map, calendar, media; 14 languages
