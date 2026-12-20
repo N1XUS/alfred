@@ -723,6 +723,33 @@ async fn whatever_ends_the_session_kills_every_process() {
     }
 }
 
+/// Closing a connection with unread data in it resets it, and a reset can overtake the last
+/// message: the browser then shows a broken connection instead of the reason.
+#[tokio::test]
+async fn the_hub_hangs_up_only_after_the_browser_heard_the_reason() {
+    let t = hub_on(Limits::default());
+    let live = serve(&t).await;
+    let still_talking = |mut ws: Ws| async move {
+        for i in 0..6 {
+            tokio::time::sleep(Duration::from_millis(40)).await;
+            let m = json!({ "type": "ack", "bytes": 1 }).to_string();
+            assert!(ws.send(Message::Text(m.into())).await.is_ok(), "hung up on message {i}");
+        }
+        let at = Instant::now();
+        while next(&mut ws).await.is_some() {}
+        assert!(at.elapsed() < Duration::from_secs(1), "gone as soon as the browser closes too");
+    };
+    let mut ws = live.open(&t).await;
+    let (st, _) = send(&t, "DELETE", "/api/terminal/session", &t.admin, Value::Null, |_| {}).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(control(&mut ws).await["reason"], "closed");
+    still_talking(ws).await;
+    // Refused at the door.
+    let mut ws = live.hello(&t.admin, "no such ticket").await;
+    assert_eq!(control(&mut ws).await["reason"], "refused");
+    still_talking(ws).await;
+}
+
 #[tokio::test]
 async fn hub_shutdown_waits_until_the_shell_is_gone() {
     let t = hub_on(Limits::default());

@@ -410,7 +410,6 @@ mod session {
             Ok(Some(Ok(Message::Text(t)))) => serde_json::from_str::<FromBrowser>(&t).ok(),
             _ => None,
         };
-        drop(waiting);
         let Some(FromBrowser::Open { access_token, ticket, cols, rows }) = first else {
             return reject(&s, sock, &from, None, no("ticket", "terminal.error.ticket", "no ticket in the first message")).await;
         };
@@ -426,6 +425,8 @@ mod session {
             let why = if s.terminal.active().is_some() { busy() } else { no("disabled", "terminal.error.disabled", "turned off") };
             return reject(&s, sock, &from, Some(&user), why).await;
         };
+        // Held until here, so refused connections saying goodbye are bounded too.
+        drop(waiting);
         let shell = s.terminal.shell.as_deref().ok_or_else(|| std::io::Error::other("no shell"));
         let mut shell = match shell.and_then(|sh| Shell::spawn(sh, &s.terminal.home, Size::clamped(cols, rows))) {
             Ok(sh) => sh,
@@ -440,22 +441,26 @@ mod session {
         notify_owner(&s, &user, &from.ip);
 
         let started = Instant::now();
-        let (mut sink, stream) = sock.split();
-        let why = serve(&s, &mut sink, stream, &mut shell, &mut slot, &user, &access_token, changes, started).await;
+        let (mut sink, mut stream) = sock.split();
+        let why = serve(&s, &mut sink, &mut stream, &mut shell, &mut slot, &user, &access_token, changes, started).await;
         // Kill and reap first; the browser hears about it after.
         shell.terminate().await;
         let mins = started.elapsed().as_secs() / 60;
         s.auth.audit.record(from.entry(Outcome::Ok, "close").surface("ws").user(&user).reason(format!("{}, {mins} min", why.as_str())));
         tracing::info!("terminal: closed ({})", why.as_str());
         drop(slot);
-        tell(&mut sink, json!({ "type": "exit", "reason": why })).await;
+        if let Ok(mut sock) = sink.reunite(stream) {
+            tell(&mut sock, json!({ "type": "exit", "reason": why })).await;
+        }
     }
 
-    /// Last message, then close.
-    async fn tell<S: futures::Sink<Message> + Unpin>(sock: &mut S, v: Value) {
+    /// Last message, then close. What the browser still sends is read and dropped until it closes
+    /// too: hanging up on unread data resets the connection, and the reset can overtake the message.
+    async fn tell(sock: &mut WebSocket, v: Value) {
         let _ = timeout(Duration::from_secs(2), async {
             let _ = sock.send(Message::Text(v.to_string().into())).await;
             let _ = sock.close().await;
+            while let Some(Ok(_)) = sock.recv().await {}
         })
         .await;
     }
@@ -487,7 +492,7 @@ mod session {
     async fn serve(
         s: &AppState,
         sink: &mut Sink,
-        stream: SplitStream<WebSocket>,
+        stream: &mut SplitStream<WebSocket>,
         shell: &mut Shell,
         slot: &mut Slot,
         user: &User,
@@ -541,7 +546,7 @@ mod session {
         }
     }
 
-    async fn input(pty: &Pty, mut stream: SplitStream<WebSocket>, flow: &Flow) -> End {
+    async fn input(pty: &Pty, stream: &mut SplitStream<WebSocket>, flow: &Flow) -> End {
         while let Some(Ok(m)) = stream.next().await {
             *flow.heard.lock() = Instant::now();
             match m {
