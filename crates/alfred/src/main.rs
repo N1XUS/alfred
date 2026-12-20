@@ -496,6 +496,7 @@ async fn run(dir: PathBuf, cfg: alfred::config::FileConfig, demo: bool) -> Resul
             i18n: Some(alfred::i18n::fields(&[("title", &title), ("message", &message)])),
         });
     }
+    let _all_clear = if safe { None } else { Some(alfred::all_clear::AllClear::start(hub.clone(), auth.clone())) };
     if let Some(code) = auth.onboarding_setup_code() {
         // Required to create the first admin from another machine (loopback needs none).
         tracing::warn!("no users yet: onboarding setup code is {code} (also: `sudo alfred setup-code`)");

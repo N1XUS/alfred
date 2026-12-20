@@ -443,6 +443,7 @@ export async function houseHttp({ seg, method, body, user, res }) {
       return (sendJson(res, 404, { error: "not_found", message: "Not found" }), true);
     }
     if (seg[0] !== "services" || seg[1] !== "house" || method !== "POST") return false;
+    if (["check", "fix", "check_settings"].includes(seg[2])) return false; // house check: mock/server.mjs
     houseService(seg[2], body ?? {});
     sendJson(res, 200, { changed_states: [], response: null });
   } catch (e) {

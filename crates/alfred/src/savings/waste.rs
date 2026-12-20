@@ -302,20 +302,60 @@ pub fn house_now(hub: &Hub) -> &'static str {
     }
 }
 
+/// Watts per device, from its power sensors.
+fn device_power(hub: &Hub) -> BTreeMap<String, f64> {
+    let mut power: BTreeMap<String, f64> = BTreeMap::new();
+    for s in hub.states.domain("sensor") {
+        if let (Some(w), Some(d)) = (watts(&s), hub.registry.entity(&s.entity_id).and_then(|e| e.device_id)) {
+            *power.entry(d).or_default() += w;
+        }
+    }
+    power
+}
+
+/// Switches that are on and draw at least `min_w` (a power sensor on the same device), with their
+/// watts. Left out: what heating (`status`) or smart charging runs, `*_charging` switches and loads
+/// meant to stay on ([`ALWAYS_ON`]).
+pub fn plugs_drawing(hub: &Hub, status: &Value, min_w: f64) -> Vec<(crate::core::State, f64)> {
+    let mut skip: BTreeSet<String> = hub
+        .storage
+        .get::<Vec<crate::smart_charge::Charger>>(crate::smart_charge::K_CONFIG)
+        .ok()
+        .flatten()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|c| c.switch)
+        .collect();
+    if status.get("configured").and_then(Value::as_bool) == Some(true) {
+        for z in status["zones"].as_array().into_iter().flatten() {
+            skip.extend(z["emitters"].as_array().into_iter().flatten().filter_map(|e| e["entity_id"].as_str()).map(str::to_owned));
+        }
+    }
+    let power = device_power(hub);
+    hub.states
+        .domain("switch")
+        .into_iter()
+        .filter(|s| s.state == "on" && !skip.contains(&s.entity_id) && !s.entity_id.ends_with("_charging"))
+        .filter(|s| {
+            let lower = format!("{} {}", s.name().to_lowercase(), s.entity_id);
+            !ALWAYS_ON.iter().any(|k| lower.contains(k))
+        })
+        .filter_map(|s| {
+            let d = hub.registry.entity(&s.entity_id)?.device_id?;
+            let w = power.get(&d).copied().filter(|w| *w >= min_w)?;
+            Some((s, w))
+        })
+        .collect()
+}
+
 /// Waste happening now: heating from its status, lights and plugs from their states.
 pub fn observe(hub: &Hub, status: &Value) -> Vec<Obs> {
     let house = house_now(hub);
     let mut out = vec![];
-    let mut heating_ents: BTreeSet<String> = BTreeSet::new();
     if status.get("configured").and_then(Value::as_bool) == Some(true) {
         let mode = status["effective_mode"].as_str().unwrap_or("home");
         let mut away_w = 0.0;
         for z in status["zones"].as_array().into_iter().flatten() {
-            for e in z["emitters"].as_array().into_iter().flatten() {
-                if let Some(id) = e["entity_id"].as_str() {
-                    heating_ents.insert(id.to_owned());
-                }
-            }
             let w = z["power_w"].as_f64().unwrap_or(0.0);
             if w <= 0.0 {
                 continue;
@@ -338,43 +378,16 @@ pub fn observe(hub: &Hub, status: &Value) -> Vec<Obs> {
     if house == "home" {
         return out;
     }
-    // Power per device.
     let device = |id: &str| hub.registry.entity(id).and_then(|e| e.device_id);
-    let mut power: BTreeMap<String, f64> = BTreeMap::new();
-    for s in hub.states.domain("sensor") {
-        if let (Some(w), Some(d)) = (watts(&s), device(&s.entity_id)) {
-            *power.entry(d).or_default() += w;
-        }
-    }
+    let power = device_power(hub);
     for s in hub.states.domain("light").into_iter().filter(|s| s.state == "on") {
         let w = device(&s.entity_id).and_then(|d| power.get(&d).copied());
         let kind = if house == "away" { "away_light" } else { "night_light" };
         out.push(Obs { kind, subject: s.entity_id.clone(), name: s.name(), watts: w.unwrap_or(LIGHT_W), estimated: w.is_none() });
     }
     if house == "away" {
-        let configured: Vec<String> = hub
-            .storage
-            .get::<Vec<crate::smart_charge::Charger>>(crate::smart_charge::K_CONFIG)
-            .ok()
-            .flatten()
-            .unwrap_or_default()
-            .into_iter()
-            .map(|c| c.switch)
-            .collect();
-        for s in hub.states.domain("switch").into_iter().filter(|s| s.state == "on") {
-            let name = s.name();
-            let lower = format!("{} {}", name.to_lowercase(), s.entity_id);
-            if heating_ents.contains(&s.entity_id)
-                || configured.contains(&s.entity_id)
-                || ALWAYS_ON.iter().any(|k| lower.contains(k))
-                || s.entity_id.ends_with("_charging")
-            {
-                continue;
-            }
-            let Some(w) = device(&s.entity_id).and_then(|d| power.get(&d).copied()) else { continue };
-            if w >= DEVICE_MIN_W {
-                out.push(Obs { kind: "away_device", subject: s.entity_id.clone(), name, watts: w, estimated: false });
-            }
+        for (s, w) in plugs_drawing(hub, status, DEVICE_MIN_W) {
+            out.push(Obs { kind: "away_device", subject: s.entity_id.clone(), name: s.name(), watts: w, estimated: false });
         }
     }
     out
