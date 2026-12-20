@@ -18,6 +18,8 @@ export interface ChatMsg {
   streaming?: boolean;
   error?: string;
   local?: boolean;
+  /** Who received the message outside the home (the hub says; absent = it stayed home). */
+  sentTo?: string;
   /** Reply-level chip hints (`hints` on the reply / done event); tool `ui_hint`s are read from `tools`. */
   hints?: UiHint[];
   attachments?: AttachmentInfo[];
@@ -38,6 +40,8 @@ export const sheetOpen = signal(false);
 export const busy = computed(() => chatStatus() === "submitted" || chatStatus() === "streaming");
 /** AI provider "none": the hub answers with its offline intent engine. null = unknown. */
 export const offline = signal<boolean | null>(null);
+/** Who receives chat messages ("Anthropic"); null = the model runs at home, or not known yet. */
+export const provider = signal<string | null>(null);
 /** The active conversation's title ("New conversation" before the first reply names it). */
 export const chatTitle = computed(() => {
   const id = activeId();
@@ -52,13 +56,16 @@ let listLoading: Promise<void> | null = null;
 let session = 0;
 let modeLoading = false;
 
-/** Learn once whether the hub has an AI provider (offline intent engine otherwise). */
+/** Learn whether the hub has an AI provider (offline intent engine otherwise) and where messages go. */
 export function loadAiMode(): void {
-  if (modeLoading || offline() !== null) return;
+  if (modeLoading) return;
   modeLoading = true;
   api
     .aiConfig()
-    .then((c) => void offline.set(c.provider === "none"))
+    .then((c) => {
+      offline.set(c.provider === "none");
+      provider.set(c.sent_to ?? null);
+    })
     .catch(() => {})
     .finally(() => {
       modeLoading = false;
@@ -112,7 +119,8 @@ export async function openConversation(id: string): Promise<void> {
         role: m.role,
         text: m.text,
         tools: m.tool_calls ?? [],
-        local: (m as { local?: boolean }).local === true || undefined,
+        local: m.local === true || undefined,
+        sentTo: m.sent_to,
         attachments: m.attachments,
         hints: ((h: unknown) => (Array.isArray(h) ? (h as UiHint[]) : undefined))((m as { hints?: unknown }).hints),
       })),
@@ -188,9 +196,9 @@ export async function ask(raw: string, files?: OutgoingFiles): Promise<void> {
           // A hub message (e.g. "do that in the app"): shown in the reader's language.
           text: p.i18n ? hubText(p, "reply") : m.text || p.reply || "",
           local: p.local === true || undefined,
+          sentTo: typeof p.sent_to === "string" ? p.sent_to : undefined,
           hints: Array.isArray(p.hints) ? p.hints : m.hints,
         }));
-        if (p.local === true && offline() !== true) offline.set(true);
         if (p.conversation_id) activeId.set(p.conversation_id);
       }
     });
@@ -219,8 +227,8 @@ export function voiceTranscript(text: string): void {
 }
 
 /** Hub voice finished: fill in the answer, adopt the conversation it started. */
-export function voiceReply(r: { text: string; conversationId?: string; local?: boolean; error?: string }): void {
-  patchLast((m) => ({ ...m, streaming: false, text: m.text || r.text, error: r.error, local: r.local || undefined }));
+export function voiceReply(r: { text: string; conversationId?: string; local?: boolean; sentTo?: string; error?: string }): void {
+  patchLast((m) => ({ ...m, streaming: false, text: m.text || r.text, error: r.error, local: r.local || undefined, sentTo: r.sentTo }));
   if (r.conversationId && r.conversationId !== activeId()) activeId.set(r.conversationId);
   void loadConversations();
 }

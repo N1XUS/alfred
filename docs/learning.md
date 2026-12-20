@@ -40,7 +40,7 @@ On-hub, lightweight (Raspberry Pi 2) learning of household context + automation 
 - `learning.settings {exclude_entities, add_exclude_entities, exclude_areas, add_exclude_areas, enabled, suggestions, notify_anomalies, history_days, nightly_at}` — admin for changes
 - `learning.reset {confirm: true}` — admin; deletes journal, models, suggestions, feedback
 - `automation.explain {automation_id}` (+ alias `learning.explain_automation`) — plain-language triggers/conditions/actions, recent runs from traces, why it did/didn't act, conditions re-checked now
-- Assistant `<home_data>` gets a bounded, escaped `learned` block (house state, occupied rooms, next expected events, anomaly titles, top suggestion ids) via `learning::home_data_summary`
+- Assistant `<home_data>` gets a bounded, escaped `learned` block (house state, occupied rooms, next expected events, anomaly titles, top suggestion ids) via `learning::home_data_summary`; only with `share_overview` on or a model at home (docs/ai-privacy.md)
 
 ## Footprint
 

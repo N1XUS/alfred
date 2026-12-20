@@ -8,6 +8,10 @@ const faqs = [
     a: "No. Alfred runs on your own network and controls most devices directly. You can use it without any account. The assistant needs an AI model: a cloud provider, or a local Ollama model if you want everything to stay at home.",
   },
   {
+    q: "What does a cloud AI provider see?",
+    a: "Your message, the conversation so far, how many devices of each kind you have, and whatever the assistant looks up to answer, such as the state of your kitchen lights. Device names, states and habits are not sent along by default. Each answer lists what was looked up and who received it. With a local model nothing leaves your home.",
+  },
+  {
     q: "Which AI providers work?",
     a: "Claude, OpenAI and local models through Ollama. You add your own key or point Alfred at your Ollama server. Other AI apps can also control your home through Alfred's MCP server.",
   },

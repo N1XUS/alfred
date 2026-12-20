@@ -13,6 +13,7 @@ import { api, errorMessage } from "../../api/client.ts";
 import { attempt, isAdmin } from "../../api/store.ts";
 import type { AiModel, AiProvider } from "../../api/types.ts";
 import { Panel, FIELD, Loaded, SETTINGS_GRID, useLoad } from "../../components/common.tsx";
+import { AiSharePanel, useAiPreview } from "../../components/AiSharePanel.tsx";
 import { Pick } from "../../components/Pick.tsx";
 import { t, tOr } from "../../lib/i18n.ts";
 import { AdminOnly } from "./AdminOnly.tsx";
@@ -33,6 +34,7 @@ export function AiSection() {
   const allowControl = signal(false);
   const allowSensitive = signal(false);
   const allowLocal = signal(false);
+  const shareOverview = signal(false);
   const extra = signal("");
   const effort = signal("");
   const saving = signal(false);
@@ -84,12 +86,14 @@ export function AiSection() {
       allowControl.set(c.allow_control);
       allowSensitive.set(!!c.allow_sensitive);
       allowLocal.set(!!c.allow_local);
+      shareOverview.set(!!c.share_overview);
       extra.set(c.system_prompt_extra ?? "");
       effort.set(c.effort ?? "");
       void loadModels();
     },
   });
   const cfg = loader.data;
+  const preview = isAdmin() ? useAiPreview() : null;
 
   const save = async () => {
     saving.set(true);
@@ -102,6 +106,7 @@ export function AiSection() {
       api_key_set: cfg()?.api_key_set ?? false,
       allow_control: allowControl(),
       allow_sensitive: allowControl() && allowSensitive(),
+      share_overview: shareOverview(),
       system_prompt_extra: extra(),
       // Only send an effort the chosen model supports; otherwise fall back to the model default.
       effort:
@@ -121,6 +126,7 @@ export function AiSection() {
       cfg.set(c);
       apiKey.set("");
       void loadModels();
+      void preview?.reload();
     }
   };
 
@@ -247,6 +253,12 @@ export function AiSection() {
                         }
                       />
                     )}
+                    {provider() !== "ollama" && (
+                      <div class="flex flex-col gap-1">
+                        <Switch isSelected={shareOverview} label={t("admin.ai.share_overview")} />
+                        <p class="text-xs text-muted">{t("admin.ai.share_overview_hint")}</p>
+                      </div>
+                    )}
                     <Switch
                       isSelected={allowControl}
                       label={t("admin.ai.allow_control")}
@@ -302,6 +314,7 @@ export function AiSection() {
             </Panel>
         )}
       </Loaded>
+      {preview && cfg() && cfg()!.provider !== "none" && <AiSharePanel of={preview} />}
       </div>
     </div>
   );

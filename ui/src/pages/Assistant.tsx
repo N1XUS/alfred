@@ -26,6 +26,7 @@ import {
   newChat,
   offline,
   openConversation,
+  provider,
 } from "../lib/chat.ts";
 import { relativeTime } from "../lib/format.ts";
 import { href, navigate, route } from "../router.ts";
@@ -192,6 +193,7 @@ export function Assistant(_props: { conversationId: string | null }) {
               </>
             ) : (
               <>
+                {provider() && `${t("chat.page.footer_sent_to", { name: provider()! })} `}
                 {t("chat.page.footer_online")}{" "}
                 <a class="text-accent underline-offset-2 hover:underline" href={href("/settings/assistant")}>
                   {t("chat.page.ai_settings")}

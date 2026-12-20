@@ -398,6 +398,7 @@ Integration secrets are write-only: `options` values of secret fields (schema pr
 |---|---|---|---|
 | GET | `/api/ai/config` | – | `{ "provider":"anthropic"\|"openai"\|"ollama"\|"none","model","base_url","api_key_set":bool,"allow_control":bool,"allow_sensitive":bool,"system_prompt_extra","allow_local":bool }`; `base_url` and `system_prompt_extra` omitted for non-admins; `allow_local`: custom `base_url` may be a local network address (SSRF guard, docs/security.md) |
 | PUT | `/api/ai/config` (admin) | same + `"api_key"?` | same |
+| GET | `/api/ai/preview` (admin) | – | `{ "sent_to","chat":{ "instructions","data","tools":[name] },"automation":{ "instructions","data" },"insights":{ … } }`: what the saved settings send, see docs/ai-privacy.md |
 | POST | `/api/ai/conversation` | `{ "text","conversation_id"? }` | `{ "conversation_id","reply","tool_calls":[{ "name","input","output" }] }` |
 | POST | `/api/ai/conversation/stream` | same | `text/event-stream`: `event: delta` `data: {"text":"..."}`; `event: tool` `data: {name,input,output}`; `event: done` `data: {conversation_id, reply}` |
 | GET | `/api/ai/conversations` | – | `[{ "id","title","updated_at" }]` |
@@ -406,7 +407,7 @@ Integration secrets are write-only: `options` values of secret fields (schema pr
 | POST | `/api/ai/automation` (admin) | `{ "prompt" }` | `{ "automation": Automation, "explanation" }` (draft, not saved) |
 | POST | `/api/ai/insights` (admin) | – | `{ "insights":[{ "title","body","severity":"info"\|"warning","suggested_automation"?:Automation }] }` |
 
-AI permissions: continuing someone else's `conversation_id` fails (owner or admin only). Tools `create_automation` / `set_automation_enabled` are offered to admins only. With `allow_control`, `call_service` is offered, but sensitive actions are refused unless `allow_sensitive` (default false): `lock.*`, `alarm_control_panel.*`, `automation.*`, `notify.*`, `rest.*`, `mqtt.*`, `scene.*`, shell services, opening covers/valves (any service except close/stop/turn_off), and any service whose target resolves to a lock/alarm/automation entity (e.g. `homeassistant.toggle`). Entity data is sent to the model as an escaped, truncated `<home_data>` block, not in the system prompt. `ai.ask` (automations/scripts) runs read-only (no control tools).
+AI permissions: continuing someone else's `conversation_id` fails (owner or admin only). Tools `create_automation` / `set_automation_enabled` are offered to admins only. With `allow_control`, `call_service` is offered, but sensitive actions are refused unless `allow_sensitive` (default false): `lock.*`, `alarm_control_panel.*`, `automation.*`, `notify.*`, `rest.*`, `mqtt.*`, `scene.*`, shell services, opening covers/valves (any service except close/stop/turn_off), and any service whose target resolves to a lock/alarm/automation entity (e.g. `homeassistant.toggle`). Home data is sent to the model as an escaped, truncated `<home_data>` block, not in the system prompt: device counts only, unless `share_overview` (default false) is on or the model runs at home. Config, replies (`done` event too) and stored messages carry `sent_to` (who received the message; absent / null = it stayed home). See docs/ai-privacy.md. `ai.ask` (automations/scripts) runs read-only (no control tools).
 
 ### Remote access
 

@@ -543,7 +543,7 @@ export function voiceRun(s, msg, reply) {
       await sleep(300);
       speech = ctx.offlineReply(text);
       ctx.onConversation?.(conversationId, text, speech);
-      ev("intent-end", { intent_output: { response: { speech: { plain: { speech } } }, conversation_id: conversationId, processed_locally: pl?.conversation_engine === "intents" } });
+      ev("intent-end", { intent_output: { response: { speech: { plain: { speech } } }, conversation_id: conversationId }, processed_locally: pl?.conversation_engine === "intents", sent_to: pl?.conversation_engine === "intents" ? null : "Anthropic" });
     }
     if (has("tts")) {
       if (!pl?.tts_engine && pl) {
