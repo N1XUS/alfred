@@ -3,13 +3,11 @@
 //! block cipher is already a dependency) and it also covers the legacy
 //! MiBeacon v2/v3 variant, which decrypts without checking the tag.
 
-use aes::cipher::{generic_array::GenericArray, BlockEncrypt, KeyInit};
+use aes::cipher::{BlockCipherEncrypt, KeyInit};
 use aes::Aes128;
 
 fn block(c: &Aes128, b: &mut [u8; 16]) {
-    let mut ga = GenericArray::clone_from_slice(b);
-    c.encrypt_block(&mut ga);
-    b.copy_from_slice(&ga);
+    c.encrypt_block(b.into());
 }
 
 /// Counter block `A_i` (flags = L-1, nonce, counter i in L bytes big-endian).
