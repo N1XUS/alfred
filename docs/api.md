@@ -134,7 +134,7 @@ AI SSE stream errors: `event: error`, data `{ "message" }`.
 | DELETE | `/api/states/:entity_id` (admin) | – | `{}` |
 | GET | `/api/services` | – | `[ServiceDesc]` |
 | POST | `/api/services/:domain/:service` | `{ "entity_id"?: string\|[string], "area_id"?: string\|[string], ...data }` | `{ "changed_states": [State], "response": any }`; 403 for non-admins on sensitive services (below) and on any target outside the caller's role / scope ("Users and roles") |
-| POST | `/api/events/:event_type` (admin; users: `tag_scanned` only) | data object | `{}`; 403 otherwise (forged `state_changed` etc.) |
+| POST | `/api/events/:event_type` (admin; members: `tag_scanned` only) | data object | `{}`; 403 otherwise (forged `state_changed` etc.; restricted users / guests for `tag_scanned` too). Tag automations run as the reporter |
 | GET | `/api/history?entity_id=a,b&start=ISO&end=ISO` | – | `{ "<entity_id>": [ { "state","attributes","last_changed" } ] }` |
 | GET | `/api/logbook?start=ISO&end=ISO&entity_id=` | – | `[{ "when","entity_id","name","message","domain","context_user_id" }]` |
 | GET | `/api/statistics?entity_id=a,b&start=ISO&end=ISO&period=` | – | `period`: `5minute` (short-term tier, last `short_term_keep_days`) \| `hour` (default) \| `day` \| `week` \| `month`; `{ "<entity_id>": [ { "start","mean","min","max","state" } \| { "start","change","state","sum" } ] }` (docs/statistics.md) |

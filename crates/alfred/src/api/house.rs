@@ -21,8 +21,12 @@ pub fn routes() -> Router<AppState> {
         .route("/api/house/import", post(import_plan).layer(DefaultBodyLimit::max(25 * 1024 * 1024)))
 }
 
-async fn get_house(State(s): State<AppState>, _u: CurrentUser) -> Json<Value> {
-    Json(house::snapshot(&s.hub))
+async fn get_house(State(s): State<AppState>, u: CurrentUser) -> Json<Value> {
+    let p = s.principal(&u.0);
+    if p.all_scope() {
+        return Json(house::snapshot(&s.hub));
+    }
+    Json(house::snapshot_for(&s.hub, |e| p.can_view(e)))
 }
 
 #[derive(Deserialize)]

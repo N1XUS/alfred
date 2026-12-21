@@ -536,7 +536,7 @@ impl AllClear {
         let me = move || w.upgrade().ok_or_else(|| anyhow!("all clear gone"));
         let m = me.clone();
         self.hub.register_service_access(
-            Access::Control,
+            Access::Home,
             "house",
             "check",
             "Is everything OK?",
@@ -549,7 +549,7 @@ impl AllClear {
         );
         let m = me.clone();
         self.hub.register_service_access(
-            Access::Control,
+            Access::Home,
             "house",
             "fix",
             "Put the house in order",

@@ -392,3 +392,33 @@ async fn voice_text_from_away_reaches_the_ai_as_away() {
     assert!(tool_result.contains("requested from away"), "held as away (app approval with step-up): {tool_result}");
     assert!(!tool_result.contains("confirm_token"), "{tool_result}");
 }
+
+/// From away, saving an automation or script that unlocks asks for the password first
+/// (a later trigger would unlock with nobody there); other saves and saves at home do not.
+#[tokio::test]
+async fn saving_unlock_steps_from_away_needs_a_fresh_password() {
+    let t = setup();
+    roles_home(&t);
+    t.state.auth.backdate_step_up(&t.admin, 60);
+    let unlock_at_night = json!({ "id": "night", "alias": "Night", "triggers": [{ "platform": "time", "at": "03:00" }],
+        "actions": [{ "service": "lock.unlock", "target": { "entity_id": "lock.front" } }] });
+    let (st, r) = call_relay(&t, "POST", "/api/automations", Some(&t.admin), Some(unlock_at_night.clone())).await;
+    assert_eq!((st, r["code"].as_str()), (StatusCode::UNAUTHORIZED, Some("step_up_required")), "{r}");
+    assert!(t.state.engine.get("night").is_none(), "nothing saved");
+    let (st, r) = call_relay(
+        &t,
+        "PUT",
+        "/api/scripts/open_up",
+        Some(&t.admin),
+        Some(json!({ "sequence": [{ "service": "lock.unlock", "target": { "entity_id": "lock.front" } }] })),
+    )
+    .await;
+    assert_eq!((st, r["code"].as_str()), (StatusCode::UNAUTHORIZED, Some("step_up_required")), "{r}");
+    // Locking from away, or unlocking at home: saved.
+    let lock_at_night = json!({ "id": "lock_night", "alias": "Lock", "triggers": [{ "platform": "time", "at": "03:00" }],
+        "actions": [{ "service": "lock.lock", "target": { "entity_id": "lock.front" } }] });
+    let (st, r) = call_relay(&t, "POST", "/api/automations", Some(&t.admin), Some(lock_at_night)).await;
+    assert_eq!(st, StatusCode::OK, "{r}");
+    let (st, r) = call(&t, "POST", "/api/automations", Some(&t.admin), Some(unlock_at_night), None).await;
+    assert_eq!(st, StatusCode::OK, "{r}");
+}

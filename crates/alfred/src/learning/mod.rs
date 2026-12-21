@@ -1144,7 +1144,7 @@ impl Learning {
             // Reading suggestions / routines is for everyone; accepting (creates an
             // automation), settings and resets are admin-only (the default).
             let access = if matches!(svc, "get_suggestions" | "explain_entity" | "routines" | "anomalies" | "pending_summary" | "explain_automation") {
-                crate::core::Access::Control
+                crate::core::Access::Home
             } else {
                 crate::core::Access::Admin
             };

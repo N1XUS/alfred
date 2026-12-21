@@ -311,13 +311,26 @@ pub fn check_call(
 }
 
 /// Firing events is for admins: automations and the UI trust the bus (a forged
-/// `state_changed` / `automation_triggered` would pass for a real one). Users may
-/// only report a scanned tag (mobile apps).
+/// `state_changed` / `automation_triggered` would pass for a real one). Members may
+/// only report a scanned tag (mobile apps); restricted users and guests may not.
 pub fn check_fire_allowed(user: &User, event_type: &str) -> Result<(), ApiError> {
-    if !user.role.is_admin() && event_type != crate::automation::engine::EVENT_TAG_SCANNED {
-        return Err(ApiError(StatusCode::FORBIDDEN, format!("firing {event_type} requires an admin")));
+    let tag = event_type == crate::automation::engine::EVENT_TAG_SCANNED;
+    if !user.role.is_admin() && !(tag && user.role >= crate::auth::Role::Member) {
+        return Err(ApiError(StatusCode::FORBIDDEN, format!("firing {event_type} requires {}", if tag { "a member" } else { "an admin" })));
     }
     Ok(())
+}
+
+/// An event fired over the API. A scanned tag carries its reporter as the actor:
+/// automations it triggers run as them (their rights per step; from away without a
+/// fresh step-up, ones with unlock / disarm / open steps are refused up front).
+pub fn api_event(state: &AppState, user: &User, req: &ReqCtx, event_type: String, data: serde_json::Value) -> crate::core::Event {
+    let ev = crate::core::Event::new(event_type, data, crate::core::Context::user(user.id.clone()));
+    if ev.event_type == crate::automation::engine::EVENT_TAG_SCANNED {
+        let who = state.principal(user);
+        return ev.with_actor(Some(security::actor(state, &who, user, req)));
+    }
+    ev
 }
 
 /// Option keys treated as secrets even without `format: "password"` in the schema.

@@ -243,20 +243,44 @@ pub struct SetupCtx {
     services: Vec<(String, String)>,
 }
 
+/// `x_*` options are test overrides (e.g. `x_base_url` points a cloud integration at a
+/// mock server). A release hub ignores them, so an admin cannot send a stored API key
+/// or password to another server; tests and `ALFRED_DEV_OVERRIDES=1` honour them.
+fn dev_override_allowed(key: &str) -> bool {
+    option_allowed(key, cfg!(test) || std::env::var("ALFRED_DEV_OVERRIDES").is_ok_and(|v| v == "1"))
+}
+
+fn option_allowed(key: &str, dev: bool) -> bool {
+    !key.starts_with("x_") || dev
+}
+
+#[cfg(test)]
+#[test]
+fn test_overrides_are_ignored_outside_tests() {
+    assert!(!option_allowed("x_base_url", false));
+    assert!(!option_allowed("x_auth_url", false));
+    assert!(option_allowed("x_base_url", true));
+    assert!(option_allowed("api_key", false));
+}
+
 impl SetupCtx {
     pub fn new(hub: Arc<Hub>, entry: ConfigEntry) -> Self {
         Self { hub, entry, tasks: vec![], entities: vec![], services: vec![] }
     }
 
+    fn opt_value(&self, key: &str) -> Option<&Value> {
+        self.entry.options.get(key).filter(|_| dev_override_allowed(key))
+    }
+
     pub fn opt_str(&self, key: &str) -> Option<String> {
-        self.entry.options.get(key).and_then(|v| match v {
+        self.opt_value(key).and_then(|v| match v {
             Value::String(s) if !s.is_empty() => Some(s.clone()),
             Value::Number(n) => Some(n.to_string()),
             _ => None,
         })
     }
     pub fn opt_f64(&self, key: &str) -> Option<f64> {
-        self.entry.options.get(key).and_then(|v| v.as_f64().or_else(|| v.as_str()?.parse().ok()))
+        self.opt_value(key).and_then(|v| v.as_f64().or_else(|| v.as_str()?.parse().ok()))
     }
     /// A seconds option as a `Duration`, clamped to `[min, max]` (a missing,
     /// non-finite or out-of-range value can never overflow `Duration`).
@@ -264,7 +288,7 @@ impl SetupCtx {
         secs_clamped(self.opt_f64(key).unwrap_or(default), min, max)
     }
     pub fn opt_bool(&self, key: &str) -> Option<bool> {
-        self.entry.options.get(key).and_then(|v| v.as_bool())
+        self.opt_value(key).and_then(|v| v.as_bool())
     }
 
     pub fn spawn<F>(&mut self, fut: F)

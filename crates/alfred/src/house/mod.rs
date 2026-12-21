@@ -100,8 +100,15 @@ pub fn load(hub: &Hub) -> Option<HousePlan> {
 
 /// Plan + derived data + (warning-level) issues, as served by `GET /api/house`.
 pub fn snapshot(hub: &Hub) -> Value {
+    snapshot_for(hub, |_| true)
+}
+
+/// [`snapshot`] with only the placed devices `visible` keeps (callers without a
+/// whole-home scope see the rooms, not where every device is).
+pub fn snapshot_for(hub: &Hub, visible: impl Fn(&str) -> bool) -> Value {
     match load(hub) {
         Some(mut p) => {
+            p.placements.retain(|x| visible(&x.entity_id));
             let issues = derive::normalize(&mut p);
             let d = derive::derive(&p);
             json!({ "plan": p, "derived": d, "issues": issues })
@@ -486,7 +493,7 @@ pub fn register_services(hub: &Arc<Hub>) {
     type Op = fn(&Hub, &Value, Context) -> Result<Value>;
     let reg = |svc: &str, name: &str, desc: &str, fields: Value, op: Op| {
         // Reading the plan is for everyone; editing it is admin-only.
-        let access = if matches!(svc, "get" | "describe" | "validate") { crate::core::Access::Control } else { crate::core::Access::Admin };
+        let access = if matches!(svc, "get" | "describe" | "validate") { crate::core::Access::Home } else { crate::core::Access::Admin };
         hub.register_service_access(
             access,
             "house",

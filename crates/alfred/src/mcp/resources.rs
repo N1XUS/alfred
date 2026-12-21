@@ -79,7 +79,10 @@ pub fn check_uri(cx: &Cx, uri: &str) -> Result<(), RpcError> {
             let id = &u["alfred://entity/".len()..];
             cx.st.hub.states.get(id).is_some() && cx.grant.allows(&cx.st.hub, id)
         }
-        u if u.starts_with("alfred://automations/") => !cx.grant.restricted() && cx.st.engine.get(&u["alfred://automations/".len()..]).is_some(),
+        u if u.starts_with("alfred://automations/") => {
+            let id = &u["alfred://automations/".len()..];
+            cx.st.engine.get(id).is_some() && automation_visible(cx, id)
+        }
         _ => false,
     };
     if ok {
@@ -87,6 +90,12 @@ pub fn check_uri(cx: &Cx, uri: &str) -> Result<(), RpcError> {
     } else {
         Err(not_found(cx, uri))
     }
+}
+
+/// As in the app: an allowlist hides automations; a user sees only the automations
+/// they can view.
+fn automation_visible(cx: &Cx, id: &str) -> bool {
+    !cx.grant.restricted() && cx.grant.who.as_ref().is_none_or(|p| p.can_view(&format!("automation.{}", crate::core::slugify(id))))
 }
 
 /// Should an update for `uri` reach this subscriber?
@@ -104,7 +113,7 @@ pub fn list(cx: &Cx, params: &Value) -> Result<Value, RpcError> {
         json!({ "uri": "alfred://logbook", "name": "logbook", "title": "Logbook (last 6 h)", "mimeType": "application/json" }),
     ];
     if !cx.grant.restricted() {
-        for a in cx.st.engine.list().into_iter().take(200) {
+        for a in cx.st.engine.list().into_iter().filter(|a| automation_visible(cx, &a.id)).take(200) {
             all.push(json!({ "uri": format!("alfred://automations/{}", a.id), "name": format!("automation {}", a.id), "title": a.alias, "mimeType": "application/yaml" }));
         }
     }
@@ -146,7 +155,12 @@ pub async fn read(cx: &Cx, params: &Value) -> Result<Value, RpcError> {
         }
         u => {
             let a = cx.st.engine.get(&u["alfred://automations/".len()..]).ok_or_else(|| not_found(cx, u))?;
-            ("application/yaml", serde_yaml_ng::to_string(&a).map_err(|e| RpcError(super::INTERNAL, e.to_string(), None))?)
+            // Webhook ids, codes, PINs and tag ids masked for non-admins, as in the app.
+            let mut v = serde_json::to_value(&a).map_err(|e| RpcError(super::INTERNAL, e.to_string(), None))?;
+            if cx.grant.who.as_ref().is_some_and(|p| !p.is_admin()) {
+                v = crate::automation::redact::config_for_viewer(v);
+            }
+            ("application/yaml", serde_yaml_ng::to_string(&v).map_err(|e| RpcError(super::INTERNAL, e.to_string(), None))?)
         }
     };
     Ok(json!({ "contents": [{ "uri": uri, "mimeType": mime, "text": text }] }))

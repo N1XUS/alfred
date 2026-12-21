@@ -1562,3 +1562,45 @@ async fn offline_chat_names_a_missing_device() {
     let s = v.to_string();
     assert!(s.contains("garden fountain") && !s.contains("didn't understand"), "{s}");
 }
+
+/// A scanned tag runs its automations as the person who reported it; restricted users
+/// and guests cannot report tags; tag ids are masked for non-admins.
+#[tokio::test]
+async fn tag_scans_run_as_the_reporter() {
+    let t = setup();
+    let kid = roles_home(&t);
+    let a = json!({ "id": "door_tag", "alias": "Door tag", "triggers": [{ "platform": "tag", "tag_id": "secret-tag-1" }],
+        "actions": [{ "service": "lock.unlock", "target": { "entity_id": "lock.front" } }] });
+    let (st, v) = call(&t, "POST", "/api/automations", Some(&t.admin), Some(a), None).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    let (st, _) = call(&t, "POST", "/api/events/tag_scanned", Some(&kid), Some(json!({ "tag_id": "secret-tag-1" })), None).await;
+    assert_eq!(st, StatusCode::FORBIDDEN, "restricted users cannot report tags");
+    // A member without the lock grant: the run is theirs, the unlock is refused.
+    let (st, _) = call(&t, "POST", "/api/events/tag_scanned", Some(&t.user), Some(json!({ "tag_id": "secret-tag-1" })), None).await;
+    assert_eq!(st, StatusCode::OK);
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert_eq!(t.state.hub.states.get("lock.front").unwrap().state, "locked");
+    // The member does not see the tag id in the automation.
+    let (st, v) = call(&t, "GET", "/api/automations/door_tag", Some(&t.user), None, None).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    assert!(!v.to_string().contains("secret-tag-1"), "{v}");
+}
+
+/// Callers without a whole-home scope see the heating as not running and only the
+/// devices they can see on the house plan.
+#[tokio::test]
+async fn heating_and_house_plan_need_a_whole_home_scope() {
+    let t = setup();
+    let kid = roles_home(&t);
+    let plan = json!({ "plan": { "floors": [{ "id": "g", "name": "Ground", "rooms": [] }],
+        "placements": [{ "entity_id": "light.kid", "floor_id": "g", "x": 1.0, "y": 1.0 }, { "entity_id": "lock.front", "floor_id": "g", "x": 2.0, "y": 1.0 }] }, "create_areas": false });
+    let (st, r) = call(&t, "PUT", "/api/house", Some(&t.admin), Some(plan), None).await;
+    assert_eq!(st, StatusCode::OK, "{r}");
+    let (_, v) = call(&t, "GET", "/api/house", Some(&kid), None, None).await;
+    let s = v.to_string();
+    assert!(s.contains("light.kid") && !s.contains("lock.front"), "{s}");
+    let (_, v) = call(&t, "GET", "/api/house", Some(&t.user), None, None).await;
+    assert!(v.to_string().contains("lock.front"), "members see the whole plan");
+    let (st, v) = call(&t, "GET", "/api/heating", Some(&kid), None, None).await;
+    assert_eq!((st, v["configured"].as_bool()), (StatusCode::OK, Some(false)), "{v}");
+}

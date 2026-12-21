@@ -136,6 +136,7 @@ pub const RESERVED_EVENTS: &[&str] = &[
 fn access_name(a: crate::core::Access) -> &'static str {
     match a {
         crate::core::Access::Control => "a control",
+        crate::core::Access::Home => "a whole-home",
         crate::core::Access::Configure => "a configure",
         crate::core::Access::Admin => "an admin",
         crate::core::Access::Sensitive => "a sensitive",
