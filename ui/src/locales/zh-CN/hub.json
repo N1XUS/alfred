@@ -216,6 +216,8 @@
   "integrations.notify.field.topic": "ntfy 主题",
   "integrations.notify.field.url": "URL（ntfy 服务器，默认 https://ntfy.sh；Webhook URL）",
   "integrations.notify.field.user_key": "Pushover 用户密钥",
+  "integrations.notify.field.allow_local": "允许此中枢上的地址",
+  "integrations.notify.field.allow_local_hint": "仅当 ntfy 服务器或 Webhook 运行在此中枢本身（localhost）上时需要。家庭网络地址无需开启也可使用。",
   "integrations.person.field.device_trackers": "设备跟踪器（以逗号分隔的实体 ID）",
   "integrations.person.field.picture": "图片 URL",
   "integrations.xiaomi_miwifi.field.encryption": "登录哈希（自动适用于新旧固件）",

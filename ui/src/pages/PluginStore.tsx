@@ -17,6 +17,7 @@ import type { Plugin, PluginRegistryResponse, RegistryPlugin } from "../api/type
 import { Empty, LoadError, Loading, FIELD_CLASS, FIELD, FormDialog } from "../components/common.tsx";
 import { Tip } from "../components/Tip.tsx";
 import { t } from "../lib/i18n.ts";
+import { webUrl } from "../lib/links.ts";
 
 const BUNDLED = "bundled";
 
@@ -196,7 +197,7 @@ export function PluginStore(props: { onBack: () => void; onInstalled: (p: Plugin
 
 function StoreCard(props: { plugin: RegistryPlugin; busy: boolean; disabled: boolean; onInstall: () => void; onTag: (tag: string) => void }) {
   const p = () => props.plugin;
-  const link = () => p().homepage || p().repo || null;
+  const link = () => webUrl(p().homepage) ?? webUrl(p().repo);
   return (
     <article class="flex min-w-0 flex-col gap-3 rounded-2xl border border-separator bg-surface p-4 shadow-xs">
       <header class="flex items-start justify-between gap-3">

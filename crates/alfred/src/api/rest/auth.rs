@@ -2,12 +2,31 @@ use super::*;
 
 // ------------------------------------------------------------------ auth
 
+/// Random per hub process: lets a client see that the hub restarted without learning when
+/// it started (`/api/health` without sign-in).
+static BOOT_ID: once_cell::sync::Lazy<String> = once_cell::sync::Lazy::new(|| {
+    use rand::RngCore;
+    let mut b = [0u8; 8];
+    rand::thread_rng().fill_bytes(&mut b);
+    hex::encode(b)
+});
+
 pub(super) async fn health(State(s): State<AppState>, Query(q): Query<HashMap<String, String>>, req: axum::extract::Request) -> Json<Value> {
     let peer = req.extensions().get::<axum::extract::ConnectInfo<std::net::SocketAddr>>().map(|c| c.0.ip());
     let headers = req.headers();
     // Not "ok" in safe mode, so the update helper rolls back a build that only starts that way.
     let status = if crate::keepalive::is_safe_mode() { "safe_mode" } else { "ok" };
-    let mut v = json!({ "status": status, "version": s.hub.version, "uptime_s": s.hub.started_at.elapsed().as_secs() });
+    let mut v = json!({ "status": status, "boot_id": *BOOT_ID });
+    // Version and uptime only for a signed-in caller (an anonymous one learns nothing to match against known issues).
+    let signed_in = headers
+        .get(axum::http::header::AUTHORIZATION)
+        .and_then(|h| h.to_str().ok())
+        .and_then(|h| h.strip_prefix("Bearer ").or_else(|| h.strip_prefix("bearer ")))
+        .is_some_and(|t| s.auth.validate_request(t.trim(), crate::api::via_relay(headers)).is_ok());
+    if signed_in {
+        v["version"] = json!(s.hub.version);
+        v["uptime_s"] = json!(s.hub.started_at.elapsed().as_secs());
+    }
     // Cloudflare "test from outside": echo the nonce only while that self-test runs.
     let cf = &s.remote.cloudflare;
     if let Some(n) = q.get("tunnel_nonce").filter(|n| cf.answer_nonce(n)) {

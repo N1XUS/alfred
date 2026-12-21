@@ -17,6 +17,7 @@ import type { ConfigEntry, Dict } from "../api/types.ts";
 import { hasKey, hubText, t, tOr, type HubI18n } from "../lib/i18n.ts";
 import { FIELD } from "./common.tsx";
 import { cleanValues, SchemaForm, schemaDefaults, validateSchema } from "./SchemaForm.tsx";
+import { webUrl } from "../lib/links.ts";
 
 /** `{name}` placeholders in step descriptions. */
 const fill = (text: string | undefined, values?: Record<string, unknown>) =>
@@ -304,7 +305,7 @@ export function SetupFlow(props: {
               <div class="flex flex-col gap-3">
                 <p class="text-sm text-muted">{describe(s) ?? t("devices.flow.external_hint")}</p>
                 <a
-                  href={s.url}
+                  href={webUrl(s.url) ?? undefined}
                   target="_blank"
                   rel="noopener noreferrer"
                   class="inline-flex items-center gap-2 self-start text-sm font-medium text-accent hover:underline"

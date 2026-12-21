@@ -16,6 +16,7 @@ import { EntityTitle, WidgetFrame, WidgetHeader } from "../parts.tsx";
 import type { WidgetProps } from "../types.ts";
 import { Tip } from "../../components/Tip.tsx";
 import { t } from "../../lib/i18n.ts";
+import { webUrl } from "../../lib/links.ts";
 
 /** HA ValveEntityFeature: OPEN 1, CLOSE 2, SET_POSITION 4, STOP 8 (missing = open/close). */
 const valveFeatures = (f: unknown) => num(f) ?? 3;
@@ -149,8 +150,8 @@ export function UpdatePanel(props: { entityId: string }) {
             {t("dashboards.widget.update.show_again")}
           </Button>
         )}
-        {typeof a().release_url === "string" && (
-          <a class="inline-flex items-center gap-1 text-sm text-accent hover:underline" href={String(a().release_url)} target="_blank" rel="noopener noreferrer">
+        {webUrl(a().release_url) && (
+          <a class="inline-flex items-center gap-1 text-sm text-accent hover:underline" href={webUrl(a().release_url)!} target="_blank" rel="noopener noreferrer">
             {t("dashboards.widget.update.release_notes")}
             <Icon icon={ExternalLink} size={12} class="rtl:-scale-x-100" />
           </a>

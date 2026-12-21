@@ -79,6 +79,22 @@ struct Server {
 }
 
 /// Stable per-entry client identifier (no secret in it).
+/// Same scheme, host and port (default ports filled in): decides whether a URL is the
+/// configured server's own and may carry its token. Compared parsed, never by string
+/// prefix (`http://10.0.0.5:32400@other.host/` is `other.host`).
+pub fn same_origin(base: &str, url: &str) -> bool {
+    match (url::Url::parse(base), url::Url::parse(url)) {
+        (Ok(a), Ok(b)) => {
+            matches!(a.scheme(), "http" | "https")
+                && a.scheme() == b.scheme()
+                && a.host().is_some()
+                && a.host() == b.host()
+                && a.port_or_known_default() == b.port_or_known_default()
+        }
+        _ => false,
+    }
+}
+
 pub fn client_identifier(entry_id: &str) -> String {
     let h = Sha256::digest(format!("alfred-plex-{entry_id}").as_bytes());
     format!("alfred-{}", hex::encode(&h[..12]))
@@ -233,7 +249,17 @@ impl Server {
 
     fn thumb(&self, path: Option<&str>) -> Option<String> {
         let url = self.thumb_url(path?)?;
-        media_source::proxy_url(&url, if url.starts_with(&self.url) { self.token_headers() } else { vec![] })
+        self.proxy_thumb(&url)
+    }
+
+    /// Proxy path for a thumbnail: the Plex token only for this server's own address;
+    /// any other address is fetched like device-reported art (never this machine).
+    fn proxy_thumb(&self, url: &str) -> Option<String> {
+        if same_origin(&self.url, url) {
+            media_source::proxy_url(url, self.token_headers())
+        } else {
+            media_source::proxy_device_url(url)
+        }
     }
 
     // ------------------------------------------------------------ PIN login
@@ -344,8 +370,7 @@ impl Server {
             a.insert("media_position_updated_at".into(), json!(at));
         }
         if let Some(url) = thumb.as_deref().and_then(|t| self.thumb_url(t)) {
-            let own = url.starts_with(&self.url);
-            if let Some(u) = self.thumbs.get(&url, || if own { self.token_headers() } else { vec![] }) {
+            if let Some(u) = self.thumbs.get_with(&url, || self.proxy_thumb(&url)) {
                 a.insert("entity_picture".into(), json!(u));
             }
         }

@@ -545,9 +545,8 @@ fn status_page(relay: &Relay) -> Html<String> {
     Html(format!(
         "<!doctype html><html><head><meta charset=utf-8><title>Alfred relay</title>\
          <style>body{{font-family:system-ui,sans-serif;max-width:40rem;margin:3rem auto;padding:0 1rem;color:#222}}</style></head>\
-         <body><h1>Alfred relay</h1><p>Version {}.</p><p>Hubs connected: <b>{connected}</b> &middot; registered: <b>{claimed}</b></p>\
-         <p>Hubs are reachable at {mode}.</p></body></html>",
-        env!("CARGO_PKG_VERSION")
+         <body><h1>Alfred relay</h1><p>Hubs connected: <b>{connected}</b> &middot; registered: <b>{claimed}</b></p>\
+         <p>Hubs are reachable at {mode}.</p></body></html>"
     ))
 }
 
@@ -933,6 +932,13 @@ mod tests {
     fn tmp() -> PathBuf {
         let n = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
         std::env::temp_dir().join(format!("alfred-relay-unit-{}-{n}", std::process::id()))
+    }
+
+    #[test]
+    fn status_page_names_no_version() {
+        let r = Relay::new(RelayConfig::new("https://r.test", tmp())).unwrap();
+        let page = status_page(&r).0;
+        assert!(page.contains("Alfred relay") && !page.contains(env!("CARGO_PKG_VERSION")) && !page.contains("Version"), "{page}");
     }
 
     #[test]

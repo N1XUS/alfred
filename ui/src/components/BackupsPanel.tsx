@@ -21,7 +21,7 @@ import {
   Upload,
 } from "lucide";
 import { api, downloadBackup, errorMessage } from "../api/client.ts";
-import { restartDone } from "../lib/hubRestart.ts";
+import { restartDone, type RestartWatch } from "../lib/hubRestart.ts";
 import { attempt, isOwner } from "../api/store.ts";
 import type {
   BackupConfigPatch,
@@ -185,6 +185,7 @@ export function BackupsPanel() {
     if (!b) return;
     restoreBusy.set(true);
     restoreError.set("");
+    const before = (await api.health().catch(() => null))?.boot_id;
     try {
       await api.restoreBackup(b.name, b.encrypted ? restorePw() : undefined);
     } catch (err) {
@@ -197,7 +198,7 @@ export function BackupsPanel() {
     });
     // Wait for the hub to actually go away (a failed request, or a new process by its uptime) and come back, then
     // reload into the restored state. The old process may keep answering for a while after the request.
-    const watch = { since: Date.now(), wentDown: false };
+    const watch: RestartWatch = { since: Date.now(), wentDown: false, boot: before };
     for (let i = 0; i < 90; i++) {
       await sleep(2000);
       const h = await api.health().catch(() => null);

@@ -216,6 +216,8 @@
   "integrations.notify.field.topic": "ntfy トピック",
   "integrations.notify.field.url": "URL（ntfyサーバー、既定 https://ntfy.sh。Webhook URL）",
   "integrations.notify.field.user_key": "Pushover ユーザーキー",
+  "integrations.notify.field.allow_local": "このハブ上のアドレスを許可",
+  "integrations.notify.field.allow_local_hint": "このハブ自体（localhost）で動く ntfy サーバーや Webhook にのみ必要です。ホームネットワークのアドレスはこれなしで使えます。",
   "integrations.person.field.device_trackers": "デバイストラッカー（エンティティIDをカンマ区切り）",
   "integrations.person.field.picture": "画像URL",
   "integrations.xiaomi_miwifi.field.encryption": "ログインハッシュ（autoは新旧ファームウェアに対応）",

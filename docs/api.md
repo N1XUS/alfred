@@ -14,7 +14,7 @@ All paths relative to hub base. UI must call them **relative** (`api/...`, never
 
 | Method | Path | Body | Response |
 |---|---|---|---|
-| GET | `/api/health` | – | `{ "status":"ok", "version":"x.y.z" }` |
+| GET | `/api/health` | – | `{ "status":"ok"\|"safe_mode", "boot_id" }`; with a valid bearer token also `"version"`, `"uptime_s"` (none without sign-in). `boot_id`: random per hub process (changes on restart) |
 | GET | `/api/onboarding` | – | `{ "needs_onboarding": bool, "setup_code_required": bool, "https_port": number\|null }`; `https_port` = the local HTTPS listener while setup is pending (null when HTTPS is off or setup is done), so the setup page can offer the secure address |
 | POST | `/api/onboarding` | `{ "username","password","name","setup_code"?, "location_name"?, "latitude"?, "longitude"?, "time_zone"? }` | `{ "token": "...", "user": User }`; 403 if already onboarded or `setup_code` wrong/missing; 400 (`i18n` `config.error.time_zone` / `config.error.coordinates`) for an unknown time zone or out-of-range coordinates, before the account is created. `setup_code` = one-time code in `<config dir>/setup-code` (0600, kept across restarts, deleted after onboarding; `sudo alfred setup-code` prints it; also in the log at boot); not needed when the request comes from loopback **without** a proxy hop (any `X-Forwarded-For` / `Forwarded` / `X-Real-IP`, relay or Cloudflare header needs the code). Latitude + longitude both given → `location_confirmed`. Atomic: exactly one first admin. |
 | POST | `/api/onboarding/restore` | raw backup archive body (`.tar.gz` / `.tar.gz.enc`); headers `X-Alfred-Setup-Code` (when onboarding needs one), `X-Alfred-Backup-Password` (percent-encoded UTF-8, encrypted archives) | `{ "restoring": true }`, then the hub restarts with the backup (same staging as the owner restore). Only while no account exists: 403 `onboarding.error.already` once anyone exists, 409 `onboarding.error.restoring` while one runs (onboarding is refused meanwhile too); setup code like `POST /api/onboarding` (403 `onboarding.error.setup_code`, 429 after 5 wrong codes per address, shared with onboarding); 413 over 1 GiB (Content-Length or streamed); 422 not a backup / wrong password. |
@@ -477,7 +477,7 @@ Audience: owner / admins every step; members only `phone` (their own phones); re
   - 422: `confirm_name` ≠ hub name (case-insensitive), unknown/empty categories, `keep_users` without your own id, unknown user, `backup_first` with `backups` erased; 409 a reset is already staged; 500 backup failed (nothing erased)
   - `keep_users` only counts when `accounts` is erased. Erasing `sessions` keeps the caller's current sign-in when their account is kept
   - Stages `.reset-pending.json` (ids only, no secrets); applied at the next start before anything opens the DB; outcome in `.reset-result.json`, failures as repair `system:reset`
-- `GET /api/health` also returns `uptime_s` (the UI waits for a new process after reset / restore)
+- The UI waits for a new process after reset / restore: `boot_id` read before the request changes (signed in: also `uptime_s` shorter than the wait)
 
 ### Terminal (owner only, home network only; see docs/terminal.md)
 
@@ -626,10 +626,11 @@ Extra access that ends on its own (members, restricted users, guests; not admins
 JSON text frames. HA-compatible flavour.
 
 ```
-S→C {"type":"auth_required","version":"..."}
+S→C {"type":"auth_required"}
 C→S {"type":"auth","access_token":"..."}
-S→C {"type":"auth_ok"} | {"type":"auth_invalid","message":"..."}
+S→C {"type":"auth_ok","version":"..."} | {"type":"auth_invalid","message":"..."}
 ```
+`auth_required` carries no version (nothing about the hub before sign-in); `auth_ok` does.
 Token also accepted as `?access_token=` query (browser) — first frame then skipped and server sends `auth_ok` directly. `local_only` accounts and home-only guest-link sessions get `auth_invalid` through the relay. A connection re-checks its token every 30 s and closes with `{"type":"auth_invalid","message":"session ended"}` once it was revoked or expired.
 
 Limits per connection: 256 subscriptions (`too_many_subscriptions`); reusing a subscription `id` replaces (stops) the previous one; 32 concurrent `call_service` (`too_many_calls`). `call_service` of a sensitive service, or of a target outside the caller's role / scope, by a non-admin → `unauthorized` (same rules as REST, "Users and roles"); unlock / disarm / open through the relay without a fresh step-up → `step_up_required` (see "Step-up from away"). Role, scope and temporary-access changes apply to open connections at once. `render_template` has the `/api/template` limits.

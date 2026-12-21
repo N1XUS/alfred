@@ -77,14 +77,20 @@ impl Position {
 pub struct ProxyCache(Mutex<HashMap<String, (String, Instant)>>);
 
 impl ProxyCache {
+    /// Proxy path for the configured server's own `url` (sent with `headers`).
     pub fn get(&self, url: &str, headers: impl FnOnce() -> Vec<(String, String)>) -> Option<String> {
+        self.get_with(url, || crate::integrations::media_source::proxy_url(url, headers()))
+    }
+
+    /// Cached proxy path, made by `make` on a miss.
+    pub fn get_with(&self, url: &str, make: impl FnOnce() -> Option<String>) -> Option<String> {
         let mut m = self.0.lock();
         if let Some((p, at)) = m.get(url) {
             if at.elapsed() < Duration::from_secs(3600) {
                 return Some(p.clone());
             }
         }
-        let p = crate::integrations::media_source::proxy_url(url, headers())?;
+        let p = make()?;
         if m.len() >= 256 {
             m.clear();
         }

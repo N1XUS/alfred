@@ -820,13 +820,16 @@ impl Speaker {
 /// ContentDirectory object → browse node (ids are Sonos object ids).
 fn browse_node(o: &didl::Object, base: &str) -> BrowseMedia {
     let (class, ctype) = if o.id.starts_with("FV:2/") { ("directory", "favorite_item_id") } else { didl::media_class(&o.class, o.is_container) };
-    let art = o.album_art.as_deref().map(|a| upnp::absolute(base, a)).map(|a| {
-        if a.starts_with("http://") {
-            media_source::proxy_url(&a, vec![]).unwrap_or(a)
-        } else {
-            a
-        }
-    });
+    let art =
+        o.album_art.as_deref().map(|a| upnp::absolute(base, a)).map(
+            |a| {
+                if a.starts_with("http://") {
+                    media_source::proxy_device_url(&a).unwrap_or(a)
+                } else {
+                    a
+                }
+            },
+        );
     let favorite = o.id.starts_with("FV:2/");
     let playable = favorite || o.url().is_some() || o.id.starts_with("SQ:") || (o.is_container && o.id.starts_with("A:") && o.id != "A:");
     let class = if favorite {

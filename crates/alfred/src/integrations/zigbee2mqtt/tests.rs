@@ -225,6 +225,17 @@ async fn bridge_entities_devices_and_registry() {
     assert_eq!(m["interview_state"], "SUCCESSFUL");
     assert_eq!(m["frontend_url"], "http://192.168.1.20:8080/#/device/0x00158d0001a2b3c4/info");
     assert_eq!(by("Living room bulb")["update"]["state"], "available");
+    // A frontend address reported over MQTT that is not http(s) is never passed to the UI.
+    for bad in ["javascript:alert(document.cookie)", "data:text/html,<script>alert(1)</script>", "file:///etc/passwd"] {
+        let mut evil: Value = serde_json::from_str(INFO).unwrap();
+        evil["config"]["frontend"]["url"] = json!(bad);
+        b.handle("zigbee2mqtt/bridge/info", &evil.to_string());
+        let snap = b.snapshot();
+        assert!(snap["bridge"]["frontend_url"].is_null(), "{bad}: {}", snap["bridge"]["frontend_url"]);
+        let dev = snap["devices"].as_array().unwrap().iter().find(|d| d["friendly_name"] == "Hallway motion").unwrap().clone();
+        assert!(dev["frontend_url"].is_null(), "{bad}");
+    }
+    b.handle("zigbee2mqtt/bridge/info", INFO);
     assert_eq!(by("Hue dimmer")["interview_state"], "IN_PROGRESS");
     assert_eq!(by("Front door")["lqi"], Value::Null);
 

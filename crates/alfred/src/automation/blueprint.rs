@@ -405,7 +405,7 @@ pub fn parse(text: &str, path: &str) -> Result<Blueprint> {
             .get("homeassistant")
             .and_then(|h| h.get("min_version"))
             .and_then(|v| v.as_str().map(str::to_owned).or_else(|| v.as_f64().map(|f| f.to_string()))),
-        source_url: str_of(&meta, "source_url"),
+        source_url: str_of(&meta, "source_url").and_then(|u| web_url(&u)),
         inputs,
         sections,
         body,
@@ -776,7 +776,7 @@ impl BlueprintStore {
         let bp = match self.hub.storage.get::<StoredBlueprint>(&key(domain, path)).ok().flatten() {
             Some(s) => match parse(&s.yaml, &s.path) {
                 Ok(mut bp) => {
-                    bp.source_url = s.source_url.or(bp.source_url);
+                    bp.source_url = s.source_url.and_then(|u| web_url(&u)).or(bp.source_url);
                     bp.imported_at = s.imported_at;
                     bp
                 }
@@ -851,6 +851,28 @@ pub struct ImportSource {
     pub path: String,
 }
 
+/// `u` when it is an http(s) link (what the UI may open), else nothing: a stored or
+/// YAML-provided `source_url` like `javascript:…` is dropped.
+pub fn web_url(u: &str) -> Option<String> {
+    let p = url::Url::parse(u.trim()).ok()?;
+    (matches!(p.scheme(), "http" | "https") && p.host_str().is_some_and(|h| !h.is_empty())).then(|| p.to_string())
+}
+
+/// Hosts the assistant may import blueprints from without a person's confirmation (the
+/// sources the UI and docs point to). Any other https host is fetched by the assistant only
+/// after someone approves it: a URL path can carry data out.
+pub const KNOWN_BLUEPRINT_HOSTS: &[&str] =
+    &["github.com", "raw.githubusercontent.com", "gist.github.com", "gist.githubusercontent.com", "community.home-assistant.io"];
+
+/// Is the URL fetched from a [`KNOWN_BLUEPRINT_HOSTS`] host (after the import mapping)?
+pub fn known_blueprint_source(u: &str) -> bool {
+    import_source(u)
+        .ok()
+        .and_then(|s| url::Url::parse(&s.fetch_url).ok())
+        .and_then(|f| f.host_str().map(str::to_ascii_lowercase))
+        .is_some_and(|h| KNOWN_BLUEPRINT_HOSTS.contains(&h.as_str()))
+}
+
 fn file_name(path: &str) -> String {
     let f = path.rsplit('/').next().unwrap_or("blueprint");
     let f = f.trim_end_matches(".yaml").trim_end_matches(".yml");
@@ -860,10 +882,19 @@ fn file_name(path: &str) -> String {
 /// Map a user-facing URL to the raw document: GitHub blob → raw, gist → raw,
 /// community forum topic → its JSON, my.home-assistant.io redirect → its target.
 pub fn import_source(u: &str) -> Result<ImportSource> {
-    let url = url::Url::parse(u.trim()).with_context(|| format!("invalid URL {u}"))?;
+    let mut url = url::Url::parse(u.trim()).with_context(|| format!("invalid URL {u}"))?;
     if url.scheme() != "https" {
         bail!("blueprint URLs must use https");
     }
+    // A blueprint is a file: the query string and fragment are never sent (only the
+    // my.home-assistant.io link keeps its `blueprint_url` parameter, read below).
+    let my_link = url.host_str().is_some_and(|h| h.eq_ignore_ascii_case("my.home-assistant.io"));
+    url.set_fragment(None);
+    if !my_link {
+        url.set_query(None);
+    }
+    let _ = url.set_username("");
+    let _ = url.set_password(None);
     let host = url.host_str().unwrap_or("").to_ascii_lowercase();
     let segs: Vec<&str> = url.path_segments().map(|s| s.filter(|x| !x.is_empty()).collect()).unwrap_or_default();
     match host.as_str() {
@@ -1059,7 +1090,7 @@ pub async fn fetch_blueprint(u: &str, path: Option<&str>, allow_private: bool) -
     let path = path.map(str::to_owned).unwrap_or(src.path);
     let mut bp = parse(&yaml, &path)?;
     if bp.source_url.is_none() {
-        bp.source_url = Some(u.trim().to_owned());
+        bp.source_url = web_url(u);
     }
     Ok(bp)
 }
@@ -1446,6 +1477,35 @@ h: &h [*g,*g,*g,*g,*g,*g,*g,*g,*g,*g]
         assert_eq!(s.fetch_url, "https://gist.githubusercontent.com/bob/abc123/raw");
         assert!(import_source("http://github.com/a/b/blob/main/x.yaml").is_err());
         assert!(import_source("file:///etc/passwd").is_err());
+    }
+
+    #[test]
+    fn import_urls_never_send_query_or_fragment() {
+        let s = import_source("https://example.com/bp/zone.yaml?home=secret-data&x=1#frag").unwrap();
+        assert_eq!(s.fetch_url, "https://example.com/bp/zone.yaml");
+        let s = import_source("https://raw.githubusercontent.com/a/b/main/x.yaml?token=abc").unwrap();
+        assert_eq!(s.fetch_url, "https://raw.githubusercontent.com/a/b/main/x.yaml");
+        let s = import_source("https://user:pw@example.com/x.yaml").unwrap();
+        assert_eq!(s.fetch_url, "https://example.com/x.yaml");
+        // The nested my-link target is cleaned too.
+        let s = import_source("https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fexample.com%2Fa.yaml%3Fq%3D1").unwrap();
+        assert_eq!(s.fetch_url, "https://example.com/a.yaml");
+    }
+
+    #[test]
+    fn known_hosts_and_web_links() {
+        assert!(known_blueprint_source("https://github.com/home-assistant/core/blob/dev/x/motion_light.yaml"));
+        assert!(known_blueprint_source("https://gist.github.com/bob/abc123"));
+        assert!(known_blueprint_source("https://community.home-assistant.io/t/x/123"));
+        assert!(known_blueprint_source("https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgist.github.com%2Fbob%2Fabc123"));
+        assert!(!known_blueprint_source("https://attacker.example/collect/secret.yaml"));
+        assert!(!known_blueprint_source("https://github.com.attacker.example/x.yaml"));
+        assert!(!known_blueprint_source("https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fattacker.example%2Fa"));
+        assert_eq!(web_url("https://github.com/x").as_deref(), Some("https://github.com/x"));
+        assert_eq!(web_url("javascript:alert(1)"), None);
+        assert_eq!(web_url("data:text/html,x"), None);
+        let yaml = "blueprint:\n  name: X\n  domain: automation\n  source_url: \"javascript:alert(1)\"\ntriggers: []\nactions: []\n";
+        assert_eq!(parse(yaml, "me/x.yaml").unwrap().source_url, None);
     }
 
     #[test]
