@@ -605,13 +605,9 @@ impl Assistant {
                 return Err(crate::i18n::error(m));
             }
             // Commands still work; for anything else say why there is no answer.
-            let r = crate::intents::handle(&self.hub, text, self.intent_ctx(&caller, text)).await.unwrap_or_else(|| crate::intents::IntentResult {
-                reply: m.en(),
-                intent: "ai_limit".into(),
-                entities: vec![],
-                changed: vec![],
-                msg: Some(m),
-            });
+            let r = crate::intents::handle(&self.hub, text, self.intent_ctx(&caller, text), self.intent_language(&caller).as_deref())
+                .await
+                .unwrap_or_else(|| crate::intents::IntentResult { reply: m.en(), intent: "ai_limit".into(), entities: vec![], changed: vec![], msg: Some(m) });
             return self.converse_local(text, conversation_id, &caller, events, Some(r), None).await;
         }
         match self.converse_llm(text, files, conversation_id.clone(), &caller, events.clone()).await {
@@ -623,7 +619,7 @@ impl Assistant {
             Err(e) => {
                 // Provider down (no internet, outage): basic commands still work.
                 tracing::warn!("AI provider failed, trying offline intents: {e:#}");
-                match crate::intents::handle(&self.hub, text, self.intent_ctx(&caller, text)).await {
+                match crate::intents::handle(&self.hub, text, self.intent_ctx(&caller, text), self.intent_language(&caller).as_deref()).await {
                     // The failed request may have reached the provider: say so.
                     Some(r) => self.converse_local(text, conversation_id, &caller, events, Some(r), self.config().sent_to()).await,
                     None => Err(e),
@@ -687,11 +683,11 @@ impl Assistant {
     ) -> Result<Reply> {
         let r = match handled {
             Some(r) => Some(r),
-            None => crate::intents::handle(&self.hub, text, self.intent_ctx(caller, text)).await,
+            None => crate::intents::handle(&self.hub, text, self.intent_ctx(caller, text), self.intent_language(caller).as_deref()).await,
         };
         let reply = match &r {
             Some(r) => r.reply.clone(),
-            None => crate::intents::not_understood(text).to_owned(),
+            None => crate::intents::not_understood(text, self.intent_language(caller).as_deref()).to_owned(),
         };
         let traces: Vec<ToolTrace> = r
             .iter()
@@ -918,6 +914,11 @@ impl Assistant {
             crate::brief::announce(&self.hub, &ctx, "assistant", "Assistant", Some(text));
         }
         ctx
+    }
+
+    /// Language the offline commands try first: the caller's, else the hub's.
+    fn intent_language(&self, caller: &Caller) -> Option<String> {
+        caller.language.clone().or_else(|| self.hub.core_config().language.clone())
     }
 
     fn grant(&self, caller: &Caller) -> tools::Grant {

@@ -80,7 +80,7 @@ async fn phrases() {
         ("активуй сцену вечір", "activate", &[("Вечір", "Вітальня")]),
         ("запусти вечір", "activate", &[("Вечір", "Вітальня")]),
     ] {
-        let r = handle(&h, text, Context::new()).await.unwrap_or_else(|| panic!("not understood: {text}"));
+        let r = handle(&h, text, Context::new(), None).await.unwrap_or_else(|| panic!("not understood: {text}"));
         let want: Vec<String> = targets.iter().map(|(n, a)| name_id(&h, n, a)).collect();
         assert_eq!((r.intent.as_str(), r.entities), (intent, want), "{text}: {}", r.reply);
         assert!(lang::lang_of(&r.reply).code == "uk", "{text}: {}", r.reply);
@@ -99,7 +99,7 @@ async fn mixed_scripts() {
         ("Sonos увімкни", "Sonos", "Увімкнено: Sonos."),
         ("is the Люстра on", "Люстра", "No, Люстра is off."),
     ] {
-        let r = handle(&h, text, Context::new()).await.unwrap_or_else(|| panic!("not understood: {text}"));
+        let r = handle(&h, text, Context::new(), None).await.unwrap_or_else(|| panic!("not understood: {text}"));
         assert_eq!(r.reply, reply);
         assert_eq!(h.states.get(&r.entities[0]).unwrap().name(), name);
     }
@@ -121,11 +121,11 @@ async fn questions_answer_in_ukrainian() {
         ("Петро не вдома?", "Так, Петро: не вдома."),
         ("увімкни нічник", "Що саме: Нічник чи Нічник?"),
     ] {
-        let r = handle(&h, text, Context::new()).await.unwrap_or_else(|| panic!("not understood: {text}"));
+        let r = handle(&h, text, Context::new(), None).await.unwrap_or_else(|| panic!("not understood: {text}"));
         assert_eq!(r.reply, reply, "{text}");
     }
-    assert!(not_understood("заспівай").starts_with("Не вдалося"));
-    assert!(not_understood("sing").starts_with("Sorry"));
+    assert!(not_understood("заспівай", None).starts_with("Не вдалося"));
+    assert!(not_understood("sing", None).starts_with("Sorry"));
 }
 
 #[tokio::test]
@@ -146,7 +146,7 @@ async fn negatives() {
         "розкажи про люстру",
         "сьогодні гарна погода",
     ] {
-        let r = handle(&h, text, Context::new()).await;
+        let r = handle(&h, text, Context::new(), None).await;
         assert!(r.is_none(), "{text}: {r:?}");
     }
 }
@@ -162,14 +162,14 @@ async fn same_gate_as_english() {
         log.lock().push(format!("{d}.{s} {ids:?}"));
         Err(Refusal::msg(crate::i18n::Msg::new("voice.sensitive_use_app")))
     });
-    let uk = GATE.scope(gate.clone(), handle(&h, "відімкни вхідні двері", Context::new())).await.unwrap();
-    let en = GATE.scope(gate, handle(&h, "unlock the Вхідні двері", Context::new())).await.unwrap();
+    let uk = GATE.scope(gate.clone(), handle(&h, "відімкни вхідні двері", Context::new(), None)).await.unwrap();
+    let en = GATE.scope(gate, handle(&h, "unlock the Вхідні двері", Context::new(), None)).await.unwrap();
     assert!(uk.changed.is_empty() && uk.msg.is_some());
     assert!(uk.reply.starts_with("Цю дію не можна"), "{}", uk.reply);
     let call = format!("lock.unlock {:?}", vec![door]);
     assert_eq!(*seen.lock(), [call.clone(), call]);
     assert!(en.changed.is_empty() && en.reply.contains("sensitive"), "{}", en.reply);
     let gate: Gate = Arc::new(|_: &str, _: &str, _: &[String]| Err("assistant control is disabled".into()));
-    let r = GATE.scope(gate, handle(&h, "вимкни люстру", Context::new())).await.unwrap();
+    let r = GATE.scope(gate, handle(&h, "вимкни люстру", Context::new(), None)).await.unwrap();
     assert_eq!(r.reply, "Це не дозволено.");
 }
