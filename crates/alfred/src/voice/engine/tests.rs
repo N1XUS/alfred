@@ -448,7 +448,7 @@ fn only_exact_and_certain_sentences_count() {
 #[test]
 fn template_words_are_in_the_models() {
     let known: std::collections::HashSet<&str> = include_str!("known-words.txt").lines().collect();
-    for l in crate::intents::lang::LANGS {
+    for l in crate::intents::lang::LANGS.iter().filter(|l| l.has_voice()) {
         let missing: Vec<String> = spoken::template_words(l).into_iter().filter(|w| !known.contains(w.as_str())).collect();
         assert!(missing.is_empty(), "{}: not recorded as known to the speech model: {missing:?}", l.code);
     }
@@ -458,7 +458,7 @@ fn template_words_are_in_the_models() {
 #[tokio::test]
 async fn sentences_are_intents() {
     let t = setup().await;
-    for l in crate::intents::lang::LANGS {
+    for l in crate::intents::lang::LANGS.iter().filter(|l| l.has_voice()) {
         let s = spoken::build(&t.hub, l, &|_| true);
         assert!(s.count > 100, "{}", s.count);
         let mut kinds = std::collections::BTreeSet::new();

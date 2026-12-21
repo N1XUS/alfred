@@ -1,7 +1,8 @@
 //! Language tables of the offline intent engine and the voice grammar. One file per language
-//! ([`super::en`], [`super::uk`]): sentence patterns, number words, replies, word endings and the
+//! ([`super::en`], [`super::uk`], …): sentence patterns, number words, replies, word endings and the
 //! spoken sentence templates. The engine itself (`intents.rs`) knows no language: to add one,
-//! write its [`Lang`] table and list it in [`LANGS`].
+//! write its [`Lang`] table and list it in [`LANGS`]. Languages without a speech model take the
+//! voice fields from [`TEXT_ONLY`] and work for typed commands.
 
 use once_cell::sync::Lazy;
 use regex::Regex;
@@ -50,6 +51,10 @@ pub enum Kind {
     Lock,
     Unlock,
     Activate,
+    /// One verb for "turn on" and "open" (Chinese 打开, Arabic افتح): covers open, the rest turn on.
+    OnOpen,
+    /// One verb for "turn off" and "close".
+    OffClose,
     ActivateScene,
     ActivateScript,
     Is(Want),
@@ -123,13 +128,16 @@ pub struct Lang {
     pub code: &'static str,
     /// The sentence is written in this language's script.
     pub is_script: fn(char) -> bool,
+    /// Letters only this language uses among those of its script ("ї", "ы", "ñ", kana), to tell
+    /// apart languages that share one.
+    pub marks: fn(char) -> bool,
     /// Polite openings / endings, removed once each, in this order.
     pub prefixes: &'static [&'static str],
     pub suffixes: &'static [&'static str],
     pub stopwords: &'static [&'static str],
     /// A sentence with one of these words is never a command ("не вмикай світло").
     pub negations: &'static [&'static str],
-    /// Number words (apostrophes removed); also inflected forms.
+    /// Number words (apostrophes removed); also inflected forms. Empty: digits only.
     pub numbers: &'static [(&'static str, u32)],
     /// After a number: plus a half ("twenty one and a half").
     pub half: &'static [&'static str],
@@ -163,17 +171,129 @@ pub struct Lang {
     pub replies: Replies,
 }
 
-/// Every language with offline commands. The last one is the fallback.
-pub static LANGS: &[&Lang] = &[&super::uk::LANG, &super::en::LANG];
+/// Every language with offline commands. Within a script the first one is the default.
+pub static LANGS: &[&Lang] = &[
+    &super::uk::LANG,
+    &super::ru::LANG,
+    &super::en::LANG,
+    &super::es::LANG,
+    &super::pt::LANG,
+    &super::it::LANG,
+    &super::pl::LANG,
+    &super::ro::LANG,
+    &super::zh::CN,
+    // Before traditional Chinese: a Japanese sentence that starts with a kanji has kana.
+    &super::ja::LANG,
+    &super::zh::TW,
+    &super::he::LANG,
+    &super::ar::LANG,
+];
 
-/// The table for a language tag (`uk-UA` → `uk`).
-pub fn lang(tag: &str) -> Option<&'static Lang> {
-    LANGS.iter().copied().find(|l| crate::voice::lang_match(l.code, tag))
+impl Lang {
+    /// It has a speech model and sentence templates (`voice/engine/manifest.rs`).
+    pub fn has_voice(&self) -> bool {
+        !self.templates.is_empty()
+    }
 }
 
-/// The language of a sentence, by the script of its first letter ("turn on Люстра" is English).
+/// The table for a language tag: the exact one (`zh-TW`), else by base language (`uk-UA` → `uk`).
+pub fn lang(tag: &str) -> Option<&'static Lang> {
+    let tag = tag.replace('_', "-");
+    LANGS.iter().copied().find(|l| l.code.eq_ignore_ascii_case(&tag)).or_else(|| LANGS.iter().copied().find(|l| crate::voice::lang_match(l.code, &tag)))
+}
+
+/// The language of a sentence: the script of its first letter ("turn on Люстра" is English), and
+/// among the languages of that script the one whose own letters it uses.
 pub fn lang_of(text: &str) -> &'static Lang {
-    text.chars().find_map(|c| LANGS.iter().copied().find(|l| (l.is_script)(c))).unwrap_or(&super::en::LANG)
+    let Some(c) = text.chars().find(|&c| LANGS.iter().any(|l| (l.is_script)(c))) else { return &super::en::LANG };
+    let same: Vec<&'static Lang> = LANGS.iter().copied().filter(|l| (l.is_script)(c)).collect();
+    same.iter().copied().find(|l| text.chars().any(l.marks)).unwrap_or(same[0])
+}
+
+/// Voice fields of a language with no speech model (`..TEXT_ONLY`).
+pub const TEXT_ONLY: Lang = Lang {
+    code: "",
+    is_script: |_| false,
+    marks: |_| false,
+    prefixes: &[],
+    suffixes: &[],
+    stopwords: &[],
+    negations: &[],
+    numbers: &[],
+    half: &[],
+    words: &[],
+    patterns: &[],
+    all_lights: "^$",
+    area_lights: "^$",
+    all_prefix: &[],
+    stem: |w| w.to_owned(),
+    forms: |name, _| vec![name.to_owned()],
+    in_area: |name, area| vec![format!("{area} {name}")],
+    spell: |n| n.to_string(),
+    spell_degrees: |n| n.to_string(),
+    templates: &[],
+    decoys: &[],
+    examples: &[],
+    example_lights_on: "",
+    replies: super::en::REPLIES,
+};
+
+pub fn is_latin(c: char) -> bool {
+    c.is_ascii_alphabetic() || (('\u{00c0}'..='\u{024f}').contains(&c) && c.is_alphabetic())
+}
+
+pub fn is_cyrillic(c: char) -> bool {
+    ('\u{0400}'..='\u{052f}').contains(&c)
+}
+
+pub fn is_han(c: char) -> bool {
+    matches!(c, '\u{4e00}'..='\u{9fff}' | '\u{3400}'..='\u{4dbf}' | '\u{f900}'..='\u{faff}' | '\u{3005}')
+}
+
+pub fn is_kana(c: char) -> bool {
+    matches!(c, '\u{3040}'..='\u{30ff}' | '\u{31f0}'..='\u{31ff}' | '\u{ff66}'..='\u{ff9f}')
+}
+
+/// Scripts written without spaces: every character is a word of its own when names are compared.
+pub fn is_cjk(c: char) -> bool {
+    is_han(c) || is_kana(c)
+}
+
+pub fn is_hebrew(c: char) -> bool {
+    ('\u{0590}'..='\u{05ff}').contains(&c)
+}
+
+pub fn is_arabic(c: char) -> bool {
+    matches!(c, '\u{0600}'..='\u{06ff}' | '\u{0750}'..='\u{077f}' | '\u{fb50}'..='\u{fdff}' | '\u{fe70}'..='\u{feff}')
+}
+
+/// Word root for Spanish, Portuguese and Italian: plural and final vowel off ("luces" / "luz",
+/// "lampade" / "lampada"). Words are folded to plain letters by `normalize`.
+pub fn romance_stem(w: &str) -> String {
+    let mut s = w.to_owned();
+    if s.len() > 4 && s.ends_with("ces") {
+        s.truncate(s.len() - 3);
+        s.push('z');
+        return s;
+    }
+    if s.len() > 3 && s.ends_with('s') && !s.ends_with("ss") {
+        s.pop();
+    }
+    if s.len() > 3 && s.ends_with(['a', 'e', 'i', 'o']) && s.is_ascii() {
+        s.pop();
+    }
+    s
+}
+
+/// Strip the longest of `endings` that leaves at least three letters.
+pub fn strip_ending(w: &str, endings: &[&str]) -> String {
+    let n = w.chars().count();
+    endings
+        .iter()
+        .filter(|e| w.ends_with(*e) && n >= e.chars().count() + 3)
+        .max_by_key(|e| e.len())
+        .map(|e| w[..w.len() - e.len()].to_owned())
+        .unwrap_or_else(|| w.to_owned())
 }
 
 pub struct Compiled {
@@ -221,12 +341,12 @@ pub fn fill(tpl: &str, vals: &[(&str, &str)]) -> String {
     s
 }
 
-fn number(word: &str) -> Option<u32> {
-    LANGS.iter().find_map(|l| l.numbers.iter().find(|(w, _)| *w == word).map(|(_, n)| *n))
-}
-
-/// Number words → digits ("twenty one percent" → "21 percent"). `text` is normalized.
-pub fn digits(text: &str) -> String {
+/// Number words of `l` → digits ("twenty one percent" → "21 percent"). `text` is normalized.
+pub fn digits(text: &str, l: &Lang) -> String {
+    if l.numbers.is_empty() {
+        return text.to_owned();
+    }
+    let number = |word: &str| l.numbers.iter().find(|(w, _)| *w == word).map(|(_, n)| *n);
     let mut out: Vec<String> = vec![];
     // Open number and the place value the next word must stay below ("twenty" → 10).
     let mut open: Option<(u32, u32)> = None;
@@ -247,7 +367,7 @@ pub fn digits(text: &str) -> String {
     }
     out.extend(open.map(|p| p.0.to_string()));
     let mut s = out.join(" ");
-    for h in LANGS.iter().flat_map(|l| l.half) {
+    for h in l.half {
         if let Some(i) = s.find(h) {
             let end = i + h.len();
             if s[..i].ends_with(|c: char| c.is_ascii_digit()) && (end == s.len() || s[end..].starts_with(' ')) {
