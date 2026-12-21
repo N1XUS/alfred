@@ -516,3 +516,23 @@ async fn a_negated_command_does_nothing() {
         assert!(r.is_none(), "{code}: {negated}: {r:?}");
     }
 }
+
+/// A command for something the hub does not have says so, in the command's language; gibberish
+/// still gets "didn't understand".
+#[test]
+fn missing_targets_are_named_not_misunderstood() {
+    assert_eq!(
+        not_found("turn on the lights", Some("uk")).as_deref(),
+        Some("I couldn't find “lights” on this hub. Add the device in Integrations, or check its name.")
+    );
+    assert_eq!(
+        not_found("set temperature to 20", None).as_deref(),
+        Some("I couldn't find “temperature” on this hub. Add the device in Integrations, or check its name.")
+    );
+    assert!(not_found("вимкни люстру", None).unwrap().contains("«люстру»"));
+    assert_eq!(not_found("sing me a song", None), None);
+    for l in LANGS {
+        assert!(l.replies.not_found.contains("{w}"), "{}", l.code);
+        assert!(!l.replies.not_understood.contains("→ AI") && !l.replies.not_understood.contains("→ IA"), "{}", l.code);
+    }
+}
