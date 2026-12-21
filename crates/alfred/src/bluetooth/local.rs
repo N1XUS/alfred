@@ -15,6 +15,22 @@ use anyhow::{bail, Result};
 
 pub const UNSUPPORTED: &str = "Local Bluetooth adapters need Linux (kernel Bluetooth management API); use an ESPHome Bluetooth proxy on this platform";
 
+/// Without CAP_NET_ADMIN the kernel opens the management socket read-only: scanning is refused.
+/// The installed service does not grant it (it would also let the hub change the network setup).
+pub const NEEDS_NET_ADMIN: &str =
+    "scanning with a local Bluetooth adapter needs the CAP_NET_ADMIN capability, which the Alfred service does not have by default; \
+     use an ESPHome Bluetooth proxy, or allow it for this hub (docs/security.md, \"Local Bluetooth adapters\")";
+
+/// A failed management command (`what` failed with mgmt status `st`) as an error text.
+pub fn status_error(what: &str, st: u8) -> String {
+    // mgmt::STATUS_PERMISSION_DENIED (that module is Linux-only).
+    if st == 0x14 {
+        format!("{what}: {NEEDS_NET_ADMIN}")
+    } else {
+        format!("{what} (mgmt status 0x{st:02x})")
+    }
+}
+
 fn adapter_index(adapter: &str) -> Result<u16> {
     let n = adapter.trim().strip_prefix("hci").unwrap_or(adapter.trim());
     match n.parse::<u16>() {
@@ -120,7 +136,7 @@ mod linux {
             if r < 0 {
                 let e = std::io::Error::last_os_error();
                 if e.raw_os_error() == Some(libc::EPERM) {
-                    bail!("permission denied opening the Bluetooth management socket: run with CAP_NET_ADMIN (e.g. systemd AmbientCapabilities=CAP_NET_ADMIN CAP_NET_RAW)");
+                    bail!("permission denied opening the Bluetooth management socket: {}", super::NEEDS_NET_ADMIN);
                 }
                 bail!("bind(HCI_CHANNEL_CONTROL): {e}");
             }
@@ -238,20 +254,20 @@ mod linux {
         let mut buf = vec![0u8; 4096];
         let (st, info) = c.cmd(&s, &mut buf, mgmt::OP_READ_INFO, &[]).await?;
         if st != 0 {
-            bail!("controller hci{index} not available (mgmt status 0x{st:02x})");
+            bail!("{}", super::status_error(&format!("controller hci{index} not available"), st));
         }
         let (addr, settings, name) = mgmt::parse_info(&info).ok_or_else(|| anyhow!("bad controller info"))?;
         tracing::info!("bluetooth {id}: controller {addr} ({name})");
         if settings & mgmt::SETTING_LE == 0 {
             let (st, _) = c.cmd(&s, &mut buf, mgmt::OP_SET_LE, &[1]).await?;
             if st != 0 {
-                bail!("could not enable LE on hci{index} (status 0x{st:02x})");
+                bail!("{}", super::status_error(&format!("could not enable LE on hci{index}"), st));
             }
         }
         if settings & mgmt::SETTING_POWERED == 0 {
             let (st, _) = c.cmd(&s, &mut buf, mgmt::OP_SET_POWERED, &[1]).await?;
             if st != 0 {
-                bail!("could not power on hci{index} (status 0x{st:02x}; rfkill?)");
+                bail!("{}", super::status_error(&format!("could not power on hci{index} (rfkill?)"), st));
             }
         }
         mgr.update_scanner(id, |sc| {
@@ -306,6 +322,8 @@ mod linux {
                 }
                 Some(Event::CmdComplete { op: mgmt::OP_START_DISCOVERY, status, .. }) => match status {
                     0 => s.discovering = true,
+                    // Read-only socket (no CAP_NET_ADMIN): retrying would scan nothing, silently.
+                    mgmt::STATUS_PERMISSION_DENIED => bail!("{}", super::status_error("could not start scanning", status)),
                     // Someone else (bluetoothd) is discovering: their results reach us too.
                     mgmt::STATUS_BUSY => restart = Some(tokio::time::Instant::now() + Duration::from_secs(10)),
                     st => {
@@ -321,5 +339,17 @@ mod linux {
                 Some(ev) => c.handle(&ev),
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// A refused command says what is missing instead of a bare status code (and scanning stops
+    /// rather than retrying a read-only socket forever).
+    #[test]
+    fn permission_denied_names_the_missing_capability() {
+        let e = super::status_error("could not start scanning", super::super::mgmt::STATUS_PERMISSION_DENIED);
+        assert!(e.contains("CAP_NET_ADMIN") && e.contains("ESPHome"), "{e}");
+        assert_eq!(super::status_error("could not power on hci0", 0x0a), "could not power on hci0 (mgmt status 0x0a)");
     }
 }

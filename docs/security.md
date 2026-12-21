@@ -71,7 +71,7 @@ Roles, scopes and sensitive grants: `docs/design/user-roles.md`. This page: who 
 - `register_service`: never replaces a hub / other plugin service (no intercepting `backup.*`, `notify.*`…)
 - `subscribe_events`: declared types (`"*"` explicit); `state_changed` and `get_state(s)` only for own entities + `read_states` domains
 - Declarations shown on the plugin card (admin); calls still run as the hub (no user), so a declared `lock.unlock` reaches every lock — documented limit
-- Process started with a cleared environment (`plugins::contain_child`): only `PATH`, locale, `TZ`, `TMPDIR`, CA paths, `HOME` = its data folder, plus `[env]` from `plugin.toml`; no API keys / tokens from the hub's environment. Linux: ambient capabilities dropped (no raw sockets inherited). cloudflared started the same way
+- Process started with a cleared environment (`plugins::contain_child`): only `PATH`, locale, `TZ`, `TMPDIR`, CA paths, `HOME` = its data folder, plus `[env]` from `plugin.toml`; no API keys / tokens from the hub's environment. Linux: ambient capabilities dropped. Started the same way: cloudflared (+ `TUNNEL_TOKEN`), `git clone` for plugin installs (+ `GIT_ALLOW_PROTOCOL`, no password prompt), `command_line` commands (`HOME` = the hub's). The speech helper: empty environment, ambient capabilities dropped
 
 ## Accounts
 - Password change: current password required, throttled (`stepup|user`), audited; guests and guest-link sessions refused
@@ -124,10 +124,15 @@ Roles, scopes and sensitive grants: `docs/design/user-roles.md`. This page: who 
 
 ## Hub updates (docs/updates.md)
 - Upload (`POST /api/system/update`) and online install: owner only; status / check: admins (#51)
-- Uploaded build must carry a detached Ed25519 signature (`X-Alfred-Signature`, `alfred-linux-<arch>.tar.gz.sig` from `scripts/release.sh`) over `alfred-upload-v1 sha256:<hex>` of the file, checked against the release key (baked in / `[update] public_key`); domain tag → a `release.json` signature never passes; hashed while streaming
+- Uploaded build must carry a detached Ed25519 signature (`X-Alfred-Signature`, `alfred-linux-<arch>.tar.gz.sig` from `scripts/release.sh`) over `alfred-upload-v1 sha256:<hex>` of the file, checked against the release key; domain tag → a `release.json` signature never passes; hashed while streaming
+- Release key: baked into release builds; override only by `/etc/alfred/release-key.pub` when it and `/etc/alfred` belong to root and are not group / world writable (`update::KEY_OVERRIDE`; else ignored with a warning). `[update] public_key` in `alfred.toml` (writable by the hub user) is ignored; `feed` may still be set there (the manifest is signed)
 - Online install (#52): release archive streamed to `<config>/update/download-*.part` (cap 64 MiB and the signed size, SHA-256 while streaming), size + hash checked against the signed `release.json`, binary extracted file-to-file; temp files removed on every error; never whole in RAM
 - No downgrade check for manual uploads (owner may roll back on purpose); online install still needs a higher version
 - Owner-only developer switch `allow_unsigned` (`PUT /api/system/update/config`, default off, logged) accepts unsigned builds; UI warns while on
+- Root helper (`scripts/apply-update.sh`) trusts nothing from the hub: staged files read as `alfred`; the binary's release signature (`alfred.sig`, packed in each release archive, same `alfred-upload-v1` statement over the binary's SHA-256) checked by the helper itself (OpenSSL 3, else python3; key built into the helper or the root-owned override) before anything runs the build. No signature → refused, unless the hub also staged `alfred.unsigned` (owner's `allow_unsigned`, or `scripts/deploy-pi.sh`); a signature that does not verify → refused even then. No verifier on the system → signed builds refused (unsigned-allowed ones still go)
+- Unsigned builds run only as `alfred` under the same unit; they never touch root-owned files besides the binary. Root never runs the installed binary: `--version` of a new build in a `systemd-run` sandbox as `alfred` (no network, read-only system, no capabilities, no new privileges; `setpriv` / `runuser` without systemd); the installer asks the version as `alfred`; the setup code is read with `sudo -u alfred`
+- Service files follow signed builds: the helper takes `alfred.service`, `alfred-update.{path,service}` and itself from the new binary (`alfred host-file <name>`, built in, run in the sandbox) only when its signature verified; replaced files kept in `/usr/local/lib/alfred/host.prev` and put back with the previous build on a rollback or an interrupted update. Drop-ins (`alfred.service.d/`) are left alone
+- Installer (`scripts/get.sh`): download checked against `SHA256SUMS` and the archive's release signature (`.sig`, same statement) with the key built into the installer (`scripts/release.sh` refuses to package when it differs from `deploy/release-key.pub`); bad signature → nothing installed; missing signature or no verifier (OpenSSL 3 / python3) → refused unless `ALFRED_INSECURE_SKIP_SIGNATURE=1`. `--archive FILE` is the user's own file: its `.sig` is checked when it sits next to it. Release image workflow: the three archives it uses must be in `SHA256SUMS` and carry a valid signature
 - Plugin installs (`POST /api/plugins/install`, `/api/plugins/registry/install`) and plugin sources (`PUT /api/plugins/registry`): owner only, since plugins run code on the hub. Admins can still configure, start/stop and remove installed plugins
 - Upload, online install, `allow_unsigned`, plugin installs and plugin sources: fresh step-up needed (at home too), phone tokens refused
 - `command_line` integration entries (run shell commands; `integrations::RUNS_CODE`): create / edit owner only with a fresh step-up; the assistant and MCP refuse `add_integration` / `update_integration` for them
@@ -160,6 +165,18 @@ Roles, scopes and sensitive grants: `docs/design/user-roles.md`. This page: who 
 - `notification_action`: only actions pushed to that phone (7 days, 20 notifications, one answer each) — no arbitrary events from members
 - Push `data.image`: plain `/api/…` path only; `.p8` key write-only (owner-only backups)
 - Location privacy also in templates and diagnostics bundles; admins can still exfiltrate via automations (documented limit)
+
+## Service hardening (`deploy/hub/alfred.service`)
+- `User=alfred`, `NoNewPrivileges`, `ProtectSystem=strict` (writes only `/var/lib/alfred`), `ProtectHome`, `PrivateTmp`, `UMask=0077`
+- Capabilities: bounding set and ambient = `CAP_NET_BIND_SERVICE` only (an `[http] port` below 1024). No `CAP_NET_RAW`: ping uses unprivileged ICMP (systemd's `ping_group_range`) or TCP. No `CAP_NET_ADMIN`: a local Bluetooth adapter needs it (opt-in drop-in, docs/bluetooth.md); ESPHome proxies do not
+- `ProtectKernelTunables` / `Modules` / `Logs`, `ProtectControlGroups`, `ProtectHostname`, `ProtectProc=invisible` (systemd 247+, skipped with a warning before), `RestrictNamespaces`, `RestrictRealtime`, `RestrictSUIDSGID`, `LockPersonality`, `SystemCallArchitectures=native`
+- `RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK AF_BLUETOOTH` (netlink: interface list for discovery / TLS names)
+- `SystemCallFilter=@system-service` with `SystemCallErrorNumber=EPERM` (a call outside it fails, the hub is not killed): plugins, the terminal and the speech helper need nothing more
+- Left out on purpose: `PrivateDevices` / `DeviceAllow` (serial sticks, GPIO, audio, cameras), `ProtectClock` (implies a device allow-list on some systemd versions), `MemoryDenyWriteExecute` (node plugins JIT)
+- Update helper unit (root): `ProtectSystem=strict` with writes to `/usr/local/bin`, `/usr/local/lib/alfred`, `/etc/systemd/system`, the staging folder; `NoNewPrivileges`, kernel / cgroup protections, `SystemCallFilter=@system-service`. No capability bounding (runuser / PAM need several)
+- Relay unit: the same set plus `PrivateDevices`, `ProtectClock`, `MemoryDenyWriteExecute`, bounding set `CAP_NET_BIND_SERVICE`
+- `.dockerignore` keeps build output, `node_modules`, local data (`*.redb`), keys (`*.key`, `*.pem`), `.env*` and `secrets.yaml` out of image builds
+- Directives were checked against the systemd documentation (247 = Debian 11); `systemd-analyze security` is worth a run on a Pi after an update
 
 ## Cloudflare tunnel (docs/cloudflare-tunnel.md)
 - Every request with `CF-Connecting-IP`, and every request on the origin listener, is away (see Away from home): onboarding code, `local_only`, trusted networks, guest links, step-up

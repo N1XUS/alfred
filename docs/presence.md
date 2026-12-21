@@ -87,7 +87,7 @@ Only picked devices get entities; everything else stays in the on-demand list. O
 
 ## Ping (`ping`)
 
-One device by IP: ICMP echo (unprivileged socket, or raw with `CAP_NET_RAW` like the Pi service), falling back to TCP connects (an answer or a refusal both prove the host is up; default ports 62078 iPhone, 443, 80, 22). Give the device a fixed IP in the router (DHCP reservation). Same `consider_home` grace. Phones often ignore pings while asleep — prefer the router integration when available; ping suits PCs, TVs, servers.
+One device by IP: ICMP echo (unprivileged datagram socket: allowed for every group by systemd's default `net.ipv4.ping_group_range`; raw only where the hub has `CAP_NET_RAW`, which the installed service does not), falling back to TCP connects (an answer or a refusal both prove the host is up; default ports 62078 iPhone, 443, 80, 22). Give the device a fixed IP in the router (DHCP reservation). Same `consider_home` grace. Phones often ignore pings while asleep — prefer the router integration when available; ping suits PCs, TVs, servers.
 
 ## Assistant tools
 

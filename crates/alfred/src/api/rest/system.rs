@@ -115,14 +115,17 @@ pub(super) async fn update_upload(
     let too_large = crate::i18n::Msg::new("update.error.too_large").p("mb", max / 1024 / 1024);
     let up = crate::api::upload::to_file(body, &crate::update::upload_temp(&s.hub.config_dir), max, too_large).await?;
     let sig = headers.get(crate::update::SIG_HEADER).and_then(|v| v.to_str().ok());
-    let signed = crate::update::verify_upload(crate::update::settings().public_key.as_deref(), &up.sha256, sig, crate::update::allow_unsigned(&s.hub.storage))
+    let allow_unsigned = crate::update::allow_unsigned(&s.hub.storage);
+    let signed = crate::update::verify_upload(crate::update::settings().public_key.as_deref(), &up.sha256, sig, allow_unsigned)
         .map_err(|e| crate::api::MsgApiError(StatusCode::UNPROCESSABLE_ENTITY, e))?;
     if !signed {
         tracing::warn!("update: {} uploaded an UNSIGNED build (sha256 {}): unsigned builds are allowed", o.username, up.sha256);
     }
+    // The root helper checks the signature again; a bare binary's accepted signature goes along.
+    let sig = signed.then(|| sig.unwrap_or_default().trim().to_owned());
     let dir = s.hub.config_dir.clone();
     let tmp = up.path.clone();
-    tokio::task::spawn_blocking(move || crate::update::stage_upload(&dir, &tmp))
+    tokio::task::spawn_blocking(move || crate::update::stage_upload(&dir, &tmp, sig.as_deref(), allow_unsigned))
         .await
         .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
         .map_err(|e| crate::api::MsgApiError(StatusCode::UNPROCESSABLE_ENTITY, e))?;

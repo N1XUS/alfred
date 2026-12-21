@@ -4,6 +4,24 @@ Description=Install a staged Alfred hub binary (health-checked, rolls back on fa
 [Service]
 Type=oneshot
 ExecStart=/usr/local/lib/alfred/apply-update.sh
-# Needs root for /usr/local and systemctl; nothing it does touches /home or /tmp.
+# Root, for /usr/local, the unit files and systemctl. It writes only these paths; the
+# staged build is read (and removed) through the hub's own user (runuser).
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/usr/local/bin /usr/local/lib/alfred /etc/systemd/system -/var/lib/alfred/update
 ProtectHome=yes
 PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+# Health check over 127.0.0.1, systemd over its socket, PAM (runuser) may use netlink.
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM

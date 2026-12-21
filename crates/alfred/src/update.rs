@@ -9,11 +9,19 @@
 //! the sha256 / size of each `alfred-linux-<arch>.tar.gz`) and `release.json.sig`, an Ed25519 signature
 //! of its exact bytes made with the release key (`alfred release-keygen` / `alfred release-sign`). The
 //! public key and the feed URL are baked into release builds (`ALFRED_RELEASE_PUBKEY`,
-//! `ALFRED_RELEASE_FEED`) and can be overridden in `alfred.toml` `[update]`. The hub checks the feed
-//! once a day and on request, only accepts a correctly signed manifest with a higher version (no
-//! downgrades), streams its own architecture's archive to a temp file (64 MiB cap, sha256 on the way;
-//! never whole in memory), checks size and sha256 against the manifest, extracts the binary and
-//! stages it like an upload; the helper then installs it and rolls back a build that does not start.
+//! `ALFRED_RELEASE_FEED`). The feed can be overridden in `alfred.toml` `[update]`; the key only by a
+//! root-owned [`KEY_OVERRIDE`] file (the hub can write `alfred.toml`, so it must not choose which
+//! builds it trusts). The hub checks the feed once a day and on request, only accepts a correctly
+//! signed manifest with a higher version (no downgrades), streams its own architecture's archive to a
+//! temp file (64 MiB cap, sha256 on the way; never whole in memory), checks size and sha256 against
+//! the manifest, extracts the binary and stages it like an upload; the helper then installs it and
+//! rolls back a build that does not start.
+//!
+//! The root helper does not trust the hub: next to the binary the hub stages its proof, either
+//! `alfred.sig` (the release signature of the binary, [`upload_statement`] format; release archives
+//! carry it) or `alfred.unsigned` (the owner allowed unsigned builds). The helper checks the signature
+//! itself before anything runs the new binary, runs its `--version` in a sandbox, and refreshes the
+//! systemd units and itself from a signed build only ([`HOST_FILES`], `alfred host-file <name>`).
 
 use crate::i18n::Msg;
 use anyhow::{anyhow, bail, ensure, Context as _, Result};
@@ -98,6 +106,9 @@ fn helper_msg(message: &str) -> Option<Msg> {
         "not a Linux executable" => "update.helper.not_executable",
         "binary does not run on this device (wrong architecture?)" => "update.helper.wrong_arch",
         "this build is already installed" => "update.helper.unchanged",
+        "not signed with the Alfred release key" => "update.helper.unsigned",
+        "release signature does not match" => "update.helper.bad_signature",
+        "cannot check release signatures on this device" => "update.helper.no_verifier",
         "new build did not start; previous build restored" => "update.helper.rolled_back",
         "new build did not start and the previous build is not answering either" => "update.helper.failed_both",
         _ => return None,
@@ -110,6 +121,21 @@ fn with_helper_i18n(mut last: Value) -> Value {
         last["i18n"] = crate::i18n::fields(&[("message", &m)]);
     }
     last
+}
+
+/// Root-owned files the update helper keeps in step with the installed build: (name, contents). Built
+/// in, so a signed binary vouches for them; the helper reads them with `alfred host-file <name>` from a
+/// build whose signature it checked, and never from an unsigned one.
+pub const HOST_FILES: &[(&str, &str)] = &[
+    ("alfred.service", include_str!("../../../deploy/hub/alfred.service")),
+    ("alfred-update.path", include_str!("../../../deploy/hub/alfred-update.path")),
+    ("alfred-update.service", include_str!("../../../deploy/hub/alfred-update.service")),
+    ("apply-update.sh", include_str!("../../../scripts/apply-update.sh")),
+];
+
+/// One of [`HOST_FILES`] by name.
+pub fn host_file(name: &str) -> Option<&'static str> {
+    HOST_FILES.iter().find(|(n, _)| *n == name).map(|(_, body)| *body)
 }
 
 // ---------------------------------------------------------------- signed releases
@@ -129,7 +155,8 @@ pub struct Settings {
     /// Base URL holding `release.json` + `release.json.sig` and the archives
     /// (e.g. `https://github.com/<owner>/<repo>/releases/latest/download`).
     pub feed: Option<String>,
-    /// Ed25519 release public key (base64, 32 bytes).
+    /// Ed25519 release public key (base64, 32 bytes): baked into release builds, or the root-owned
+    /// [`KEY_OVERRIDE`] file. A `public_key` in `alfred.toml` is ignored (see [`configure`]).
     pub public_key: Option<String>,
     /// Check the feed once a day.
     pub check: bool,
@@ -152,10 +179,62 @@ static SETTINGS: OnceLock<Settings> = OnceLock::new();
 /// Result of the last feed check (in memory).
 static CHECK: OnceLock<parking_lot::Mutex<Option<Check>>> = OnceLock::new();
 
-/// Set the feed settings once at startup (missing fields fall back to the baked-in values).
+/// Root-owned release key override (one line, base64). Only used when the file and its folder belong
+/// to root and nobody else can write them: the hub user must never pick the key it is checked with.
+pub const KEY_OVERRIDE: &str = "/etc/alfred/release-key.pub";
+
+/// Set the feed settings once at startup (`s` from `alfred.toml`; missing fields fall back to the
+/// baked-in values). The release key comes from [`KEY_OVERRIDE`] or the build, never from `s`.
 pub fn configure(s: Settings) {
+    let _ = SETTINGS.set(resolve(s, Path::new(KEY_OVERRIDE), &owner_and_mode));
+}
+
+/// Owner uid and permission bits of a path (followed if it is a link).
+pub type OwnerMode = dyn Fn(&Path) -> std::io::Result<(u32, u32)>;
+
+#[cfg(unix)]
+fn owner_and_mode(p: &Path) -> std::io::Result<(u32, u32)> {
+    use std::os::unix::fs::MetadataExt as _;
+    let m = std::fs::metadata(p)?;
+    Ok((m.uid(), m.mode()))
+}
+
+#[cfg(not(unix))]
+fn owner_and_mode(p: &Path) -> std::io::Result<(u32, u32)> {
+    std::fs::metadata(p).map(|_| (u32::MAX, 0o777))
+}
+
+/// [`configure`] with the override path and the owner check as parameters (tests).
+fn resolve(s: Settings, key_file: &Path, meta: &OwnerMode) -> Settings {
     let d = Settings::default();
-    let _ = SETTINGS.set(Settings { feed: s.feed.or(d.feed), public_key: s.public_key.or(d.public_key), check: s.check });
+    if s.public_key.is_some() {
+        tracing::warn!("update: the release key in alfred.toml [update] is ignored; an override belongs in {KEY_OVERRIDE} (owned by root)");
+    }
+    let public_key = key_override(key_file, meta).or(d.public_key);
+    Settings { feed: s.feed.or(d.feed), public_key, check: s.check }
+}
+
+/// The key in `path` when root owns it and its folder and neither is writable by group or others.
+fn key_override(path: &Path, meta: &OwnerMode) -> Option<String> {
+    let trusted = |p: &Path| matches!(meta(p), Ok((0, mode)) if mode & 0o022 == 0);
+    match meta(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
+        Err(e) => {
+            tracing::warn!("update: ignoring {}: {e}", path.display());
+            return None;
+        }
+        Ok(_) => {}
+    }
+    if !trusted(path) || !path.parent().is_some_and(trusted) {
+        tracing::warn!("update: ignoring {}: it and its folder must belong to root and be writable by root only", path.display());
+        return None;
+    }
+    let key = std::fs::read_to_string(path).ok()?.trim().to_owned();
+    if b64().decode(&key).map(|k| k.len()) != Ok(32) {
+        tracing::warn!("update: ignoring {}: not an Ed25519 public key (base64)", path.display());
+        return None;
+    }
+    Some(key)
 }
 
 pub fn settings() -> Settings {
@@ -387,8 +466,8 @@ async fn install_with(st: &Settings, config_dir: &Path, need_helper: bool, max: 
     tokio::task::spawn_blocking(move || -> Result<()> {
         // The archive was checked against the signed manifest (size + sha256): unpack from disk.
         let bin = TempFile(tmp.0.with_extension("bin"));
-        extract_binary_to(&tmp.0, &bin.0)?;
-        stage_file_in(&dir, &bin.0, need_helper)
+        let sig = extract_binary_to(&tmp.0, &bin.0)?;
+        stage_file_in(&dir, &bin.0, need_helper, &sig.map_or(Proof::None, Proof::Signature))
     })
     .await??;
     tracing::warn!("update: staged signed release {version}");
@@ -495,39 +574,71 @@ pub fn verify_upload(public_key: Option<&str>, sha256_hex: &str, sig: Option<&st
     }
 }
 
-/// Stage an uploaded build streamed to `src`: a release archive (`alfred-linux-<arch>.tar.gz`, the
-/// binary is extracted) or a bare `alfred` binary. Call [`verify_upload`] first.
-pub fn stage_upload(config_dir: &Path, src: &Path) -> Result<()> {
-    stage_upload_in(config_dir, src, true)
+/// What the root update helper gets to trust a staged build with (staged next to it).
+#[derive(Debug, Clone, PartialEq)]
+pub enum Proof {
+    /// Release signature of the binary itself ([`upload_statement`] of its sha256): `alfred.sig`.
+    Signature(String),
+    /// The owner allowed unsigned builds in Settings: `alfred.unsigned`. The helper installs such a
+    /// build, but never refreshes the systemd units or itself from it.
+    OwnerAllowedUnsigned,
+    /// Nothing: the helper refuses the build.
+    None,
 }
 
-fn stage_upload_in(config_dir: &Path, src: &Path, need_helper: bool) -> Result<()> {
+/// Staged next to the binary: its release signature / the owner's "unsigned is fine".
+pub const STAGED_SIG: &str = "alfred.sig";
+pub const STAGED_UNSIGNED: &str = "alfred.unsigned";
+
+/// Stage an uploaded build streamed to `src`: a release archive (`alfred-linux-<arch>.tar.gz`, the
+/// binary and its `alfred.sig` are extracted) or a bare `alfred` binary. Call [`verify_upload`] first;
+/// `upload_sig` is the signature it accepted (a bare binary's own release signature).
+pub fn stage_upload(config_dir: &Path, src: &Path, upload_sig: Option<&str>, allow_unsigned: bool) -> Result<()> {
+    stage_upload_in(config_dir, src, true, upload_sig, allow_unsigned)
+}
+
+fn stage_upload_in(config_dir: &Path, src: &Path, need_helper: bool, upload_sig: Option<&str>, allow_unsigned: bool) -> Result<()> {
+    let proof = |sig: Option<String>| match sig {
+        Some(s) => Proof::Signature(s),
+        None if allow_unsigned => Proof::OwnerAllowedUnsigned,
+        None => Proof::None,
+    };
     let mut magic = [0u8; 2];
     let n = std::fs::File::open(src)?.read(&mut magic)?;
     if n < 2 || magic != [0x1f, 0x8b] {
-        return stage_file_in(config_dir, src, need_helper);
+        return stage_file_in(config_dir, src, need_helper, &proof(upload_sig.map(str::to_owned)));
     }
     let bin = src.with_extension("bin");
-    let res = extract_binary_to(src, &bin).and_then(|()| stage_file_in(config_dir, &bin, need_helper));
+    let res = extract_binary_to(src, &bin).and_then(|sig| stage_file_in(config_dir, &bin, need_helper, &proof(sig)));
     let _ = std::fs::remove_file(&bin);
     res
 }
 
-/// [`extract_binary`] from a file into a file (streamed, never whole in RAM).
-fn extract_binary_to(archive: &Path, out: &Path) -> Result<()> {
+/// [`extract_binary`] from a file into a file (streamed, never whole in RAM); also returns the
+/// binary's release signature (`alfred.sig` next to it in the archive) when there is one.
+fn extract_binary_to(archive: &Path, out: &Path) -> Result<Option<String>> {
     let mut t = tar::Archive::new(flate2::read::GzDecoder::new(std::io::BufReader::new(std::fs::File::open(archive)?)));
+    let (mut found, mut sig) = (false, None);
     for e in t.entries().context("not a release archive")? {
         let mut e = e?;
         let path = e.path()?.into_owned();
-        if path.components().count() == 2 && path.file_name().is_some_and(|n| n == "alfred") && e.header().entry_type().is_file() {
+        if path.components().count() != 2 || !e.header().entry_type().is_file() {
+            continue;
+        }
+        if path.file_name().is_some_and(|n| n == "alfred") && !found {
             ensure!(e.size() <= MAX_BYTES as u64, "the hub binary in the archive is too large");
             let mut f = std::fs::File::create(out)?;
             std::io::copy(&mut e.by_ref().take(MAX_BYTES as u64 + 1), &mut f)?;
             f.sync_all()?;
-            return Ok(());
+            found = true;
+        } else if path.file_name().is_some_and(|n| n == STAGED_SIG) && sig.is_none() && e.size() <= 1024 {
+            let mut s = String::new();
+            e.by_ref().take(1024).read_to_string(&mut s)?;
+            sig = Some(s.trim().to_owned()).filter(|s| !s.is_empty());
         }
     }
-    bail!("the release archive has no hub binary")
+    ensure!(found, "the release archive has no hub binary");
+    Ok(sig)
 }
 
 /// Temp path for an uploaded build being received (in the update folder, so staging is a rename).
@@ -535,8 +646,9 @@ pub fn upload_temp(config_dir: &Path) -> PathBuf {
     dir(config_dir).join(format!("upload-{}.part", ulid::Ulid::new()))
 }
 
-/// Stage a hub binary at `src` (see [`upload_temp`]); moved, not copied.
-fn stage_file_in(config_dir: &Path, src: &Path, need_helper: bool) -> Result<()> {
+/// Stage a hub binary at `src` (see [`upload_temp`]) with its [`Proof`]; moved, not copied. The proof
+/// goes first: the helper starts when `alfred` appears.
+fn stage_file_in(config_dir: &Path, src: &Path, need_helper: bool, proof: &Proof) -> Result<()> {
     let mut head = [0u8; 64];
     let mut f = std::fs::File::open(src)?;
     let len = f.metadata()?.len();
@@ -547,6 +659,23 @@ fn stage_file_in(config_dir: &Path, src: &Path, need_helper: bool) -> Result<()>
     }
     let d = dir(config_dir);
     std::fs::create_dir_all(&d).with_context(|| format!("create {}", d.display()))?;
+    for stale in [STAGED_SIG, STAGED_UNSIGNED] {
+        match std::fs::remove_file(d.join(stale)) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e).context("stage the build"),
+            _ => {}
+        }
+    }
+    let put = |name: &str, body: &str| -> Result<()> {
+        let tmp = d.join(format!(".{name}.part"));
+        std::fs::write(&tmp, body)?;
+        std::fs::rename(&tmp, d.join(name))?;
+        Ok(())
+    };
+    match proof {
+        Proof::Signature(sig) => put(STAGED_SIG, &format!("{}\n", sig.trim())).context("stage the build")?,
+        Proof::OwnerAllowedUnsigned => put(STAGED_UNSIGNED, "allowed by the owner in Settings\n").context("stage the build")?,
+        Proof::None => {}
+    }
     std::fs::rename(src, d.join("alfred")).context("stage the build")?;
     tracing::warn!("update: staged a new hub build ({len} bytes); the update helper installs it and restarts the hub");
     Ok(())
@@ -591,8 +720,18 @@ mod tests {
     }
 
     fn archive(bin: &[u8]) -> Vec<u8> {
+        archive_with(bin, None)
+    }
+
+    /// A release archive; `sig` = the binary's release signature (`alfred.sig`, as release.sh packs it).
+    fn archive_with(bin: &[u8], sig: Option<&str>) -> Vec<u8> {
         let mut t = tar::Builder::new(flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast()));
-        for (path, data) in [("alfred-9.0.0-linux-x/VERSION", b"9.0.0\n".as_slice()), ("alfred-9.0.0-linux-x/alfred", bin)] {
+        let sig = sig.map(|s| format!("{s}\n"));
+        let mut files = vec![("alfred-9.0.0-linux-x/VERSION", b"9.0.0\n".as_slice()), ("alfred-9.0.0-linux-x/alfred", bin)];
+        if let Some(s) = &sig {
+            files.push(("alfred-9.0.0-linux-x/alfred.sig", s.as_bytes()));
+        }
+        for (path, data) in files {
             let mut h = tar::Header::new_gnu();
             h.set_size(data.len() as u64);
             h.set_mode(0o755);
@@ -626,9 +765,9 @@ mod tests {
         let tmp = upload_temp(dir.path());
         std::fs::create_dir_all(tmp.parent().unwrap()).unwrap();
         std::fs::write(&tmp, b"#!/bin/sh\n").unwrap();
-        assert_eq!(crate::i18n::msg_of(&stage_file_in(dir.path(), &tmp, false).unwrap_err()).unwrap().key, "update.error.not_executable");
+        assert_eq!(crate::i18n::msg_of(&stage_file_in(dir.path(), &tmp, false, &Proof::None).unwrap_err()).unwrap().key, "update.error.not_executable");
         std::fs::write(&tmp, fake_elf()).unwrap();
-        stage_file_in(dir.path(), &tmp, false).unwrap();
+        stage_file_in(dir.path(), &tmp, false, &Proof::None).unwrap();
         assert!(!tmp.exists());
         assert_eq!(std::fs::read(dir.path().join("update/alfred")).unwrap(), fake_elf());
     }
@@ -666,17 +805,152 @@ mod tests {
             p
         };
         let tmp = put(&archive(&fake_elf()));
-        stage_upload_in(dir.path(), &tmp, false).unwrap();
+        stage_upload_in(dir.path(), &tmp, false, None, false).unwrap();
         assert_eq!(std::fs::read(&staged).unwrap(), fake_elf());
         std::fs::remove_file(&staged).unwrap();
         let tmp = put(&fake_elf());
-        stage_upload_in(dir.path(), &tmp, false).unwrap();
+        stage_upload_in(dir.path(), &tmp, false, None, false).unwrap();
         assert_eq!(std::fs::read(&staged).unwrap(), fake_elf());
         std::fs::remove_file(&staged).unwrap();
         // An archive without a binary, or with a script: nothing staged, no leftovers but the upload.
-        assert!(stage_upload_in(dir.path(), &put(&archive(b"#!/bin/sh\n")), false).is_err());
+        assert!(stage_upload_in(dir.path(), &put(&archive(b"#!/bin/sh\n")), false, None, false).is_err());
         assert!(!staged.exists());
         assert!(std::fs::read_dir(dir.path().join("update")).unwrap().all(|e| !e.unwrap().file_name().to_string_lossy().ends_with(".bin")));
+    }
+
+    /// The root helper gets the proof next to the binary: the release signature of the binary (from the
+    /// archive, or a bare binary's accepted upload signature), or the owner's "unsigned is fine".
+    #[test]
+    fn stages_the_proof_for_the_root_helper() {
+        let (secret, _) = keygen();
+        let bin_sig = sign_upload(&secret, &fake_elf()).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let up = dir.path().join("update");
+        let put = |data: &[u8]| {
+            let p = upload_temp(dir.path());
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, data).unwrap();
+            p
+        };
+        let read = |n: &str| std::fs::read_to_string(up.join(n)).ok();
+
+        // A signed release archive carries alfred.sig: staged as is, even with unsigned builds allowed.
+        stage_upload_in(dir.path(), &put(&archive_with(&fake_elf(), Some(&bin_sig))), false, Some("archive-sig"), true).unwrap();
+        assert_eq!(read(STAGED_SIG).as_deref().map(str::trim), Some(bin_sig.as_str()));
+        assert_eq!(read(STAGED_UNSIGNED), None);
+        assert_eq!(std::fs::read(up.join("alfred")).unwrap(), fake_elf());
+
+        // A bare binary with its accepted signature; a leftover marker from before is gone.
+        std::fs::write(up.join(STAGED_UNSIGNED), "old").unwrap();
+        stage_upload_in(dir.path(), &put(&fake_elf()), false, Some(&bin_sig), false).unwrap();
+        assert_eq!(read(STAGED_SIG).as_deref().map(str::trim), Some(bin_sig.as_str()));
+        assert_eq!(read(STAGED_UNSIGNED), None);
+
+        // Unsigned, allowed by the owner: the marker, no signature (the stale one is removed).
+        stage_upload_in(dir.path(), &put(&fake_elf()), false, None, true).unwrap();
+        assert_eq!(read(STAGED_SIG), None);
+        assert!(read(STAGED_UNSIGNED).is_some());
+
+        // An archive without alfred.sig (older release), unsigned not allowed: no proof at all.
+        stage_upload_in(dir.path(), &put(&archive(&fake_elf())), false, Some("archive-sig"), false).unwrap();
+        assert_eq!((read(STAGED_SIG), read(STAGED_UNSIGNED)), (None, None));
+        // No half-written proof files left behind.
+        assert!(std::fs::read_dir(&up).unwrap().all(|e| !e.unwrap().file_name().to_string_lossy().starts_with(".alfred")));
+    }
+
+    /// `alfred.toml` (written by the hub) cannot choose the release key; a root-owned file can.
+    #[test]
+    fn release_key_override_only_from_a_root_owned_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("release-key.pub");
+        let (_, theirs) = keygen();
+        let (_, ours) = keygen();
+        std::fs::write(&file, format!("{ours}\n")).unwrap();
+        let toml = Settings { feed: Some("https://example.com/f".into()), public_key: Some(theirs.clone()), check: true };
+        let baked = Settings::default().public_key;
+        // Simulated owner and mode: (uid, mode) of the file and of its folder.
+        let with = |file_meta: (u32, u32), dir_meta: (u32, u32)| {
+            let f = file.clone();
+            let meta = move |p: &Path| -> std::io::Result<(u32, u32)> {
+                if p == f {
+                    Ok(file_meta)
+                } else {
+                    Ok(dir_meta)
+                }
+            };
+            resolve(toml.clone(), &file, &meta)
+        };
+        // Root's file, root's folder, writable by root only: used. The alfred.toml key never is.
+        let r = with((0, 0o100644), (0, 0o40755));
+        assert_eq!(r.public_key.as_deref(), Some(ours.as_str()));
+        assert_eq!(r.feed.as_deref(), Some("https://example.com/f"), "the feed may still come from alfred.toml");
+        for (file_meta, dir_meta) in [
+            ((999, 0o100644), (0, 0o40755)), // the hub user's file
+            ((0, 0o100664), (0, 0o40755)),   // group-writable
+            ((0, 0o100646), (0, 0o40755)),   // world-writable
+            ((0, 0o100644), (999, 0o40755)), // in the hub user's folder
+            ((0, 0o100644), (0, 0o40777)),   // in a folder anyone can write
+        ] {
+            assert_eq!(with(file_meta, dir_meta).public_key, baked, "{file_meta:?} {dir_meta:?}");
+        }
+        // No file: the baked-in key (none in test builds), not alfred.toml's.
+        assert_eq!(resolve(toml.clone(), &dir.path().join("none"), &owner_and_mode).public_key, baked);
+        // Not a key.
+        std::fs::write(&file, "junk").unwrap();
+        assert_eq!(with((0, 0o100644), (0, 0o40755)).public_key, baked);
+        // The real check: a file the test user owns is not root's.
+        #[cfg(unix)]
+        if unsafe { libc::geteuid() } != 0 {
+            std::fs::write(&file, &ours).unwrap();
+            assert_eq!(resolve(toml, &file, &owner_and_mode).public_key, baked);
+        }
+    }
+
+    /// The units the update helper installs from a signed build (deploy/hub/*). `systemd-analyze` is
+    /// not available everywhere, so this pins the hardening the hub service must keep.
+    #[test]
+    fn shipped_units_keep_the_service_hardening() {
+        let unit = host_file("alfred.service").unwrap();
+        let directives: Vec<(&str, &str)> =
+            unit.lines().map(str::trim).filter(|l| !l.starts_with('#')).filter_map(|l| l.split_once('=')).map(|(k, v)| (k.trim(), v.trim())).collect();
+        let get = |k: &str| directives.iter().filter(|(d, _)| *d == k).map(|(_, v)| *v).collect::<Vec<_>>().join(" ");
+        // Ping uses unprivileged ICMP (or TCP): no raw sockets. Only low ports are allowed.
+        assert_eq!(get("AmbientCapabilities"), "CAP_NET_BIND_SERVICE");
+        assert_eq!(get("CapabilityBoundingSet"), "CAP_NET_BIND_SERVICE");
+        assert!(directives.iter().all(|(_, v)| !v.contains("CAP_NET_RAW") && !v.contains("CAP_NET_ADMIN")));
+        for (k, v) in [
+            ("User", "alfred"),
+            ("NoNewPrivileges", "true"),
+            ("ProtectSystem", "strict"),
+            ("ProtectHome", "true"),
+            ("PrivateTmp", "true"),
+            ("ProtectKernelTunables", "true"),
+            ("ProtectKernelModules", "true"),
+            ("ProtectKernelLogs", "true"),
+            ("ProtectControlGroups", "true"),
+            ("ProtectHostname", "true"),
+            ("RestrictNamespaces", "true"),
+            ("RestrictRealtime", "true"),
+            ("RestrictSUIDSGID", "true"),
+            ("LockPersonality", "true"),
+            ("SystemCallArchitectures", "native"),
+            ("SystemCallFilter", "@system-service"),
+            ("SystemCallErrorNumber", "EPERM"),
+            ("UMask", "0077"),
+            ("RestrictAddressFamilies", "AF_UNIX AF_INET AF_INET6 AF_NETLINK AF_BLUETOOTH"),
+        ] {
+            assert_eq!(get(k), v, "{k}");
+        }
+        // Plugins with a JIT (node), serial / audio / camera devices: these stay off.
+        for k in ["MemoryDenyWriteExecute", "PrivateDevices", "DeviceAllow", "ProtectClock"] {
+            assert_eq!(get(k), "", "{k}");
+        }
+        let helper = host_file("alfred-update.service").unwrap();
+        for d in ["NoNewPrivileges=yes", "ProtectSystem=strict", "ProtectHome=yes", "PrivateTmp=yes", "SystemCallFilter=@system-service"] {
+            assert!(helper.lines().any(|l| l.trim() == d), "alfred-update.service: {d}");
+        }
+        assert!(host_file("apply-update.sh").unwrap().starts_with("#!/usr/bin/env bash"));
+        assert!(host_file("alfred.service").unwrap().contains("[Service]") && host_file("nope").is_none());
     }
 
     /// A local feed: release.json (+ .sig) and the archive.
@@ -715,6 +989,17 @@ mod tests {
         .await;
         assert_eq!(install_from(&st(feed), dir.path(), false).await.unwrap(), "99.0.0");
         assert_eq!(std::fs::read(&staged).unwrap(), fake_elf());
+        std::fs::remove_file(&staged).unwrap();
+
+        // The binary's own signature in the archive goes to the root helper.
+        let bin_sig = sign_upload(&secret, &fake_elf()).unwrap();
+        let signed_tar = archive_with(&fake_elf(), Some(&bin_sig));
+        let m = manifest("99.0.0", &signed_tar);
+        let feed =
+            serve(vec![("release.json", m.clone()), ("release.json.sig", sign(&secret, &m).unwrap().into_bytes()), ("alfred-linux.tar.gz", signed_tar)]).await;
+        install_from(&st(feed), dir.path(), false).await.unwrap();
+        assert_eq!(std::fs::read_to_string(dir.path().join("update").join(STAGED_SIG)).unwrap().trim(), bin_sig);
+        assert!(!dir.path().join("update").join(STAGED_UNSIGNED).exists());
         std::fs::remove_file(&staged).unwrap();
 
         // Signed by someone else.

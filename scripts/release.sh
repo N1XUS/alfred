@@ -6,12 +6,13 @@
 #
 # Release assets (flat, as GitHub Releases wants them):
 #   install.sh                      the installer, with the repository baked in
-#   alfred-linux-<arch>.tar.gz      hub binary (UI embedded) + systemd units + root update helper
+#   alfred-linux-<arch>.tar.gz      hub binary (UI embedded) + its signature (alfred.sig) + systemd units
+#                                   + root update helper
 #   SHA256SUMS                      checksums of the above
 #   release.json, release.json.sig  signed manifest for one-tap in-app updates (version, notes,
 #                                   sha256 + size per archive; Ed25519 signature of its bytes)
-#   alfred-linux-<arch>.tar.gz.sig  detached signature for manual upload in Settings → System
-#                                   (release-sign --upload: signs "alfred-upload-v1 sha256:<hex>")
+#   alfred-linux-<arch>.tar.gz.sig  detached signature, checked by the installer and for manual upload in
+#                                   Settings → System (release-sign --upload: "alfred-upload-v1 sha256:<hex>")
 # Users install with:
 #   curl -fsSL https://github.com/<repo>/releases/latest/download/install.sh | sudo sh
 #
@@ -90,6 +91,10 @@ if [ "$SIGNED" = 1 ]; then
   [ -f deploy/release-key.pub ] || { echo "no deploy/release-key.pub: create a release key first (see the top of this script), or UNSIGNED=1"; exit 1; }
   [ -f "$SIGNING_KEY" ] || { echo "signing key $SIGNING_KEY not found (SIGNING_KEY=path), or UNSIGNED=1"; exit 1; }
   export ALFRED_RELEASE_PUBKEY="$(tr -d '[:space:]' <deploy/release-key.pub)"
+  # The installer and the root update helper check signatures with a copy of the key.
+  for f in scripts/get.sh scripts/apply-update.sh; do
+    grep -qF "RELEASE_KEY=\"\${ALFRED_RELEASE_PUBKEY:-$ALFRED_RELEASE_PUBKEY}\"" "$f" || { echo "$f does not carry the key in deploy/release-key.pub"; exit 1; }
+  done
   export ALFRED_RELEASE_FEED="https://github.com/$REPO/releases/latest/download"
   # Host build of the signing tool; fails early when the key is not the one baked into the builds.
   cargo build -q -p alfred --release
@@ -126,6 +131,10 @@ for a in $TARGETS; do
   d="$STAGE/$dir"
   mkdir -p "$d/systemd"
   install -m 0755 "$bin" "$d/alfred"
+  # The binary's own release signature: the root update helper checks it before installing the build.
+  if [ "$SIGNED" = 1 ]; then
+    "$SIGN_TOOL" release-sign --upload --key "$SIGNING_KEY" --expect-public "$ALFRED_RELEASE_PUBKEY" "$bin" >"$d/alfred.sig"
+  fi
   install -m 0755 scripts/apply-update.sh "$d/apply-update.sh"
   install -m 0644 deploy/hub/alfred.service deploy/hub/alfred-update.path deploy/hub/alfred-update.service "$d/systemd/"
   printf '%s\n' "$VERSION" >"$d/VERSION"

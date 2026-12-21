@@ -4,6 +4,14 @@ Newest first. Versions follow [semantic versioning](https://semver.org); before 
 
 ## Unreleased
 
+- **Signed installs:** the installer now checks that the download is signed by the Alfred project, not only its checksum, and stops if the signature is missing or does not match
+- **Signed updates:** the hub's update helper checks the release signature of a new build itself before it runs or installs it. Unsigned builds still install when you allow them in Settings → System
+- **Service settings arrive with updates:** an update now also brings the new version's service settings (and the updater itself), so there is nothing to re-run by hand; a rollback puts the old ones back
+- **Tighter service:** Alfred runs with fewer rights (no raw network access, a limited set of system calls, no access to kernel settings or logs); ping presence uses ordinary pings or TCP. Local Bluetooth adapters need an extra right that is not granted by default: use an ESPHome Bluetooth proxy, or see the Bluetooth docs
+- **Setup code:** read it with `sudo -u alfred alfred setup-code` (as the hub's user, not as root)
+- **Release key:** a different release key can no longer be set in `alfred.toml`; only a root-owned `/etc/alfred/release-key.pub` overrides it
+- **Helpers:** command-line sensors and switches, plugin downloads and the speech helper no longer see the hub's environment or extra rights
+
 - **Next step: secure connection:** the suggestion now appears on devices still using the plain `http://` address (it never showed while HTTPS was on), and "Set it up" walks through trusting the hub's certificate and switching to the secure address right there, like the first-run setup
 - **Next step on Home:** after setup, Alfred suggests one thing at a time on the Home screen (describe the house, set the home location, add places like work, connect an AI provider, turn on the secure connection, connect the phone app) and lets you finish it right there. "Not now" hides it for 3 days, "Don't suggest this" for good; at most one new suggestion a day. Steps finished anywhere else count. Members only see the phone step
 - **Chat:** when the offline chat can't understand a request and no AI provider is set, admins get a card to connect one in place; the assistant may mention your next setup step once per conversation
