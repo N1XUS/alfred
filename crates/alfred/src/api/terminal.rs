@@ -82,7 +82,9 @@ fn away(parts: &Parts, trusted_proxies: &[String]) -> Option<&'static str> {
     if parts.extensions.get::<crate::remote::cloudflare::TunnelOrigin>().is_some() {
         return Some("through the tunnel port");
     }
-    if via_relay(&parts.headers) {
+    // The relay / Cloudflare markers themselves (not the general away decision, which
+    // also covers the cases below and would hide the specific reason in the access log).
+    if parts.headers.contains_key(alfred_tunnel::proto::VIA_HEADER) || parts.headers.contains_key("cf-connecting-ip") {
         return Some("through remote access");
     }
     if parts.headers.keys().any(|k| is_proxy_header(k.as_str())) {

@@ -5,6 +5,8 @@ Options (combinable):
 1. **Alfred Relay** (built-in, self-hostable): hub keeps one outbound WebSocket to a relay on a VPS; relay forwards HTTP + WebSocket traffic for `https://<hub_id>.<relay-domain>/…` (subdomain mode, recommended) or `https://<relay>/h/<hub_id>/…` (path mode, single tenant). No port forwarding, works behind CGNAT. End-to-end auth still enforced by the hub (relay only forwards bytes).
 2. **Cloudflare Tunnel** (free plan, own domain): hub runs a locally installed `cloudflared`; Settings › Remote. See docs/cloudflare-tunnel.md.
 3. **Reverse proxy** (Caddy/nginx/Traefik/Tailscale Funnel): set `http.trusted_proxies` in `alfred.toml` so `X-Forwarded-For` is honoured. Examples in `deploy/`.
+   - Requests the proxy forwards from the internet count as away (step-up, home-only accounts and links refused); LAN clients through the proxy stay home when the proxy sends their address.
+   - Proxy not listed in `trusted_proxies`: everything through it counts as away (the hub cannot tell who it forwards).
 4. **Tailscale/WireGuard** LAN access — nothing to configure.
 
 Mobile: UI is a PWA (Add to Home Screen). `Settings → Remote → Browser sign-in link` shows a QR code with `public_url#token=<long-lived token>`; scanning opens the web UI in the phone's browser, logged in (no app). The Alfred app pairs elsewhere: Settings → Phones → Add phone (`POST /api/mobile/pair`, docs/mobile-api.md); both panels link to each other.

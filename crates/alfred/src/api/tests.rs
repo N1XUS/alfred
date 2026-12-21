@@ -1412,6 +1412,8 @@ mod i18n;
 mod invites;
 /// Phone app: pairing, webhook, push, location privacy.
 mod mobile;
+/// Away from home: one fail-closed decision per request.
+mod remote_detect;
 mod reset;
 /// Dashboard resources (custom cards).
 mod resources;

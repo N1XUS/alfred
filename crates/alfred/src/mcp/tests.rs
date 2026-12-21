@@ -1043,3 +1043,25 @@ fn docs_list_every_tool() {
         assert!(doc.contains(kind), "ui_hint kind {kind} undocumented");
     }
 }
+
+/// Through the Cloudflare tunnel the forwarded headers come from the internet client:
+/// the OAuth issuer is the configured public address, never an `X-Forwarded-Host`.
+#[tokio::test]
+async fn tunnel_requests_use_the_public_address_not_forwarded_headers() {
+    let t = setup();
+    t.state.remote.cloudflare.configure(None, None, Some("https://home.example.test".into()), None).unwrap();
+    let origin = crate::remote::cloudflare::origin_app(t.app.clone());
+    let mut req = HttpRequest::builder()
+        .uri("/.well-known/oauth-authorization-server")
+        .header("host", "home.example.test")
+        .header("x-forwarded-host", "evil.example")
+        .header("x-forwarded-proto", "https")
+        .header("cf-connecting-ip", "203.0.113.7")
+        .body(Body::empty())
+        .unwrap();
+    req.extensions_mut().insert(axum::extract::ConnectInfo("127.0.0.1:7000".parse::<std::net::SocketAddr>().unwrap()));
+    let res = origin.oneshot(req).await.unwrap();
+    let bytes = res.into_body().collect().await.unwrap().to_bytes();
+    let asm: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(asm["issuer"], "https://home.example.test", "{asm}");
+}
