@@ -124,7 +124,7 @@ fetch() { # url dest
   fi
 }
 
-fetch_progress() { # url dest: fetch with visible progress (the release archive is tens of MB)
+fetch_progress() { # url dest [bytes]: fetch with visible progress (the release archive is tens of MB)
   if [ $TTY_ERR = 1 ]; then
     if has curl; then
       if local_url "$1"; then proto='=http'; else proto='=https'; fi
@@ -142,7 +142,14 @@ fetch_progress() { # url dest: fetch with visible progress (the release archive 
   while kill -0 "$FETCH_PID" 2>/dev/null; do
     sleep 1
     n=$((n + 1))
-    if [ $((n % 10)) -eq 0 ] && [ -f "$2" ]; then info "… $(mb "$(wc -c <"$2")") so far ($n s)"; fi
+    if [ $((n % 10)) -eq 0 ] && [ -f "$2" ]; then
+      got="$(wc -c <"$2" | tr -d ' ')"
+      if [ -n "${3:-}" ] && [ "$3" -gt 0 ]; then
+        info "… $(mb "$got") of $(mb "$3") ($((got * 100 / $3))%, $n s)"
+      else
+        info "… $(mb "$got") so far ($n s)"
+      fi
+    fi
   done
   rc=0
   wait "$FETCH_PID" || rc=$?
@@ -150,14 +157,13 @@ fetch_progress() { # url dest: fetch with visible progress (the release archive 
   return $rc
 }
 
-resolve_latest() { # best effort, for the header only: GitHub redirects <base>/latest to <base>/tag/v<version>
-  has curl || return 0
-  if local_url "$BASE_URL"; then proto='=http'; else proto='=https'; fi
-  loc="$(curl -fsSI --proto "$proto" --tlsv1.2 --max-time 10 -o /dev/null -w '%{redirect_url}' "$BASE_URL/latest" 2>/dev/null)" || return 0
-  v="${loc##*/tag/v}"
-  [ "$v" != "$loc" ] || return 0
-  case "$v" in *[!0-9A-Za-z.+-]* | "") return 0 ;; esac
-  echo "$v"
+release_info() { # dl asset: "version size" from the release's release.json (best effort; empty when missing)
+  fetch "$1/release.json" "$TMP/release.json" 2>/dev/null || return 0
+  v="$(sed -n 's/^[[:space:]]*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$TMP/release.json" | head -1)"
+  z="$(grep -F "\"file\": \"$2\"" "$TMP/release.json" | sed -n 's/.*"size"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p' | head -1)"
+  case "$v" in *[!0-9A-Za-z.+-]* | "") v="" ;; esac
+  case "$z" in *[!0-9]* | "") z="" ;; esac
+  echo "${v:--} ${z:--}"
 }
 
 sha256() {
@@ -369,20 +375,34 @@ install_alfred() {
       VERSION="${VERSION#v}"
       case "$VERSION" in *[!0-9A-Za-z.+-]* | "") die "bad version: $VERSION" ;; esac
       if [ "$VERSION" = latest ]; then dl="$BASE_URL/latest/download"; else dl="$BASE_URL/download/v$VERSION"; fi
-      if [ "$VERSION" = latest ]; then
-        newest="$(resolve_latest)"
-        if [ -n "$newest" ]; then shown="$newest (newest release)"; else shown="(newest release)"; fi
+      asset="alfred-linux-$arch.tar.gz"
+      rel="$(release_info "$dl" "$asset")"
+      newest="${rel% *}" size="${rel#* }"
+      [ "$newest" != - ] || newest=""
+      [ "$size" != - ] || size=""
+      if [ "$VERSION" = latest ]; then shown="${newest:+$newest }(newest release)"; else shown="$VERSION"; fi
+      # A Raspberry Pi 2 downloaded the 23 MB release at about 75 KB/s (5 minutes).
+      what="" mins=""
+      if [ -n "$size" ]; then
+        what="$(mb "$size")"
+        mins=$(((size / 75000 + 30) / 60))
+        [ "$mins" -ge 1 ] || mins=1
+      fi
+      if [ "$arch" = armv7 ] && [ -n "$mins" ]; then
+        est="about $((mins + 1)) minutes on a Raspberry Pi 2, mostly the $what download; less on a newer board"
+      elif [ "$arch" = armv7 ]; then
+        est="about 5–7 minutes on a Raspberry Pi 2, mostly the download; less on a newer board"
       else
-        shown="$VERSION"
+        est="a few minutes at most, mostly the${what:+ $what} download"
       fi
       STEPS=6
-      header "$shown for $arch" "about 2–5 minutes on a Raspberry Pi 2, mostly the download; less on newer boards"
+      header "$shown for $arch" "$est"
 
-      asset="alfred-linux-$arch.tar.gz"
-      step "Downloading Alfred for $arch"
+      step "Downloading Alfred for $arch${what:+ ($what)}"
       info "from $dl/$asset"
+      if [ "$arch" = armv7 ] && [ -n "$mins" ]; then info "about $mins minutes on a Raspberry Pi 2; progress below"; fi
       t0="$(now_s)"
-      fetch_progress "$dl/$asset" "$TMP/$asset" || die "no Alfred $VERSION build for $arch at $dl/"
+      fetch_progress "$dl/$asset" "$TMP/$asset" "$size" || die "no Alfred $VERSION build for $arch at $dl/"
       took="$(since "$t0")"
       ok "Downloaded $(mb "$(wc -c <"$TMP/$asset")")${took:+ in $took}"
 

@@ -80,7 +80,8 @@ if out="$(sh /get.sh 2>&1)"; then
   echo "$out" | grep -q "Alfred $V is running" && pass "fresh install starts the hub" || bad "no running message"
   echo "$out" | grep -q "creates the owner account" && pass "first-run hint shown" || bad "no first-run hint"
   echo "$out" | grep -q "alfred setup-code" && pass "setup-code hint shown" || bad "no setup-code hint"
-  echo "$out" | grep -q "Installing:  Alfred" && echo "$out" | grep -q "Your data:   /var/lib/alfred" && pass "header shown" || bad "no header"
+  echo "$out" | grep -q "Installing:  Alfred $V (newest release) for $ARCH" && echo "$out" | grep -q "Your data:   /var/lib/alfred" && pass "header shows version from release.json" || bad "no header with version"
+  echo "$out" | grep -Eq "^Step 1/6: Downloading Alfred for $ARCH \([0-9.]+ MB\)$" && pass "size shown before the download" || bad "no size before download"
   for n in 1 2 3 4 5 6; do echo "$out" | grep -q "^Step $n/6: " || bad "no Step $n/6 line"; done
   echo "$out" | grep -q "^Step 6/6: " && pass "numbered steps 1-6 shown" || true
   echo "$out" | grep -Eq "Downloaded [0-9.]+ MB" && pass "download size shown" || bad "no download size"
