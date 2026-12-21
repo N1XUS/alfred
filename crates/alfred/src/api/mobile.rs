@@ -5,7 +5,6 @@ use super::{bearer, via_relay, Admin, ApiError, ApiResult, AppState, ClientIp, C
 use crate::auth::TokenKind;
 use crate::core::privacy::Visibility;
 use crate::mobile::{push::Note, Mobile, RegisterReq, Settings};
-use axum::body::Bytes;
 use axum::extract::{FromRequestParts, Path, State};
 use axum::http::{header, request::Parts, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -78,7 +77,7 @@ async fn lookup(State(s): State<AppState>, ip: ClientIp, body: Option<Json<Looku
         r.headers_mut().insert(header::RETRY_AFTER, secs.max(1).into());
         r
     };
-    if !m.lookup_limit.allow(&ip.0) {
+    if !m.lookup_limit.allow(&crate::mobile::rate_key(&ip.0)) {
         return too_many(60, Msg::new("mobile.pair.short_wait").p("seconds", 60));
     }
     let req = body.map(|b| b.0.lookup).unwrap_or_default();
@@ -97,7 +96,7 @@ async fn pair_status(State(s): State<AppState>, CurrentUser(_u): CurrentUser) ->
 
 async fn register(State(s): State<AppState>, ip: ClientIp, Json(r): Json<RegisterReq>) -> Result<Json<Value>, MsgApiError> {
     let m = mobile(&s);
-    if !m.register_limit.allow(&ip.0) {
+    if !m.register_limit.allow(&crate::mobile::rate_key(&ip.0)) {
         return Err(ApiError(StatusCode::TOO_MANY_REQUESTS, "too many registration attempts; wait a minute".into()).into());
     }
     let out = m.register(r).await.map_err(|e| {
@@ -213,7 +212,16 @@ async fn put_privacy(State(s): State<AppState>, CurrentUser(u): CurrentUser, Jso
     Ok(Json(json!({ "visibility": r.visibility })))
 }
 
-async fn webhook(State(s): State<AppState>, ip: ClientIp, headers: HeaderMap, Path(webhook_id): Path<String>, body: Bytes) -> impl IntoResponse {
-    let r = crate::mobile::handle_webhook(&mobile(&s), &webhook_id, &body, &ip.0, via_relay(&headers)).await;
+/// The phone's id, token and rate limits are checked before the body is read.
+async fn webhook(State(s): State<AppState>, ip: ClientIp, headers: HeaderMap, Path(webhook_id): Path<String>, body: axum::body::Body) -> impl IntoResponse {
+    let m = mobile(&s);
+    let remote = via_relay(&headers);
+    let r = match crate::mobile::precheck_webhook(&m, &webhook_id, &ip.0, remote) {
+        Err(r) => r,
+        Ok(checked) => match axum::body::to_bytes(body, WEBHOOK_MAX_BYTES).await {
+            Ok(body) => crate::mobile::handle_checked_webhook(&m, &webhook_id, checked, &body, remote).await,
+            Err(_) => crate::mobile::Reply { status: 413, body: json!({ "error": "too_large", "message": "webhook body too large" }) },
+        },
+    };
     (StatusCode::from_u16(r.status).unwrap_or(StatusCode::BAD_REQUEST), Json(r.body))
 }

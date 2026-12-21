@@ -137,11 +137,19 @@ impl Auth {
         if missing && self.onboarding_setup_code().is_none() {
             return Err(crate::i18n::error(crate::i18n::Msg::new("onboarding.error.already")));
         }
+        // Counted as a failure until the code matched, so parallel guesses see each other.
+        let attempt = self.begin_attempt(&[&key], false).map_err(|r| {
+            let wait = match r {
+                Refused::Wait(w) => w,
+                Refused::Busy => 1,
+            };
+            crate::i18n::error(crate::i18n::Msg::new("invites.error.too_many").p("s", wait))
+        })?;
         if !code.is_some_and(|c| self.setup_code_ok(c)) {
-            self.fail(&key);
             tracing::warn!("wrong onboarding setup code from {client}");
             return Err(crate::i18n::error(crate::i18n::Msg::new("onboarding.error.setup_code")));
         }
+        attempt.succeeded(&[]);
         Ok(())
     }
 

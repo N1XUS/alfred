@@ -76,7 +76,9 @@ Roles, scopes and sensitive grants: `docs/design/user-roles.md`. This page: who 
 ## Accounts
 - Password change: current password required, throttled (`stepup|user`), audited; guests and guest-link sessions refused
 - MFA disable / new recovery codes: same step-up throttle
-- Login: per-IP + per-account throttle (`user|name`, 30 free failures, backoff ≤5 min) — rotating addresses cannot brute-force one account; throttle-table overflow evicts oldest address entries, never account entries
+- Login: per-IP + per-account throttle (`user|name`, 30 free failures, backoff ≤5 min) — rotating addresses cannot brute-force one account; throttle-table overflow (10,000 keys) evicts oldest address entries (`ip`, `ip|user`, `guest:`, `invite:`, `setup:`), never per-account entries (`user|`, `mfa|`, `stepup|`, `guest-link|`)
+- Every password / PIN / code check (sign-in, two-factor, step-up, own password, terminal re-entry, guest-link PIN, setup code) counts as a failure from the moment it starts, under one lock, and is taken back only when it matched: parallel bursts get no more tries than sequential ones
+- Password hashing (argon2, ~19 MiB each): at most 2 hashes / checks at once hub-wide; over → refused at once with 429 ("too many sign-in checks at once"), not counted as a failure
 - Guest-link sessions and phone tokens cannot reach `/api/auth/{password,mfa,tokens,revoke_all}`, `/api/oauth/`, `/api/mcp/tokens`, `/api/mobile/pair` (`api::mints_credential`): nothing that outlives the link / the phone
 - Account changes (`api::account_change`): create / edit users, temporary grants, invites, guest links, tokens (`/api/auth/tokens`, `/api/mcp/tokens`), phone / remote pairing, two-factor on, resetting someone else's two-factor
   - Members and above: fresh step-up needed (password / authenticator code within `step_up_minutes`), at home too; 401 `step_up_required`. Password sign-in counts as fresh
@@ -141,7 +143,9 @@ Roles, scopes and sensitive grants: `docs/design/user-roles.md`. This page: who 
 - `/api/webhook/<id>` unauthenticated (id = credential); POST / PUT fire; GET / HEAD → 405 unless a trigger opts in via `allowed_methods` (no firing from link previews / prefetch / `<img>`)
 - `local_only`: trigger ignores relay / Cloudflare callers (`via_relay`) and public addresses (local = loopback / RFC 1918 / link-local / ULA / trusted networks); same 200 answer
 - Default when absent: `false` (existing remote webhooks keep working); UI + assistant write `true` for new triggers
-- Rate limit: 60/min per id, 120/min per client address; tables capped (4096 keys, shared `mobile::Limiter`)
+- Rate limit: 60/min per id, 120/min per client address (IPv6 by /64); checked before the body is read. Ids no trigger uses: same 200, body never read, no `webhook` event, own per-id table (a flood of made-up ids cannot push out or block real ones)
+- Body ≤ 64 KiB (413)
+- Limiter tables (`mobile::Limiter`, 4096 keys): when full within one minute the least recently used keys are dropped; new keys are never refused for lack of room
 - New ids 128-bit random (UI, assistant / MCP when `webhook_id` omitted); short ids still accepted, editor shows "generate new id" hint
 
 ## Phone app (docs/mobile-api.md)
@@ -150,7 +154,7 @@ Roles, scopes and sensitive grants: `docs/design/user-roles.md`. This page: who 
 - Hub key over plain LAN http: 6-digit check code SHA-256(hub_pub ‖ code) compared by the person before registering; attacker can't grind it without the code
 - Phone list / rename / revoke / test push and `list_phones`: own phones; admins those of users they manage
 - Phone token (`mobile`): normal API as its user; no credential or account-change endpoints, no MCP (above); revoked with the phone
-- Webhook: dead once the token is gone (revoke, sign out everywhere, password reset, account deleted / expired); home-only accounts refused remotely; unknown ids rate-limited per IP without taking the phone lock; per-phone limit keyed by device; limiter tables capped (4096 keys)
+- Webhook: dead once the token is gone (revoke, sign out everywhere, password reset, account deleted / expired); home-only accounts refused remotely; unknown ids rate-limited per IP (IPv6 by /64) without taking the phone lock; per-phone limit keyed by device; id, token and limits checked before the body (≤ 64 KiB) is read; limiter tables capped (4096 keys, least recently used dropped when full)
 - Phone writes (counter, revoke, rename, push bookkeeping) under one lock: no resurrected phones, no counter rollback
 - Push (`notify.mobile_*`, #53): members only to their own phones (`mobile_all` allowed, not critical); `data.critical` (bypasses Silent / DND) only admins, automations, scripts; checked at the call gate (REST, WS, assistant, MCP, voice) — triggered automations run as the hub, so a member-triggered (e.g. tag) automation keeps full ability; exception: automations started by a phone's notification answer run as that phone's user (#44)
 - `notification_action`: only actions pushed to that phone (7 days, 20 notifications, one answer each) — no arbitrary events from members
@@ -200,6 +204,16 @@ Roles, scopes and sensitive grants: `docs/design/user-roles.md`. This page: who 
 - Clean environment, descriptors closed, ambient capabilities cleared; output windowed (256 KiB)
 - Access log kind `terminal` (never keystrokes / output); owner notified on opening
 - No service, assistant or MCP tool
+
+## Resource limits (hub on a 1 GiB Raspberry Pi 2; `serve.rs`, `api/limits.rs`)
+- Connections (own accept loop): request headers within 15 s, else closed; ≤ 512 open connections, ≤ 64 per client address (IPv6 by /64); loopback (relay, Cloudflare tunnel) not capped per address. Over a cap → closed at once
+- Bodies: 1 MiB default (413). 16 MiB: `/api/ai/conversation`, `/api/services/…`, `/api/dashboards/…`, `/api/import/homeassistant`, `/api/blueprints/import`, `/api/themes/custom`; 32 MiB `/api/ai/conversation/stream`; 25 MiB `/api/house/import`; 3 MiB dashboard resources; 4 MiB `/api/mcp`; 64 KiB webhooks; 256 KiB UPnP NOTIFY; streamed uploads (backups, restore, hub update) keep their own caps
+- Request body must arrive within 30 s (not for streamed uploads)
+- Answer must start within 120 s (503 `timeout`); ≤ 128 requests at once (503 `busy` + `Retry-After: 1`). Neither applies to long-lived routes: WebSocket, terminal, MCP, assistant, camera / media streams, TTS, backups, updates, plugins, voice, imports
+- UPnP NOTIFY: callback token checked before the body is read (unknown → 412)
+- Calendars (feeds, CalDAV, Google, service calls): RRULE `INTERVAL` ≤ 1000, BYDAY ordinals ±53, ≤ 64 BYDAY entries, otherwise the rule is refused; dates / durations past the supported range are errors and end an expansion; `create_event` / `update_event` `in` ≤ 36,600 days. Parsers return errors, never panic (release builds abort on panic)
+- MCP: ≤ 8 open SSE streams per token / OAuth grant (429); legacy sessions ≤ 8 per token (its own oldest replaced), 64 in all (when full, the oldest session of the token holding the most goes); `/oauth/authorize` 30/min per address (429); client metadata documents fetched ≤ 20/min hub-wide
+- Agent audit log (`GET /api/mcp/audit`): successful read-only calls in their own ring (2000), changes / sensitive actions / refusals / errors in the main one (5000); reads never push out the rest; both 30 days
 
 ## HTTP headers (every response)
 - `X-Frame-Options: SAMEORIGIN`, `Content-Security-Policy: frame-ancestors 'self'; object-src 'none'; base-uri 'self'`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`; handlers may set stricter ones

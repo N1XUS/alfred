@@ -33,9 +33,8 @@ impl Auth {
         if wait > 0 {
             bail!("too many failed attempts, try again in {wait} s");
         }
+        let attempt = self.begin_attempt(&[&throttle, client], false).map_err(Refused::into_error)?;
         if !self.check_second_factor(&user_id, code)? {
-            self.fail(&throttle);
-            self.fail(client);
             let mut c = self.challenges.lock();
             if let Some(ch) = c.get_mut(&key) {
                 ch.attempts += 1;
@@ -47,7 +46,7 @@ impl Auth {
             bail!("invalid code");
         }
         self.challenges.lock().remove(&key);
-        self.failures.lock().remove(&throttle);
+        attempt.succeeded(&[&throttle]);
         let user = self.user(&user_id).ok_or_else(|| anyhow!("user not found"))?;
         let token = self.issue(&user.id, "Login", TokenKind::Session)?;
         self.mark_step_up(&token);

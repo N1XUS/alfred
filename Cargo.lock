@@ -114,6 +114,8 @@ dependencies = [
  "hkdf",
  "hmac",
  "http-body-util",
+ "hyper",
+ "hyper-util",
  "if-addrs",
  "libc",
  "md-5",

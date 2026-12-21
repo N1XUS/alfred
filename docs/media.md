@@ -22,7 +22,7 @@ Local protocols only (except Spotify Web API / plex.tv PIN login). All players a
   - Entity with only `PLAY_MEDIA`: media sources
 - `GET /api/media_source/local_file/{token}/{name}`: token-signed, expiring file URL (Range supported) — what players fetch
 - `GET /api/media_source/proxy/{token}`: artwork proxy (LAN-only art / art needing auth headers)
-- `NOTIFY /api/upnp/notify/{token}`: GENA callback (token per subscription, SID checked, 412 otherwise)
+- `NOTIFY /api/upnp/notify/{token}`: GENA callback (token per subscription, SID checked, 412 otherwise); unknown tokens refused before the body is read; body ≤ 256 KiB (413)
 - `GET /api/spotify/callback`: alias of `/api/oauth2/callback` (Spotify apps registered before the generic OAuth2 flow)
 - Service `media_player.browse_media` returns the same JSON (service response)
 

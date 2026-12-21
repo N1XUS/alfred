@@ -115,7 +115,7 @@ From `mobile/tests.rs::published_test_vectors` (hex unless noted):
 
 ## Webhook
 
-`POST /api/mobile/webhook/<webhook_id>`; no bearer (the 32-byte random id + the key are the credentials). Body ≤ 64 KiB.
+`POST /api/mobile/webhook/<webhook_id>`; no bearer (the 32-byte random id + the key are the credentials). Body ≤ 64 KiB (413); the id and rate limits are checked before the body is read.
 
 - Envelope: `{"type":"update_location","encrypted":true,"data":"<base64 sealed>"}`. Plain bodies are always refused (`encryption_required`).
 - Plaintext: `{"counter": <u64>, "ts": <Unix seconds>, "payload": {…}}`

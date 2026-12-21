@@ -10,7 +10,10 @@ use axum::{Json, Router};
 use serde_json::{json, Value};
 
 pub fn routes() -> Router<AppState> {
-    Router::new().route("/api/themes", get(list)).route("/api/themes/default", put(put_default)).route("/api/themes/custom", put(put_custom))
+    Router::new()
+        .route("/api/themes", get(list))
+        .route("/api/themes/default", put(put_default))
+        .route("/api/themes/custom", put(put_custom).layer(super::rest::large_body()))
 }
 
 fn body(cfg: &ThemesConfig) -> Value {

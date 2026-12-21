@@ -12,9 +12,8 @@
 
 use super::audit::{kind, AccessEntry, Outcome};
 use super::perm::{temp_sensitive_ok, TempGrant, TempKind};
-use super::{argon, forbidden, hash_token, may_manage, Auth, Role, User, FREE_FAILURES_PAIR};
+use super::{forbidden, hash_token, may_manage, Auth, Refused, Role, User, FREE_FAILURES_PAIR};
 use anyhow::{anyhow, bail, Result};
-use argon2::password_hash::{PasswordHash, PasswordVerifier};
 use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -207,22 +206,31 @@ impl Auth {
         }
         let u = self.user(user_id).ok_or_else(|| anyhow!("user not found"))?;
         let ok = match (password.filter(|p| !p.is_empty()), code.map(str::trim).filter(|c| !c.is_empty())) {
-            (Some(p), _) => PasswordHash::new(&u.password_hash).map(|h| argon().verify_password(p.as_bytes(), &h).is_ok()).unwrap_or(false),
+            (Some(p), _) => {
+                let attempt = self.begin_attempt(&[&throttle, client], true).map_err(Refused::into_error)?;
+                let ok = attempt.verify(&u.password_hash, p);
+                if ok {
+                    attempt.succeeded(&[&throttle]);
+                }
+                ok
+            }
             (None, Some(c)) => {
                 if u.totp.is_none() {
                     bail!("two-factor sign-in is off for this account: enter your password");
                 }
+                let attempt = self.begin_attempt(&[&throttle, client], false).map_err(Refused::into_error)?;
                 // Six-digit app codes only (recovery codes are for signing in without the phone).
-                c.len() == 6 && c.chars().all(|d| d.is_ascii_digit()) && self.check_second_factor(user_id, c)?
+                let ok = c.len() == 6 && c.chars().all(|d| d.is_ascii_digit()) && self.check_second_factor(user_id, c)?;
+                if ok {
+                    attempt.succeeded(&[&throttle]);
+                }
+                ok
             }
             (None, None) => bail!("enter your password or a code from your authenticator app"),
         };
         if !ok {
-            self.fail(&throttle);
-            self.fail(client);
             return Err(anyhow::Error::new(StepUpFailed("that didn't match; try again".into())));
         }
-        self.failures.lock().remove(&throttle);
         let now = Utc::now();
         let mut m = self.step_ups.lock();
         if m.len() > 1000 {
@@ -242,13 +250,11 @@ impl Auth {
             bail!("too many failed attempts, try again in {wait} s");
         }
         let u = self.user(user_id).ok_or_else(|| anyhow!("user not found"))?;
-        let ok = PasswordHash::new(&u.password_hash).map(|h| argon().verify_password(password.as_bytes(), &h).is_ok()).unwrap_or(false);
-        if !ok {
-            self.fail(&throttle);
-            self.fail(client);
+        let attempt = self.begin_attempt(&[&throttle, client], true).map_err(Refused::into_error)?;
+        if !attempt.verify(&u.password_hash, password) {
             bail!("wrong password");
         }
-        self.failures.lock().remove(&throttle);
+        attempt.succeeded(&[&throttle]);
         Ok(())
     }
 
@@ -267,16 +273,19 @@ impl Auth {
         if password.is_empty() || (u.totp.is_some() && code.is_empty()) {
             return Err(Reauth::Incomplete);
         }
-        let password_ok = PasswordHash::new(&u.password_hash).is_ok_and(|h| argon().verify_password(password.as_bytes(), &h).is_ok());
+        let attempt = self.begin_attempt(&[&throttle, client], true).map_err(|r| match r {
+            // Every password-hashing slot is in use: answered like a short wait.
+            Refused::Busy => Reauth::Throttled(1),
+            Refused::Wait(w) => Reauth::Throttled(w),
+        })?;
+        let password_ok = attempt.verify(&u.password_hash, password);
         // Six-digit app codes only, each accepted once; not used up by a wrong password.
         let ok = password_ok
             && (u.totp.is_none() || (code.len() == 6 && code.bytes().all(|d| d.is_ascii_digit()) && self.check_second_factor(user_id, code).unwrap_or(false)));
         if !ok {
-            self.fail(&throttle);
-            self.fail(client);
             return Err(Reauth::Mismatch);
         }
-        self.failures.lock().remove(&throttle);
+        attempt.succeeded(&[&throttle]);
         Ok(())
     }
 
@@ -288,12 +297,11 @@ impl Auth {
             bail!("too many failed attempts, try again in {wait} s");
         }
         let digits = code.trim();
+        let attempt = self.begin_attempt(&[&throttle, client], false).map_err(Refused::into_error)?;
         if digits.len() != 6 || !self.check_second_factor(user_id, digits)? {
-            self.fail(&throttle);
-            self.fail(client);
             bail!("invalid code");
         }
-        self.failures.lock().remove(&throttle);
+        attempt.succeeded(&[&throttle]);
         Ok(())
     }
 

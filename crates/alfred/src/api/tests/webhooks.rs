@@ -125,3 +125,84 @@ async fn assistant_generates_long_local_only_ids() {
     assert_eq!(tr[3]["local_only"], false, "explicit choice kept");
     assert!(tr[4].get("webhook_id").is_none());
 }
+
+/// A request body that records whether anything read it.
+fn tripwire(bytes: Vec<u8>) -> (Body, Arc<std::sync::atomic::AtomicBool>) {
+    let read = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let r = read.clone();
+    let stream = futures::stream::once(async move {
+        r.store(true, std::sync::atomic::Ordering::SeqCst);
+        Ok::<_, std::io::Error>(axum::body::Bytes::from(bytes))
+    });
+    (Body::from_stream(stream), read)
+}
+
+async fn hook_body(t: &T, uri: &str, method: &str, peer: &str, body: Body) -> StatusCode {
+    let mut req = Request::builder().method(method).uri(uri).body(body).unwrap();
+    req.extensions_mut().insert(ConnectInfo(peer.parse::<SocketAddr>().unwrap()));
+    t.app.clone().oneshot(req).await.unwrap().status()
+}
+
+#[tokio::test]
+async fn unknown_ids_fire_nothing_and_their_body_is_not_read() {
+    let t = setup();
+    let mut rx = t.state.hub.bus.subscribe();
+    let (body, read) = tripwire(b"{\"x\":1}".to_vec());
+    assert_eq!(hook_body(&t, "/api/webhook/nobody_uses_this_id", "POST", "10.47.0.1:1", body).await, StatusCode::OK, "same answer as a real id");
+    assert!(!read.load(std::sync::atomic::Ordering::SeqCst), "body read for an unknown id");
+    let fired = tokio::time::timeout(std::time::Duration::from_millis(300), async {
+        while let Some(ev) = crate::core::bus::recv(&mut rx).await {
+            if ev.event_type == crate::core::EVENT_WEBHOOK {
+                return true;
+            }
+        }
+        false
+    })
+    .await
+    .unwrap_or(false);
+    assert!(!fired, "an unknown id fired a webhook event");
+}
+
+#[tokio::test]
+async fn the_rate_limit_is_checked_before_the_body_is_read() {
+    let t = setup();
+    auto(&t, "hook_rl_body", json!({})).await;
+    // Fill this id's budget (a minute boundary may reset it: keep going until refused).
+    for i in 0..200 {
+        let (body, read) = tripwire(b"{}".to_vec());
+        let st = hook_body(&t, "/api/webhook/hook_rl_body", "POST", &format!("10.48.0.{}:1", i % 250), body).await;
+        if st == StatusCode::TOO_MANY_REQUESTS {
+            assert!(!read.load(std::sync::atomic::Ordering::SeqCst), "body read before the rate limit");
+            return;
+        }
+        assert_eq!(st, StatusCode::OK);
+    }
+    panic!("never rate limited");
+}
+
+#[tokio::test]
+async fn webhook_bodies_are_capped_at_64_kib() {
+    let t = setup();
+    auto(&t, "hook_big", json!({})).await;
+    let max = crate::automation::webhook::MAX_BODY_BYTES;
+    assert_eq!(max, 64 * 1024);
+    assert_eq!(hook_body(&t, "/api/webhook/hook_big", "POST", "10.49.0.1:1", Body::from(vec![b'a'; max])).await, StatusCode::OK);
+    assert_eq!(hook_body(&t, "/api/webhook/hook_big", "POST", "10.49.0.1:1", Body::from(vec![b'a'; max + 1])).await, StatusCode::PAYLOAD_TOO_LARGE);
+}
+
+#[tokio::test]
+async fn upnp_events_for_unknown_callbacks_are_not_read() {
+    let t = setup();
+    let (body, read) = tripwire(b"<e:propertyset/>".to_vec());
+    assert_eq!(hook_body(&t, "/api/upnp/notify/not-a-token", "NOTIFY", "192.168.1.30:1", body).await, StatusCode::PRECONDITION_FAILED);
+    assert!(!read.load(std::sync::atomic::Ordering::SeqCst), "body read for an unknown callback");
+}
+
+#[tokio::test]
+async fn phone_webhooks_with_unknown_ids_are_not_read() {
+    let t = setup();
+    let (body, read) = tripwire(b"{}".to_vec());
+    let st = hook_body(&t, &format!("/api/mobile/webhook/{}", "x".repeat(43)), "POST", "10.50.0.1:1", body).await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+    assert!(!read.load(std::sync::atomic::Ordering::SeqCst), "body read for an unknown phone");
+}

@@ -172,11 +172,17 @@ fn parse_date(v: &Value) -> Result<NaiveDate> {
     NaiveDate::parse_from_str(s.trim(), "%Y-%m-%d").map_err(|_| anyhow!("invalid date '{s}' (YYYY-MM-DD)"))
 }
 
+/// Furthest `in: {days, weeks}` offset accepted by `create_event` / `update_event` (about 100 years).
+pub const MAX_IN_DAYS: i64 = 36_600;
+
 /// (start, end) of `create_event` / `update_event` data; None when the data has no time fields.
 fn event_times(d: &Map<String, Value>, tz: Tz, today: NaiveDate) -> Result<Option<(When, When)>> {
     if let Some(s) = d.get("start_date_time") {
         let s = parse_datetime(s, tz)?;
-        let e = d.get("end_date_time").map(|e| parse_datetime(e, tz)).transpose()?.unwrap_or(s + Duration::hours(1));
+        let e = match d.get("end_date_time") {
+            Some(e) => parse_datetime(e, tz)?,
+            None => s.checked_add_signed(Duration::hours(1)).ok_or_else(|| anyhow!("start_date_time out of range"))?,
+        };
         if e <= s {
             bail!("end_date_time must be after start_date_time");
         }
@@ -184,19 +190,25 @@ fn event_times(d: &Map<String, Value>, tz: Tz, today: NaiveDate) -> Result<Optio
     }
     if let Some(s) = d.get("start_date") {
         let s = parse_date(s)?;
-        let e = d.get("end_date").map(parse_date).transpose()?.unwrap_or(s + Duration::days(1));
+        let e = match d.get("end_date") {
+            Some(e) => parse_date(e)?,
+            None => ics::add_days(s, 1).ok_or_else(|| anyhow!("start_date out of range"))?,
+        };
         if e <= s {
             bail!("end_date must be after start_date (end is exclusive)");
         }
         return Ok(Some((When::Date(s), When::Date(e))));
     }
     if let Some(i) = d.get("in").and_then(Value::as_object) {
-        let days = i.get("days").and_then(Value::as_i64).unwrap_or(0) + 7 * i.get("weeks").and_then(Value::as_i64).unwrap_or(0);
+        let num = |k: &str| i.get(k).and_then(Value::as_i64).unwrap_or(0);
+        let days = num("weeks").checked_mul(7).and_then(|w| w.checked_add(num("days"))).filter(|d| *d <= MAX_IN_DAYS);
+        let Some(days) = days else { bail!("in is too far ahead (at most {MAX_IN_DAYS} days)") };
         if days <= 0 {
             bail!("in needs days or weeks");
         }
-        let s = today + Duration::days(days);
-        return Ok(Some((When::Date(s), When::Date(s + Duration::days(1)))));
+        let s = ics::add_days(today, days).ok_or_else(|| anyhow!("in is too far ahead"))?;
+        let e = ics::add_days(s, 1).ok_or_else(|| anyhow!("in is too far ahead"))?;
+        return Ok(Some((When::Date(s), When::Date(e))));
     }
     Ok(None)
 }
@@ -317,7 +329,9 @@ impl Calendar {
                 let start = d.get("start_date_time").map(|v| parse_datetime(v, tz)).transpose()?.unwrap_or_else(Utc::now);
                 let end = match (d.get("end_date_time"), d.get("duration")) {
                     (Some(e), _) => parse_datetime(e, tz)?,
-                    (None, Some(dur)) => start + crate::automation::model::signed_duration(dur)?,
+                    (None, Some(dur)) => {
+                        start.checked_add_signed(crate::automation::model::signed_duration(dur)?).ok_or_else(|| anyhow!("duration out of range"))?
+                    }
                     (None, None) => bail!("get_events needs end_date_time or duration"),
                 };
                 if end <= start {
@@ -422,6 +436,28 @@ mod tests {
         assert_eq!((s.to_string(), e.to_string()), ("2026-12-12".into(), "2026-12-13".into()));
         assert!(event_times(&d(json!({"start_date": "2026-12-10", "end_date": "2026-12-10"})), tz, today).is_err());
         assert!(event_times(&d(json!({})), tz, today).unwrap().is_none());
+    }
+
+    #[test]
+    fn huge_service_offsets_are_errors_not_panics() {
+        let tz: Tz = "Europe/Berlin".parse().unwrap();
+        let today = NaiveDate::from_ymd_opt(2026, 12, 9).unwrap();
+        let d = |v: Value| v.as_object().cloned().unwrap();
+        for v in [
+            json!({"in": {"days": 1_000_000_000_000_000i64}}),
+            json!({"in": {"days": i64::MAX}}),
+            json!({"in": {"weeks": i64::MAX}}),
+            json!({"in": {"days": i64::MAX, "weeks": 1}}),
+            json!({"in": {"days": MAX_IN_DAYS + 1}}),
+            json!({"start_date": "+262143-12-31"}),
+        ] {
+            assert!(event_times(&d(v.clone()), tz, today).is_err(), "{v}");
+        }
+        // Floats are not whole days: ignored like before (no days given).
+        assert!(event_times(&d(json!({"in": {"days": 1e15}})), tz, today).is_err());
+        let (s, _) = event_times(&d(json!({"in": {"days": MAX_IN_DAYS}})), tz, today).unwrap().unwrap();
+        assert!(matches!(s, When::Date(_)));
+        assert!(event_times(&d(json!({"in": {"days": 1}})), tz, NaiveDate::MAX).is_err(), "past the last date");
     }
 
     #[test]

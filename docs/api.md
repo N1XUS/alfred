@@ -120,6 +120,8 @@ The demo integration showcases all of these: `climate.thermostat` (heat_cool ran
 ## Errors
 
 Every error: HTTP status + `{ "error": "not_found"|"unauthorized"|"forbidden"|"invalid"|"rate_limited"|"error", "message": "..." }`.
+- Limits (docs/security.md › Resource limits): body over the route's limit (1 MiB by default) → 413; body not sent within 30 s → 400; no answer within 120 s → 503 `{ "error": "timeout" }`; too many requests at once → 503 `{ "error": "busy" }` + `Retry-After: 1`. Request headers must arrive within 15 s; too many open connections from one address → connection closed.
+- Password checks (sign-in, two-factor, step-up, password change, guest-link PIN): 429 "too many sign-in checks at once; try again in a moment" when the hub is already checking 2 passwords; not counted as a failed attempt.
 AI SSE stream errors: `event: error`, data `{ "message" }`.
 
 ## REST
@@ -436,7 +438,7 @@ Audience: owner / admins every step; members only `phone` (their own phones); re
 
 ### Webhooks / system
 
-- `POST|PUT /api/webhook/:webhook_id` (no auth) → fires `webhook` triggers, body as `trigger.json` / `trigger.data`, query as `trigger.query`, plus `trigger.method`, `trigger.local`. Always 200 (unknown ids too: not enumerable); 429 over 60 calls/min per id or 120/min per client address.
+- `POST|PUT /api/webhook/:webhook_id` (no auth) → fires `webhook` triggers, body (≤ 64 KiB, else 413) as `trigger.json` / `trigger.data`, query as `trigger.query`, plus `trigger.method`, `trigger.local`. Always 200 (unknown ids too: not enumerable; nothing fires and the body is not read); 429 over 60 calls/min per id or 120/min per client address (IPv6 by /64).
   - `GET|HEAD`: 405 unless a webhook trigger for that id lists the method in `allowed_methods`.
   - Trigger options (HA-compatible): `allowed_methods` (default `[POST, PUT]`; GET / HEAD opt-in), `local_only` (ignore calls via relay / Cloudflare or from public addresses; answer is still 200). Absent `local_only` = `false` so older webhooks keep working remotely; UI and assistant save new webhooks with `true`.
   - Ids: UI and assistant generate 22-char random ids (128 bits); the assistant generates one when `webhook_id` is omitted and returns `webhook_ids`. Shorter ids work; the trigger editor suggests a new one.
@@ -506,6 +508,7 @@ Audience: owner / admins every step; members only `phone` (their own phones); re
 - `GET /api/calendars[?start=…&end=…][&entity_id=a,b]` → `[{ entity_id, name, icon?, color?, writable, events?, error? }]` sorted by name: calendars the caller can **view**. `writable` = the calendar supports writes and the caller may control it. `color` = entry option `color` (`#rrggbb`), absent → the UI picks one.
 - With `start` + `end` (RFC 3339 or local `YYYY-MM-DD HH:MM`, house time zone; ≤ 100 days; else 400) each row has `events` (`calendar.get_events` shape: `{uid, summary, start, end, description?, location?, rrule?}`, all-day = `YYYY-MM-DD`, end exclusive). View-only users get events too. A failing calendar gets `error` + empty `events`; the rest still answer.
 - Writes: `calendar.create_event` / `update_event` / `delete_event` via `POST /api/services/calendar/…` (control permission). `calendar.get_events` also takes several `entity_id`s (response keyed per entity).
+- Limits: `in: {days, weeks}` ≤ 36,600 days ahead; `rrule` with `INTERVAL` > 1000, a BYDAY ordinal beyond ±53 or more than 64 BYDAY entries → 400; dates past the supported range → 400.
 - Calendar entity attributes added for the view: `writable` (bool), `color` (when set).
 
 ### Heating (see docs/heating.md)

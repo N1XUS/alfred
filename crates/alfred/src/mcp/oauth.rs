@@ -88,7 +88,16 @@ pub struct OAuthState {
     register_limit: RateLimiter,
     token_limit: RateLimiter,
     request_limit: RateLimiter,
+    /// `/oauth/authorize` calls per client address.
+    authorize_limit: RateLimiter,
+    /// Client metadata documents fetched, hub-wide (each is an outgoing HTTPS request).
+    fetch_limit: RateLimiter,
 }
+
+/// `/oauth/authorize` calls per minute per client address (IPv6 by /64).
+pub const AUTHORIZE_PER_MIN: u32 = 30;
+/// Client metadata documents fetched per minute, hub-wide.
+pub const METADATA_FETCHES_PER_MIN: u32 = 20;
 
 impl Default for OAuthState {
     fn default() -> Self {
@@ -99,6 +108,8 @@ impl Default for OAuthState {
             register_limit: RateLimiter::new(10),
             token_limit: RateLimiter::new(60),
             request_limit: RateLimiter::new(600),
+            authorize_limit: RateLimiter::new(AUTHORIZE_PER_MIN),
+            fetch_limit: RateLimiter::new(METADATA_FETCHES_PER_MIN),
         }
     }
 }
@@ -250,6 +261,9 @@ async fn resolve_client(st: &AppState, oauth: &OAuthState, client_id: &str) -> R
     if url.path() == "/" || url.fragment().is_some() || !url.username().is_empty() {
         return Err("client_id URL must have a path and no fragment or credentials".into());
     }
+    if !oauth.fetch_limit.allow("all") {
+        return Err("too many client metadata lookups; try again in a minute".into());
+    }
     let text = crate::automation::blueprint::fetch(client_id, false).await.map_err(|e| format!("client metadata: {e:#}"))?;
     let doc: Value = serde_json::from_str(&text).map_err(|_| "client metadata is not JSON")?;
     if doc.get("client_id").and_then(Value::as_str) != Some(client_id) {
@@ -385,10 +399,14 @@ fn error_redirect(redirect_uri: &str, state: Option<&str>, issuer: &str, error: 
 }
 
 async fn authorize(State(st): State<AppState>, req: Request) -> Response {
-    let (parts, _) = req.into_parts();
+    let (mut parts, _) = req.into_parts();
+    let m = mcp(&parts);
+    let ip = ClientIp::from_request_parts(&mut parts, &st).await.map(|c| c.0).unwrap_or_default();
+    if !m.oauth.authorize_limit.allow(&crate::mobile::rate_key(&ip)) {
+        return (StatusCode::TOO_MANY_REQUESTS, "Too many authorization requests; try again in a minute.").into_response();
+    }
     let base = base_url(&parts, &st);
     let q = query_map(&parts);
-    let m = mcp(&parts);
     let bad = |msg: &str| (StatusCode::BAD_REQUEST, format!("Authorization request rejected: {msg}")).into_response();
     let Some(client_id) = q.get("client_id") else { return bad("client_id missing") };
     let client = match resolve_client(&st, &m.oauth, client_id).await {

@@ -72,6 +72,67 @@ pub(super) fn backoff(n: u32, free: u32) -> Duration {
     Duration::seconds((BACKOFF_BASE_SECS << exp).min(BACKOFF_MAX_SECS))
 }
 
+/// Throttle keys that count one account, user or guest link rather than one client
+/// address (`ip`, `ip|username`, `guest:ip`, `invite:ip`, `setup:ip`). They are only
+/// created for accounts and links that exist, and a full table never drops them, so
+/// filling it from many addresses cannot reset an account's throttle.
+pub(super) const ACCOUNT_KEY_PREFIXES: [&str; 4] = ["user|", "mfa|", "stepup|", "guest-link|"];
+
+pub(super) fn account_key(key: &str) -> bool {
+    ACCOUNT_KEY_PREFIXES.iter().any(|p| key.starts_with(p))
+}
+
+/// Why [`Auth::begin_attempt`] refused to start an attempt.
+#[derive(Debug)]
+pub(super) enum Refused {
+    /// Every password-hashing slot is in use ([`HashBusy`]).
+    Busy,
+    /// Held back by earlier failures: seconds to wait.
+    Wait(i64),
+}
+
+impl Refused {
+    /// The usual error: [`HashBusy`] or "too many failed attempts, try again in N s".
+    pub(super) fn into_error(self) -> anyhow::Error {
+        match self {
+            Refused::Busy => anyhow::Error::new(HashBusy),
+            Refused::Wait(w) => anyhow!("too many failed attempts, try again in {w} s"),
+        }
+    }
+}
+
+/// A throttled attempt in progress. It was counted as a failure on all its keys when it
+/// started, so parallel attempts see it; [`Attempt::succeeded`] takes that back. Dropping it
+/// without success leaves the failure counted. May hold a password-hashing slot.
+pub(super) struct Attempt<'a> {
+    auth: &'a Auth,
+    keys: Vec<String>,
+    _slot: Option<HashPermit<'a>>,
+}
+
+impl Attempt<'_> {
+    /// Whether `secret` matches the argon2 `hash`, using this attempt's hashing slot.
+    pub(super) fn verify(&self, hash: &str, secret: &str) -> bool {
+        PasswordHash::new(hash).is_ok_and(|h| argon().verify_password(secret.as_bytes(), &h).is_ok())
+    }
+
+    /// The attempt succeeded: reset the `clear` keys and take back the failure counted on
+    /// the others (the client address keeps earlier failures).
+    pub(super) fn succeeded(self, clear: &[&str]) {
+        let mut f = self.auth.failures.lock();
+        for k in &self.keys {
+            if clear.contains(&k.as_str()) {
+                f.remove(k);
+            } else if let Some(e) = f.get_mut(k) {
+                e.0 = e.0.saturating_sub(1);
+                if e.0 == 0 {
+                    f.remove(k);
+                }
+            }
+        }
+    }
+}
+
 impl Auth {
     /// Seconds until `key` may try again (0 = allowed).
     pub(super) fn wait_secs(&self, key: &str, free: u32) -> i64 {
@@ -85,11 +146,41 @@ impl Auth {
     pub(super) fn free_for(key: &str) -> u32 {
         if key.starts_with("user|") {
             FREE_FAILURES_USER
-        } else if key.contains('|') {
+        } else if key.contains('|') || key.starts_with("setup:") {
             FREE_FAILURES_PAIR
         } else {
             FREE_FAILURES_IP
         }
+    }
+
+    /// Seconds until `key` may try again with its usual free attempts (per-user waits are
+    /// capped at [`USER_BACKOFF_MAX_SECS`]).
+    fn wait_in(f: &HashMap<String, (u32, DateTime<Utc>)>, key: &str, now: DateTime<Utc>) -> i64 {
+        let Some((n, last)) = f.get(key) else { return 0 };
+        let w = (*last + backoff(*n, Self::free_for(key)) - now).num_seconds().max(0);
+        if key.starts_with("user|") {
+            w.min(USER_BACKOFF_MAX_SECS)
+        } else {
+            w
+        }
+    }
+
+    /// Start a throttled attempt on `keys`: with `hashing`, take a password-hashing slot
+    /// first (none free: [`Refused::Busy`], nothing counted); refuse while any key is held
+    /// back; else count one failure on every key now, under one lock, so a burst of
+    /// parallel requests cannot all pass the check before the first one fails.
+    pub(super) fn begin_attempt(&self, keys: &[&str], hashing: bool) -> std::result::Result<Attempt<'_>, Refused> {
+        let slot = if hashing { Some(self.hash_permit().map_err(|_| Refused::Busy)?) } else { None };
+        let now = Utc::now();
+        let mut f = self.failures.lock();
+        let wait = keys.iter().map(|k| Self::wait_in(&f, k, now)).max().unwrap_or(0);
+        if wait > 0 {
+            return Err(Refused::Wait(wait));
+        }
+        for k in keys {
+            Self::count_failure(&mut f, k, now);
+        }
+        Ok(Attempt { auth: self, keys: keys.iter().map(|k| (*k).to_owned()).collect(), _slot: slot })
     }
 
     /// Login sources with failures (most recent first), for the admin view.
@@ -123,16 +214,20 @@ impl Auth {
 
     pub(super) fn fail(&self, key: &str) {
         let now = Utc::now();
-        let mut f = self.failures.lock();
+        Self::count_failure(&mut self.failures.lock(), key, now);
+    }
+
+    /// Count one failure on `key`, keeping the table bounded.
+    fn count_failure(f: &mut HashMap<String, (u32, DateTime<Utc>)>, key: &str, now: DateTime<Utc>) {
         // Prune entries whose backoff has expired and that are idle for an hour.
-        if f.len() >= MAX_FAILURE_KEYS / 2 {
+        if f.len() >= MAX_FAILURE_KEYS / 2 && !f.contains_key(key) {
             f.retain(|k, (n, last)| now - *last < Duration::hours(1) || *last + backoff(*n, Self::free_for(k)) > now);
             if f.len() >= MAX_FAILURE_KEYS {
-                // Still full (distributed attack): keep the throttle bounded by
-                // dropping the oldest sources; per-user keys stay, so rotating
-                // addresses does not reset a targeted account's throttle.
-                let mut by_age: Vec<(String, DateTime<Utc>)> =
-                    f.iter().filter(|(k, _)| !k.starts_with("user|")).map(|(k, (_, last))| (k.clone(), *last)).collect();
+                // Still full (distributed attack): keep the throttle bounded by dropping
+                // the oldest client-address entries. Per-account keys (sign-in, two-factor,
+                // step-up, guest-link PIN) stay, so rotating addresses does not reset a
+                // targeted account's throttle.
+                let mut by_age: Vec<(String, DateTime<Utc>)> = f.iter().filter(|(k, _)| !account_key(k)).map(|(k, (_, last))| (k.clone(), *last)).collect();
                 by_age.sort_by_key(|(_, last)| *last);
                 for (k, _) in by_age.into_iter().take(MAX_FAILURE_KEYS / 2) {
                     f.remove(&k);
@@ -152,33 +247,18 @@ impl Auth {
         let username = username.trim().to_lowercase();
         let pair = format!("{client}|{username}");
         let per_user = format!("user|{username}");
-        let wait = self
-            .wait_secs(&pair, FREE_FAILURES_PAIR)
-            .max(self.wait_secs(client, FREE_FAILURES_IP))
-            .max(self.wait_secs(&per_user, FREE_FAILURES_USER).min(USER_BACKOFF_MAX_SECS));
-        if wait > 0 {
-            bail!("too many failed attempts, try again in {wait} s");
-        }
         let user = self.users().into_iter().find(|u| u.username == username && !u.expired());
+        // The per-account key exists only for real accounts (it is never evicted).
+        let keys: &[&str] = if user.is_some() { &[&pair, client, &per_user] } else { &[&pair, client] };
+        let attempt = self.begin_attempt(keys, true).map_err(Refused::into_error)?;
         // Always run one argon2 verification so unknown usernames take as long as known ones.
         let hash = user.as_ref().map_or(DUMMY_HASH.as_str(), |u| u.password_hash.as_str());
-        let verified = PasswordHash::new(hash).map(|h| argon().verify_password(password.as_bytes(), &h).is_ok()).unwrap_or(false);
-        let ok = user.is_some() && verified;
-        let known = user.is_some();
-        let Some(user) = user.filter(|_| ok) else {
-            self.fail(&pair);
-            self.fail(client);
-            if known {
-                self.fail(&per_user);
-            }
+        let verified = attempt.verify(hash, password);
+        let Some(user) = user.filter(|_| verified) else {
             tracing::warn!("failed login for '{username}' from {client}");
             bail!("invalid username or password");
         };
-        {
-            let mut f = self.failures.lock();
-            f.remove(&pair);
-            f.remove(&per_user);
-        }
+        attempt.succeeded(&[&pair, &per_user]);
         if user.totp.is_some() && !trusted_network {
             let challenge = random_token();
             let mut c = self.challenges.lock();

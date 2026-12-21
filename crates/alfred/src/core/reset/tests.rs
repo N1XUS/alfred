@@ -142,6 +142,7 @@ fn every_seeded_key_has_the_expected_category() {
         ("ai/conv/1", Some(C::Chats)),
         ("dashboard_resources/list", Some(C::Dashboards)),
         ("ai/audit/1", Some(C::AccessLog)),
+        ("ai/audit_reads/1", Some(C::AccessLog)),
         ("access/audit/1", Some(C::AccessLog)),
         ("config_entries/e", Some(C::Integrations)),
         ("application_credentials/spotify", Some(C::Integrations)),

@@ -213,3 +213,18 @@ async fn responses_carry_anti_framing_and_nosniff_headers() {
         assert_eq!(h.get("referrer-policy").and_then(|v| v.to_str().ok()), Some("strict-origin-when-cross-origin"), "{uri}");
     }
 }
+
+/// Bodies over 1 MiB are refused on ordinary routes (sign-in, no auth needed); the routes
+/// that carry big JSON keep a larger limit.
+#[tokio::test]
+async fn request_bodies_are_capped_at_one_mib_by_default() {
+    let t = setup();
+    let big = |n: usize| json!({ "username": "x", "password": "a".repeat(n) });
+    let (st, _) = call(&t, "POST", "/api/auth/login", None, Some(big(2 * 1024 * 1024)), Some("10.51.0.1:1")).await;
+    assert_eq!(st, StatusCode::PAYLOAD_TOO_LARGE);
+    let (st, _) = call(&t, "POST", "/api/auth/login", None, Some(big(1000)), Some("10.51.0.1:1")).await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED);
+    let text = json!({ "text": "a".repeat(2 * 1024 * 1024) });
+    let (st, v) = call(&t, "POST", "/api/ai/conversation", Some(&t.admin), Some(text), Some("10.51.0.2:1")).await;
+    assert_ne!(st, StatusCode::PAYLOAD_TOO_LARGE, "{v}");
+}

@@ -261,8 +261,7 @@ impl Auth {
         if role == Role::Owner && users.iter().any(|u| u.role == Role::Owner) {
             bail!("there is already an owner");
         }
-        let salt = SaltString::generate(&mut OsRng);
-        let password_hash = argon().hash_password(new.password.as_bytes(), &salt).map_err(|e| anyhow!("hashing: {e}"))?.to_string();
+        let password_hash = self.hash_secret(&new.password)?;
         let scope = new.scope.clone().unwrap_or_else(|| Scope::for_role(role)).normalized(role);
         let u = User {
             id: ulid::Ulid::new().to_string().to_lowercase(),
