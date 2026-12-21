@@ -369,8 +369,14 @@ function IntegrationsView() {
             description={query() ? undefined : t("devices.integrations.none_hint")}
           />
         ) : (
-          <section aria-label={t("devices.integrations.connected")} class="overflow-hidden rounded-2xl border border-separator bg-surface shadow-xs">
-            <ul class="divide-y divide-separator">
+          <section aria-labelledby="integrations-connected-title" class="flex flex-col gap-2">
+            <div>
+              <h2 id="integrations-connected-title" class="font-semibold">
+                {t("devices.integrations.connected")} <span class="font-normal text-muted">{connected().length}</span>
+              </h2>
+              <p class="text-sm text-muted">{t("devices.integrations.connected_hint")}</p>
+            </div>
+            <ul class="divide-y divide-separator overflow-hidden rounded-2xl border border-separator bg-surface shadow-xs">
               <For each={connected()} by={(r) => r.entry.entry_id}>
                 {(r) => (
                   <li class="flex min-w-0 items-center gap-3 px-4 py-3">
