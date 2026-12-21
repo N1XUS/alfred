@@ -35,6 +35,8 @@ Roles, scopes and sensitive grants: `docs/design/user-roles.md`. This page: who 
 - Refused step → run stops there: 403 `i18n.message = script.step_not_allowed` (`{service}`), trace step error; no later step runs; no retries; earlier steps stay done
 - Sensitive steps from away (lock unlock, alarm disarm, opening entry covers / valves): checked before the first step (`automation/stepup.rs` walks steps, called scripts, scenes, device actions) → 401 `step_up_required` with the sensitive action; scenes checked whole before anything applies
 - AI / MCP: same walker drives the confirmation / in-app approval gate for `run_script`, `activate_scene`, `trigger_automation`, `call_service`
+  - Human approval only (`confirm::Pending.human_only`): in-app assistant (any sensitive action) and unlock / disarm / open entry (any source, also `allow_sensitive`, also at home) get no echo token; `confirm_action` refuses them. Approve = app card / Inbox or MCP elicitation
+  - Summaries: all targets counted, names cleaned (`tools::clean_name`), wrapped in `<alfred_data>` for the model
 - Event steps: admins only, except `tag_scanned` (`script.event_not_allowed`)
 - Reads inside a run (templates, conditions) still see the whole home; only effects are checked
 - Triggered, scheduled and system runs stay hub runs (no actor); a caller's runs are not resumed after a restart

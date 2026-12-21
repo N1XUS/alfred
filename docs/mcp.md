@@ -44,6 +44,9 @@ Alfred is configurable and controllable by AI agents. One tool registry (`crates
 - Unless the token has `allow_sensitive`, the call is held and confirmed by, in order of preference:
   1. MCP elicitation — stateless: `resultType: "input_required"` + HMAC-signed `requestState` (principal, 5 min TTL, call digest); legacy: `elicitation/create` on the POST SSE stream (120 s).
   2. Echo: result `status: confirmation_required` + `confirm_token`; agent calls `confirm_action` within 60 s after the user agreed (same token/principal only, single use).
+     - Never for unlock / disarm / open entry covers & valves (any token, also `allow_sensitive`, also at home): no token handed out, `confirm_action` refuses; result `approve_in_app: true`. Person approves via elicitation or the in-app card only.
+     - Never for the in-app assistant: no token, no `confirm_action` tool; chat shows an Approve card.
+  - Summary shown to the user / agent: every target counted ("… and N more"), names stripped of control chars and capped at 60 chars; agent text wraps it in `<alfred_data>`.
   3. In-app approval card (5 min): floating approve/deny card; `GET /api/mcp/confirmations`, `POST …/{id}/approve|deny`; bus events `mcp_confirmation_created` / `mcp_confirmation_resolved` (`{id}`) and `ai_confirmations` (`{count}`).
 - From away (request through the remote relay, Security setting "step-up" on): unlocking, disarming and opening entry covers / valves are always held, even with `allow_sensitive`, and only the in-app card runs them (no elicitation, no echo token; result `approve_in_app: true`). Approving from away asks for the password or an authenticator code first (docs/api.md "Step-up from away"). Approvals and declines go to the access log.
 - Admin-only services stay admin-only; `ai.*` never callable by agents.
