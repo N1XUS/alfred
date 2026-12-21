@@ -216,6 +216,8 @@
   "integrations.notify.field.topic": "ntfy टॉपिक",
   "integrations.notify.field.url": "URL (ntfy सर्वर, डिफ़ॉल्ट https://ntfy.sh; webhook URL)",
   "integrations.notify.field.user_key": "Pushover यूज़र कुंजी",
+  "integrations.notify.field.allow_local": "इस हब के पतों की अनुमति दें",
+  "integrations.notify.field.allow_local_hint": "सिर्फ़ तब ज़रूरी है जब ntfy सर्वर या वेबहुक इसी हब (localhost) पर चल रहा हो। घर के नेटवर्क के पते इसके बिना भी काम करते हैं।",
   "integrations.person.field.device_trackers": "डिवाइस ट्रैकर (कॉमा से अलग एंटिटी ID)",
   "integrations.person.field.picture": "चित्र URL",
   "integrations.xiaomi_miwifi.field.encryption": "लॉगिन हैश (auto पुराने और नए फ़र्मवेयर दोनों पर काम करता है)",

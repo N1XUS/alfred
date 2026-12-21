@@ -8,6 +8,9 @@
 //! - `allow_local = true` ("Allow local network addresses"): LAN, CGNAT, unique-local
 //!   **and loopback** (Ollama / Nextcloud on the same machine) too.
 //!
+//! - [`Reach::Lan`] (URLs reported by LAN devices, notification targets): public and
+//!   LAN addresses, but never loopback or this machine's own addresses (the hub itself).
+//!
 //! Enforced on the URL literal, on every DNS answer (the client connects only to the
 //! addresses the resolver returned, so DNS rebinding cannot swap them) and on every
 //! redirect hop. Env proxies are ignored (they would bypass the resolver).
@@ -38,9 +41,47 @@ fn never(ip: IpAddr) -> bool {
     }
 }
 
+/// Which addresses a guarded client may reach (besides the [`never`] ones, refused always).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reach {
+    /// Public addresses only (`allow_local = false`).
+    Public,
+    /// Public and LAN addresses; not loopback and not this machine's own addresses.
+    /// For URLs that come from devices or other data, not from an admin's setting.
+    Lan,
+    /// Everything but the never-ranges, loopback included (`allow_local = true`).
+    Local,
+}
+
+impl From<bool> for Reach {
+    fn from(allow_local: bool) -> Self {
+        if allow_local {
+            Reach::Local
+        } else {
+            Reach::Public
+        }
+    }
+}
+
+/// One of this machine's own addresses (loopback, or an address of a network interface).
+fn own_ip(ip: IpAddr) -> bool {
+    let ip = ip.to_canonical();
+    ip.is_loopback() || if_addrs::get_if_addrs().unwrap_or_default().iter().any(|i| i.ip().to_canonical() == ip)
+}
+
+/// May a client with `reach` connect to `ip`?
+pub fn reach_allows(ip: IpAddr, reach: Reach) -> bool {
+    !never(ip)
+        && match reach {
+            Reach::Public => is_public_ip(ip),
+            Reach::Lan => !own_ip(ip),
+            Reach::Local => true,
+        }
+}
+
 /// May a guarded client connect to `ip`?
 pub fn ip_allowed(ip: IpAddr, allow_local: bool) -> bool {
-    !never(ip) && (allow_local || is_public_ip(ip))
+    reach_allows(ip, allow_local.into())
 }
 
 fn blocked_msg(host: &str, never: bool) -> Msg {
@@ -53,13 +94,26 @@ fn blocked_msg(host: &str, never: bool) -> Msg {
 
 /// The URL's literal IP (if any) is allowed. Host names are checked by the resolver.
 pub fn check_url(u: &url::Url, allow_local: bool) -> anyhow::Result<()> {
+    check_url_reach(u, allow_local.into())
+}
+
+/// [`check_url`] for any [`Reach`]. `localhost` names are refused here for [`Reach::Lan`]
+/// (they never leave this machine).
+pub fn check_url_reach(u: &url::Url, reach: Reach) -> anyhow::Result<()> {
     let ip: Option<IpAddr> = match u.host() {
         Some(url::Host::Ipv4(v)) => Some(v.into()),
         Some(url::Host::Ipv6(v)) => Some(v.into()),
+        Some(url::Host::Domain(d)) if reach == Reach::Lan => {
+            let d = d.trim_end_matches('.').to_ascii_lowercase();
+            if d == "localhost" || d.ends_with(".localhost") {
+                return Err(crate::i18n::error(blocked_msg(&d, false)));
+            }
+            None
+        }
         _ => None,
     };
     match ip {
-        Some(ip) if !ip_allowed(ip, allow_local) => Err(crate::i18n::error(blocked_msg(u.host_str().unwrap_or_default(), never(ip)))),
+        Some(ip) if !reach_allows(ip, reach) => Err(crate::i18n::error(blocked_msg(u.host_str().unwrap_or_default(), never(ip)))),
         _ => Ok(()),
     }
 }
@@ -86,16 +140,16 @@ pub fn msg_in(e: &(dyn std::error::Error + 'static)) -> Option<Msg> {
 
 /// Resolver dropping addresses the setting does not allow.
 struct Resolver {
-    allow_local: bool,
+    reach: Reach,
 }
 
 impl reqwest::dns::Resolve for Resolver {
     fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
-        let allow = self.allow_local;
+        let reach = self.reach;
         Box::pin(async move {
             let host = name.as_str().to_owned();
             let all: Vec<std::net::SocketAddr> = tokio::net::lookup_host((host.as_str(), 0)).await?.collect();
-            let ok: Vec<std::net::SocketAddr> = all.iter().copied().filter(|a| ip_allowed(a.ip(), allow)).collect();
+            let ok: Vec<std::net::SocketAddr> = all.iter().copied().filter(|a| reach_allows(a.ip(), reach)).collect();
             if ok.is_empty() {
                 let only_never = !all.is_empty() && all.iter().all(|a| never(a.ip()));
                 return Err(Box::new(crate::i18n::MsgError(blocked_msg(&host, only_never))) as Box<dyn std::error::Error + Send + Sync>);
@@ -108,29 +162,39 @@ impl reqwest::dns::Resolve for Resolver {
 /// A client builder with the guard (resolver, redirect re-checks, no env proxies).
 /// Callers add timeouts etc.; a later `.redirect(Policy::none())` is fine.
 pub fn builder(allow_local: bool) -> reqwest::ClientBuilder {
+    builder_reach(allow_local.into())
+}
+
+/// [`builder`] for any [`Reach`].
+pub fn builder_reach(reach: Reach) -> reqwest::ClientBuilder {
     let policy = reqwest::redirect::Policy::custom(move |attempt| {
         if attempt.previous().len() >= MAX_REDIRECTS {
             attempt.error("too many redirects")
         } else if !matches!(attempt.url().scheme(), "http" | "https") {
             attempt.error("redirect to a non-http(s) address")
-        } else if let Err(e) = check_url(attempt.url(), allow_local) {
+        } else if let Err(e) = check_url_reach(attempt.url(), reach) {
             attempt.error(e.to_string())
         } else {
             attempt.follow()
         }
     });
-    reqwest::Client::builder().no_proxy().dns_resolver(Arc::new(Resolver { allow_local })).redirect(policy)
+    reqwest::Client::builder().no_proxy().dns_resolver(Arc::new(Resolver { reach })).redirect(policy)
 }
 
 /// A guarded client with an overall `timeout` (fallback client: same guard, no redirects).
 pub fn client(allow_local: bool, timeout: Duration) -> reqwest::Client {
+    client_reach(allow_local.into(), timeout)
+}
+
+/// [`client`] for any [`Reach`].
+pub fn client_reach(reach: Reach, timeout: Duration) -> reqwest::Client {
     let fallback = reqwest::Client::builder()
         .no_proxy()
-        .dns_resolver(Arc::new(Resolver { allow_local }))
+        .dns_resolver(Arc::new(Resolver { reach }))
         .redirect(reqwest::redirect::Policy::none())
         .timeout(timeout)
         .connect_timeout(timeout.min(Duration::from_secs(10)));
-    crate::integrations::http_client_or(builder(allow_local).timeout(timeout).connect_timeout(timeout.min(Duration::from_secs(10))), fallback)
+    crate::integrations::http_client_or(builder_reach(reach).timeout(timeout).connect_timeout(timeout.min(Duration::from_secs(10))), fallback)
 }
 
 /// Migration of settings saved before the guard existed: does `url` point at a local
@@ -156,8 +220,55 @@ pub async fn points_local(url: &str) -> bool {
     found.is_none_or(|v| v.is_empty() || v.iter().any(|a| !is_public_ip(a.ip())))
 }
 
+/// Does `url` point at this machine (loopback, `localhost`, one of its own addresses, or a
+/// name resolving to one)? Names that do not resolve do not.
+pub async fn points_self(url: &str) -> bool {
+    let Ok(u) = url::Url::parse(url.trim()) else { return false };
+    let host = match u.host() {
+        Some(url::Host::Ipv4(v)) => return own_ip(v.into()),
+        Some(url::Host::Ipv6(v)) => return own_ip(v.into()),
+        Some(url::Host::Domain(d)) => d.trim_end_matches('.').to_ascii_lowercase(),
+        None => return false,
+    };
+    if host == "localhost" || host.ends_with(".localhost") {
+        return true;
+    }
+    let port = u.port_or_known_default().unwrap_or(443);
+    let found = tokio::time::timeout(Duration::from_secs(3), tokio::net::lookup_host((host.as_str(), port))).await;
+    found.is_ok_and(|r| r.is_ok_and(|mut addrs| addrs.any(|a| own_ip(a.ip()))))
+}
+
 /// Storage flag: settings saved before the guard were migrated.
 const K_MIGRATED: &str = "migrations/net_guard_allow_local";
+/// Storage flag: notification targets saved before their guard were migrated.
+const K_MIGRATED_NOTIFY: &str = "migrations/notify_allow_local";
+
+/// ntfy / webhook notification targets saved before they were guarded: a URL on this hub
+/// itself gets `allow_local = true`, so a target that worked keeps working.
+async fn migrate_notify(hub: &crate::core::Hub) {
+    use serde_json::{json, Value};
+    if hub.storage.get::<bool>(K_MIGRATED_NOTIFY).ok().flatten() == Some(true) {
+        return;
+    }
+    for (k, mut e) in hub.storage.scan::<Value>("config_entries/").unwrap_or_default() {
+        let kind = e.pointer("/options/kind").and_then(Value::as_str);
+        if e.get("domain").and_then(Value::as_str) != Some("notify") || !matches!(kind, Some("ntfy" | "webhook")) || e.pointer("/options/allow_local").is_some()
+        {
+            continue;
+        }
+        let Some(u) = e.pointer("/options/url").and_then(Value::as_str).map(str::to_owned) else { continue };
+        if points_self(&u).await {
+            if let Some(o) = e.pointer_mut("/options").and_then(Value::as_object_mut) {
+                o.insert("allow_local".into(), json!(true));
+            }
+            tracing::info!("{k}: notification target is on this hub; addresses on this hub stay allowed (docs/security.md)");
+            if let Err(err) = hub.storage.set(&k, &e) {
+                tracing::warn!("notify guard migration of {k}: {err:#}");
+            }
+        }
+    }
+    let _ = hub.storage.set(K_MIGRATED_NOTIFY, &true);
+}
 
 /// One-time migration (run before integrations / the assistant load their settings):
 /// fetchers whose saved URL points at a local address get `allow_local = true`, so nothing
@@ -165,6 +276,7 @@ const K_MIGRATED: &str = "migrations/net_guard_allow_local";
 /// restoring a backup taken before the guard (the flag lives in the same database).
 pub async fn migrate(hub: &crate::core::Hub) {
     use serde_json::{json, Value};
+    migrate_notify(hub).await;
     if hub.storage.get::<bool>(K_MIGRATED).ok().flatten() == Some(true) {
         return;
     }
@@ -236,6 +348,40 @@ mod tests {
         for public in ["1.1.1.1", "2606:4700::1111"] {
             assert!(ip_allowed(ip(public), true) && ip_allowed(ip(public), false), "{public}");
         }
+    }
+
+    #[test]
+    fn lan_reach_never_reaches_this_machine() {
+        let ip = |s: &str| s.parse::<IpAddr>().unwrap();
+        for own in ["127.0.0.1", "127.1.2.3", "::1", "::ffff:127.0.0.1", "169.254.169.254", "0.0.0.0", "fe80::1"] {
+            assert!(!reach_allows(ip(own), Reach::Lan), "{own}");
+        }
+        // This machine's own LAN addresses are the hub itself.
+        for i in if_addrs::get_if_addrs().unwrap_or_default() {
+            assert!(!reach_allows(i.ip(), Reach::Lan), "{}", i.ip());
+        }
+        let own: Vec<IpAddr> = if_addrs::get_if_addrs().unwrap_or_default().iter().map(|i| i.ip()).collect();
+        for lan in ["192.168.77.201", "10.250.3.4", "fd12:3456::9", "1.1.1.1"] {
+            if !own.contains(&ip(lan)) {
+                assert!(reach_allows(ip(lan), Reach::Lan), "{lan}");
+            }
+        }
+        let u = |s: &str| url::Url::parse(s).unwrap();
+        assert!(check_url_reach(&u("http://127.0.0.1:8123/api/config"), Reach::Lan).is_err());
+        assert!(check_url_reach(&u("http://localhost:8123/"), Reach::Lan).is_err());
+        assert!(check_url_reach(&u("http://cam.localhost/"), Reach::Lan).is_err());
+        assert!(check_url_reach(&u("http://[::1]/"), Reach::Lan).is_err());
+        assert!(check_url_reach(&u("http://speaker.lan:1400/art.jpg"), Reach::Lan).is_ok(), "names go to the resolver");
+    }
+
+    #[tokio::test]
+    async fn lan_reach_refuses_loopback_names() {
+        let port = server("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok".into()).await;
+        let c = client_reach(Reach::Lan, Duration::from_secs(5));
+        // A name resolving to loopback is dropped by the resolver (IP literals: check_url_reach).
+        let e = c.get(format!("http://localhost:{port}/")).send().await.unwrap_err();
+        assert!(crate::integrations::rest::error_chain(&e).contains("local network"), "{e:?}");
+        assert_eq!(client_reach(Reach::Local, Duration::from_secs(5)).get(format!("http://localhost:{port}/")).send().await.unwrap().status(), 200);
     }
 
     #[test]
@@ -315,6 +461,23 @@ mod tests {
         let (h2, _d2) = crate::testkit::hub();
         migrate(&h2).await;
         assert!(!h2.core_config().geocoding.allow_local);
+    }
+
+    #[tokio::test]
+    async fn notify_migration_keeps_targets_on_this_hub_working() {
+        use serde_json::{json, Value};
+        let (h, _d) = crate::testkit::hub();
+        let entry =
+            |id: &str, kind: &str, url: &str| json!({"entry_id": id, "domain": "notify", "title": id, "options": {"kind": kind, "url": url, "topic": "t"}});
+        h.storage.set("config_entries/n1", &entry("n1", "ntfy", "http://127.0.0.1:8080")).unwrap();
+        h.storage.set("config_entries/n2", &entry("n2", "webhook", "http://192.168.77.201/hook")).unwrap();
+        h.storage.set("config_entries/n3", &entry("n3", "webhook", "http://localhost:1880/hook")).unwrap();
+        migrate(&h).await;
+        let get = |k: &str| h.storage.get::<Value>(k).unwrap().unwrap();
+        assert_eq!(get("config_entries/n1")["options"]["allow_local"], true);
+        assert!(get("config_entries/n2")["options"].get("allow_local").is_none(), "home network targets need no switch");
+        assert_eq!(get("config_entries/n3")["options"]["allow_local"], true);
+        assert!(points_self("http://[::1]/").await && !points_self("https://1.1.1.1/").await);
     }
 
     #[tokio::test]

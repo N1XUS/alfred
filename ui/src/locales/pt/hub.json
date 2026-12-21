@@ -216,6 +216,8 @@
   "integrations.notify.field.topic": "Tópico do ntfy",
   "integrations.notify.field.url": "URL (servidor ntfy, predefinição https://ntfy.sh; URL do webhook)",
   "integrations.notify.field.user_key": "Chave de utilizador do Pushover",
+  "integrations.notify.field.allow_local": "Permitir endereços deste hub",
+  "integrations.notify.field.allow_local_hint": "Necessário só para um servidor ntfy ou webhook a correr neste próprio hub (localhost). Os endereços da rede doméstica funcionam sem isto.",
   "integrations.person.field.device_trackers": "Rastreadores de dispositivos (IDs de entidade separados por vírgulas)",
   "integrations.person.field.picture": "URL da imagem",
   "integrations.xiaomi_miwifi.field.encryption": "Hash de início de sessão (auto funciona com firmware antigo e novo)",

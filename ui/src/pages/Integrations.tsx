@@ -59,6 +59,7 @@ import { downloadDiagnostics, downloadEntryDiagnostics, flowsApi, type EntryFlow
 import { integrationIcon } from "../lib/domainIcon.ts";
 import { IntegrationPicker } from "../components/IntegrationPicker.tsx";
 import { openAddDevice } from "../lib/addDevice.ts";
+import { webUrl } from "../lib/links.ts";
 
 export function Integrations(props: { tab: "integrations" | "plugins" }) {
   const tab = signal<string | number | null>(untrack(() => props.tab));
@@ -923,9 +924,9 @@ function PluginCard(props: { plugin: Plugin; onChanged: (p: Plugin) => void; onR
           <Icon icon={FileText} size={14} />
           {t("devices.plugin.logs")}
         </Button>
-        {props.plugin.homepage && (
+        {webUrl(props.plugin.homepage) && (
           <a
-            href={props.plugin.homepage}
+            href={webUrl(props.plugin.homepage)!}
             target="_blank"
             rel="noopener noreferrer"
             class="inline-flex items-center gap-1 px-2 text-xs text-accent hover:underline"

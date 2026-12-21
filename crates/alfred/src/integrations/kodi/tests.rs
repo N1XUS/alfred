@@ -304,7 +304,7 @@ async fn websocket_notifications_control_and_browse() {
     let feats = st.attributes["supported_features"].as_u64().unwrap();
     assert!(feats & mf::TURN_OFF != 0 && feats & mf::BROWSE_MEDIA != 0 && feats & mf::TURN_ON == 0);
     let pic = st.attributes["entity_picture"].as_str().unwrap();
-    let (u, h) = media_source::token_proxy(pic.rsplit('/').next().unwrap()).unwrap();
+    let media_source::ProxyRequest { url: u, headers: h, .. } = media_source::token_proxy(pic.rsplit('/').next().unwrap()).unwrap();
     assert_eq!(u, format!("{http}/image/image%3A%2F%2F%252fmnt%252ftv%252fs01e02-thumb.jpg%2F"));
     assert_eq!(h, [("Authorization".to_owned(), "Basic a29kaTpwdw==".to_owned())]);
     assert!(f.log.lock().iter().all(|v| v["transport"] == "ws"), "WebSocket preferred");

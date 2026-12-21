@@ -19,6 +19,7 @@ import type { ConfigEntry, Dict, Integration } from "../api/types.ts";
 import { FIELD } from "./common.tsx";
 import { copy } from "../lib/clipboard.ts";
 import { t } from "../lib/i18n.ts";
+import { webUrl } from "../lib/links.ts";
 
 type ConnectProps = {
   integration: Integration;
@@ -76,10 +77,12 @@ export function OAuthConnect(props: ConnectProps) {
         t("devices.oauth.start_failed"),
       );
       if (!r) return tab?.close();
-      authUrl.set(r.url);
+      const url = webUrl(r.url);
+      if (!url) return tab?.close();
+      authUrl.set(url);
       if (tab) {
         tab.opener = null;
-        tab.location.href = r.url;
+        tab.location.href = url;
       }
       step.set("waiting");
     } finally {
@@ -237,10 +240,11 @@ function DeviceConnect(props: ConnectProps) {
       t("devices.oauth.start_failed"),
     );
     busy.set(false);
-    if (!r) return tab?.close();
+    const link = webUrl(r?.verification_uri_complete) ?? webUrl(r?.verification_uri);
+    if (!r || !link) return tab?.close();
     if (tab) {
       tab.opener = null;
-      tab.location.href = r.verification_uri_complete || r.verification_uri;
+      tab.location.href = link;
     }
     flow.set(r);
     void poll(++run, r.flow_id, r.interval);
@@ -263,7 +267,7 @@ function DeviceConnect(props: ConnectProps) {
           <div class="flex flex-col gap-2">
             <p class="text-xs text-muted">
               {t("devices.oauth.code_hint")}{" "}
-              <a class="text-accent underline" href={f.verification_uri_complete || f.verification_uri} target="_blank" rel="noopener noreferrer">
+              <a class="text-accent underline" href={webUrl(f.verification_uri_complete) ?? webUrl(f.verification_uri) ?? undefined} target="_blank" rel="noopener noreferrer">
                 {t("devices.oauth.open_again")}
               </a>
             </p>

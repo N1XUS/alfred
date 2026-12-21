@@ -216,6 +216,8 @@
   "integrations.notify.field.topic": "Топик ntfy",
   "integrations.notify.field.url": "URL (сервер ntfy, по умолчанию https://ntfy.sh; URL вебхука)",
   "integrations.notify.field.user_key": "Ключ пользователя Pushover",
+  "integrations.notify.field.allow_local": "Разрешить адреса этого хаба",
+  "integrations.notify.field.allow_local_hint": "Нужно только для сервера ntfy или вебхука, работающего на самом хабе (localhost). Адреса домашней сети работают и без этого.",
   "integrations.person.field.device_trackers": "Трекеры устройств (ID сущностей через запятую)",
   "integrations.person.field.picture": "URL изображения",
   "integrations.xiaomi_miwifi.field.encryption": "Хеш входа (auto работает для старой и новой прошивки)",

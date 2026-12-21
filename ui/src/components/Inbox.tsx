@@ -35,6 +35,7 @@ import type { RepairIssue } from "../api/types.ts";
 import { approvals, decideConfirmation, isSettling } from "../lib/approvals.ts";
 import { brief, refreshBrief, undoBrief, type BriefItem } from "../lib/brief.ts";
 import { hubDeep } from "../lib/hubDeep.ts";
+import { openExternal } from "../lib/links.ts";
 import { relativeTime, timeOnly } from "../lib/format.ts";
 import type { IconData } from "../lib/icons.ts";
 import { acceptIdea, ideas, refreshIdeas, type Idea } from "../lib/ideas.ts";
@@ -59,11 +60,11 @@ import { dirOf, hubText, locale, t } from "../lib/i18n.ts";
 
 const close = () => inboxOpen.set(false);
 
-/** Follow a link from the inbox: UI routes in place, web links in a new tab. */
+/** Follow a link from the inbox: UI routes in place, http(s) web links in a new tab (nothing else). */
 function follow(link: string): void {
   close();
   if (link.startsWith("#/")) navigate(link.slice(1));
-  else window.open(link, "_blank", "noopener,noreferrer");
+  else openExternal(link);
 }
 
 function Section(props: { title: string; count?: number; children: Content }) {

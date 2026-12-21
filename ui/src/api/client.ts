@@ -163,6 +163,8 @@ interface RequestOptions {
   body?: unknown;
   /** false for the unauthenticated endpoints (onboarding, login, health). */
   auth?: boolean;
+  /** Send this token instead (with `auth: false`: a 401 does not sign the current session out). */
+  bearer?: string;
   signal?: AbortSignal;
   query?: Record<string, string | undefined>;
   /** Internal: already retried once after a step-up. */
@@ -225,6 +227,7 @@ export async function rawRequest(path: string, opts: RequestOptions = {}): Promi
   const headers: Record<string, string> = {
     Accept: "application/json",
     ...(auth ? authHeaders() : {}),
+    ...(opts.bearer ? { Authorization: `Bearer ${opts.bearer}` } : {}),
   };
   let body: BodyInit | undefined;
   if (opts.body !== undefined) {
@@ -278,7 +281,8 @@ const enc = encodeURIComponent;
 /** The typed API surface, one method per endpoint of docs/api.md. */
 export const api = {
   // auth / onboarding
-  health: () => request<Health>("health", { auth: false }),
+  /** Signed in: also version and uptime. */
+  health: () => request<Health>("health", { auth: false, bearer: token() ?? undefined }),
   onboarding: () => request<OnboardingStatus>("onboarding", { auth: false }),
   onboard: (body: OnboardingRequest) => request<AuthResponse>("onboarding", { method: "POST", body, auth: false }),
   login: (username: string, password: string) =>
@@ -301,6 +305,8 @@ export const api = {
   unblockLogin: (key: string) => request<{ cleared: number }>(`auth/blocked/${enc(key)}`, { method: "DELETE" }),
   logout: () => request<Dict>("auth/logout", { method: "POST" }),
   me: () => request<User>("auth/me"),
+  /** Who a token belongs to (a `#token=` link), without touching the current session. */
+  meAs: (bearer: string) => request<User>("auth/me", { auth: false, bearer }),
   /** Own preferences: `language`, `appearance` (absent = unchanged, null = follow the hub). */
   patchMe: (body: { language?: string | null; appearance?: Appearance | null }) => request<User>("auth/me", { method: "PATCH", body }),
   /** Themes (built-in + custom) and the hub default. */

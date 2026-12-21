@@ -216,6 +216,8 @@
   "integrations.notify.field.topic": "ntfy topic",
   "integrations.notify.field.url": "URL (ntfy server, default https://ntfy.sh; webhook URL)",
   "integrations.notify.field.user_key": "Pushover user key",
+  "integrations.notify.field.allow_local": "Allow addresses on this hub",
+  "integrations.notify.field.allow_local_hint": "Needed only for an ntfy server or webhook running on this hub itself (localhost). Home network addresses work without it.",
   "integrations.person.field.device_trackers": "Device trackers (comma separated entity ids)",
   "integrations.person.field.picture": "Picture URL",
   "integrations.xiaomi_miwifi.field.encryption": "Login hash (auto works for old and new firmware)",

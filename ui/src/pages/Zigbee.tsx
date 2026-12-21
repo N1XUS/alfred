@@ -26,6 +26,7 @@ import { ZigbeeNetworkMap } from "../components/ZigbeeNetworkMap.tsx";
 import { startPairing, ZigbeePairingDialog } from "../components/ZigbeePairing.tsx";
 import { formatNumber, mmss, now, relativeTime } from "../lib/format.ts";
 import { t } from "../lib/i18n.ts";
+import { openExternal, webUrl } from "../lib/links.ts";
 import { zigbeeTypeLabel } from "../components/ZigbeeNetworkMap.tsx";
 import { navigate, route } from "../router.ts";
 import { Tip } from "../components/Tip.tsx";
@@ -239,7 +240,7 @@ function ZigbeePage() {
         removeOpen.set(true);
         return;
       case "frontend":
-        if (row.frontendUrl) window.open(row.frontendUrl, "_blank", "noopener");
+        openExternal(row.frontendUrl);
         return;
     }
   }
@@ -434,8 +435,8 @@ function BridgeCard(props: { bridge: () => Z2mBridge | null; remaining: number; 
           </div>
         </div>
         <div class="flex flex-wrap items-center gap-2">
-          {b()?.frontend_url && (
-            <Button variant="secondary" size="sm" onPress={() => window.open(b()?.frontend_url ?? "", "_blank", "noopener")}>
+          {webUrl(b()?.frontend_url) && (
+            <Button variant="secondary" size="sm" onPress={() => openExternal(b()?.frontend_url)}>
               <Icon icon={ExternalLink} size={14} />
               {t("devices.zigbee.frontend")}
             </Button>

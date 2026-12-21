@@ -216,6 +216,8 @@
   "integrations.notify.field.topic": "נושא ntfy",
   "integrations.notify.field.url": "URL (שרת ntfy, ברירת מחדל https://ntfy.sh; URL של webhook)",
   "integrations.notify.field.user_key": "מפתח משתמש של Pushover",
+  "integrations.notify.field.allow_local": "לאפשר כתובות ברכזת הזו",
+  "integrations.notify.field.allow_local_hint": "נדרש רק לשרת ntfy או ל-webhook שפועלים ברכזת הזו עצמה (localhost). כתובות ברשת הביתית עובדות גם בלי זה.",
   "integrations.person.field.device_trackers": "עוקבי מכשירים (מזהי ישויות מופרדים בפסיקים)",
   "integrations.person.field.picture": "URL של תמונה",
   "integrations.xiaomi_miwifi.field.encryption": "גיבוב התחברות (auto עובד עם קושחה ישנה וחדשה)",

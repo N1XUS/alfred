@@ -53,7 +53,8 @@ async fn session(s: AppState, sock: WebSocket, pre: Option<(String, crate::auth:
             p
         }
         None => {
-            send(json!({ "type": "auth_required", "version": s.hub.version })).await;
+            // No version before sign-in (it follows in auth_ok).
+            send(json!({ "type": "auth_required" })).await;
             let msg = tokio::time::timeout(std::time::Duration::from_secs(10), stream.next()).await;
             let token = match msg {
                 Ok(Some(Ok(Message::Text(t)))) => {

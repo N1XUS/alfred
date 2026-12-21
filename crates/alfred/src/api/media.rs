@@ -127,20 +127,48 @@ fn tokio_util_stream<R: tokio::io::AsyncRead + Unpin + Send + 'static>(mut r: R)
 }
 
 async fn proxy(Path(token): Path<String>) -> Response {
-    let Some((url, hdrs)) = crate::integrations::media_source::token_proxy(&token) else { return not_found() };
-    static HTTP: once_cell::sync::Lazy<reqwest::Client> = once_cell::sync::Lazy::new(|| {
-        reqwest::Client::builder()
+    let Some(r) = crate::integrations::media_source::token_proxy(&token) else { return not_found() };
+    fetch_media(&r).await
+}
+
+/// Largest image / media answer the proxy passes on.
+const MAX_PROXY_BYTES: usize = 16 << 20;
+
+/// Fetch a proxied thumbnail through the outbound guard (`net_guard`): device-reported
+/// art ([`Reach::Lan`](crate::net_guard::Reach)) never reaches this machine (loopback,
+/// its own addresses), link-local / metadata addresses are refused for all, and every
+/// redirect hop is checked the same way. 15 s timeout, 16 MiB cap, media types only.
+async fn fetch_media(r: &crate::integrations::media_source::ProxyRequest) -> Response {
+    use crate::net_guard::Reach;
+    fn make(reach: Reach) -> reqwest::Client {
+        let b = crate::net_guard::builder_reach(reach)
             .timeout(Duration::from_secs(15))
-            .danger_accept_invalid_certs(true)
-            .redirect(reqwest::redirect::Policy::limited(3))
-            .build()
-            .unwrap_or_default()
-    });
-    let mut req = HTTP.get(&url);
-    for (k, v) in hdrs {
+            .connect_timeout(Duration::from_secs(5))
+            // Media servers the admin configured may use self-signed certificates (as the
+            // integration itself allows); device-reported art is verified.
+            .danger_accept_invalid_certs(reach == Reach::Local);
+        crate::integrations::http_client_or(
+            b,
+            crate::net_guard::builder_reach(reach).redirect(reqwest::redirect::Policy::none()).timeout(Duration::from_secs(15)),
+        )
+    }
+    static LAN: once_cell::sync::Lazy<reqwest::Client> = once_cell::sync::Lazy::new(|| make(Reach::Lan));
+    static LOCAL: once_cell::sync::Lazy<reqwest::Client> = once_cell::sync::Lazy::new(|| make(Reach::Local));
+    static PUBLIC: once_cell::sync::Lazy<reqwest::Client> = once_cell::sync::Lazy::new(|| make(Reach::Public));
+    let Ok(url) = url::Url::parse(&r.url) else { return (StatusCode::BAD_GATEWAY, "bad address").into_response() };
+    if !matches!(url.scheme(), "http" | "https") || crate::net_guard::check_url_reach(&url, r.reach).is_err() {
+        return (StatusCode::BAD_GATEWAY, "address not allowed").into_response();
+    }
+    let http = match r.reach {
+        Reach::Lan => &*LAN,
+        Reach::Local => &*LOCAL,
+        Reach::Public => &*PUBLIC,
+    };
+    let mut req = http.get(url);
+    for (k, v) in &r.headers {
         req = req.header(k, v);
     }
-    let Ok(res) = req.send().await else { return (StatusCode::BAD_GATEWAY, "upstream unreachable").into_response() };
+    let Ok(mut res) = req.send().await else { return (StatusCode::BAD_GATEWAY, "upstream unreachable").into_response() };
     if !res.status().is_success() {
         return (StatusCode::BAD_GATEWAY, "upstream error").into_response();
     }
@@ -148,18 +176,21 @@ async fn proxy(Path(token): Path<String>) -> Response {
     if !(passive_media(&ct) || ct == "application/octet-stream") {
         return (StatusCode::BAD_GATEWAY, "not media").into_response();
     }
-    if res.content_length().is_some_and(|l| l > 16 << 20) {
+    if res.content_length().is_some_and(|l| l > MAX_PROXY_BYTES as u64) {
         return (StatusCode::BAD_GATEWAY, "too large").into_response();
     }
-    match res.bytes().await {
-        Ok(b) if b.len() <= 16 << 20 => {
-            let mut resp =
-                (StatusCode::OK, [(header::CONTENT_TYPE, ct.clone()), (header::CACHE_CONTROL, "private, max-age=3600".to_owned())], b).into_response();
-            media_safety(&mut resp, &ct);
-            resp
+    let mut buf = Vec::new();
+    loop {
+        match res.chunk().await {
+            Ok(Some(c)) if buf.len() + c.len() <= MAX_PROXY_BYTES => buf.extend_from_slice(&c),
+            Ok(Some(_)) => return (StatusCode::BAD_GATEWAY, "too large").into_response(),
+            Ok(None) => break,
+            Err(_) => return (StatusCode::BAD_GATEWAY, "upstream error").into_response(),
         }
-        _ => (StatusCode::BAD_GATEWAY, "upstream error").into_response(),
     }
+    let mut resp = (StatusCode::OK, [(header::CONTENT_TYPE, ct.clone()), (header::CACHE_CONTROL, "private, max-age=3600".to_owned())], buf).into_response();
+    media_safety(&mut resp, &ct);
+    resp
 }
 
 /// Largest UPnP event body read (bytes); larger → 413.
@@ -184,7 +215,74 @@ async fn upnp_notify(method: Method, Path(token): Path<String>, headers: HeaderM
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_range, passive_media};
+    use super::{fetch_media, parse_range, passive_media};
+    use crate::integrations::media_source::{proxy_device_url, proxy_url, token_proxy};
+    use axum::http::StatusCode;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    /// HTTP server on 127.0.0.1 answering every request with `resp`; counts requests.
+    async fn server(resp: String) -> (u16, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = l.local_addr().unwrap().port();
+        let hits = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let h = hits.clone();
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut s, _)) = l.accept().await else { return };
+                h.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let resp = resp.clone();
+                tokio::spawn(async move {
+                    let mut buf = [0u8; 4096];
+                    let _ = s.read(&mut buf).await;
+                    let _ = s.write_all(resp.as_bytes()).await;
+                });
+            }
+        });
+        (port, hits)
+    }
+
+    fn req(path: &str) -> crate::integrations::media_source::ProxyRequest {
+        token_proxy(path.rsplit('/').next().unwrap()).unwrap()
+    }
+
+    const PNG: &str = "HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: 3\r\nConnection: close\r\n\r\npng";
+
+    #[tokio::test]
+    async fn device_art_never_reaches_this_machine() {
+        let (port, hits) = server(PNG.into()).await;
+        // A device reporting art on the hub's own loopback services (by literal or by name).
+        for u in [format!("http://127.0.0.1:{port}/api/config"), format!("http://localhost:{port}/x.png"), format!("http://[::1]:{port}/x.png")] {
+            let r = fetch_media(&req(&proxy_device_url(&u).unwrap())).await;
+            assert_eq!(r.status(), StatusCode::BAD_GATEWAY, "{u}");
+        }
+        assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 0, "nothing on this machine was fetched");
+        // A media server the admin configured on this machine still works.
+        let r = fetch_media(&req(&proxy_url(&format!("http://127.0.0.1:{port}/thumb"), vec![]).unwrap())).await;
+        assert_eq!(r.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn redirects_into_this_machine_or_metadata_are_refused() {
+        // Configured server (may be local) redirecting to the cloud metadata address.
+        let (meta, _) =
+            server("HTTP/1.1 302 Found\r\nLocation: http://169.254.169.254/latest/meta-data/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".into()).await;
+        let r = fetch_media(&req(&proxy_url(&format!("http://127.0.0.1:{meta}/a.png"), vec![]).unwrap())).await;
+        assert_eq!(r.status(), StatusCode::BAD_GATEWAY);
+        // Non-http redirect targets are refused too.
+        let (file, _) = server("HTTP/1.1 302 Found\r\nLocation: file:///etc/passwd\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".into()).await;
+        let r = fetch_media(&req(&proxy_url(&format!("http://127.0.0.1:{file}/a.png"), vec![]).unwrap())).await;
+        assert_eq!(r.status(), StatusCode::BAD_GATEWAY);
+    }
+
+    #[tokio::test]
+    async fn oversized_or_non_media_answers_are_dropped() {
+        let (html, _) = server("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 2\r\nConnection: close\r\n\r\nhi".into()).await;
+        let r = fetch_media(&req(&proxy_url(&format!("http://127.0.0.1:{html}/"), vec![]).unwrap())).await;
+        assert_eq!(r.status(), StatusCode::BAD_GATEWAY);
+        let (big, _) = server(format!("HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", 17 << 20)).await;
+        let r = fetch_media(&req(&proxy_url(&format!("http://127.0.0.1:{big}/"), vec![]).unwrap())).await;
+        assert_eq!(r.status(), StatusCode::BAD_GATEWAY);
+    }
 
     #[test]
     fn only_passive_media_is_served_inline() {

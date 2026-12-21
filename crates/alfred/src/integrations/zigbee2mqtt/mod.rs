@@ -122,6 +122,11 @@ pub fn registry_device_id(ieee: &str) -> String {
     format!("mqtt_{}", crate::core::slugify(&format!("zigbee2mqtt_{ieee}")))
 }
 
+/// An http(s) address with a host (never `javascript:` / `data:` / …).
+fn web_link(u: &str) -> bool {
+    url::Url::parse(u).is_ok_and(|p| matches!(p.scheme(), "http" | "https") && p.host_str().is_some_and(|h| !h.is_empty()))
+}
+
 impl Bridge {
     pub fn new(hub: Arc<Hub>, base: Option<String>, frontend_url: Option<String>, timeout: Duration, publisher: Publisher) -> Arc<Self> {
         Arc::new(Self {
@@ -437,11 +442,14 @@ impl Bridge {
         self.frontend(st).map(|u| format!("{u}/#/device/{ieee}/info"))
     }
 
+    /// The frontend address (setting, else what the bridge reports over MQTT): http(s) only,
+    /// since the UI opens it as a link.
     fn frontend(&self, st: &State) -> Option<String> {
-        self.frontend_url.clone().or_else(|| {
+        let reported = || {
             let u = st.info.as_ref()?.get("config")?.get("frontend")?.get("url").and_then(val_str)?;
             Some(u.trim_end_matches('/').to_owned())
-        })
+        };
+        self.frontend_url.clone().filter(|u| web_link(u)).or_else(|| reported().filter(|u| web_link(u)))
     }
 
     /// The Zigbee panel's data (see docs/zigbee.md / the UI client).

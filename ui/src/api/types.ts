@@ -299,8 +299,11 @@ export interface CreatedToken {
 
 export interface Health {
   status: string;
-  version: string;
-  /** Seconds since this hub process started (a reset / restore waits for a new one). */
+  /** Random per hub process: changes when the hub restarts. */
+  boot_id?: string;
+  /** Signed in only. */
+  version?: string;
+  /** Seconds since this hub process started (signed in only; a reset / restore waits for a new one). */
   uptime_s?: number;
 }
 
