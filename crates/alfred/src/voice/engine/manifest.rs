@@ -84,9 +84,9 @@ mod tests {
                 assert!(a.sha256.bytes().collect::<std::collections::HashSet<_>>().len() > 8, "{}: placeholder hash", a.url);
                 assert!(a.size > 1_000_000 && a.unpacked > a.size, "{}", a.url);
             }
-            // Every language with offline commands has a model, and the other way round.
+            // Every language with voice sentences has a model, and the other way round.
             let mut a: Vec<&str> = m.models.iter().map(|x| x.lang).collect();
-            let mut b: Vec<&str> = crate::intents::lang::LANGS.iter().map(|l| l.code).collect();
+            let mut b: Vec<&str> = crate::intents::lang::LANGS.iter().filter(|l| l.has_voice()).map(|l| l.code).collect();
             a.sort();
             b.sort();
             assert_eq!(a, b);

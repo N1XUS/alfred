@@ -18,7 +18,7 @@ You can skip any step and come back later.
 ## Afterwards
 
 - **Assistant:** Settings → Assistant. Add a Claude or OpenAI key, or the address of an Ollama server. Cloud providers bill you for use; the same page shows the cost so far and takes a monthly limit. Read [what is sent](privacy.md#the-assistant) first.
-- **Voice commands:** Settings → Voice. English or Ukrainian, works without internet after one download.
+- **Voice commands:** Settings → Voice. English or Ukrainian, works without internet after one download. Typed commands work without internet in every interface language except Hindi.
 - **Family:** Settings → Users → Add makes a link or QR code to join.
 - **Phone:** open Alfred in the phone's browser and add it to the home screen. There is also an [iPhone app](../../apps/ios/README.md) that you build yourself.
 - **Microphone and "use my location"** need a secure address: Settings → System → Secure access.

@@ -1,15 +1,28 @@
 //! Local intent engine: offline Assist for common commands, no LLM. The languages it
-//! understands are tables ([`lang`]); the sentence's script picks the table, and everything
-//! after the pattern match (name resolution, permission gate, service calls) is shared.
+//! understands are tables ([`lang`]); the caller's language is tried first, then the one the
+//! sentence's letters suggest, then the rest. Everything after the pattern match (name
+//! resolution, permission gate, service calls) is shared.
 //!
 //! [`handle`] returns `None` when the sentence is not understood or names
 //! nothing that exists, so callers can fall back to the AI assistant.
 
+pub mod ar;
 pub mod en;
+pub mod es;
+pub mod he;
+pub mod it;
+pub mod ja;
 pub mod lang;
+#[cfg(test)]
+mod langs_tests;
+pub mod pl;
+pub mod pt;
+pub mod ro;
+pub mod ru;
 pub mod uk;
 #[cfg(test)]
 mod uk_tests;
+pub mod zh;
 
 use crate::core::services::is_on_state;
 use crate::core::{Context, Hub, State, Target};
@@ -34,50 +47,136 @@ pub struct IntentResult {
 
 /// Domains a plain "turn on/off" applies to.
 const ON_OFF_DOMAINS: &[&str] = &["light", "switch", "fan", "input_boolean", "media_player", "climate", "siren", "humidifier", "automation", "script"];
+/// [`ON_OFF_DOMAINS`] and what opens and closes ([`Kind::OnOpen`]).
+const ON_OFF_OPEN_DOMAINS: &[&str] =
+    &["light", "switch", "fan", "input_boolean", "media_player", "climate", "siren", "humidifier", "automation", "script", "cover", "valve"];
 
-/// Lowercase, drop apostrophes, turn punctuation into spaces (keeps `%` and
-/// decimal points), map `°` to ` degrees`, collapse whitespace.
+/// Italian and other elided words before an apostrophe: "l'ingresso" is two words.
+const ELIDED: &[&str] = &["l", "dell", "nell", "all", "dall", "sull", "un", "quest", "c", "d"];
+
+/// One character as matched: plain Latin letters ("salón" = "salon", "włącz" = "wlacz"), "ё" as
+/// "е", Arabic letter variants as one, ASCII digits for full-width ones. `None`: dropped (vowel
+/// marks of Hebrew and Arabic).
+fn fold(c: char) -> Option<std::borrow::Cow<'static, str>> {
+    use std::borrow::Cow;
+    Some(match c {
+        '\u{00c0}'..='\u{024f}' if c.is_alphabetic() => Cow::Borrowed(deunicode::deunicode_char(c).unwrap_or("")),
+        'ё' => Cow::Borrowed("е"),
+        'أ' | 'إ' | 'آ' | 'ٱ' => Cow::Borrowed("ا"),
+        'ى' => Cow::Borrowed("ي"),
+        'ة' => Cow::Borrowed("ه"),
+        '\u{0640}'
+        | '\u{064b}'..='\u{065f}'
+        | '\u{0670}'
+        | '\u{0591}'..='\u{05bd}'
+        | '\u{05bf}'
+        | '\u{05c1}'
+        | '\u{05c2}'
+        | '\u{05c4}'
+        | '\u{05c5}'
+        | '\u{05c7}'
+        | '\u{05f3}'
+        | '\u{05f4}' => return None,
+        '０'..='９' => Cow::Owned(char::from(b'0' + (c as u32 - '０' as u32) as u8).to_string()),
+        '％' => Cow::Borrowed("%"),
+        c => Cow::Owned(c.to_string()),
+    })
+}
+
+/// Lowercase, fold letters ([`fold`]), drop apostrophes, turn punctuation into spaces (keeps `%`
+/// and decimal points), map `°` to ` degrees`, collapse whitespace (none between Chinese or
+/// Japanese characters), and remove polite openings and endings.
 pub fn normalize(text: &str) -> String {
     let chars: Vec<char> = text.to_lowercase().chars().collect();
     let mut out = String::with_capacity(chars.len());
     for (i, &c) in chars.iter().enumerate() {
         match c {
-            '\'' | '’' | '`' => {}
+            '\'' | '’' | '`' => {
+                let word = out.rsplit(' ').next().unwrap_or("");
+                if ELIDED.contains(&word) && chars.get(i + 1).is_some_and(|c| c.is_alphabetic()) {
+                    out.push(' ');
+                }
+            }
             '°' => out.push_str(" degrees "),
-            '%' => out.push_str(" %"),
+            '%' | '％' => out.push_str(" %"),
             '.' if i > 0 && chars[i - 1].is_ascii_digit() && chars.get(i + 1).is_some_and(char::is_ascii_digit) => out.push('.'),
-            c if c.is_alphanumeric() => out.push(c),
+            c if c.is_alphanumeric() || fold(c).is_none() => out.extend(fold(c)),
             _ => out.push(' '),
         }
     }
-    let mut s = out.split_whitespace().collect::<Vec<_>>().join(" ");
-    let l = lang::lang_of(&s);
-    for p in l.prefixes {
-        if let Some(r) = s.strip_prefix(p) {
-            s = r.to_owned();
+    let words: Vec<&str> = out.split_whitespace().collect();
+    let mut s = String::with_capacity(out.len());
+    for (i, w) in words.iter().enumerate() {
+        let glued = i > 0 && words[i - 1].ends_with(lang::is_cjk) && w.starts_with(lang::is_cjk);
+        if i > 0 && !glued {
+            s.push(' ');
         }
+        s.push_str(w);
     }
-    for p in l.suffixes {
-        if let Some(r) = s.strip_suffix(p) {
-            s = r.to_owned();
+    // Openings of any language, in any order ("alfred, por favor, …").
+    for _ in 0..4 {
+        let before = s.len();
+        for p in LANGS.iter().flat_map(|l| l.prefixes) {
+            if let Some(r) = s.strip_prefix(p) {
+                s = r.trim_start().to_owned();
+            }
+        }
+        for p in LANGS.iter().flat_map(|l| l.suffixes) {
+            if let Some(r) = s.strip_suffix(p) {
+                s = r.trim_end().to_owned();
+            }
+        }
+        if s.len() == before {
+            break;
         }
     }
     s
 }
 
-/// Significant word roots. Every word uses the rules of its own script, so "лампа Philips" works.
-fn tokens(s: &str) -> Vec<String> {
-    lang::digits(&normalize(s))
-        .split(' ')
-        .filter(|t| !t.is_empty() && !LANGS.iter().any(|l| l.stopwords.contains(t)))
-        .map(|t| (lang::lang_of(t).stem)(t))
+/// Words of `s`, each Chinese or Japanese character on its own ("厨房灯" → 厨 房 灯).
+fn words(s: &str) -> Vec<String> {
+    let mut out = vec![];
+    for w in s.split(' ') {
+        let mut cur = String::new();
+        for c in w.chars() {
+            if lang::is_cjk(c) {
+                if !cur.is_empty() {
+                    out.push(std::mem::take(&mut cur));
+                }
+                out.push(c.to_string());
+            } else {
+                cur.push(c);
+            }
+        }
+        if !cur.is_empty() {
+            out.push(cur);
+        }
+    }
+    out
+}
+
+/// Significant word roots, by the rules of `l` for words in its script and of the script's
+/// default language for the others, so "лампа Philips" works.
+fn tokens(l: &Lang, s: &str) -> Vec<String> {
+    words(&lang::digits(&normalize(s), l))
+        .into_iter()
+        .filter_map(|t| {
+            let own = t.chars().next().is_some_and(l.is_script);
+            let tl = if own { l } else { lang::lang_of(&t) };
+            (!l.stopwords.contains(&t.as_str()) && !tl.stopwords.contains(&t.as_str())).then(|| (tl.stem)(&t))
+        })
         .collect()
 }
 
-/// Similarity of a spoken phrase to a name, 0..=1 (1 = same words).
+/// Similarity of a spoken phrase to a name, 0..=1 (1 = same words), by the rules of the phrase's
+/// language.
 pub fn name_score(phrase: &str, name: &str) -> f64 {
-    let p = tokens(phrase);
-    let n = tokens(name);
+    name_score_in(lang::lang_of(phrase), phrase, name)
+}
+
+fn name_score_in(l: &Lang, phrase: &str, name: &str) -> f64 {
+    let p = tokens(l, phrase);
+    let n = tokens(l, name);
     if p.is_empty() || n.is_empty() {
         return 0.0;
     }
@@ -115,8 +214,8 @@ enum Resolved {
     NotFound,
 }
 
-fn area_named(hub: &Arc<Hub>, phrase: &str) -> Option<crate::core::registry::Area> {
-    hub.registry.areas().into_iter().find(|a| name_score(phrase, &a.name) >= 0.98 || tokens(phrase) == tokens(&a.id.replace('_', " ")))
+fn area_named(hub: &Arc<Hub>, l: &Lang, phrase: &str) -> Option<crate::core::registry::Area> {
+    hub.registry.areas().into_iter().find(|a| name_score_in(l, phrase, &a.name) >= 0.98 || tokens(l, phrase) == tokens(l, &a.id.replace('_', " ")))
 }
 
 fn visible(hub: &Arc<Hub>, s: &State) -> bool {
@@ -136,7 +235,7 @@ fn entities_in_area(hub: &Arc<Hub>, area_id: &str, domains: &[&str]) -> Vec<Stri
 }
 
 /// Names an entity can be called by.
-fn names_of(hub: &Arc<Hub>, s: &State) -> Vec<String> {
+fn names_of(hub: &Arc<Hub>, l: &Lang, s: &State) -> Vec<String> {
     let mut n = vec![s.name(), s.object_id().replace('_', " ")];
     let entry = hub.registry.entity(&s.entity_id);
     if let Some(name) = entry.as_ref().and_then(|e| e.name.clone()) {
@@ -151,7 +250,7 @@ fn names_of(hub: &Arc<Hub>, s: &State) -> Vec<String> {
     if let Some(area) = hub.registry.entity_area(&s.entity_id).and_then(|a| hub.registry.area(&a)) {
         let base: Vec<String> = n.clone();
         for b in base {
-            if !tokens(&b).starts_with(&tokens(&area.name)) {
+            if !tokens(l, &b).starts_with(&tokens(l, &area.name)) {
                 n.push(format!("{} {b}", area.name));
             }
         }
@@ -168,7 +267,7 @@ fn resolve(hub: &Arc<Hub>, l: &Lang, phrase: &str, domains: &[&str]) -> Resolved
         .into_iter()
         .filter(|s| domains.contains(&s.domain()) && visible(hub, s))
         .filter_map(|s| {
-            let score = names_of(hub, &s).iter().map(|n| name_score(phrase, n)).fold(0.0, f64::max);
+            let score = names_of(hub, l, &s).iter().map(|n| name_score_in(l, phrase, n)).fold(0.0, f64::max);
             // Prefer entities the registry knows about.
             // Unavailable entities (orphans, offline devices) only win when nothing live matches.
             let bonus = if hub.registry.entity(&s.entity_id).is_some() { 0.001 } else { 0.0 } - if s.state == "unavailable" { 0.1 } else { 0.0 };
@@ -199,17 +298,17 @@ fn resolve(hub: &Arc<Hub>, l: &Lang, phrase: &str, domains: &[&str]) -> Resolved
                         Resolved::Found(ids, l.replies.all_lights.into())
                     }
                 }
-                Some(a) => match area_named(hub, a.as_str()) {
+                Some(a) => match area_named(hub, l, a.as_str()) {
                     Some(area) => found_or_none(entities_in_area(hub, &area.id, &["light"]), lights_in(&area.name)),
                     None => Resolved::NotFound,
                 },
             };
         }
-        if let Some(area) = l.compiled().area_lights.captures(phrase).and_then(|c| area_named(hub, &c["a"])) {
+        if let Some(area) = l.compiled().area_lights.captures(phrase).and_then(|c| area_named(hub, l, &c["a"])) {
             return found_or_none(entities_in_area(hub, &area.id, &["light"]), lights_in(&area.name));
         }
     }
-    if let Some(area) = area_named(hub, l.all_prefix.iter().find_map(|p| phrase.strip_prefix(p)).unwrap_or(phrase)) {
+    if let Some(area) = area_named(hub, l, l.all_prefix.iter().find_map(|p| phrase.strip_prefix(p)).unwrap_or(phrase)) {
         // A bare area: its lights if it has any, else every matching entity.
         if domains.contains(&"light") {
             let lights = entities_in_area(hub, &area.id, &["light"]);
@@ -392,27 +491,43 @@ struct Parsed {
     number: String,
 }
 
-fn parse(text: &str) -> Option<Parsed> {
-    let t = lang::digits(&normalize(text));
-    if t.is_empty() {
+/// Languages to try for `text`: the caller's (a language tag), then the one its letters suggest,
+/// then the rest.
+fn order(text: &str, caller: Option<&str>) -> Vec<&'static Lang> {
+    let mut v: Vec<&'static Lang> = caller.and_then(lang::lang).into_iter().collect();
+    v.push(lang::lang_of(text));
+    v.extend(LANGS.iter().copied());
+    let mut seen = HashSet::new();
+    v.retain(|l| seen.insert(l.code));
+    v
+}
+
+fn parse(text: &str, caller: Option<&str>) -> Option<Parsed> {
+    let n = normalize(text);
+    if n.is_empty() {
         return None;
     }
-    // The first word's language, then the others ("Sonos увімкни").
-    let first = lang::lang_of(&t);
-    let order = std::iter::once(first).chain(LANGS.iter().copied().filter(|l| l.code != first.code));
-    let (l, kind, c) = order.flat_map(|l| l.compiled().patterns.iter().map(move |p| (l, p))).find_map(|(l, (k, re))| re.captures(&t).map(|c| (l, *k, c)))?;
-    let question = matches!(kind, Kind::LightsOn | Kind::TempIn | Kind::Is(_) | Kind::What);
-    if !question && t.split(' ').any(|w| LANGS.iter().any(|l| l.negations.contains(&w))) {
-        return None;
+    for l in order(text, caller) {
+        let t = lang::digits(&n, l);
+        let Some((kind, c)) = l.compiled().patterns.iter().find_map(|(k, re)| re.captures(&t).map(|c| (*k, c))) else {
+            continue;
+        };
+        let question = matches!(kind, Kind::LightsOn | Kind::TempIn | Kind::Is(_) | Kind::What);
+        // A negated command is no command: a later language that shares the verb but not the
+        // negation ("no" is Spanish, Portuguese says "não") must not run it either.
+        if !question && t.split(' ').any(|w| l.negations.contains(&w)) {
+            return None;
+        }
+        let group = |n: &str| c.name(n).map(|m| m.as_str().trim().to_owned()).unwrap_or_default();
+        return Some(Parsed { lang: l, kind, target: group("t"), number: group("n") });
     }
-    let group = |n: &str| c.name(n).map(|m| m.as_str().trim().to_owned()).unwrap_or_default();
-    Some(Parsed { lang: l, kind, target: group("t"), number: group("n") })
+    None
 }
 
 /// Understand and execute `text`. `None`: not understood (or names nothing
-/// known) — fall back to the AI assistant.
-pub async fn handle(hub: &Arc<Hub>, text: &str, ctx: Context) -> Option<IntentResult> {
-    let Parsed { lang: l, kind, target, number } = parse(text)?;
+/// known) — fall back to the AI assistant. `language`: the caller's language tag, tried first.
+pub async fn handle(hub: &Arc<Hub>, text: &str, ctx: Context, language: Option<&str>) -> Option<IntentResult> {
+    let Parsed { lang: l, kind, target, number } = parse(text, language)?;
     let r = &l.replies;
     let ctx = &ctx;
     // Entities the target names, or leave: ask which one / not understood.
@@ -465,17 +580,18 @@ pub async fn handle(hub: &Arc<Hub>, text: &str, ctx: Context) -> Option<IntentRe
             set_number(hub, l, ctx, found, number.parse().ok()?).await
         }
         Kind::Open | Kind::Close => {
-            let (ids, label) = find!(&["cover", "valve"]);
-            let (dom, ids) = same_domain(ids);
-            let open = kind == Kind::Open;
-            let service = match (dom.as_str(), open) {
-                ("valve", true) => "open_valve",
-                ("valve", false) => "close_valve",
-                (_, true) => "open_cover",
-                (_, false) => "close_cover",
-            };
-            let (intent, reply) = if open { ("open_cover", r.opened) } else { ("close_cover", r.closed) };
-            act(hub, l, ctx, (ids, label), Act { intent, domain: &dom, service, data: json!({}), reply, vals: &[] }).await
+            let found = find!(&["cover", "valve"]);
+            open_close(hub, l, ctx, found, kind == Kind::Open).await
+        }
+        Kind::OnOpen | Kind::OffClose => {
+            let (ids, label) = find!(ON_OFF_OPEN_DOMAINS);
+            let on = kind == Kind::OnOpen;
+            if matches!(domain_of(&ids[0]), "cover" | "valve") {
+                return open_close(hub, l, ctx, (ids, label), on).await;
+            }
+            let ids: Vec<String> = ids.into_iter().filter(|i| ON_OFF_DOMAINS.contains(&domain_of(i))).collect();
+            let (service, reply) = if on { ("turn_on", r.turned_on) } else { ("turn_off", r.turned_off) };
+            act(hub, l, ctx, (ids, label), Act { intent: service, domain: "homeassistant", service, data: json!({}), reply, vals: &[] }).await
         }
         Kind::Lock | Kind::Unlock => {
             let found = find!(&["lock"]);
@@ -516,6 +632,19 @@ pub async fn handle(hub: &Arc<Hub>, text: &str, ctx: Context) -> Option<IntentRe
     }
 }
 
+/// Open or close covers or valves (those of the first one's domain).
+async fn open_close(hub: &Arc<Hub>, l: &Lang, ctx: &Context, (ids, label): (Vec<String>, String), open: bool) -> Option<IntentResult> {
+    let (dom, ids) = same_domain(ids);
+    let service = match (dom.as_str(), open) {
+        ("valve", true) => "open_valve",
+        ("valve", false) => "close_valve",
+        (_, true) => "open_cover",
+        (_, false) => "close_cover",
+    };
+    let (intent, reply) = if open { ("open_cover", l.replies.opened) } else { ("close_cover", l.replies.closed) };
+    act(hub, l, ctx, (ids, label), Act { intent, domain: &dom, service, data: json!({}), reply, vals: &[] }).await
+}
+
 /// "set … to N": brightness, target temperature, position, speed or value, by domain.
 async fn set_number(hub: &Arc<Hub>, l: &Lang, ctx: &Context, (ids, label): (Vec<String>, String), v: f64) -> Option<IntentResult> {
     let r = &l.replies;
@@ -539,7 +668,7 @@ async fn set_number(hub: &Arc<Hub>, l: &Lang, ctx: &Context, (ids, label): (Vec<
 }
 
 fn temperature_in(hub: &Arc<Hub>, l: &Lang, area: &str) -> Option<IntentResult> {
-    let area = area_named(hub, area)?;
+    let area = area_named(hub, l, area)?;
     let temps: Vec<(String, f64, String)> = hub
         .registry
         .entities_in_area(&area.id)
@@ -568,20 +697,21 @@ fn temperature_in(hub: &Arc<Hub>, l: &Lang, area: &str) -> Option<IntentResult> 
     result("get_temperature", reply, use_.iter().map(|x| x.0.clone()).collect(), vec![])
 }
 
-/// The answer to a sentence nothing understood, in its language.
-pub fn not_understood(text: &str) -> &'static str {
-    lang::lang_of(text).replies.not_understood
+/// The answer to a sentence nothing understood: in the caller's language when there is a table
+/// for it, else in the language the sentence's letters suggest.
+pub fn not_understood(text: &str, language: Option<&str>) -> &'static str {
+    order(text, language)[0].replies.not_understood
 }
 
 /// Which intent a sentence would trigger, without a hub: `(intent, target
 /// phrase)`. Used by the voice benchmark to compare transcripts with labels.
 pub fn classify(text: &str) -> Option<(String, String)> {
-    let Parsed { kind, target, number, .. } = parse(text)?;
+    let Parsed { kind, target, number, .. } = parse(text, None)?;
     let (intent, target) = match kind {
         Kind::LightsOn => ("list_lights_on", String::new()),
         Kind::TempIn => ("get_temperature", target),
-        Kind::On => ("turn_on", target),
-        Kind::Off => ("turn_off", target),
+        Kind::On | Kind::OnOpen => ("turn_on", target),
+        Kind::Off | Kind::OffClose => ("turn_off", target),
         Kind::Toggle => ("toggle", target),
         Kind::Brightness => ("set_brightness", format!("{target} {number}")),
         Kind::Degrees | Kind::SetPlain => ("set_value", format!("{target} {number}")),
@@ -662,7 +792,7 @@ mod tests {
     }
 
     async fn ask(h: &Arc<Hub>, t: &str) -> IntentResult {
-        handle(h, t, Context::new()).await.unwrap_or_else(|| panic!("not understood: {t}"))
+        handle(h, t, Context::new(), None).await.unwrap_or_else(|| panic!("not understood: {t}"))
     }
 
     #[test]
@@ -709,8 +839,8 @@ mod tests {
         // alias + registry
         let r = ask(&h, "turn on the study light").await;
         assert_eq!(r.entities, vec!["light.desk_lamp"]);
-        assert!(handle(&h, "turn on the jacuzzi", Context::new()).await.is_none());
-        assert!(handle(&h, "sing me a song", Context::new()).await.is_none());
+        assert!(handle(&h, "turn on the jacuzzi", Context::new(), None).await.is_none());
+        assert!(handle(&h, "sing me a song", Context::new(), None).await.is_none());
     }
 
     #[tokio::test]
@@ -805,7 +935,7 @@ mod tests {
     async fn gate_refuses_inside_scope() {
         let (h, _d) = demo_hub().await;
         let gate: Gate = Arc::new(|d: &str, s: &str, _ids: &[String]| if d == "homeassistant" && s == "turn_on" { Err("not allowed".into()) } else { Ok(()) });
-        let r = GATE.scope(gate, handle(&h, "turn on the floor lamp", Context::new())).await.unwrap();
+        let r = GATE.scope(gate, handle(&h, "turn on the floor lamp", Context::new(), None)).await.unwrap();
         assert!(r.reply.contains("not allowed"), "{}", r.reply);
         assert!(r.changed.is_empty());
         assert_eq!(h.states.get("light.floor_lamp").unwrap().state, "off");

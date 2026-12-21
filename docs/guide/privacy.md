@@ -21,7 +21,7 @@ Off until you choose a provider. With **Claude** or **OpenAI**, every message yo
 
 When you ask for an automation draft, the names and rooms of your devices go along. Savings tips send energy use, costs, tariff and weather, and repeat weekly while you keep them.
 
-With **Ollama** on your own computer, all of it stays at home. Simple commands ("turn off the kitchen lights") also work with no provider, in English and Ukrainian.
+With **Ollama** on your own computer, all of it stays at home. Simple commands ("turn off the kitchen lights") also work with no provider, in every interface language except Hindi.
 
 Ollama also offers cloud models. Those leave your home, and Alfred says so.
 
