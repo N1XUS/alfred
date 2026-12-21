@@ -115,6 +115,7 @@ async fn full_hub() -> (Arc<Hub>, Vec<SetupCtx>, tempfile::TempDir) {
 fn level(a: Access) -> &'static str {
     match a {
         Access::Control => "control",
+        Access::Home => "home",
         Access::Configure => "configure",
         Access::Admin => "admin",
         Access::Sensitive => "sensitive",

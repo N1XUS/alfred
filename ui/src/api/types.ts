@@ -246,6 +246,8 @@ export interface OnboardingStatus {
   needs_onboarding: boolean;
   /** The hub prints a one-time setup code at startup; onboarding must send it back. */
   setup_code_required?: boolean;
+  /** Port of the hub's HTTPS listener (its own certificate), sent only before setup; absent when HTTPS is off. */
+  https_port?: number | null;
 }
 
 export interface OnboardingRequest {

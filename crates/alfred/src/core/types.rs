@@ -388,6 +388,10 @@ pub enum Access {
     /// Operates the entities it targets: anyone who may control them. Untargeted
     /// calls need a whole-home scope (members by default).
     Control,
+    /// Reads or changes home-wide data that no single entity stands for (heating plan,
+    /// routines, briefs, the house plan, household notifications): only callers with a
+    /// whole-home scope (members by default); a target never narrows it.
+    Home,
     /// Changes configuration (switching automations, reloads…): admins.
     Configure,
     /// Admins only. The default for every registered service.
@@ -401,7 +405,7 @@ pub enum Access {
 impl Access {
     /// Only owners / admins may call it.
     pub fn needs_admin(self) -> bool {
-        self != Access::Control
+        !matches!(self, Access::Control | Access::Home)
     }
 }
 

@@ -94,6 +94,7 @@
   "locate.use_mine": "استخدام موقعي",
   "locate.https_only": "لا يشارك متصفحك الموقع إلا عبر HTTPS. الصق الإحداثيات أو رابط خريطة في حقل خط العرض بدلًا من ذلك (في OpenStreetMap: انقر بزر الفأرة الأيمن على منزلك، ثم «إظهار العنوان»). دقة على مستوى المدينة كافية.",
   "locate.open_map": "فتح OpenStreetMap",
+  "locate.switch_secure": "إعداد اتصال آمن",
   "general.time_zone": "المنطقة الزمنية",
   "general.time_zone_search": "ابحث عن مدينة أو فرق UTC",
   "appearance.save_failed": "تعذّر حفظ المظهر",

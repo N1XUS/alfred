@@ -589,14 +589,22 @@ impl Principal {
         if service_admin_only(hub, domain, service) {
             return Err(Deny(format!("{domain}.{service} requires an admin")));
         }
+        // Home-wide services read their real target from data (a zone, a person) or act
+        // on the whole home: a target the caller controls says nothing about that. (They
+        // check any entities they are given themselves, as the caller.)
+        let access = service_access(hub, domain, service);
+        if access == Access::Home && !self.perms.all {
+            return Err(Deny(format!("{domain}.{service} acts on the whole home")));
+        }
         // Phone pushes: no critical alerts, only one's own phones (#53).
         crate::mobile::sender_check(hub, self.user_id.as_deref(), domain, service, data).map_err(|m| Deny(m.en()))?;
         if !self.perms.all && target.entity_id.iter().any(|e| e == "all") {
             return Err(Deny("targeting all entities is not allowed for this user".into()));
         }
         let mut ids = call_targets(hub, domain, service, target);
-        // A script's fields may name entities it acts on: they count as targets.
-        if domain == "script" {
+        // Fields may name entities the call acts on (a script's fields, a speaker for
+        // tts.speak, a zone switch): they count as targets.
+        if domain == "script" || (access == Access::Control && hub.services.handler(domain, service).is_some()) {
             entity_values(hub, &Value::Object(data.clone()), &mut ids);
         }
         if ids.is_empty() {

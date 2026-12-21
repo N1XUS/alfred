@@ -94,6 +94,7 @@
   "locate.use_mine": "Use my location",
   "locate.https_only": "Your browser shares location only over HTTPS. Paste coordinates or a map link into Latitude instead (on OpenStreetMap: right-click your house, then “Show address”). Town-level precision is enough.",
   "locate.open_map": "Open OpenStreetMap",
+  "locate.switch_secure": "Set up a secure connection",
   "general.time_zone": "Time zone",
   "general.time_zone_search": "Search city or UTC offset",
   "appearance.save_failed": "Couldn't save the appearance",

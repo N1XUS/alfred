@@ -36,7 +36,10 @@ pub(super) fn check_time_zone(tz: &str) -> Result<(), MsgApiError> {
 pub(super) async fn onboarding_status(State(s): State<AppState>, ip: ClientIp, headers: axum::http::HeaderMap) -> Json<Value> {
     let needs = s.auth.needs_onboarding();
     let local = onboarding_local(&ip, &headers);
-    Json(json!({ "needs_onboarding": needs, "setup_code_required": needs && !local }))
+    // Before the owner exists the setup page offers to switch to the hub's HTTPS listener (location, microphone and
+    // notifications need a secure page). The port is not a secret: the CA itself is public at /api/tls/ca.crt.
+    let https_port = if needs { crate::tls::current().map(|t| t.port()) } else { None };
+    Json(json!({ "needs_onboarding": needs, "setup_code_required": needs && !local, "https_port": https_port }))
 }
 
 #[derive(Deserialize)]

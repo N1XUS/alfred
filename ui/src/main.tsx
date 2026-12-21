@@ -1,6 +1,6 @@
 import "./styles.css";
 import { render } from "@rivetjs/runtime/dom";
-import { consumeFragmentToken, consumeGuestCode, consumeInviteCode, openInvite, startApp } from "./api/store.ts";
+import { consumeFragmentToken, consumeGuestCode, consumeInviteCode, consumeSetupProgress, openInvite, startApp } from "./api/store.ts";
 import { initTheme } from "./lib/theme.ts";
 import { App } from "./App.tsx";
 
@@ -10,6 +10,8 @@ consumeFragmentToken();
 consumeGuestCode();
 // A member invite opens `…#invite=…`: same, for the accept screen.
 consumeInviteCode();
+// First-run setup continued over HTTPS opens `…#setup=…` (language, step, non-secret fields): same, for the setup screen.
+consumeSetupProgress();
 initTheme();
 render(() => <App />, document.getElementById("app")!);
 void startApp();

@@ -724,6 +724,14 @@ impl Toolbox {
             "run_script" => e.first_step_up(&script(s("id").trim_start_matches("script."))).is_some(),
             "activate_scene" => e.scene_step_up(&s("id")).is_some(),
             "trigger_automation" => e.first_step_up(&e.get(&s("id")).and_then(|a| e.resolve(&a).ok()).map(|a| a.actions).unwrap_or_default()).is_some(),
+            // Saving or switching on steps that a later trigger runs without anyone there:
+            // the same person + fresh password as running them now.
+            "create_automation" | "save_script" | "use_blueprint" if args.get("dry_run").and_then(Value::as_bool) != Some(true) => {
+                e.first_step_up(&config::planned_actions(e, name, args).unwrap_or_default()).is_some()
+            }
+            "set_automation_enabled" if args.get("enabled").and_then(Value::as_bool) != Some(false) => {
+                e.first_step_up(&e.get(&s("id")).and_then(|a| e.resolve(&a).ok()).map(|a| a.actions).unwrap_or_default()).is_some()
+            }
             _ => false,
         }
     }

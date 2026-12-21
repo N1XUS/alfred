@@ -271,11 +271,12 @@ async fn enabling_or_starting_sensitive_steps_needs_confirmation() {
     t.engine.set_enabled("a1", true).unwrap();
     done(t.call(&g, "set_automation_enabled", json!({ "id": "a1", "enabled": false }), CallOpts::default()).await);
     assert!(!t.engine.get("a1").unwrap().enabled);
-    // With allow_sensitive the grant may enable it.
+    // Even with allow_sensitive, switching on unlock steps waits for a person in the app.
     let mut trusted = g.clone();
     trusted.allow_sensitive = true;
-    done(t.call(&trusted, "set_automation_enabled", json!({ "id": "a1", "enabled": true }), CallOpts::default()).await);
-    assert!(t.engine.get("a1").unwrap().enabled);
+    let out = t.call(&trusted, "set_automation_enabled", json!({ "id": "a1", "enabled": true }), CallOpts::default()).await;
+    assert!(matches!(out, Outcome::Confirm(ref p) if p.human_only), "{out:?}");
+    assert!(!t.engine.get("a1").unwrap().enabled);
 
     // Starting a sensitive script through call_service is gated like run_script.
     t.engine.save_script(serde_json::from_value(json!({ "id": "sneaky", "alias": "Sneaky", "sequence": unlock })).unwrap()).unwrap();

@@ -374,3 +374,26 @@ fn admin_only_entities_refuse_non_admins() {
     assert!(!m.can_control(&hub, "switch.zigbee2mqtt_permit_join", "turn_on"));
     assert!(m.can_control(&hub, "switch.pump", "turn_on"));
 }
+
+/// A room-scoped user cannot reach home-wide services (heating plan, briefs,
+/// household notifications) by naming a device they control as the target, and
+/// entities named in a call's fields count as its targets.
+#[test]
+fn a_controllable_target_does_not_open_home_wide_services() {
+    let (hub, _d, _hall, kid, _office) = home();
+    hub.register_service_access(Access::Home, "heating", "set_mode", "", "", json!({}), noop_service());
+    hub.register_service_access(Access::Control, "tts", "speak", "", "", json!({}), noop_service());
+    let k = principal(&hub, Role::Restricted, Scope { areas: vec![kid], ..Default::default() });
+    let mine = Target::entities(["light.kid"]);
+    let e = k.check_call(&hub, "heating", "set_mode", &mine, &Map::new()).unwrap_err();
+    assert!(e.0.contains("whole home"), "{e}");
+    // Speaking on a speaker outside the room via a field.
+    let mut data = Map::new();
+    data.insert("media_player_entity_id".into(), json!("light.office"));
+    assert!(k.check_call(&hub, "tts", "speak", &mine, &data).is_err());
+    data.insert("media_player_entity_id".into(), json!("climate.kid"));
+    assert!(k.check_call(&hub, "tts", "speak", &mine, &data).is_ok());
+    // Members (whole home) keep both.
+    let m = member(&hub, &[]);
+    assert!(m.check_call(&hub, "heating", "set_mode", &Target::default(), &Map::new()).is_ok());
+}

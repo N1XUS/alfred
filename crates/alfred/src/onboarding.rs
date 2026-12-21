@@ -939,7 +939,7 @@ pub fn register_services(hub: &Arc<Hub>) {
     type Fut = futures::future::BoxFuture<'static, Result<Value>>;
     let reg = |svc: &str, name: &str, desc: &str, fields: Value, op: fn(Arc<Hub>, crate::core::ServiceCall) -> Fut| {
         // Reading the interview is for everyone; answering it rebuilds the house plan.
-        let access = if svc == "get" { crate::core::Access::Control } else { crate::core::Access::Admin };
+        let access = if svc == "get" { crate::core::Access::Home } else { crate::core::Access::Admin };
         hub.register_service_access(
             access,
             "onboarding",

@@ -990,15 +990,18 @@ async fn members_push_only_own_phones_and_never_critical() {
     let svc_name = format!("mobile_{}", m.device(&anna.device_id).unwrap().slug);
     t.state.hub.call_service("notify", &svc_name, Default::default(), data, crate::core::Context::new()).await.unwrap();
     assert_eq!(sent(), 7);
-    // An automation started by a member's action (its context carries the member) still
-    // runs as the hub: the critical alert goes out.
+    // An automation started by a member's tag scan runs as that member: the critical
+    // alert (not theirs to send) does not go out; the same automation run by the hub does.
     let a = json!({ "id": "crit", "alias": "crit", "triggers": [{ "platform": "tag", "tag_id": "panic" }],
         "actions": [{ "service": format!("notify.{svc_name}"), "data": { "message": "Panic button", "data": { "critical": true } } }] });
     let (st, v) = call(&t, "POST", "/api/automations", Some(&t.admin), Some(a), None).await;
     assert_eq!(st, StatusCode::OK, "{v}");
     let (st, _) = call(&t, "POST", "/api/events/tag_scanned", Some(&t.user), Some(json!({ "tag_id": "panic" })), None).await;
     assert_eq!(st, StatusCode::OK);
-    assert!(wait_for(|| seen.lock().len() == 8).await, "automation pushed the critical alert");
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert_eq!(sent(), 7, "the member's run may not send a critical alert");
+    t.state.hub.bus.fire(crate::core::Event::new("tag_scanned", json!({ "tag_id": "panic" }), crate::core::Context::new()));
+    assert!(wait_for(|| seen.lock().len() == 8).await, "a hub run pushed the critical alert");
     assert_eq!(seen.lock().last().unwrap().0, "ad01");
     // Same rule at the gate the assistant / MCP / voice use.
     let bob_user = t.state.auth.users().into_iter().find(|u| u.username == "bob").unwrap();
