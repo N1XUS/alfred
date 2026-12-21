@@ -450,6 +450,7 @@ impl Cloudflared {
             None => free_port()?,
         };
         let mut cmd = tokio::process::Command::new(bin);
+        crate::plugins::contain_child(&mut cmd, &std::env::temp_dir());
         // Token through the environment only: argv is world-readable (`ps`, /proc/*/cmdline).
         cmd.args(["tunnel", "--no-autoupdate", "--metrics", &format!("127.0.0.1:{port}"), "run"])
             .env("TUNNEL_TOKEN", token)

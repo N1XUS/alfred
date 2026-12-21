@@ -576,6 +576,12 @@ Kinds: `sign_in` (ok / failed; an unknown username is not recorded, only "unknow
 - Creating / editing users, temporary grants, invites, guest links, tokens (`POST /api/auth/tokens`, `/api/mcp/tokens`), phone / remote pairing, `POST /api/auth/mfa/enable`, `DELETE /api/users/{id}/mfa`: 401 `step_up_required` (`step_up.action: "Changing accounts and access"`) unless the session has a fresh step-up, at home too. Signing in with the password counts. Phone tokens: 403
 - `PUT /api/users/{own id}` with `password` → 403 (use `POST /api/auth/password`); `DELETE /api/users/{own id}/mfa` → 403 (use `DELETE /api/auth/mfa`); an admin lifting their own `local_only` / `expires_at` → 403
 
+### Code, backups and updates need a fresh password
+
+- Owner only, 401 `step_up_required` (`step_up.action: "Installing, restoring or moving data"`) without a fresh step-up, at home too; phone tokens: 403: `GET /api/backups/{name}`, `PUT /api/backups/config`, `POST /api/backups/upload`, `POST /api/backups/{name}/restore`, `POST /api/system/update`, `POST /api/system/update/install`, `PUT /api/system/update/config`, `POST /api/plugins/install`, `POST /api/plugins/registry/install`, `PUT /api/plugins/registry`
+- `command_line` entries (`POST /api/integrations/command_line/entries`, `PUT /api/integrations/entries/{id}` of one): admins 403; owner needs a fresh step-up (`step_up.action: "Commands on the hub"`)
+- `PUT /api/backups/config` with a new WebDAV address (scheme, host, port) or user and no `password`: the saved password is cleared, enter it again
+
 ### Step-up from away
 
 Unlocking (`lock.*` except `lock.lock`), disarming (`alarm_control_panel.*` except `alarm_arm_*`) and opening entry covers (garage / gate / door) or valves through the remote relay need the password or an authenticator code entered within the last `step_up_minutes` on that session. At home nothing changes. Off with `step_up: false`.

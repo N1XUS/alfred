@@ -4,6 +4,11 @@ Newest first. Versions follow [semantic versioning](https://semver.org); before 
 
 ## Unreleased
 
+- **Backups, updates and plugins ask for your password:** downloading, uploading or restoring a backup, changing where backups go, installing a hub update or a plugin, and allowing unsigned builds ask for your password if you have not entered it in the last few minutes, at home too; not from a phone's sign-in. A NAS password is used only for the server it was saved for: point backups elsewhere and enter it again
+- **Restores are stricter:** a backup can no longer bring a staged hub update or change which builds the hub trusts; very large archives are refused
+- **Command-line sensors and switches:** only the owner sets them up or changes them, with their password; the assistant and AI apps cannot. The assistant changes only the backup schedule, never where backups go
+- **Plugins** no longer see the hub's environment (API keys in the service file); on Linux they lose its extra network rights
+
 - **Account changes ask for your password:** creating users, invites, guest links, tokens or phone pairings, and turning on two-factor, ask for your password (or authenticator code) if you have not entered it in the last few minutes, at home too. A phone's sign-in cannot make these changes or connect AI apps. Your own password and two-factor change only with your current password; an admin cannot lift their own home-only rule or end date
 - **AI apps:** tokens and users an AI app creates need your approval in the app, and a new token never gets more than the app has. A copied sign-in of a connected AI app that is used twice signs that app out
 - **Sensitive actions need a person, not the assistant:** the in-app assistant can no longer approve a sensitive action itself; the chat shows an Approve button. Unlocking, disarming and opening entries always wait for your approval, at home too and also for connected AI apps allowed to act without confirmation. The approval card counts every device it acts on

@@ -317,6 +317,7 @@ fn restore(dir: &std::path::Path, archive: &std::path::Path) -> Result<()> {
     unpacked?;
     let new_db = staging.join("alfred.redb");
     anyhow::ensure!(new_db.exists(), "archive has no alfred.redb; not an Alfred backup");
+    alfred::core::backups::keep_update_settings(&staging.join("alfred.toml"), &dir.join("alfred.toml"))?;
     drop(Storage::open(&new_db).context("backup database is corrupt")?);
     if db.exists() {
         std::fs::rename(&db, dir.join("alfred.redb.pre-restore"))?;

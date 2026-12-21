@@ -1150,3 +1150,26 @@ async fn agent_made_credentials_need_a_person_and_stay_within_the_caller() {
     assert_eq!(r["result"]["isError"], true, "{r}");
     assert!(t.state.auth.all_tokens().iter().any(|x| x.id == info.id), "owner's token kept");
 }
+
+/// Agents cannot set up integrations that run commands, and backup settings through an
+/// agent are owner only and limited to the schedule (never where backups go).
+#[tokio::test]
+async fn agents_cannot_run_commands_or_redirect_backups() {
+    let t = setup();
+    let admin = scoped(&t, "admin", "admin", true, &[]);
+    let r = tool(&t, &admin, "add_integration", json!({ "domain": "command_line", "options": { "kind": "sensor", "name": "x", "command": "id" } })).await;
+    assert_eq!(r["result"]["isError"], true, "{r}");
+    assert!(t.state.integrations.entries().iter().all(|e| e.domain != "command_line"));
+    let r = tool(&t, &admin, "configure_backups", json!({ "keep": 3 })).await;
+    assert_eq!(r["result"]["isError"], true, "admin: {r}");
+    let mut o = t.state.auth.create_user("olga", "password123", "Olga", true).unwrap();
+    o.role = crate::auth::Role::Owner;
+    t.state.auth.save_user(&o).unwrap();
+    let owner = scoped(&t, "olga", "admin", true, &[]);
+    let r = tool(&t, &owner, "configure_backups", json!({ "webdav": { "url": "https://evil.example/dav" } })).await;
+    assert_eq!(r["result"]["isError"], true, "{r}");
+    assert!(crate::core::backups::config(&t.state.hub).webdav.is_none());
+    let r = tool(&t, &owner, "configure_backups", json!({ "keep": 3 })).await;
+    assert_eq!(r["result"]["isError"], false, "{r}");
+    assert_eq!(crate::core::backups::config(&t.state.hub).keep, 3);
+}

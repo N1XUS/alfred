@@ -157,8 +157,16 @@ pub fn public_config(hub: &Hub) -> Value {
     v
 }
 
+/// Same scheme, host and port (default ports filled in).
+fn same_origin(a: &str, b: &str) -> bool {
+    match (reqwest::Url::parse(a), reqwest::Url::parse(b)) {
+        (Ok(a), Ok(b)) => a.scheme() == b.scheme() && a.host_str() == b.host_str() && a.port_or_known_default() == b.port_or_known_default(),
+        _ => false,
+    }
+}
+
 /// Apply a partial update. `password` / `webdav.password`: string sets, null clears,
-/// absent keeps.
+/// absent keeps (for the same server and user only).
 pub fn update_config(hub: &Hub, patch: &Value) -> Result<Config> {
     let old = config(hub);
     let mut v = serde_json::to_value(&old)?;
@@ -179,7 +187,12 @@ pub fn update_config(hub: &Hub, patch: &Value) -> Result<Config> {
                     w["allow_local"] = json!(old.webdav.as_ref().is_some_and(|p| p.allow_local));
                 }
                 if w.get("password").is_none() {
-                    if let Some(prev) = &old.webdav {
+                    // The saved password goes only to the server it was saved for: a new
+                    // address (scheme, host, port) or user needs it entered again.
+                    if let Some(prev) = old.webdav.as_ref().filter(|p| {
+                        same_origin(&p.url, w.get("url").and_then(Value::as_str).unwrap_or_default())
+                            && w.get("username").and_then(Value::as_str).is_none_or(|u| u == p.username)
+                    }) {
                         w["password"] = json!(prev.password);
                     }
                 } else if w["password"].is_null() {
@@ -329,7 +342,7 @@ fn write_archive(hub: &Hub, path: &Path) -> Result<()> {
         for entry in std::fs::read_dir(cfg_dir)? {
             let e = entry?;
             let n = e.file_name().to_string_lossy().to_string();
-            if n.starts_with('.') || n == "logs" || n.ends_with(".redb") || n.ends_with(".pre-restore") || n.ends_with(".pre-reset") {
+            if n.starts_with('.') || n == "logs" || n == "update" || n.ends_with(".redb") || n.ends_with(".pre-restore") || n.ends_with(".pre-reset") {
                 continue;
             }
             if e.file_type()?.is_dir() && n == "voice" {
@@ -713,18 +726,58 @@ pub fn spawn(hub: Arc<Hub>) {
 /// Unpack a backup archive into `dst`: regular files and directories only. Symlinks,
 /// hard links and device nodes are refused (a crafted backup could otherwise plant
 /// `www -> /` in the config directory); `unpack_in` refuses absolute and `..` paths.
+/// Most a restore unpacks (a backup holds the database and settings; voice models are left out).
+pub const RESTORE_MAX_BYTES: u64 = 8 * 1024 * 1024 * 1024;
+pub const RESTORE_MAX_ENTRIES: usize = 200_000;
+
+/// Unpack a backup into `dst`. Regular files and directories only; unsafe paths refused;
+/// at most [`RESTORE_MAX_BYTES`] / [`RESTORE_MAX_ENTRIES`]. Staged update builds
+/// (`update/`) and hidden files are never restored: a backup cannot install a program.
 pub fn unpack_backup<R: std::io::Read>(reader: R, dst: &std::path::Path) -> Result<()> {
-    let mut a = tar::Archive::new(reader);
-    for e in a.entries()? {
+    unpack_limited(reader, dst, RESTORE_MAX_BYTES, RESTORE_MAX_ENTRIES)
+}
+
+fn unpack_limited<R: std::io::Read>(reader: R, dst: &std::path::Path, max_bytes: u64, max_entries: usize) -> Result<()> {
+    let mut a = tar::Archive::new(reader.take(max_bytes.saturating_add(max_bytes / 8 + 1024 * 1024)));
+    let mut total: u64 = 0;
+    for (n, e) in a.entries()?.enumerate() {
+        anyhow::ensure!(n < max_entries, "backup has more than {max_entries} files");
         let mut e = e?;
+        total = total.saturating_add(e.header().size()?);
+        anyhow::ensure!(total <= max_bytes, "backup expands to more than {} MiB", max_bytes >> 20);
         let kind = e.header().entry_type();
         if !(kind.is_file() || kind.is_dir()) {
             anyhow::bail!("backup contains a link or special file ({}); refusing to restore it", e.path()?.display());
+        }
+        let top = e.path()?.components().find_map(|c| match c {
+            std::path::Component::Normal(s) => Some(s.to_string_lossy().into_owned()),
+            _ => None,
+        });
+        if top.as_deref().is_some_and(|t| t == "update" || t.starts_with('.')) {
+            continue;
         }
         if !e.unpack_in(dst)? {
             anyhow::bail!("backup contains an unsafe path ({})", e.path()?.display());
         }
     }
+    Ok(())
+}
+
+/// Keep the hub's own `[update]` settings (release key, feed) when a backup's
+/// `alfred.toml` is restored: a backup must not change which builds the hub trusts.
+pub fn keep_update_settings(restored: &Path, current: &Path) -> Result<()> {
+    let Ok(text) = std::fs::read_to_string(restored) else { return Ok(()) };
+    let mut doc: toml::Table = toml::from_str(&text).context("restored alfred.toml is not valid TOML")?;
+    let cur: Option<toml::Table> = std::fs::read_to_string(current).ok().and_then(|t| toml::from_str(&t).ok());
+    let had = doc.remove("update").is_some();
+    let keep = cur.and_then(|mut c| c.remove("update"));
+    if !had && keep.is_none() {
+        return Ok(());
+    }
+    if let Some(u) = keep {
+        doc.insert("update".into(), u);
+    }
+    std::fs::write(restored, toml::to_string(&doc)?)?;
     Ok(())
 }
 

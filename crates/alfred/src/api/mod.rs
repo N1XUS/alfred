@@ -521,6 +521,14 @@ impl FromRequestParts<AppState> for CurrentUser {
             }
         }
         let account = account_change(&parts.method, parts.uri.path());
+        let code = owner_code_change(&parts.method, parts.uri.path());
+        if info.kind == crate::auth::TokenKind::Mobile && code {
+            return Err(ApiError(StatusCode::FORBIDDEN, "not available with a phone token; use the web app".into()).into_response());
+        }
+        // (Others are refused these by the owner-only handlers.)
+        if code && u.role == crate::auth::Role::Owner && !state.auth.step_up_fresh(&t) {
+            return Err(step_up_challenge(state, &u, "Installing, restoring or moving data".into()).into_response());
+        }
         // A phone's token is revoked with the phone: it must not mint credentials that outlive it.
         if info.kind == crate::auth::TokenKind::Mobile && (mints_credential(parts.uri.path()) || account) {
             return Err(ApiError(StatusCode::FORBIDDEN, "not available with a phone token; use the web app".into()).into_response());
@@ -533,6 +541,27 @@ impl FromRequestParts<AppState> for CurrentUser {
             return Err(step_up_challenge(state, &u, "Changing accounts and access".into()).into_response());
         }
         Ok(CurrentUser(u))
+    }
+}
+
+/// Owner actions that run code on the hub or move the whole home in or out: uploading or
+/// installing a build, allowing unsigned builds, restoring / uploading / downloading a
+/// backup, backup destinations, installing plugins or changing plugin sources. A fresh
+/// step-up is needed (at home too) and phone tokens are refused.
+pub fn owner_code_change(method: &axum::http::Method, path: &str) -> bool {
+    use axum::http::Method;
+    let p = path.trim_end_matches('/');
+    let seg: Vec<&str> = p.trim_start_matches('/').split('/').collect();
+    match seg.as_slice() {
+        ["api", "backups", "config"] => *method == Method::PUT,
+        ["api", "backups", "upload"] => *method == Method::POST,
+        ["api", "backups", _] => *method == Method::GET,
+        ["api", "backups", _, "restore"] => *method == Method::POST,
+        ["api", "system", "update"] | ["api", "system", "update", "install"] => *method == Method::POST,
+        ["api", "system", "update", "config"] => *method == Method::PUT,
+        ["api", "plugins", "install"] | ["api", "plugins", "registry", "install"] => *method == Method::POST,
+        ["api", "plugins", "registry"] => *method == Method::PUT,
+        _ => false,
     }
 }
 

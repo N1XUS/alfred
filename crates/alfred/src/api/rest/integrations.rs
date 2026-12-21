@@ -80,13 +80,53 @@ pub(super) struct EntryReq {
     enabled: Option<bool>,
 }
 
-pub(super) async fn create_entry(State(s): State<AppState>, _a: Admin, Path(domain): Path<String>, Json(r): Json<EntryReq>) -> ApiResult<Json<Value>> {
-    let title = r.title.filter(|t| !t.is_empty()).or_else(|| s.integrations.get(&domain).map(|i| i.name().to_owned())).unwrap_or_else(|| domain.clone());
-    let e = s.integrations.create_entry(&domain, &title, r.options.unwrap_or_default()).await?;
-    Ok(Json(json!(redacted_status(&s, &e))))
+/// Integrations that run commands ([`crate::integrations::RUNS_CODE`]): owner only, with a
+/// fresh step-up (at home too).
+fn check_runs_code(s: &AppState, u: &crate::auth::User, req: &crate::api::ReqCtx, domain: &str) -> Result<(), axum::response::Response> {
+    use axum::response::IntoResponse as _;
+    if !crate::integrations::RUNS_CODE.contains(&domain) {
+        return Ok(());
+    }
+    if u.role != crate::auth::Role::Owner {
+        return Err(ApiError(StatusCode::FORBIDDEN, format!("{domain} runs commands on the hub: owner only")).into_response());
+    }
+    if req.token.as_deref().is_none_or(|t| !s.auth.step_up_fresh(t)) {
+        return Err(crate::api::step_up_challenge(s, u, "Commands on the hub".into()).into_response());
+    }
+    Ok(())
 }
 
-pub(super) async fn update_entry(State(s): State<AppState>, _a: Admin, Path(id): Path<String>, Json(r): Json<EntryReq>) -> ApiResult<Json<Value>> {
+pub(super) async fn create_entry(
+    State(s): State<AppState>,
+    Admin(a): Admin,
+    req: crate::api::ReqCtx,
+    Path(domain): Path<String>,
+    Json(r): Json<EntryReq>,
+) -> Result<Json<Value>, axum::response::Response> {
+    check_runs_code(&s, &a, &req, &domain)?;
+    create_entry_inner(&s, domain, r).await.map_err(axum::response::IntoResponse::into_response)
+}
+
+async fn create_entry_inner(s: &AppState, domain: String, r: EntryReq) -> ApiResult<Json<Value>> {
+    let title = r.title.filter(|t| !t.is_empty()).or_else(|| s.integrations.get(&domain).map(|i| i.name().to_owned())).unwrap_or_else(|| domain.clone());
+    let e = s.integrations.create_entry(&domain, &title, r.options.unwrap_or_default()).await?;
+    Ok(Json(json!(redacted_status(s, &e))))
+}
+
+pub(super) async fn update_entry(
+    State(s): State<AppState>,
+    Admin(a): Admin,
+    req: crate::api::ReqCtx,
+    Path(id): Path<String>,
+    Json(r): Json<EntryReq>,
+) -> Result<Json<Value>, axum::response::Response> {
+    if let Some(e) = s.integrations.entries().into_iter().find(|e| e.entry_id == id) {
+        check_runs_code(&s, &a, &req, &e.domain)?;
+    }
+    update_entry_inner(&s, id, r).await.map_err(axum::response::IntoResponse::into_response)
+}
+
+async fn update_entry_inner(s: &AppState, id: String, r: EntryReq) -> ApiResult<Json<Value>> {
     let options = match (r.options, s.integrations.entries().into_iter().find(|e| e.entry_id == id)) {
         (Some(mut o), Some(old)) => {
             let schema = s.integrations.get(&old.domain).map(|i| i.config_schema());
@@ -96,7 +136,7 @@ pub(super) async fn update_entry(State(s): State<AppState>, _a: Admin, Path(id):
         (o, _) => o,
     };
     let e = s.integrations.update_entry(&id, r.title, options, r.enabled).await?;
-    Ok(Json(json!(redacted_status(&s, &e))))
+    Ok(Json(json!(redacted_status(s, &e))))
 }
 
 /// Entry status with secret options redacted (create / update responses).

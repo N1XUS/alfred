@@ -1417,6 +1417,8 @@ mod i18n;
 mod invites;
 /// Phone app: pairing, webhook, push, location privacy.
 mod mobile;
+/// Owner actions that run code or move the whole home; command-line integrations.
+mod owner_code;
 /// Away from home: one fail-closed decision per request.
 mod remote_detect;
 mod reset;
