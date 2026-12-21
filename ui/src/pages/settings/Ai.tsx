@@ -36,6 +36,7 @@ export function AiSection() {
   const allowSensitive = signal(false);
   const allowLocal = signal(false);
   const shareOverview = signal(false);
+  const hideNames = signal(false);
   const extra = signal("");
   const effort = signal("");
   const limit = signal("");
@@ -89,6 +90,7 @@ export function AiSection() {
       allowSensitive.set(!!c.allow_sensitive);
       allowLocal.set(!!c.allow_local);
       shareOverview.set(!!c.share_overview);
+      hideNames.set(!!c.hide_names);
       extra.set(c.system_prompt_extra ?? "");
       effort.set(c.effort ?? "");
       limit.set(c.monthly_limit != null ? String(c.monthly_limit) : "");
@@ -113,6 +115,7 @@ export function AiSection() {
       allow_control: allowControl(),
       allow_sensitive: allowControl() && allowSensitive(),
       share_overview: shareOverview(),
+      hide_names: hideNames(),
       system_prompt_extra: extra(),
       monthly_limit: limitValue(),
       // Only send an effort the chosen model supports; otherwise fall back to the model default.
@@ -283,6 +286,10 @@ export function AiSection() {
                         <p class="text-xs text-muted">{t("admin.ai.share_overview_hint")}</p>
                       </div>
                     )}
+                    <div class="flex flex-col gap-1">
+                      <Switch isSelected={hideNames} label={t("admin.ai.hide_names")} />
+                      <p class="text-xs text-muted">{t("admin.ai.hide_names_hint")}</p>
+                    </div>
                     <Switch
                       isSelected={allowControl}
                       label={t("admin.ai.allow_control")}

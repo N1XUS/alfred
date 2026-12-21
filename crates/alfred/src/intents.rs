@@ -10,6 +10,7 @@ pub mod ar;
 pub mod en;
 pub mod es;
 pub mod he;
+pub mod hi;
 pub mod it;
 pub mod ja;
 pub mod lang;
@@ -55,8 +56,9 @@ const ON_OFF_OPEN_DOMAINS: &[&str] =
 const ELIDED: &[&str] = &["l", "dell", "nell", "all", "dall", "sull", "un", "quest", "c", "d"];
 
 /// One character as matched: plain Latin letters ("salón" = "salon", "włącz" = "wlacz"), "ё" as
-/// "е", Arabic letter variants as one, ASCII digits for full-width ones. `None`: dropped (vowel
-/// marks of Hebrew and Arabic).
+/// "е", Arabic letter variants as one, ASCII digits for full-width and Devanagari ones, "ं" for
+/// "ँ". `None`: dropped (vowel marks of Hebrew and Arabic, the Devanagari nukta: "दरवाज़ा" =
+/// "दरवाजा", and zero-width joiners).
 fn fold(c: char) -> Option<std::borrow::Cow<'static, str>> {
     use std::borrow::Cow;
     Some(match c {
@@ -76,7 +78,12 @@ fn fold(c: char) -> Option<std::borrow::Cow<'static, str>> {
         | '\u{05c5}'
         | '\u{05c7}'
         | '\u{05f3}'
-        | '\u{05f4}' => return None,
+        | '\u{05f4}'
+        | '\u{093c}'
+        | '\u{200c}'
+        | '\u{200d}' => return None,
+        'ँ' => Cow::Borrowed("ं"),
+        '०'..='९' => Cow::Owned(char::from(b'0' + (c as u32 - '०' as u32) as u8).to_string()),
         '０'..='９' => Cow::Owned(char::from(b'0' + (c as u32 - '０' as u32) as u8).to_string()),
         '％' => Cow::Borrowed("%"),
         c => Cow::Owned(c.to_string()),
@@ -100,7 +107,8 @@ pub fn normalize(text: &str) -> String {
             '°' => out.push_str(" degrees "),
             '%' | '％' => out.push_str(" %"),
             '.' if i > 0 && chars[i - 1].is_ascii_digit() && chars.get(i + 1).is_some_and(char::is_ascii_digit) => out.push('.'),
-            c if c.is_alphanumeric() || fold(c).is_none() => out.extend(fold(c)),
+            // The virama is part of a Devanagari word ("बन्द"), though no letter.
+            c if c.is_alphanumeric() || c == '\u{094d}' || fold(c).is_none() => out.extend(fold(c)),
             _ => out.push(' '),
         }
     }

@@ -347,6 +347,33 @@ const HOMES: &[Home] = &[
             ("هل النافذة مفتوحة؟", "نعم، النافذة: مفتوح."),
         ],
     },
+    Home {
+        code: "hi",
+        names: ["छत की लाइट", "रसोई की लाइट", "टीवी", "हीटर", "पर्दे", "मुख्य दरवाज़ा", "शाम", "हवा का तापमान", "खिड़की", "राहुल"],
+        areas: ["बैठक", "रसोई", "शयनकक्ष", "बाथरूम", "गलियारा"],
+        commands: &[
+            ("छत की लाइट चालू करो", "turn_on", &["ceiling"]),
+            ("रसोई की बत्तियाँ बुझा दो", "turn_off", &["kitchen"]),
+            ("रसोई की लाइट बंद करो", "turn_off", &["kitchen"]),
+            ("कृपया टीवी बंद कर दो", "turn_off", &["tv"]),
+            ("छत की लाइट को 40% पर सेट करो", "set_brightness", &["ceiling"]),
+            ("हीटर को २१ डिग्री पर सेट करो", "set_temperature", &["heater"]),
+            ("पर्दे खोलो", "open_cover", &["blinds"]),
+            ("पर्दे बंद करो", "close_cover", &["blinds"]),
+            ("मुख्य दरवाज़ा लॉक करो", "lock", &["door"]),
+            ("मुख्य दरवाज़े का ताला खोलो", "unlock", &["door"]),
+            ("शाम का सीन चलाओ", "activate", &["evening"]),
+            ("बैठक में तापमान क्या है?", "get_temperature", &["temp"]),
+            ("कौन सी लाइटें जल रही हैं?", "list_lights_on", &[]),
+            ("क्या खिड़की खुली है?", "query_state", &["window"]),
+        ],
+        replies: &[
+            ("टीवी बंद कर दो", "बंद किया: टीवी।"),
+            ("बैठक में तापमान क्या है?", "बैठक: 21.5 °C।"),
+            ("क्या खिड़की खुली है?", "हां, खिड़की: खुला।"),
+            ("क्या राहुल घर पर है?", "नहीं, राहुल: बाहर।"),
+        ],
+    },
 ];
 
 /// Every language, with the caller's language set as the app sets it.
@@ -399,6 +426,7 @@ async fn which_language_answers() {
         ("开灯", "zh-CN"),
         ("הדלק את האור", "he"),
         ("شغّل الضوء", "ar"),
+        ("लाइट चालू करो", "hi"),
     ] {
         assert_eq!(lang::lang_of(text).code, code, "{text}");
     }
@@ -432,6 +460,8 @@ fn folding() {
         ("הַדְלֵק אֶת הָאוֹר", "הדלק את האור"),
         ("أطفئ الضوءَ، من فضلك", "اطفئ الضوء"),
         ("ما درجة الحرارة؟", "ما درجه الحراره"),
+        ("दरवाज़ा बन्द करो।", "दरवाजा बन्द करो"),
+        ("बत्तियाँ ५० % पर", "बत्तियां 50 % पर"),
         ("Alfred, por favor, enciende la luz", "enciende la luz"),
     ] {
         assert_eq!(normalize(text), folded, "{text}");
@@ -454,6 +484,7 @@ async fn small_talk_is_not_a_command() {
             "明日は晴れです",
             "מזג האוויר יפה היום",
             "الطقس جميل اليوم",
+            "आज मौसम अच्छा है",
         ] {
             let r = handle(&hub, text, Context::new(), Some(h.code)).await;
             assert!(r.is_none(), "{}: {text}: {r:?}", h.code);
@@ -476,6 +507,7 @@ async fn a_negated_command_does_nothing() {
         ("ro", "oprește televizorul", "nu oprește televizorul"),
         ("he", "תכבה את הטלוויזיה", "אל תכבה את הטלוויזיה"),
         ("zh-CN", "关掉电视", "不要关掉电视"),
+        ("hi", "टीवी बंद करो", "टीवी बंद मत करो"),
     ] {
         let h = HOMES.iter().find(|h| h.code == code).unwrap();
         let (hub, _d, _) = home(h).await;

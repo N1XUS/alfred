@@ -1,6 +1,6 @@
 # What the assistant sends
 
-Code: `crates/alfred/src/ai/share.rs` (levels, destination, preview); UI: `ui/src/components/AiSharePanel.tsx` (Settings → Assistant)
+Code: `crates/alfred/src/ai/share.rs` (levels, destination, preview), `ai/alias.rs` (stand-in names); UI: `ui/src/components/AiSharePanel.tsx` (Settings → Assistant)
 
 ## Where it goes
 
@@ -23,6 +23,15 @@ Code: `crates/alfred/src/ai/share.rs` (levels, destination, preview); UI: `ui/sr
 | Floor plan reading | Picture or PDF + hint |
 
 - `share_overview`: default off, also for settings saved before it existed
+
+## Stand-in names
+
+- `hide_names` (default off): requests outside the house use stand-ins; models at home never do
+- Stand-ins: entity name → `<domain> <n>` ("light 3"), entity id → `<domain>.<domain>_<n>`, area → `room <n>` / id `room_<n>`, device → `device <n>`, home name → `home` (one way); numbered in id order, so stable while nothing is added
+- Swapped in `provider::complete`, on a copy: messages, tool results, tool arguments, owner's household notes. The hub's conversation stays in real names; answers and tool arguments are turned back before use
+- Not swapped: fixed instructions, thinking blocks (signed), block ids, base64 data, names under 3 characters, words that only resemble a name
+- Whole words only, longest first; text the user types is swapped only where it spells a name exactly
+- Preview shows the swapped texts (`hide_names: true` in `/api/ai/preview`)
 - Tool results respect the caller's permissions; credentials are removed
 - Never sent: sentences answered by a `conversation` trigger, offline-only voice pipelines, anything when no provider is set
 - External AI apps over MCP: own tokens and scopes, see docs/mcp.md

@@ -19,9 +19,11 @@ Off until you choose a provider. With **Claude** or **OpenAI**, every message yo
 
 **Settings → Assistant** shows the exact text. There you can also choose to send a home overview every time: the home's name, rooms, up to 250 devices with their states, and what Alfred has learned about your day.
 
+**Hide names** (Settings → Assistant, off by default) sends your devices, rooms and people as stand-ins such as "light 3" or "room 2", and turns the answer back into your names before you see it or anything is switched. The provider still sees states, numbers and what you type yourself: "is Anna's lamp on?" goes out as "is light 1 on?" only when "Anna's lamp" is the device's exact name. Answers may sound less natural, since the model cannot tell that "room 2" is a bedroom.
+
 When you ask for an automation draft, the names and rooms of your devices go along. Savings tips send energy use, costs, tariff and weather, and repeat weekly while you keep them.
 
-With **Ollama** on your own computer, all of it stays at home. Simple commands ("turn off the kitchen lights") also work with no provider, in every interface language except Hindi.
+With **Ollama** on your own computer, all of it stays at home. Simple commands ("turn off the kitchen lights") also work with no provider, in every interface language.
 
 Ollama also offers cloud models. Those leave your home, and Alfred says so.
 

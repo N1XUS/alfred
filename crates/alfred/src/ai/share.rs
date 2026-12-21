@@ -86,6 +86,12 @@ impl AiConfig {
 }
 
 impl Assistant {
+    /// Stand-in names for requests with the saved settings: only when the owner turned them on and
+    /// the request leaves the house.
+    pub(super) fn aliases(&self, c: &AiConfig) -> Option<std::sync::Arc<super::alias::Aliases>> {
+        (c.hide_names && c.sent_to().is_some()).then(|| std::sync::Arc::new(super::alias::Aliases::of(&self.hub)))
+    }
+
     /// Untrusted home overview as a delimited JSON data block (escaped, truncated, bounded).
     pub(super) fn home_data(&self, caller: &Caller, detail: Detail) -> String {
         let cfg = self.hub.core_config();
@@ -182,15 +188,20 @@ impl Assistant {
         let c = self.config();
         let (draft_system, draft) = self.draft_request("…");
         let (insights_system, insights) = self.insights_request()?;
+        // As it goes out: with stand-in names where those are on.
+        let a = self.aliases(&c);
+        let system = |s: String| a.as_ref().map_or_else(|| s.clone(), |a| a.hide_system(&s));
+        let data = |s: String| a.as_ref().map_or_else(|| s.clone(), |a| a.hide_str(&s));
         Ok(json!({
             "sent_to": c.sent_to(),
+            "hide_names": a.is_some(),
             "chat": {
-                "instructions": self.system_prompt(caller),
-                "data": self.home_data(caller, c.chat_detail()),
+                "instructions": system(self.system_prompt(caller)),
+                "data": data(self.home_data(caller, c.chat_detail())),
                 "tools": self.tools(caller).into_iter().map(|t| t.name).collect::<Vec<_>>(),
             },
-            "automation": { "instructions": draft_system, "data": draft },
-            "insights": { "instructions": insights_system, "data": insights },
+            "automation": { "instructions": system(draft_system), "data": data(draft) },
+            "insights": { "instructions": system(insights_system), "data": data(insights) },
         }))
     }
 }

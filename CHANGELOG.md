@@ -4,6 +4,8 @@ Newest first. Versions follow [semantic versioning](https://semver.org); before 
 
 ## Unreleased
 
+- **Hindi offline commands:** typed commands such as "रसोई की लाइट चालू करो" or "क्या खिड़की खुली है?" work without an AI provider; now every interface language has them
+- **Hide names from the AI provider:** a switch in Settings → Assistant sends devices, rooms and people as stand-ins such as "light 3" to a provider outside the home and turns answers back into your names. Off by default
 - **Offline commands in more languages:** typed commands such as "apaga la luz de la cocina" or "打开客厅的灯" work without an AI provider in Russian, Spanish, Portuguese, Italian, Polish, Romanian, Chinese, Japanese, Hebrew and Arabic too; the language you use Alfred in is tried first. Voice stays English and Ukrainian
 - **Assistant privacy:** chat messages to an AI provider outside the home no longer carry the home's name, device names and states or learned habits; the assistant looks up only what it needs. The old behaviour is a switch in Settings → Assistant. Models at home still get the full overview
 - **Settings → Assistant:** shows where messages go and exactly what goes with them; each answer says who received the message
