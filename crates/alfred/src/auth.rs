@@ -48,6 +48,8 @@ pub use users::{Forbidden, NewUser, User, UserEdit};
 const K_USER: &str = "auth/users/";
 const K_TOKEN: &str = "auth/tokens/";
 const K_TRUSTED_NETS: &str = "auth/trusted_networks";
+/// Used OAuth refresh tokens (sha256 → family, when used), to spot a stolen one replayed.
+const K_USED_REFRESH: &str = "auth/used_refresh/";
 const SESSION_DAYS: i64 = 30;
 
 pub struct Auth {
@@ -58,6 +60,8 @@ pub struct Auth {
     last_touch: Mutex<HashMap<String, DateTime<Utc>>>,
     /// Serializes user creation (first-admin onboarding must happen exactly once).
     create_lock: Mutex<()>,
+    /// Serializes OAuth refresh-token use (one refresh per token, see [`Auth::claim_refresh`]).
+    refresh_lock: Mutex<()>,
     /// One-time onboarding setup code (generated while no user exists).
     setup_code: Mutex<Option<String>>,
     /// `<config dir>/setup-code`: the code kept across restarts until onboarding completes.
@@ -99,6 +103,7 @@ impl Auth {
             failures: Mutex::new(HashMap::new()),
             last_touch: Mutex::new(HashMap::new()),
             create_lock: Mutex::new(()),
+            refresh_lock: Mutex::new(()),
             setup_code: Mutex::new(None),
             setup_code_file: None,
             challenges: Mutex::new(HashMap::new()),

@@ -335,9 +335,13 @@ fn unauthorized(base: &str, msg: &str) -> Response {
 fn authenticate(parts: &Parts, st: &AppState, base: &str) -> Result<(User, TokenInfo), Response> {
     let Some(tok) = crate::api::bearer(parts) else { return Err(unauthorized(base, "missing bearer token")) };
     let Some((u, info)) = st.auth.validate_scoped(&tok) else { return Err(unauthorized(base, "invalid or expired token")) };
-    // Guest-link sessions are for the guest's screen, never for agents.
+    // Guest-link sessions are for the guest's screen, never for agents; a phone's token
+    // is for the phone app (it must not mint tokens or users that outlive the phone).
     if info.link.is_some() {
         return Err(unauthorized(base, "guest sessions cannot use MCP"));
+    }
+    if info.kind == TokenKind::Mobile {
+        return Err(unauthorized(base, "phone tokens cannot use MCP; create an MCP token in the web app"));
     }
     if u.local_only && crate::api::via_relay(&parts.headers) {
         return Err(unauthorized(base, "this account only works at home"));

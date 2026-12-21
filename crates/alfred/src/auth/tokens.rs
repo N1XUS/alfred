@@ -145,6 +145,34 @@ impl Auth {
         Ok(true)
     }
 
+    /// Use an OAuth refresh token once. `Ok(Some(info))`: it was valid and is now spent
+    /// (remembered for 90 days). `Ok(None)`: unknown. A token that was already spent is
+    /// a replay (a copy in someone else's hands, or two refreshes racing): its whole
+    /// family is revoked and an error returned, so both holders must sign in again.
+    pub fn claim_refresh(&self, token: &str) -> Result<Option<TokenInfo>> {
+        let _g = self.refresh_lock.lock();
+        let h = hash_token(token);
+        let used_key = format!("{}{h}", super::K_USED_REFRESH);
+        if let Some((family, _)) = self.storage.get::<(String, DateTime<Utc>)>(&used_key)? {
+            let n = self.revoke_family(&family)?;
+            self.changes.send_replace(());
+            tracing::warn!("auth: an OAuth refresh token was used twice; signed out its client ({n} tokens)");
+            bail!("refresh token already used; the client was signed out");
+        }
+        let Some(info) = self.token_info(token).filter(|i| i.kind == TokenKind::OauthRefresh) else { return Ok(None) };
+        if let Some(family) = info.grant.as_ref().and_then(|g| g.family.clone()) {
+            let now = Utc::now();
+            for (k, (_, at)) in self.storage.scan::<(String, DateTime<Utc>)>(super::K_USED_REFRESH).unwrap_or_default() {
+                if now - at > chrono::Duration::days(90) {
+                    let _ = self.storage.delete(&k);
+                }
+            }
+            self.storage.set(&used_key, &(family, now))?;
+        }
+        self.revoke_raw(token)?;
+        Ok(Some(info))
+    }
+
     /// Revoke every token of an OAuth family (refresh-token reuse, client revocation).
     pub fn revoke_family(&self, family: &str) -> Result<usize> {
         let mut n = 0;

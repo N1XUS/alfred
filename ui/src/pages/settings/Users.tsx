@@ -378,16 +378,19 @@ export function UsersSection() {
                 </Button>
               </div>
             )}
-          <TextField
-            variant={FIELD}
-            label={t("admin.users.new_password")}
-            type="password"
-            value={editPassword}
-            autoComplete="new-password"
-            placeholder={t("admin.users.new_password_placeholder")}
-            description={t("admin.users.new_password_hint")}
-          />
-          {editing()?.mfa && (
+          {/* Your own password and two-factor change under Account (with your current password). */}
+          {editing()?.id !== user()?.id && (
+            <TextField
+              variant={FIELD}
+              label={t("admin.users.new_password")}
+              type="password"
+              value={editPassword}
+              autoComplete="new-password"
+              placeholder={t("admin.users.new_password_placeholder")}
+              description={t("admin.users.new_password_hint")}
+            />
+          )}
+          {editing()?.mfa && editing()?.id !== user()?.id && (
             <div class="flex items-center justify-between gap-3 rounded-xl bg-default px-3 py-2">
               <p class="text-sm">{t("admin.users.mfa_is_on")}</p>
               <Button size="sm" variant="danger-soft" onPress={resetMfa}>

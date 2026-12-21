@@ -639,6 +639,7 @@ fn owner(t: &T) -> (crate::auth::User, String) {
     o.role = crate::auth::Role::Owner;
     auth.save_user(&o).unwrap();
     let tok = auth.issue(&o.id, "t", TokenKind::Session).unwrap();
+    auth.mark_step_up(&tok);
     (o, tok)
 }
 

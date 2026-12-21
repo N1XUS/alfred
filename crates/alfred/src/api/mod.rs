@@ -511,42 +511,73 @@ pub fn keep_secrets(
 }
 
 impl FromRequestParts<AppState> for CurrentUser {
-    type Rejection = ApiError;
-    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, ApiError> {
-        let t = bearer(parts).ok_or_else(|| ApiError(StatusCode::UNAUTHORIZED, "missing token".into()))?;
-        let (u, info) = state.auth.validate_request(&t, via_relay(&parts.headers)).map_err(|m| ApiError(StatusCode::UNAUTHORIZED, m.into()))?;
+    type Rejection = Response;
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Response> {
+        let t = bearer(parts).ok_or_else(|| ApiError(StatusCode::UNAUTHORIZED, "missing token".into()).into_response())?;
+        let (u, info) = state.auth.validate_request(&t, via_relay(&parts.headers)).map_err(|m| ApiError(StatusCode::UNAUTHORIZED, m.into()).into_response())?;
         if let Some(l) = &info.link {
             if !link_allows_path(l, parts.uri.path()) {
-                return Err(ApiError(StatusCode::FORBIDDEN, "not available with this guest link".into()));
+                return Err(ApiError(StatusCode::FORBIDDEN, "not available with this guest link".into()).into_response());
             }
         }
+        let account = account_change(&parts.method, parts.uri.path());
         // A phone's token is revoked with the phone: it must not mint credentials that outlive it.
-        if info.kind == crate::auth::TokenKind::Mobile && mints_credential(parts.uri.path()) {
-            return Err(ApiError(StatusCode::FORBIDDEN, "not available with a phone token; use the web app".into()));
+        if info.kind == crate::auth::TokenKind::Mobile && (mints_credential(parts.uri.path()) || account) {
+            return Err(ApiError(StatusCode::FORBIDDEN, "not available with a phone token; use the web app".into()).into_response());
+        }
+        // Creating accounts, links, tokens or pairings, or changing someone's account, needs
+        // the password (or an authenticator code) re-entered recently, at home too: a copied
+        // token alone must not be enough to mint access that outlives it.
+        // (Restricted users and guests are refused these by the handlers anyway.)
+        if account && u.role >= crate::auth::Role::Member && !state.auth.step_up_fresh(&t) {
+            return Err(step_up_challenge(state, &u, "Changing accounts and access".into()).into_response());
         }
         Ok(CurrentUser(u))
     }
 }
 
+/// Account changes that need a fresh step-up (password or authenticator code within the
+/// step-up window), wherever the request comes from, and that phone tokens may not make:
+/// creating or editing users, temporary grants, invites, guest links, tokens, pairings,
+/// turning two-factor on and resetting someone else's two-factor.
+pub fn account_change(method: &axum::http::Method, path: &str) -> bool {
+    use axum::http::Method;
+    if matches!(*method, Method::GET | Method::HEAD | Method::OPTIONS) {
+        return false;
+    }
+    let p = path.trim_end_matches('/');
+    let seg: Vec<&str> = p.trim_start_matches('/').split('/').collect();
+    match seg.as_slice() {
+        ["api", "users"] => *method == Method::POST,
+        ["api", "users", _] => matches!(*method, Method::PUT | Method::PATCH | Method::POST),
+        ["api", "users", _, "grants"] => *method == Method::POST,
+        ["api", "users", _, "mfa"] => *method == Method::DELETE,
+        ["api", "invites"] | ["api", "guest_links"] | ["api", "remote", "pair"] | ["api", "mobile", "pair"] => *method == Method::POST,
+        ["api", "auth", "tokens"] | ["api", "mcp", "tokens"] => *method == Method::POST,
+        ["api", "auth", "mfa", "enable"] => true,
+        _ => false,
+    }
+}
+
 impl FromRequestParts<AppState> for Owner {
-    type Rejection = ApiError;
-    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, ApiError> {
+    type Rejection = Response;
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Response> {
         let CurrentUser(u) = CurrentUser::from_request_parts(parts, state).await?;
         if u.role != crate::auth::Role::Owner {
             audit_refusal(parts, state, &u, "owner only").await;
-            return Err(ApiError(StatusCode::FORBIDDEN, "owner only".into()));
+            return Err(ApiError(StatusCode::FORBIDDEN, "owner only".into()).into_response());
         }
         Ok(Owner(u))
     }
 }
 
 impl FromRequestParts<AppState> for Admin {
-    type Rejection = ApiError;
-    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, ApiError> {
+    type Rejection = Response;
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Response> {
         let CurrentUser(u) = CurrentUser::from_request_parts(parts, state).await?;
         if !u.role.is_admin() {
             audit_refusal(parts, state, &u, "admin only").await;
-            return Err(ApiError(StatusCode::FORBIDDEN, "admin only".into()));
+            return Err(ApiError(StatusCode::FORBIDDEN, "admin only".into()).into_response());
         }
         Ok(Admin(u))
     }

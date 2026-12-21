@@ -722,6 +722,14 @@ pub async fn run(t: &Arc<Toolbox>, grant: &Grant, name: &str, args: &Value, ctx:
             let auth = &t.ext()?.auth;
             let uid = grant.user_id.clone().ok_or_else(|| anyhow!("no user"))?;
             let scope = Level::parse(&s("scope").unwrap_or_default()).ok_or_else(|| anyhow!("scope must be read, control or admin"))?;
+            // A new token never gets more than the caller has: its level, and acting
+            // without confirmation only if the caller may.
+            if scope > grant.level {
+                bail!("a new token cannot have more access ({}) than this one ({})", scope.as_str(), grant.level.as_str());
+            }
+            if b("allow_sensitive") == Some(true) && !grant.allow_sensitive {
+                bail!("a new token cannot act without confirmation when this one cannot");
+            }
             let g = crate::auth::TokenGrant {
                 scope: scope.as_str().into(),
                 allow_sensitive: b("allow_sensitive") == Some(true),
@@ -740,7 +748,13 @@ pub async fn run(t: &Arc<Toolbox>, grant: &Grant, name: &str, args: &Value, ctx:
         }
         "revoke_token" => {
             let id = s("id").unwrap_or_default();
-            if !t.ext()?.auth.revoke_id(&id)? {
+            let auth = &t.ext()?.auth;
+            // Same rule as managing the token's user: admins cannot revoke the owner's or
+            // other admins' tokens.
+            let actor = grant.user_id.as_deref().and_then(|u| auth.user(u)).ok_or_else(|| anyhow!("revoking tokens needs a signed-in admin"))?;
+            let owner = auth.all_tokens().into_iter().find(|x| x.id == id).map(|x| x.user_id).ok_or_else(|| anyhow!("token not found"))?;
+            auth.check_manage(&actor, &owner)?;
+            if !auth.revoke_id(&id)? {
                 bail!("token not found");
             }
             Ok(config_hint(json!({ "revoked": id }), "Revoked an access token", None))

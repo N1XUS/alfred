@@ -275,6 +275,11 @@ impl Confirmations {
         items.iter().find(|p| p.id == id && may_decide(who, p)).map(|p| p.step_up)
     }
 
+    /// Tool of a pending item.
+    pub fn tool_of(&self, id: &str) -> Option<String> {
+        self.items.lock().iter().find(|p| p.id == id).map(|p| p.tool.clone())
+    }
+
     /// Summary of a pending item (access log).
     pub fn summary_of(&self, id: &str) -> Option<String> {
         self.items.lock().iter().find(|p| p.id == id).map(|p| p.summary.clone())

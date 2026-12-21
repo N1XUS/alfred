@@ -74,7 +74,7 @@ impl Gate {
         match self {
             Gate::Forbidden(m) => m.clone(),
             Gate::Refused(m) => m.en(),
-            Gate::StepUp { action, .. } => format!("{action} from away needs your password or a code from your authenticator app"),
+            Gate::StepUp { action, .. } => format!("{action} needs your password or a code from your authenticator app"),
         }
     }
 

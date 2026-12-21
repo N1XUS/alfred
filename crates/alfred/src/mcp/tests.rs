@@ -35,6 +35,9 @@ fn setup() -> T {
     let u = auth.create_user("bob", "password123", "Bob", false).unwrap();
     let admin = auth.issue(&a.id, "t", TokenKind::Session).unwrap();
     let user = auth.issue(&u.id, "t", TokenKind::Session).unwrap();
+    // As after a real sign-in (the password was just entered).
+    auth.mark_step_up(&admin);
+    auth.mark_step_up(&user);
     // A controllable light and lock with real service handlers.
     for (id, st) in [("light.kitchen", "off"), ("lock.front", "locked")] {
         hub.states.set(id, st, Default::default(), false, Context::new());
@@ -900,6 +903,10 @@ async fn oauth_dcr_pkce_happy_path_and_bad_verifier() {
     let new_access = r.json()["access_token"].as_str().unwrap().to_owned();
     assert_eq!(modern(&t, &access, "ping", json!({}), json!({})).await.status, StatusCode::UNAUTHORIZED);
     assert_eq!(modern(&t, &new_access, "ping", json!({}), json!({})).await.status, StatusCode::OK);
+    // OAuth grants show up in the token list.
+    let list = send(&t, "GET", "/api/mcp/tokens", Some(&t.admin), &[], None).await.json();
+    assert!(list.as_array().unwrap().iter().any(|x| x["kind"] == "oauth_access" && x["client"] == "Claude"), "{list}");
+    // Replaying the spent refresh token (a stolen copy) signs the client out entirely.
     let r = send(
         &t,
         "POST",
@@ -910,12 +917,12 @@ async fn oauth_dcr_pkce_happy_path_and_bad_verifier() {
     )
     .await;
     assert_eq!(r.json()["error"], "invalid_grant");
-    // OAuth grants show up in the token list and can be revoked.
+    assert_eq!(modern(&t, &new_access, "ping", json!({}), json!({})).await.status, StatusCode::UNAUTHORIZED, "family revoked on reuse");
     let list = send(&t, "GET", "/api/mcp/tokens", Some(&t.admin), &[], None).await.json();
-    assert!(list.as_array().unwrap().iter().any(|x| x["kind"] == "oauth_access" && x["client"] == "Claude"), "{list}");
+    assert!(!list.as_array().unwrap().iter().any(|x| x["client"] == "Claude"), "{list}");
+    // Revoking an unknown / dead token is still a plain 200.
     let r = send(&t, "POST", "/oauth/revoke", None, &[("content-type", "application/x-www-form-urlencoded")], Some(form(&[("token", &new_access)]))).await;
     assert_eq!(r.status, StatusCode::OK);
-    assert_eq!(modern(&t, &new_access, "ping", json!({}), json!({})).await.status, StatusCode::UNAUTHORIZED);
     // Unregistered redirect URI never redirects.
     let (_, challenge) = pkce();
     let q = form(&[
@@ -1100,4 +1107,46 @@ async fn tunnel_requests_use_the_public_address_not_forwarded_headers() {
     let bytes = res.into_body().collect().await.unwrap().to_bytes();
     let asm: Value = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(asm["issuer"], "https://home.example.test", "{asm}");
+}
+
+/// Tokens and users made through an agent: a person approves them (no echo token), in
+/// the app with a fresh password and never with a phone token; a new token never gets
+/// more than the caller's; admins cannot revoke the owner's tokens.
+#[tokio::test]
+async fn agent_made_credentials_need_a_person_and_stay_within_the_caller() {
+    let t = setup();
+    let tok = scoped(&t, "admin", "admin", false, &[]);
+    let admin_id = t.state.auth.users().into_iter().find(|u| u.username == "admin").unwrap().id;
+    let hold = |r: &Value| {
+        let sc = &r["result"]["structuredContent"];
+        assert_eq!(sc["status"], "confirmation_required", "{r}");
+        assert!(sc["confirm_token"].is_null(), "no echo token: {r}");
+        sc["confirmation_id"].as_str().unwrap().to_owned()
+    };
+    // Acting without confirmation when the caller cannot: refused when run.
+    let id = hold(&tool(&t, &tok, "create_token", json!({ "name": "free", "scope": "control", "allow_sensitive": true })).await);
+    let approve = format!("/api/mcp/confirmations/{id}/approve");
+    // A phone token cannot approve it; a stale session needs the password first.
+    let phone = t.state.auth.issue(&admin_id, "iPhone", TokenKind::Mobile).unwrap();
+    t.state.auth.mark_step_up(&phone);
+    assert_eq!(send(&t, "POST", &approve, Some(&phone), &[], None).await.status, StatusCode::FORBIDDEN);
+    t.state.auth.backdate_step_up(&t.admin, 600);
+    let r = send(&t, "POST", &approve, Some(&t.admin), &[], None).await;
+    assert_eq!((r.status, r.json()["code"].clone()), (StatusCode::UNAUTHORIZED, json!("step_up_required")), "{}", r.body);
+    t.state.auth.mark_step_up(&t.admin);
+    let r = send(&t, "POST", &approve, Some(&t.admin), &[], None).await.json();
+    assert_eq!(r["ok"], false, "{r}");
+    assert!(r["error"].as_str().unwrap().contains("without confirmation"), "{r}");
+    // Within the caller: created.
+    let id = hold(&tool(&t, &tok, "create_token", json!({ "name": "ok", "scope": "read" })).await);
+    let r = send(&t, "POST", &format!("/api/mcp/confirmations/{id}/approve"), Some(&t.admin), &[], None).await.json();
+    assert_eq!(r["ok"], true, "{r}");
+    // An admin's agent cannot revoke the owner's token.
+    let mut o = t.state.auth.create_user("olga", "password123", "Olga", true).unwrap();
+    o.role = crate::auth::Role::Owner;
+    t.state.auth.save_user(&o).unwrap();
+    let (_, info) = t.state.auth.issue_with(&o.id, "owner's", TokenKind::LongLived, None, None).unwrap();
+    let r = tool(&t, &tok, "revoke_token", json!({ "id": info.id })).await;
+    assert_eq!(r["result"]["isError"], true, "{r}");
+    assert!(t.state.auth.all_tokens().iter().any(|x| x.id == info.id), "owner's token kept");
 }

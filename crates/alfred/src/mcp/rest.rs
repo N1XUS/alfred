@@ -160,6 +160,17 @@ async fn confirmations(State(st): State<AppState>, CurrentUser(u): CurrentUser) 
 async fn approve(State(st): State<AppState>, CurrentUser(u): CurrentUser, req: ReqCtx, Path(id): Path<String>) -> Result<Json<Value>, Response> {
     let who = st.principal(&u).with_remote(req.relay);
     let summary = st.ai.toolbox.confirmations.summary_of(&id).unwrap_or_default();
+    // Creating a token or a user: like the account pages, never with a phone token and
+    // always after a fresh password / code.
+    if st.ai.toolbox.confirmations.tool_of(&id).is_some_and(|t| crate::ai::tools::CREDENTIAL_TOOLS.contains(&t.as_str())) {
+        let token = req.token.as_deref().unwrap_or_default();
+        if st.auth.token_info(token).is_some_and(|i| i.kind == crate::auth::TokenKind::Mobile) {
+            return Err(ApiError(StatusCode::FORBIDDEN, "not available with a phone token; use the web app".into()).into_response());
+        }
+        if !st.auth.step_up_fresh(token) {
+            return Err(step_up_challenge(&st, &u, summary).into_response());
+        }
+    }
     if st.ai.toolbox.confirmations.needs_step_up(&id, &who) == Some(true) && needs_step_up(&st, req.relay, req.token.as_deref()) {
         st.auth.audit.record_limited(
             &format!("{}|stepup|approve", u.id),

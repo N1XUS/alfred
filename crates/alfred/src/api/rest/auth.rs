@@ -241,6 +241,9 @@ pub(super) async fn mfa_disable(State(s): State<AppState>, u: CurrentUser, req: 
 /// Admin: turn off a user's two-factor sign-in (lost phone and recovery codes).
 /// Admins of other admins / the owner: owner only.
 pub(super) async fn reset_user_mfa(State(s): State<AppState>, Admin(a): Admin, req: ReqCtx, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    if a.id == id {
+        return Err(ApiError(StatusCode::FORBIDDEN, "turn off your own two-factor sign-in under Account, with your password".into()));
+    }
     s.auth.check_manage(&a, &id)?;
     s.auth.mfa_reset(&id)?;
     let name = s.auth.user(&id).map(|u| u.display_name()).unwrap_or_default();

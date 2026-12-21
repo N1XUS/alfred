@@ -50,6 +50,7 @@ impl Auth {
         self.failures.lock().remove(&throttle);
         let user = self.user(&user_id).ok_or_else(|| anyhow!("user not found"))?;
         let token = self.issue(&user.id, "Login", TokenKind::Session)?;
+        self.mark_step_up(&token);
         Ok((token, user))
     }
 
