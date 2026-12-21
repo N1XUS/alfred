@@ -707,6 +707,13 @@ fn temperature_in(hub: &Arc<Hub>, l: &Lang, area: &str) -> Option<IntentResult> 
 
 /// The answer to a sentence nothing understood: in the caller's language when there is a table
 /// for it, else in the language the sentence's letters suggest.
+/// A command that parsed but whose target matches nothing on this hub ("turn on the lights"
+/// before any light is added): say what was missing instead of "didn't understand".
+pub fn not_found(text: &str, language: Option<&str>) -> Option<String> {
+    let p = parse(text, language)?;
+    (!p.target.is_empty()).then(|| fill(p.lang.replies.not_found, &[("w", &p.target)]))
+}
+
 pub fn not_understood(text: &str, language: Option<&str>) -> &'static str {
     order(text, language)[0].replies.not_understood
 }

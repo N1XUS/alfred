@@ -110,7 +110,8 @@ pub static LANG: Lang = Lang {
         state: "{w}: {s}.",
         all_lights: "toate luminile",
         lights_in: "luminile ({w})",
-        not_understood: "Nu am înțeles. Fără internet pot porni și opri dispozitive, schimba luminozitatea și temperatura, deschide și închide jaluzele, activa scene și spune starea. Pentru rest, configurați AI în Setări → AI.",
+        not_found: "Nu am găsit „{w}” pe acest hub. Adăugați dispozitivul în Integrări sau verificați numele.",
+        not_understood: "Nu am înțeles. Fără internet pot porni și opri dispozitive, schimba luminozitatea și temperatura, deschide și închide jaluzele, activa scene și spune starea. Pentru rest, configurați AI în Setări → Asistent.",
         states: &[
             ("on", "pornit"),
             ("off", "oprit"),

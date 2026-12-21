@@ -110,7 +110,8 @@ pub static LANG: Lang = Lang {
         state: "{w}: {s}.",
         all_lights: "todas as luzes",
         lights_in: "as luzes de {w}",
-        not_understood: "Não percebi. Sem internet posso ligar e desligar dispositivos, mudar o brilho e a temperatura, abrir e fechar estores, ativar cenas e dizer o estado. Para o resto, configure a IA em Definições → IA.",
+        not_found: "Não encontrei «{w}» neste hub. Adicione o dispositivo em Integrações ou verifique o nome.",
+        not_understood: "Não percebi. Sem internet posso ligar e desligar dispositivos, mudar o brilho e a temperatura, abrir e fechar estores, ativar cenas e dizer o estado. Para o resto, configure a IA em Definições → Assistente.",
         states: &[
             ("on", "ligado"),
             ("off", "desligado"),

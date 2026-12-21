@@ -1552,3 +1552,14 @@ async fn voice_setup_uses_the_language_of_the_commands() {
     let (st, p) = both().await;
     assert_eq!((st, &p["language"], &p["stt_engines"]), (StatusCode::OK, &json!("uk"), &json!(["stt.alfred_voice", "stt.whisper"])), "{p}");
 }
+
+/// Offline chat: a command for something the hub does not have names it instead of
+/// "didn't understand" (a fresh hub with no lights yet).
+#[tokio::test]
+async fn offline_chat_names_a_missing_device() {
+    let t = setup();
+    let (st, v) = call(&t, "POST", "/api/ai/conversation", Some(&t.admin), Some(json!({ "text": "turn on the garden fountain" })), None).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    let s = v.to_string();
+    assert!(s.contains("garden fountain") && !s.contains("didn't understand"), "{s}");
+}

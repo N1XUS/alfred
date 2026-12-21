@@ -102,6 +102,8 @@ pub struct Replies {
     pub state: &'static str,
     pub all_lights: &'static str,
     pub lights_in: &'static str,
+    /// Understood, but the target matches nothing on this hub. `{w}`: the target as said.
+    pub not_found: &'static str,
     pub not_understood: &'static str,
     /// State words; a state that is not listed is said as is.
     pub states: &'static [(&'static str, &'static str)],

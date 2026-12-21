@@ -181,7 +181,8 @@ pub const REPLIES: Replies = Replies {
     state: "{w} is {s}.",
     all_lights: "all lights",
     lights_in: "the lights in {w}",
-    not_understood: "Sorry, I didn't understand. Offline I can turn things on or off, set brightness or temperature, open or close covers, run scenes and scripts, and tell you states. Configure AI in Settings → AI for anything else.",
+    not_found: "I couldn't find “{w}” on this hub. Add the device in Integrations, or check its name.",
+    not_understood: "Sorry, I didn't understand. Offline I can turn things on or off, set brightness or temperature, open or close covers, run scenes and scripts, and tell you states. Configure AI in Settings → Assistant for anything else.",
     states: &[("motion", "detecting motion"), ("not_home", "away"), ("above_horizon", "above the horizon"), ("below_horizon", "below the horizon")],
     hub: &[],
 };

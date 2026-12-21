@@ -43,7 +43,7 @@ function releaseAsset(arch: string): string {
 
 function Code(props: { text: string }) {
   return (
-    <pre class="overflow-x-auto whitespace-pre rounded-lg bg-default px-3 py-2 font-mono text-[11px] leading-relaxed" dir="ltr">
+    <pre class="max-w-full whitespace-pre-wrap break-all rounded-lg bg-default px-3 py-2 font-mono text-[11px] leading-relaxed" dir="ltr">
       {props.text}
     </pre>
   );
@@ -164,7 +164,7 @@ export function CloudflareTunnel() {
   const st = computed(() => CF_STATUS[status()?.status ?? "stopped"] ?? CF_STATUS.stopped);
 
   return (
-    <Panel>
+    <Panel class="min-w-0">
       <div class="mb-1 flex items-center justify-between gap-2">
         <h2 class="font-semibold">{t("admin.remote.cf.title")}</h2>
         {() =>
