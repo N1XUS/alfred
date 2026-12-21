@@ -29,6 +29,15 @@ describe("isHint", () => {
     for (const h of ok) assert.ok(isHint(h), JSON.stringify(h));
   });
 
+  it("accepts a setup card for a known step only", () => {
+    assert.ok(isHint({ kind: "setup", step: "ai" }));
+    assert.ok(isHint({ kind: "setup", step: "zones" }));
+    assert.ok(!isHint({ kind: "setup" }));
+    assert.ok(!isHint({ kind: "setup", step: "teleporter" }));
+    // A reply-level setup hint survives answerHints (it is not a tool result).
+    assert.deepEqual(answerHints([], [{ kind: "setup", step: "ai" }, { kind: "setup", step: "ai" }]), [{ kind: "setup", step: "ai" }]);
+  });
+
   it("rejects unknown kinds and shapes a card cannot render", () => {
     const bad = [
       null,

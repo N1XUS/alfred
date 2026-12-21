@@ -1416,6 +1416,8 @@ mod hardening;
 mod i18n;
 /// Member invites; restoring a backup before onboarding.
 mod invites;
+/// Setup journey ("Next step").
+mod journey;
 /// Phone app: pairing, webhook, push, location privacy.
 mod mobile;
 /// Owner actions that run code or move the whole home; command-line integrations.

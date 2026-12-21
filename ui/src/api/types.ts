@@ -478,6 +478,8 @@ export interface Config {
   map_tiles?: MapTiles;
   /** Address search for zones (Nominatim; off by default; docs/map.md). */
   geocoding?: Geocoding;
+  /** Someone set the home location (onboarding or Settings › General); false = still the placeholder. */
+  location_confirmed?: boolean;
   version: string;
   components: string[];
 }

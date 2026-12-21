@@ -69,6 +69,7 @@ Tool results (MCP `structuredContent.ui_hint`, assistant `AiEvent::Tool.output.u
 | `confirmation_required` | `confirmation_id, summary, expires_at` | approve/deny |
 | `undone` | `summary` | change reverted |
 | `house_plan` | `draft_id, floors?, rooms?` | plan preview |
+| `setup` | `step` (`ai` \| `zones` \| `home_location` \| `phone` \| `secure_connection` \| `house`) | setup card: opens that step's sheet in place (docs/journey.md). Reply-level only (`Reply.hints`, stored on the message); the offline chat adds `{step: "ai"}` to "didn't understand" for admins while no AI provider is set |
 
 Answer cards (read tools; `ai/tools/hints.rs`): parameters only, never data/URLs/tokens; every entity id filtered through the caller's grant (role, scope, allowlist); the UI fetches live data on render.
 

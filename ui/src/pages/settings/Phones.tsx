@@ -4,7 +4,7 @@
 // notification, revoke), who may see your location, and the phone settings admins manage (home Wi-Fi, accuracy,
 // history retention, Apple push key).
 import { Icon } from "@rivetjs/kit/icon";
-import { computed, signal } from "@rivetjs/reactivity";
+import { computed, signal, untrack } from "@rivetjs/reactivity";
 import { clientEffect, For, Show } from "@rivetjs/runtime/dom";
 import { Button } from "@rivetjs/ui/button";
 import { Chip } from "@rivetjs/ui/chip";
@@ -55,7 +55,9 @@ export function PhonesSection() {
   );
 }
 
-function AddPhone(props: { onClosed: () => void }) {
+/** "Add phone": the pairing QR / short-code dialog. `bare`: no panel, the dialog opens right away (the setup journey's
+ *  phone step, components/SetupSheet.tsx); `onClosed` also runs when no code could be made. */
+export function AddPhone(props: { onClosed: () => void; bare?: boolean }) {
   const open = signal(false);
   const code = signal<PairCode | null>(null);
   const busy = signal(false);
@@ -71,17 +73,19 @@ function AddPhone(props: { onClosed: () => void }) {
       if (u) users.set(u);
     }
     if (!forUser()) forUser.set(user()?.id ?? "");
-    await make();
+    if (!(await make()) && props.bare) props.onClosed();
   };
-  const make = async () => {
+  const make = async (): Promise<boolean> => {
     before = await mobileApi.phones().catch(() => null);
     const c = await attempt(() => mobileApi.pair(forUser() || undefined), t("settings.phones.pair_failed"), undefined, busy);
-    if (!c) return;
+    if (!c) return false;
     lockedUntil.set(c.short_locked_until);
     paired.set(null);
     code.set(c);
     open.set(true);
+    return true;
   };
+  if (props.bare) clientEffect(() => void untrack(start));
   // Success: poll the phones list while the dialog is open (no hub event fires on registration) and the tab is
   // visible; a phone that was not there before, for the code's user, means the code was used.
   let checking = false;
@@ -148,18 +152,7 @@ function AddPhone(props: { onClosed: () => void }) {
     const c = code()?.check_code ?? "";
     return c.length === 6 ? `${c.slice(0, 3)} ${c.slice(3)}` : c;
   });
-  return (
-    <Panel>
-      <div class="flex flex-wrap items-start justify-between gap-3">
-        <div class="min-w-[14rem] flex-1">
-          <h2 class="mb-1 font-semibold">{t("settings.phones.app_title")}</h2>
-          <p class="text-sm text-muted">{t("settings.phones.app_hint")}</p>
-        </div>
-        <Button variant="primary" isPending={busy()} onPress={start}>
-          <Icon icon={Plus} size={16} />
-          {t("settings.phones.add")}
-        </Button>
-      </div>
+  const dialog = (
       <Modal.Content isOpen={open} size="md">
         <Modal.Header>
           <Modal.Heading>{t("settings.phones.add_title")}</Modal.Heading>
@@ -290,6 +283,21 @@ function AddPhone(props: { onClosed: () => void }) {
           </Button>
         </Modal.Footer>
       </Modal.Content>
+  );
+  if (props.bare) return dialog;
+  return (
+    <Panel>
+      <div class="flex flex-wrap items-start justify-between gap-3">
+        <div class="min-w-[14rem] flex-1">
+          <h2 class="mb-1 font-semibold">{t("settings.phones.app_title")}</h2>
+          <p class="text-sm text-muted">{t("settings.phones.app_hint")}</p>
+        </div>
+        <Button variant="primary" isPending={busy()} onPress={start}>
+          <Icon icon={Plus} size={16} />
+          {t("settings.phones.add")}
+        </Button>
+      </div>
+      {dialog}
     </Panel>
   );
 }

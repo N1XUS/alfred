@@ -25,6 +25,9 @@ import { CheckCard } from "../components/home/CheckCard.tsx";
 import { check, refreshCheck } from "../lib/allClear.ts";
 import { brief, refreshBrief } from "../lib/brief.ts";
 import { InterviewCard } from "../components/home/Interview.tsx";
+import { NextStepCard } from "../components/home/NextStep.tsx";
+import { journey, refreshJourney } from "../lib/journey.ts";
+import { cardStep } from "../lib/journeySteps.ts";
 import { interview, interviewClosed, interviewFloor, loadInterview, restartInterview } from "../api/interview.ts";
 import { DeviceCard, DeviceRow, GlassCard, RoomCard } from "../components/home/Cards.tsx";
 import { Composer } from "../components/home/Composer.tsx";
@@ -86,7 +89,13 @@ export function Home() {
     },
     { immediate: true, when: isAdmin },
   );
-  onHubEvent("house_updated", () => void loadHouse());
+  onHubEvent("house_updated", () => {
+    void loadHouse();
+    void refreshJourney();
+  });
+  // Setup journey: the one next step (docs/journey.md); finishing it elsewhere shows on the next read.
+  poll(10 * 60_000, () => void refreshJourney(), { immediate: true });
+  onHubEvent("core_config_updated", () => void refreshJourney());
   // First-run interview (admins): shown in the composer's place while it runs, and its summary once it ends.
   const sawInterview = signal(false);
   clientEffect(() => {
@@ -132,6 +141,14 @@ export function Home() {
     return h.plan && h.derived ? "plan" : "none";
   });
   const live = roomLiveMap(() => (hasPlan() ? house() : null));
+  // Read in the browser only (isSecureContext): the card is client-side anyway.
+  const secure = signal(false);
+  clientEffect(() => {
+    secure.set(window.isSecureContext);
+  });
+  const nextStep = computed(() =>
+    card() || sheetOpen() || interviewing() || importing() ? null : cardStep(journey(), { secure: secure(), noPlan: view() === "none" }),
+  );
   const occupied = computed(() => {
     let sensed = false;
     let n = 0;
@@ -200,6 +217,16 @@ export function Home() {
             }}
           </div>
         </Show>
+        {() => {
+          const step = nextStep();
+          return step
+            ? untrack(() => (
+                <div class="home-next-slot">
+                  <NextStepCard step={step} />
+                </div>
+              ))
+            : null;
+        }}
         <Show when={sheetOpen()}>
           <div class="home-sheet-slot">
             <AnswerSheet />
