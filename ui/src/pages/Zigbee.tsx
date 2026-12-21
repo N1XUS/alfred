@@ -271,7 +271,7 @@ function ZigbeePage() {
               title={t("devices.zigbee.not_set_up")}
               description={t("devices.zigbee.not_set_up_hint")}
               action={
-                <Button variant="primary" onPress={() => navigate("/integrations")}>
+                <Button variant="primary" onPress={() => navigate("/integrations?add=zigbee2mqtt")}>
                   {t("devices.zigbee.go_integrations")}
                 </Button>
               }

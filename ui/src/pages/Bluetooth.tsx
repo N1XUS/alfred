@@ -244,7 +244,8 @@ function BluetoothPage() {
             </div>
           </section>
 
-          <section aria-label={t("devices.bt.visible")}>
+          {/* No scanner and nothing heard yet: the devices list would only repeat "no scanners". */}
+          <section aria-label={t("devices.bt.visible")} class={scanners().length === 0 && rows().length === 0 ? "hidden" : undefined}>
             <SectionTitle title={t("devices.bt.visible")} icon={BluetoothIcon} count={rows().length} />
             <div class="mb-4 flex flex-wrap items-center gap-3">
               <SearchField class={`w-full sm:max-w-sm ${FIELD_CLASS.searchField}`} value={query} aria-label={t("devices.bt.search")}>
