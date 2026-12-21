@@ -51,7 +51,7 @@ chrono-tz = "0.10"
 redb = "2"
 minijinja = { version = "=2.24.0", features = ["loader", "json", "builtins", "fuel", "unstable_machinery"] }
 argon2 = "0.5"
-ulid = { version = "1", features = ["serde"] }
+ulid = { version = "3", features = ["serde"] }
 parking_lot = "0.12"
 # MQTT; TLS via our own rustls 0.23 (ring) config, so no crypto provider is pulled in by rumqttc
 rumqttc = { version = "0.25.1", default-features = false, features = ["use-rustls-no-provider"] }
