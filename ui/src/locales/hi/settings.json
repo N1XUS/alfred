@@ -94,6 +94,7 @@
   "locate.use_mine": "मेरा स्थान इस्तेमाल करें",
   "locate.https_only": "आपका ब्राउज़र स्थान केवल HTTPS पर साझा करता है। इसके बजाय अक्षांश में निर्देशांक या मैप लिंक पेस्ट करें (OpenStreetMap पर: अपने घर पर राइट-क्लिक करें, फिर “Show address”)। शहर के स्तर की सटीकता काफ़ी है।",
   "locate.open_map": "OpenStreetMap खोलें",
+  "locate.switch_secure": "सुरक्षित कनेक्शन सेट करें",
   "general.time_zone": "समय क्षेत्र",
   "general.time_zone_search": "शहर या UTC ऑफ़सेट खोजें",
   "appearance.save_failed": "रूप-रंग सहेजा नहीं जा सका",

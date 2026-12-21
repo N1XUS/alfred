@@ -4,6 +4,8 @@ Newest first. Versions follow [semantic versioning](https://semver.org); before 
 
 ## Unreleased
 
+- **Secure connection during setup:** opened over a plain `http://` address, the first-run setup now suggests trusting the hub's security certificate (with steps for your device) and continues on the secure address where you left off, so "Use my location", the microphone and notifications work. Recommended, and you can skip it
+- **Fixed:** "Use my location" no longer shows over plain `http://`, where browsers refuse it; the setup and Settings › General show how to paste coordinates or a map link instead
 - **Backups, updates and plugins ask for your password:** downloading, uploading or restoring a backup, changing where backups go, installing a hub update or a plugin, and allowing unsigned builds ask for your password if you have not entered it in the last few minutes, at home too; not from a phone's sign-in. A NAS password is used only for the server it was saved for: point backups elsewhere and enter it again
 - **Restores are stricter:** a backup can no longer bring a staged hub update or change which builds the hub trusts; very large archives are refused
 - **Command-line sensors and switches:** only the owner sets them up or changes them, with their password; the assistant and AI apps cannot. The assistant changes only the backup schedule, never where backups go

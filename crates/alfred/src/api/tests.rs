@@ -378,6 +378,7 @@ async fn proxy_headers_force_the_setup_code() {
     }
     let (_, v) = call(&t, "GET", "/api/onboarding", None, None, Some("127.0.0.1:5000")).await;
     assert_eq!(v["setup_code_required"], false, "plain loopback stays local");
+    assert!(v["https_port"].is_null(), "no HTTPS listener in tests: the setup page offers no secure step");
     assert!(t.state.auth.needs_onboarding());
 }
 

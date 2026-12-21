@@ -12,27 +12,8 @@ import { api } from "../api/client.ts";
 import type { TlsStatus } from "../api/types.ts";
 import { formatCalendarDate } from "../lib/format.ts";
 import { t } from "../lib/i18n.ts";
+import { guessPlatform, type Platform, TRUST_STEPS } from "../lib/secureSetup.ts";
 import { Panel } from "./common.tsx";
-
-type Platform = "ios" | "mac" | "android" | "windows" | "linux";
-
-/** Trust steps per platform: catalog keys (translated at render). */
-const STEPS: Record<Platform, string[]> = {
-  ios: ["admin.https.steps.ios_1", "admin.https.steps.ios_2", "admin.https.steps.ios_3"],
-  mac: ["admin.https.steps.mac_1", "admin.https.steps.mac_2", "admin.https.steps.mac_3"],
-  android: ["admin.https.steps.android_1", "admin.https.steps.android_2", "admin.https.steps.android_3"],
-  windows: ["admin.https.steps.windows_1", "admin.https.steps.windows_2", "admin.https.steps.windows_3"],
-  linux: ["admin.https.steps.linux_1", "admin.https.steps.linux_2", "admin.https.steps.linux_3"],
-};
-
-function guessPlatform(): Platform {
-  const ua = navigator.userAgent;
-  if (/iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) return "ios";
-  if (/Android/.test(ua)) return "android";
-  if (/Mac OS X|Macintosh/.test(ua)) return "mac";
-  if (/Windows/.test(ua)) return "windows";
-  return "linux";
-}
 
 /** A `YYYY-MM-DD` calendar date from the hub in the reader's language (the input itself when unparsable). */
 function day(s: string | undefined): string {
@@ -48,7 +29,7 @@ export function HttpsPanel() {
 
   clientEffect(() => {
     secure.set(location.protocol === "https:");
-    platform.set(guessPlatform());
+    platform.set(guessPlatform(navigator.userAgent, navigator.maxTouchPoints));
     api
       .tlsStatus()
       .then((s) => {
@@ -109,7 +90,7 @@ export function HttpsPanel() {
               {/* i18n-ignore */}
               <Segment.Item id="linux">Linux</Segment.Item>
             </Segment>
-            <ol class="list-decimal space-y-1 ps-5 text-sm">{() => STEPS[platform() as Platform].map((key) => <li>{t(key)}</li>)}</ol>
+            <ol class="list-decimal space-y-1 ps-5 text-sm">{() => TRUST_STEPS[platform() as Platform].map((key) => <li>{t(key)}</li>)}</ol>
             <Alert status="default">
               <Alert.Content>
                 <Alert.Description class="text-xs">

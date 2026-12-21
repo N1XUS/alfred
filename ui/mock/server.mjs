@@ -1736,7 +1736,7 @@ const server = createServer(async (req, res) => {
 
   // public
   if (path === "health") return send(res, 200, { status: "ok", version: config.version });
-  if (path === "onboarding" && m === "GET") return send(res, 200, { needs_onboarding: needsOnboarding, setup_code_required: needsOnboarding && !!SETUP_CODE });
+  if (path === "onboarding" && m === "GET") return send(res, 200, { needs_onboarding: needsOnboarding, setup_code_required: needsOnboarding && !!SETUP_CODE, https_port: needsOnboarding && process.env.MOCK_HTTPS_PORT ? Number(process.env.MOCK_HTTPS_PORT) : null });
   if (path === "onboarding" && m === "POST") {
     if (!needsOnboarding) return fail(res, 400, "Already onboarded");
     if (SETUP_CODE && String(body.setup_code ?? "").trim() !== SETUP_CODE) return fail(res, 403, "invalid setup code", "forbidden");

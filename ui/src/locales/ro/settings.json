@@ -94,6 +94,7 @@
   "locate.use_mine": "Folosește locația mea",
   "locate.https_only": "Browserul partajează locația doar prin HTTPS. Lipiți în schimb coordonatele sau un link de hartă în câmpul Latitudine (pe OpenStreetMap: clic dreapta pe casa dumneavoastră, apoi „Arată adresa”). Precizia la nivel de localitate este suficientă.",
   "locate.open_map": "Deschide OpenStreetMap",
+  "locate.switch_secure": "Configurați o conexiune securizată",
   "general.time_zone": "Fus orar",
   "general.time_zone_search": "Căutați un oraș sau un decalaj UTC",
   "appearance.save_failed": "Aspectul nu a putut fi salvat",

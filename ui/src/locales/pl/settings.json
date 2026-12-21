@@ -94,6 +94,7 @@
   "locate.use_mine": "Użyj mojej lokalizacji",
   "locate.https_only": "Przeglądarka udostępnia lokalizację tylko przez HTTPS. Zamiast tego wklej współrzędne lub link do mapy w polu Szerokość geograficzna (w OpenStreetMap: kliknij prawym przyciskiem swój dom, a potem „Pokaż adres”). Wystarczy dokładność do miejscowości.",
   "locate.open_map": "Otwórz OpenStreetMap",
+  "locate.switch_secure": "Skonfiguruj bezpieczne połączenie",
   "general.time_zone": "Strefa czasowa",
   "general.time_zone_search": "Szukaj miasta lub przesunięcia UTC",
   "appearance.save_failed": "Nie udało się zapisać wyglądu",

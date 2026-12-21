@@ -94,6 +94,7 @@
   "locate.use_mine": "Usar a minha localização",
   "locate.https_only": "O navegador só partilha a localização através de HTTPS. Em alternativa, cole coordenadas ou uma ligação de mapa em Latitude (no OpenStreetMap: clique com o botão direito na sua casa e depois em “Mostrar endereço”). A precisão ao nível da localidade é suficiente.",
   "locate.open_map": "Abrir OpenStreetMap",
+  "locate.switch_secure": "Configurar uma ligação segura",
   "general.time_zone": "Fuso horário",
   "general.time_zone_search": "Pesquisar cidade ou desvio UTC",
   "appearance.save_failed": "Não foi possível guardar a aparência",
