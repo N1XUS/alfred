@@ -59,6 +59,8 @@ Roles, scopes and sensitive grants: `docs/design/user-roles.md`. This page: who 
 - Learned context (house state, occupied rooms, next arrival) only for callers who may see `sensor.learned_house_state`; anomalies / suggestions admin only
 - House check (`docs/all-clear.md`): `house.check` / `house.fix` `control`, whole-home access only; findings filtered by `can_view`, each fix re-checked as the caller, never unlock / open / disarm; `house.check_settings` admin. Its notices go only to people who may see `sensor.learned_house_state`, never over the event bus; notification targets (ntfy, Telegram, …) get a count, without names or that the house is empty
 - `why`: other users' names only for admins
+- `import_blueprint` with a URL: fetched without approval only from `KNOWN_BLUEPRINT_HOSTS` (github.com, raw.githubusercontent.com, gist.github.com, gist.githubusercontent.com, community.home-assistant.io, also via my.home-assistant.io links); any other https host waits for a person (no echo token, also with `allow_sensitive`, dry runs too): the address itself could carry data out. Admin REST / UI import: any https host
+- Blueprint import never sends the query string, fragment or user info; `source_url` stored / returned only when http(s)
 - `get_state`: camera / image `access_token` and tokenized `entity_picture` removed
 - OAuth consent / refresh: members and above (not restricted / guest)
 - OAuth DCR (`/oauth/register`, unauthenticated by spec): clients with a live grant never evicted; never-approved ones kept 1 h (consent in progress), then evicted oldest first only when the 200-client table is full; ≤20 fresh pending per IP; full of approved / fresh → 429 `temporarily_unavailable` (#50)
@@ -81,6 +83,9 @@ Roles, scopes and sensitive grants: `docs/design/user-roles.md`. This page: who 
 - Account changes (`api::account_change`): create / edit users, temporary grants, invites, guest links, tokens (`/api/auth/tokens`, `/api/mcp/tokens`), phone / remote pairing, two-factor on, resetting someone else's two-factor
   - Members and above: fresh step-up needed (password / authenticator code within `step_up_minutes`), at home too; 401 `step_up_required`. Password sign-in counts as fresh
   - Phone tokens: refused (403)
+- Sign-in links (`#token=` from a pairing QR): the fragment is stripped before anything runs. Signed out: the link signs in. Signed in already: the UI looks up whose token it is and asks "Sign in as …?"; the current session stays unless the person agrees (a link someone sends cannot swap the session silently)
+- Sign-out: the session is revoked on the hub (one retry); if the hub cannot be reached the device still signs out and a warning says the session may still be valid there (Settings › Account & tokens › Sessions)
+- Without sign-in, `/api/health` and the WebSocket `auth_required` message carry no version or uptime (health: `status` + opaque per-process `boot_id`); signed-in callers get version and uptime. The relay's status page shows no version
 - Own account: password only via `/api/auth/password` (current password); own two-factor off only via `DELETE /api/auth/mfa` (password); admins cannot lift their own home-only rule or end date (owner can)
 - Phone tokens: no MCP (`/api/mcp` 401)
 - Agent credentials (`create_token`, `create_user`, `ai::tools::CREDENTIAL_TOOLS`): always a person's approval (no echo token); approving needs a fresh step-up, never a phone token. New token ≤ caller (no `allow_sensitive` unless the caller has it). `revoke_token`: same rule as managing the token's user
@@ -109,6 +114,10 @@ Roles, scopes and sensitive grants: `docs/design/user-roles.md`. This page: who 
 ## Media, images, cameras
 - Image proxy, media browse, Frigate media: entity visibility checked; home-only accounts refused via relay (`authSig` too)
 - Local / proxied media: non-passive types (HTML, SVG, JS…) sent as `attachment` octet-stream; `nosniff` + `CSP: sandbox`
+- Thumbnail proxy (`/api/media_source/proxy/<token>`, `api/media.rs`): fetched through `net_guard`, every redirect hop re-checked, 15 s, 16 MiB, media types only
+  - Art reported by devices (UPnP / DLNA / Sonos metadata, a Plex thumb on another host): `Reach::Lan`: LAN + public, never loopback or this machine's own addresses; certificates verified
+  - The configured media server's own URLs (Jellyfin, Kodi, Plex): local addresses allowed (server may run on the hub), link-local never; self-signed certificates accepted like the integration itself
+  - Plex token only for the server's own scheme + host + port (parsed URLs, `plex::same_origin`), never by string prefix
 - `image` URLs: guarded resolver (no loopback / link-local / metadata), literal hosts checked too
 
 ## Backups
@@ -188,7 +197,9 @@ Roles, scopes and sensitive grants: `docs/design/user-roles.md`. This page: who 
 - Enforced on the URL literal, every DNS answer (custom resolver; reqwest connects only to the returned, checked addresses → no DNS rebinding), every redirect hop (≤ 5; CalDAV also checks server-supplied hrefs); env proxies ignored
 - Errors: `net.error.local_blocked` / `net.error.never` (hub.json), shown in setup errors, backup warnings, AI errors, address search
 - Migration (once, at start before integrations load; flag `migrations/net_guard_allow_local`): saved URLs that point local (private / loopback literal, `localhost`, name resolving to a non-public address, unresolvable name) get `allow_local = true`; nothing that worked breaks. Runs again after restoring an older backup
-- REST integration / `rest.call`, image entities, notify targets, blueprint import: own guards (unchanged)
+- `Reach::Lan` (data-supplied URLs): public + LAN addresses; never loopback, `localhost` names or this machine's own interface addresses (the hub itself, any port); never-ranges as above. Used by device-reported media art and notification targets
+- Notify targets (`integrations/notify.rs`): Telegram / Pushover public only; ntfy / webhook URLs `Reach::Lan` (a LAN ntfy / Node-RED stays reachable); a server on the hub itself needs the entry switch "Allow addresses on this hub" (`allow_local` → loopback allowed); link-local never. Migration (once, flag `migrations/notify_allow_local`): saved ntfy / webhook targets pointing at this hub get `allow_local = true`
+- REST integration / `rest.call`, image entities: own guard (loopback / link-local refused unless `allow_local`; LAN allowed). Blueprint import: own https-only public guard (`allow_private_hosts` in `alfred.toml`)
 
 ## Terminal (docs/terminal.md, `terminal/`, `api/terminal.rs`)
 - Shell as the hub's service user: reads all stored secrets; owner's explicit choice. Off by default, hard off with `terminal = false` / `ALFRED_TERMINAL=0`; systemd limits unchanged
@@ -202,7 +213,14 @@ Roles, scopes and sensitive grants: `docs/design/user-roles.md`. This page: who 
 - No service, assistant or MCP tool
 
 ## HTTP headers (every response)
-- `X-Frame-Options: SAMEORIGIN`, `Content-Security-Policy: frame-ancestors 'self'; object-src 'none'; base-uri 'self'`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`; handlers may set stricter ones
+- `X-Frame-Options: SAMEORIGIN`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`; handlers may set stricter ones
+- `Content-Security-Policy` (`api::content_security_policy`): `default-src 'self'; script-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https: http:; media-src 'self' data: blob: https: http:; font-src 'self' data:; connect-src 'self' [https://<same host>:<https port>]; frame-src 'self' https: http:; worker-src 'self'; manifest-src 'self'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'; object-src 'none'`
+  - Scripts: the hub's own files only; no inline script, no `eval` (index.html loads `theme-init.js` as a file); `blob:` for the voice capture worklet the UI builds at run time
+  - Styles: `'unsafe-inline'` needed (CodeMirror, xterm, the OTP field and drag helpers insert `<style>` elements)
+  - Images / media / frames: any http(s): entity pictures, map tiles (`map_tiles.url`) and iframe cards point wherever the admin configured them; frames are sandboxed by the UI (docs/dashboard-cards.md)
+  - `connect-src`: the hub only, plus its HTTPS listener on the same host name (secure-connection check before switching); the host comes from `Host`, kept only when it is a plain name / IP (cannot add sources)
+  - `frame-ancestors 'self'` (not `'none'`): iframe cards may show the hub's own pages; other sites cannot frame the hub
+- Links from data (`ui/src/lib/links.ts`: `webUrl`, `openExternal`): blueprint `source_url`, Zigbee2MQTT frontend, inbox links, OAuth / device-code pages, plugin homepages, setup-flow external steps, update release notes open only when http(s), in a new tab with `noopener,noreferrer`. The hub also returns only http(s) for blueprint `source_url` and the Zigbee2MQTT frontend URL
 - No cookies: auth is bearer tokens only → no CSRF / cross-site WebSocket hijack
 
 ## Open items (GitHub, label `bug`)

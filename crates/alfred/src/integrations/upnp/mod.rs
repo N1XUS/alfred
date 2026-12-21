@@ -292,7 +292,7 @@ impl PlayerState {
         if let Some(art) = &self.art {
             let abs = absolute(art_base, art);
             // LAN art goes through the hub so remote UIs can load it.
-            let pic = if abs.starts_with("http://") { super::media_source::proxy_url(&abs, vec![]).unwrap_or(abs) } else { abs };
+            let pic = if abs.starts_with("http://") { super::media_source::proxy_device_url(&abs).unwrap_or(abs) } else { abs };
             a.insert("entity_picture".into(), json!(pic));
         }
         if self.title.is_some() {

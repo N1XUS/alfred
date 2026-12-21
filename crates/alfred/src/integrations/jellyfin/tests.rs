@@ -167,7 +167,7 @@ async fn sessions_control_browse_and_library_against_fake_server() {
     assert!(st.attributes["media_position_updated_at"].as_str().unwrap().contains('T'));
     let pic = st.attributes["entity_picture"].as_str().unwrap();
     assert!(pic.starts_with("/api/media_source/proxy/") && !pic.contains("KEY"), "{pic}");
-    let (u, h) = media_source::token_proxy(pic.rsplit('/').next().unwrap()).unwrap();
+    let media_source::ProxyRequest { url: u, headers: h, .. } = media_source::token_proxy(pic.rsplit('/').next().unwrap()).unwrap();
     assert!(u.ends_with("/Items/e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0/Images/Primary?maxHeight=480"));
     assert!(h.iter().any(|(k, v)| k == "Authorization" && v.contains("Token=\"KEY\"")));
     let dev = hub.registry.entity(web).unwrap().device_id.unwrap();

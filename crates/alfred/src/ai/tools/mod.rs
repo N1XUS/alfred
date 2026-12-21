@@ -619,8 +619,11 @@ impl Toolbox {
             // A person approves, never the model alone: the in-app assistant gets no echo
             // token (the chat shows Approve), and unlock / disarm / open wait for a person
             // also for grants that may otherwise act without confirmation.
-            let human_only = step_up || matches!(grant.source, Source::Assistant) || CREDENTIAL_TOOLS.contains(&name.as_str());
-            if (!opts.confirmed && (!grant.allow_sensitive || step_up)) || app_only {
+            // An outbound fetch to an address the model chose waits for a person, also for
+            // grants that may otherwise act without confirmation.
+            let outbound = unlisted_blueprint_fetch(&name, &args);
+            let human_only = step_up || outbound || matches!(grant.source, Source::Assistant) || CREDENTIAL_TOOLS.contains(&name.as_str());
+            if (!opts.confirmed && (!grant.allow_sensitive || step_up || outbound)) || app_only {
                 let p = self.confirmations.create(grant.clone(), &name, args, summary, confirm::Hold { step_up, app_only, human_only });
                 return Outcome::Confirm(p);
             }
@@ -853,6 +856,12 @@ impl Toolbox {
                     .unwrap_or_else(|| s("alias"));
                 sensitive_step(&self.engine, &actions).map(|step| format!("{}: {what} \"{label}\" that runs {step}", grant.who()))
             }
+            // Fetching from a host outside the known blueprint sources: a person approves the
+            // address first (the URL itself could carry data out), dry runs included.
+            "import_blueprint" if unlisted_blueprint_fetch(name, args) => {
+                let host = url::Url::parse(&s("url")).ok().and_then(|u| u.host_str().map(str::to_owned)).unwrap_or_else(|| s("url"));
+                Some(format!("{}: import a blueprint from {host} (fetches {})", grant.who(), s("url")))
+            }
             // Overwriting a blueprint changes every automation / script using it.
             "import_blueprint"
                 if args.get("overwrite").and_then(Value::as_bool) == Some(true) && args.get("dry_run").and_then(Value::as_bool) != Some(true) =>
@@ -1042,6 +1051,13 @@ fn step_entity_ids(o: &serde_json::Map<String, Value>) -> Vec<String> {
 /// Tools that create credentials or accounts: a person approves them (no echo token), in
 /// the app with a fresh step-up and never with a phone token.
 pub const CREDENTIAL_TOOLS: &[&str] = &["create_token", "create_user"];
+
+/// `import_blueprint` with a URL outside [`crate::automation::blueprint::KNOWN_BLUEPRINT_HOSTS`]:
+/// held for a person's approval (the admin's own REST / UI import may use any https host).
+pub fn unlisted_blueprint_fetch(name: &str, args: &Value) -> bool {
+    name == "import_blueprint"
+        && args.get("url").and_then(Value::as_str).filter(|u| !u.trim().is_empty()).is_some_and(|u| !crate::automation::blueprint::known_blueprint_source(u))
+}
 
 /// " on A, B, C and N more" for a confirmation summary: every target counted, names
 /// cleaned (control characters dropped, length capped) since devices and users name them.

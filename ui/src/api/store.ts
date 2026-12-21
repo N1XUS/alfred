@@ -9,6 +9,9 @@ import { LOCALES, locale, t } from "../lib/i18n.ts";
 import { applyLocale, initialLocale } from "../lib/i18nLoad.ts";
 import { roleOf } from "../lib/roles.ts";
 import { decodeProgress, type SetupProgress, stripProgress } from "../lib/secureSetup.ts";
+import { endHubSession } from "../lib/session.ts";
+import { fragmentTokenAction, takeFragmentToken } from "../lib/signInLink.ts";
+import { confirm } from "../components/confirm.tsx";
 
 export { roleOf };
 
@@ -197,15 +200,43 @@ export function upsertRegistry(entry: EntityEntry): void {
 
 // ---------- boot / auth ----------
 
-/** `#token=...` from a pairing QR: store it and strip it from the URL before anything else runs. */
+/** A `#token=` link opened while someone is signed in on this device: held until they agree to switch ([`offerLinkSignIn`]). */
+let pendingLinkToken: string | null = null;
+
+/**
+ * `#token=...` from a pairing QR: strip it from the URL before anything else runs. Signed out: sign in with it. Signed in
+ * already: never switch silently; the app asks "Sign in as …?" once it has started.
+ */
 export function consumeFragmentToken(): void {
-  const hash = location.hash;
-  const m = /[#&]token=([^&]+)/.exec(hash);
-  if (!m) return;
-  setToken(decodeURIComponent(m[1]));
-  const rest = hash.replace(/[#&]?token=[^&]+/, "").replace(/^#?&/, "#");
-  history.replaceState(null, "", location.pathname + location.search + (rest && rest !== "#" ? rest : "#/"));
+  const found = takeFragmentToken(location.hash);
+  if (!found) return;
+  const action = fragmentTokenAction(token(), found.token);
+  if (action === "use") setToken(found.token);
+  else if (action === "ask") pendingLinkToken = found.token;
+  history.replaceState(null, "", location.pathname + location.search + found.rest);
   window.dispatchEvent(new HashChangeEvent("hashchange"));
+}
+
+/** A held `#token=` link: look up whose it is, ask before switching to it, keep the current session otherwise. */
+async function offerLinkSignIn(current: User): Promise<void> {
+  const next = pendingLinkToken;
+  pendingLinkToken = null;
+  if (!next) return;
+  const who = await api.meAs(next).catch(() => null);
+  if (!who) return void toast.warning(t("auth.link.invalid"));
+  if (who.id === current.id) return;
+  const name = who.name || who.username;
+  const ok = await confirm({
+    title: t("auth.link.switch_title", { name }),
+    body: t("auth.link.switch_body", { name, current: current.name || current.username }),
+    confirmLabel: t("auth.link.switch_confirm"),
+    danger: false,
+  });
+  if (!ok) return;
+  stopSocket();
+  setToken(next);
+  user.set(null);
+  await startApp();
 }
 
 /** `#setup=…` from the plain-http setup page switching to HTTPS: keep the progress in memory, strip it from the URL. */
@@ -329,6 +360,7 @@ export async function startApp(): Promise<void> {
     await loadRegistries();
     startSocket();
     boot.set("ready");
+    void offerLinkSignIn(me);
   } catch (err) {
     if (boot() === "login") return; // 401 handled
     bootError.set(errorMessage(err));
@@ -346,11 +378,9 @@ export async function completeAuth(newToken: string, u: User): Promise<void> {
   boot.set("ready");
 }
 
+/** Sign out: end the session on the hub (one retry), then here in any case. When the hub could not be told, say so. */
 export async function logout(): Promise<void> {
-  try {
-    await api.logout();
-  } catch {
-    /* token may already be invalid */
-  }
+  const ended = await endHubSession(() => api.logout());
   toLogin();
+  if (!ended) toast.warning(t("auth.logout.not_ended"), { description: t("auth.logout.not_ended_hint"), timeout: 12000 });
 }

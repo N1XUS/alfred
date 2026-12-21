@@ -201,7 +201,7 @@ pub fn base_url(hub: &Arc<Hub>, toward: Option<IpAddr>) -> String {
 #[derive(Clone)]
 enum Token {
     File(PathBuf),
-    Proxy { url: String, headers: Vec<(String, String)> },
+    Proxy { url: String, headers: Vec<(String, String)>, reach: crate::net_guard::Reach },
 }
 
 static TOKENS: Lazy<Mutex<HashMap<String, (Token, Instant)>>> = Lazy::new(Default::default);
@@ -246,19 +246,37 @@ pub fn token_file(token: &str) -> Option<PathBuf> {
 }
 
 /// A hub-relative URL (`/api/media_source/proxy/<token>`) that fetches `url`
-/// with `headers` (credentials stay on the hub). Only http(s) URLs.
+/// with `headers` (credentials stay on the hub). Only http(s) URLs. For a media
+/// server the admin configured (its own address may be on this machine).
 pub fn proxy_url(url: &str, headers: Vec<(String, String)>) -> Option<String> {
+    proxy_with(url, headers, crate::net_guard::Reach::Local)
+}
+
+/// [`proxy_url`] for art a LAN device reports (UPnP / DLNA / Sonos metadata, another
+/// server's link): fetched from LAN or public addresses only, never from this machine.
+pub fn proxy_device_url(url: &str) -> Option<String> {
+    proxy_with(url, vec![], crate::net_guard::Reach::Lan)
+}
+
+fn proxy_with(url: &str, headers: Vec<(String, String)>, reach: crate::net_guard::Reach) -> Option<String> {
     let u = url::Url::parse(url).ok()?;
     if !matches!(u.scheme(), "http" | "https") {
         return None;
     }
-    Some(format!("/api/media_source/proxy/{}", issue(Token::Proxy { url: url.to_owned(), headers })))
+    Some(format!("/api/media_source/proxy/{}", issue(Token::Proxy { url: url.to_owned(), headers, reach })))
+}
+
+/// An upstream fetch the proxy handler makes.
+pub struct ProxyRequest {
+    pub url: String,
+    pub headers: Vec<(String, String)>,
+    pub reach: crate::net_guard::Reach,
 }
 
 /// Token → upstream request (the API handler).
-pub fn token_proxy(token: &str) -> Option<(String, Vec<(String, String)>)> {
+pub fn token_proxy(token: &str) -> Option<ProxyRequest> {
     match lookup(token)? {
-        Token::Proxy { url, headers } => Some((url, headers)),
+        Token::Proxy { url, headers, reach } => Some(ProxyRequest { url, headers, reach }),
         Token::File(_) => None,
     }
 }
@@ -677,8 +695,10 @@ mod tests {
 
         // Proxy tokens.
         let p = proxy_url("http://10.0.0.2/img.jpg", vec![("X-Token".into(), "s".into())]).unwrap();
-        let (u, h) = token_proxy(p.rsplit('/').next().unwrap()).unwrap();
-        assert_eq!((u.as_str(), h[0].1.as_str()), ("http://10.0.0.2/img.jpg", "s"));
+        let r = token_proxy(p.rsplit('/').next().unwrap()).unwrap();
+        assert_eq!((r.url.as_str(), r.headers[0].1.as_str(), r.reach), ("http://10.0.0.2/img.jpg", "s", crate::net_guard::Reach::Local));
+        let d = proxy_device_url("http://10.0.0.3:1400/art.jpg").unwrap();
+        assert_eq!(token_proxy(d.rsplit('/').next().unwrap()).unwrap().reach, crate::net_guard::Reach::Lan);
         assert!(proxy_url("file:///x", vec![]).is_none());
     }
 

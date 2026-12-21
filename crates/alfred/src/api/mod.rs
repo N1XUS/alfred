@@ -157,27 +157,57 @@ pub fn router(state: AppState) -> axum::Router {
             DefaultPredicate::new().and(NotForContentType::const_new("multipart/")).and(NotForContentType::const_new("video/"))
         }))
         .layer(cors)
-        .layer(axum::middleware::map_response(security_headers))
+        .layer(axum::middleware::from_fn(security_headers))
         .layer(axum::middleware::from_fn_with_state(trusted_proxies, mark_remote))
+}
+
+/// The Content-Security-Policy of every hub response that sets none of its own (the UI
+/// shell above all; docs/security.md). Scripts only from the hub's own files (`blob:` for the
+/// voice worklet the UI builds at run time), no inline or `eval`'d script; inline styles are
+/// allowed (the UI's components set style attributes at run time). Images / media / frames
+/// from any http(s) address: entity pictures, map tiles and iframe cards point wherever the
+/// admin configured them (frames are sandboxed by the UI). `fetch` / WebSocket only to the
+/// hub itself, plus its HTTPS listener on the same host name (the secure-connection probe).
+pub fn content_security_policy(host: Option<&str>, https_port: Option<u16>) -> String {
+    let mut connect = String::from("'self'");
+    if let (Some(h), Some(p)) = (host.and_then(csp_host), https_port.filter(|p| *p > 0)) {
+        connect.push_str(&format!(" https://{h}:{p}"));
+    }
+    format!(
+        "default-src 'self'; script-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https: http:; \
+         media-src 'self' data: blob: https: http:; font-src 'self' data:; connect-src {connect}; frame-src 'self' https: http:; \
+         worker-src 'self'; manifest-src 'self'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'; object-src 'none'"
+    )
+}
+
+/// The host name of a `Host` header (port dropped), when it is a plain name or IP literal.
+fn csp_host(h: &str) -> Option<&str> {
+    let name = if h.starts_with('[') { h.split_once(']').map(|(a, _)| &h[..a.len() + 1])? } else { h.split(':').next()? };
+    let ok = !name.is_empty() && name.len() <= 253 && name.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'[' | b']' | b':'));
+    ok.then_some(name)
 }
 
 /// Baseline headers on every response (handlers may set stricter ones): the hub UI
 /// cannot be framed by other sites (clickjacking: a framed "Unlock" button), no
-/// content sniffing, no plugins / foreign `<base>`, and other sites get only the
-/// origin in Referer (never a path with a signed token; map tile servers still
-/// see where requests come from).
-async fn security_headers(mut res: Response) -> Response {
+/// content sniffing, a Content-Security-Policy ([`content_security_policy`]), and other
+/// sites get only the origin in Referer (never a path with a signed token; map tile
+/// servers still see where requests come from).
+async fn security_headers(req: axum::extract::Request, next: axum::middleware::Next) -> Response {
     use axum::http::{header, HeaderValue};
+    let host = req.headers().get(header::HOST).and_then(|v| v.to_str().ok()).map(str::to_owned);
+    let mut res = next.run(req).await;
     let h = res.headers_mut();
-    let defaults = [
-        (header::X_FRAME_OPTIONS, "SAMEORIGIN"),
-        (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
-        (header::REFERRER_POLICY, "strict-origin-when-cross-origin"),
-        (header::CONTENT_SECURITY_POLICY, "frame-ancestors 'self'; object-src 'none'; base-uri 'self'"),
-    ];
+    let defaults =
+        [(header::X_FRAME_OPTIONS, "SAMEORIGIN"), (header::X_CONTENT_TYPE_OPTIONS, "nosniff"), (header::REFERRER_POLICY, "strict-origin-when-cross-origin")];
     for (k, v) in defaults {
         if !h.contains_key(&k) {
             h.insert(k, HeaderValue::from_static(v));
+        }
+    }
+    if !h.contains_key(header::CONTENT_SECURITY_POLICY) {
+        let csp = content_security_policy(host.as_deref(), crate::tls::current().map(|t| t.port()));
+        if let Ok(v) = HeaderValue::from_str(&csp) {
+            h.insert(header::CONTENT_SECURITY_POLICY, v);
         }
     }
     res

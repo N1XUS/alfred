@@ -67,7 +67,7 @@ impl Server {
 
     fn art(&self, o: &didl::Object) -> Option<String> {
         let a = upnp::absolute(&self.location, o.album_art.as_deref()?);
-        Some(if a.starts_with("http://") { media_source::proxy_url(&a, vec![]).unwrap_or(a) } else { a })
+        Some(if a.starts_with("http://") { media_source::proxy_device_url(&a).unwrap_or(a) } else { a })
     }
 
     fn node(&self, o: &didl::Object) -> BrowseMedia {

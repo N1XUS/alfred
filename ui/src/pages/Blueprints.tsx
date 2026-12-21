@@ -22,6 +22,7 @@ import { Empty, FIELD, PageHeader, SectionTitle, Loaded, useLoad, FormDialog } f
 import { confirm } from "../components/confirm.tsx";
 import { StepDatalists } from "../components/StepEditor.tsx";
 import { t } from "../lib/i18n.ts";
+import { openExternal, webUrl } from "../lib/links.ts";
 import { navigate } from "../router.ts";
 import { Tip } from "../components/Tip.tsx";
 
@@ -183,10 +184,10 @@ function BlueprintRow(props: {
         </Tip>
         <Dropdown.Menu
           aria-label={t("automations.bp.actions")}
-          disabledKeys={[...(props.bp.source_url && isAdmin() ? [] : ["reimport"]), ...(deletable() && isAdmin() ? [] : ["delete"]), ...(props.bp.source_url ? [] : ["source"])]}
+          disabledKeys={[...(props.bp.source_url && isAdmin() ? [] : ["reimport"]), ...(deletable() && isAdmin() ? [] : ["delete"]), ...(webUrl(props.bp.source_url) ? [] : ["source"])]}
           onAction={(key: string | number) => {
             if (key === "yaml") props.onYaml(props.bp);
-            else if (key === "source" && props.bp.source_url) window.open(props.bp.source_url, "_blank", "noopener");
+            else if (key === "source") openExternal(props.bp.source_url);
             else if (key === "reimport") props.onReimport(props.bp);
             else if (key === "delete") props.onDelete(props.bp);
           }}

@@ -216,6 +216,8 @@
   "integrations.notify.field.topic": "موضوع ntfy",
   "integrations.notify.field.url": "URL (خادم ntfy، الافتراضي https://ntfy.sh؛ عنوان URL لـwebhook)",
   "integrations.notify.field.user_key": "مفتاح مستخدم Pushover",
+  "integrations.notify.field.allow_local": "السماح بعناوين هذا المحور",
+  "integrations.notify.field.allow_local_hint": "مطلوب فقط لخادم ntfy أو خطاف ويب يعمل على هذا المحور نفسه (localhost). تعمل عناوين الشبكة المنزلية من دونه.",
   "integrations.person.field.device_trackers": "متتبّعات الأجهزة (معرّفات كيانات مفصولة بفواصل)",
   "integrations.person.field.picture": "عنوان URL للصورة",
   "integrations.xiaomi_miwifi.field.encryption": "تجزئة تسجيل الدخول (auto يعمل مع البرامج الثابتة القديمة والجديدة)",

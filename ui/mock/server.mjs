@@ -17,6 +17,7 @@ import { registerWifiMock, wifiHttp } from "./wifi.mjs"; // Wi-Fi lights / plugs
 import { registerReplaceMock, relatedDevice, replaceService, replaceUndo } from "./replace.mjs"; // device.replace mock
 
 const PORT = Number(process.env.MOCK_PORT ?? 8124);
+const BOOT_ID = randomUUID().slice(0, 16);
 let needsOnboarding = process.env.MOCK_ONBOARDING === "1";
 // The hub prints a one-time setup code at startup; onboarding must echo it (MOCK_SETUP_CODE= to disable).
 const SETUP_CODE = process.env.MOCK_SETUP_CODE ?? "482913";
@@ -1738,7 +1739,8 @@ const server = createServer(async (req, res) => {
   const seg = path.split("/").map(decodeURIComponent);
 
   // public
-  if (path === "health") return send(res, 200, { status: "ok", version: config.version });
+  // Version / uptime only for a signed-in caller (like the hub); boot_id marks the process.
+  if (path === "health") return send(res, 200, { status: "ok", boot_id: BOOT_ID, ...(authUser(req) ? { version: config.version, uptime_s: Math.round(process.uptime()) } : {}) });
   // Local HTTPS (Settings › System, the "Next step" secure sheet): on when MOCK_HTTPS_PORT is set.
   if (path === "tls/status" && m === "GET")
     return send(res, 200, process.env.MOCK_HTTPS_PORT ? { enabled: true, port: Number(process.env.MOCK_HTTPS_PORT), ca_name: "Alfred mock CA" } : { enabled: false });
@@ -2440,7 +2442,7 @@ server.on("upgrade", (req, socket, head) => {
   wss.handleUpgrade(req, socket, head, (ws) => {
     const s = { ws, authed: false, entitiesSub: undefined };
     sockets.add(s);
-    ws.send(JSON.stringify({ type: "auth_required", version: config.version }));
+    ws.send(JSON.stringify({ type: "auth_required" }));
     ws.on("close", () => sockets.delete(s));
     ws.on("message", (raw, isBinary) => {
       if (isBinary) return void (s.authed && voiceBinary(s, raw));

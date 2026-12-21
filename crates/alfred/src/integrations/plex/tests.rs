@@ -193,7 +193,7 @@ async fn sessions_control_browse_and_library_against_fake_server() {
     assert_eq!(st.attributes["media_position"], json!(60.0));
     let pic = st.attributes["entity_picture"].as_str().unwrap();
     assert!(pic.starts_with("/api/media_source/proxy/") && !pic.contains("PLEXTOKEN"));
-    let (u, h) = media_source::token_proxy(pic.rsplit('/').next().unwrap()).unwrap();
+    let media_source::ProxyRequest { url: u, headers: h, .. } = media_source::token_proxy(pic.rsplit('/').next().unwrap()).unwrap();
     assert_eq!(u, format!("{url}/library/metadata/301/thumb/1700000001"));
     assert_eq!(h, [("X-Plex-Token".to_owned(), "PLEXTOKEN".to_owned())]);
     let dev = hub.registry.entity(TV).unwrap().device_id.unwrap();
@@ -317,4 +317,18 @@ async fn setup_errors_are_clear() {
     let schema = Plex.config_schema();
     assert_eq!(schema["properties"]["token"]["format"], "password");
     assert_eq!(schema["required"], json!(["url"]));
+}
+
+#[test]
+fn token_only_for_the_servers_own_origin() {
+    let base = "http://10.0.0.5:32400";
+    assert!(same_origin(base, "http://10.0.0.5:32400/library/metadata/1/thumb/2"));
+    assert!(same_origin("https://plex.lan", "https://plex.lan:443/photo"));
+    // Userinfo trick: the host is other.host, not the server.
+    assert!(!same_origin(base, "http://10.0.0.5:32400@other.host/x"));
+    assert!(!same_origin(base, "http://10.0.0.5:324001/x"));
+    assert!(!same_origin(base, "http://10.0.0.5:32400.evil.example/x"));
+    assert!(!same_origin(base, "https://10.0.0.5:32400/x"), "scheme differs");
+    assert!(!same_origin(base, "http://10.0.0.6:32400/x"));
+    assert!(!same_origin(base, "not a url"));
 }

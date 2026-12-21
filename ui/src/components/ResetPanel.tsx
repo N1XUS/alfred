@@ -17,6 +17,7 @@ import { RotateCcw, TriangleAlert } from "lucide";
 import { api, errorMessage, setToken } from "../api/client.ts";
 import type { ResetCategory, ResetPlan, ResetStarted, ResetUser } from "../api/types.ts";
 import { bytes } from "../lib/format.ts";
+import { restartDone, type RestartWatch } from "../lib/hubRestart.ts";
 import {
   accountsState,
   blocker,
@@ -123,14 +124,14 @@ export function ResetPanel() {
   };
 
   // Wait for a new hub process (uptime shorter than the time since the request), then reload.
-  const waitForHub = async (r: ResetStarted) => {
-    const since = Date.now();
+  const waitForHub = async (r: ResetStarted, boot?: string) => {
+    const watch: RestartWatch = { since: Date.now(), wentDown: false, boot };
     for (let i = 0; i < 150; i++) {
       await sleep(2000);
       if (i === 45) slow.set(true);
       try {
         const h = await api.health();
-        if (h.uptime_s !== undefined && h.uptime_s * 1000 < Date.now() - since) {
+        if (restartDone(watch, h, Date.now())) {
           if (!r.signed_in) setToken(null);
           location.hash = "#/";
           location.reload();
@@ -150,10 +151,11 @@ export function ResetPanel() {
     error.set("");
     try {
       // The hub asks for the password first (401 step_up_required): the step-up dialog opens, then this retries.
+      const before = (await api.health().catch(() => null))?.boot_id;
       const r = await api.reset(requestBody(sel(), p, typed()));
       open.set(false);
       started.set(r);
-      void waitForHub(r);
+      void waitForHub(r, before);
     } catch (err) {
       error.set(errorMessage(err));
     } finally {

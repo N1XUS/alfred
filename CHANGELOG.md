@@ -4,6 +4,14 @@ Newest first. Versions follow [semantic versioning](https://semver.org); before 
 
 ## Unreleased
 
+- **Sign-in links ask first:** opening a sign-in link (a pairing QR code) while you are already signed in on that device now asks "Sign in as …?" instead of switching accounts silently
+- **Signing out:** if the hub cannot be reached to end your session, you are still signed out on the device and a warning tells you to sign that session out in Settings › Account & tokens › Sessions
+- **Album art and thumbnails:** pictures that speakers and media servers report are fetched only from your home network or the internet, never from the hub itself; a Plex token is sent only to the Plex server you set up
+- **Notifications:** ntfy and webhook targets can reach your home network and the internet as before; a target running on the hub itself needs the new "Allow addresses on this hub" switch (targets that already did are switched on automatically)
+- **Blueprints:** importing from a link no longer sends the link's query string; the assistant imports from GitHub, gists and the Home Assistant forum directly and asks you before using any other site
+- **Safer web app:** the hub now tells browsers to run only its own scripts, and links that come from devices, plugins or imported blueprints open only as normal web addresses
+- **Hub version stays private:** the hub's version and uptime are shown only after sign-in (also on the relay's status page)
+
 - **Next step: secure connection:** the suggestion now appears on devices still using the plain `http://` address (it never showed while HTTPS was on), and "Set it up" walks through trusting the hub's certificate and switching to the secure address right there, like the first-run setup
 - **Next step on Home:** after setup, Alfred suggests one thing at a time on the Home screen (describe the house, set the home location, add places like work, connect an AI provider, turn on the secure connection, connect the phone app) and lets you finish it right there. "Not now" hides it for 3 days, "Don't suggest this" for good; at most one new suggestion a day. Steps finished anywhere else count. Members only see the phone step
 - **Chat:** when the offline chat can't understand a request and no AI provider is set, admins get a card to connect one in place; the assistant may mention your next setup step once per conversation

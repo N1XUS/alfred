@@ -19,7 +19,7 @@ import { SecureTrust } from "../components/SecureTrust.tsx";
 import { OtpField } from "../components/OtpField.tsx";
 import { TimeZonePicker } from "../components/TimeZonePicker.tsx";
 import { bytes } from "../lib/format.ts";
-import { restartDone } from "../lib/hubRestart.ts";
+import { restartDone, type RestartWatch } from "../lib/hubRestart.ts";
 import { LOCALES, locale, t } from "../lib/i18n.ts";
 import { applyLocale } from "../lib/i18nLoad.ts";
 import { accountProblem, browserLocale, isEncryptedBackup, looksLikeBackup, MIN_PASSWORD } from "../lib/onboarding.ts";
@@ -341,6 +341,7 @@ export function Onboarding() {
     if (b.encrypted && !backupPassword()) return void error.set(t("auth.onboarding.restore_password_missing"));
     if (setupCodeRequired() && !setupCode().trim()) return void error.set(t("auth.onboarding.setup_code_missing"));
     busy.set(true);
+    const before = (await api.health().catch(() => null))?.boot_id;
     try {
       await api.restoreBeforeOnboarding(backupFile, b.encrypted ? backupPassword() : undefined, setupCodeRequired() ? setupCode().trim() : undefined);
     } catch (err) {
@@ -351,7 +352,7 @@ export function Onboarding() {
     restorePhase.set("wait");
     go("restarting");
     // The hub answers, then restarts into the backup: wait until a new process is up, then sign in.
-    const watch = { since: Date.now(), wentDown: false };
+    const watch: RestartWatch = { since: Date.now(), wentDown: false, boot: before };
     for (let i = 0; i < 150; i++) {
       await sleep(2000);
       const h = await api.health().catch(() => null);

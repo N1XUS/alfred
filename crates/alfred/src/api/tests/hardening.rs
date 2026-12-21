@@ -213,3 +213,64 @@ async fn responses_carry_anti_framing_and_nosniff_headers() {
         assert_eq!(h.get("referrer-policy").and_then(|v| v.to_str().ok()), Some("strict-origin-when-cross-origin"), "{uri}");
     }
 }
+
+#[tokio::test]
+async fn ui_shell_has_a_full_content_security_policy() {
+    let t = setup();
+    let res = t.app.clone().oneshot(Request::builder().uri("/").header("host", "alfred.local:8123").body(Body::empty()).unwrap()).await.unwrap();
+    let csp = res.headers().get("content-security-policy").and_then(|v| v.to_str().ok()).unwrap_or_default().to_owned();
+    let directive = |name: &str| csp.split(';').map(str::trim).find(|d| d.split_whitespace().next() == Some(name)).map(str::to_owned);
+    for (name, want) in [
+        ("default-src", "default-src 'self'"),
+        ("script-src", "script-src 'self' blob:"),
+        ("object-src", "object-src 'none'"),
+        ("base-uri", "base-uri 'self'"),
+        ("form-action", "form-action 'self'"),
+        ("frame-ancestors", "frame-ancestors 'self'"),
+        ("worker-src", "worker-src 'self'"),
+    ] {
+        assert_eq!(directive(name).as_deref(), Some(want), "{csp}");
+    }
+    // No inline or eval'd scripts, and fetch / WebSocket stay on the hub.
+    assert!(!csp.contains("'unsafe-eval'") && !directive("script-src").unwrap().contains("'unsafe-inline'"), "{csp}");
+    assert!(directive("connect-src").unwrap().starts_with("connect-src 'self'"), "{csp}");
+    assert!(!directive("connect-src").unwrap().contains(" https:") && !directive("connect-src").unwrap().contains('*'), "{csp}");
+    // The secure-connection probe may reach the HTTPS listener on the same host name only.
+    let c = crate::api::content_security_policy(Some("alfred.local:8123"), Some(8443));
+    assert!(c.contains("connect-src 'self' https://alfred.local:8443;"), "{c}");
+    let c = crate::api::content_security_policy(Some("[fd00::5]:8123"), Some(8443));
+    assert!(c.contains("connect-src 'self' https://[fd00::5]:8443;"), "{c}");
+    // A Host header cannot add sources or directives.
+    let c = crate::api::content_security_policy(Some("x; script-src *"), Some(8443));
+    assert!(c.contains("connect-src 'self';") && !c.contains("script-src *"), "{c}");
+    let c = crate::api::content_security_policy(Some("evil.example https:"), Some(8443));
+    assert!(c.contains("connect-src 'self';"), "{c}");
+}
+
+#[tokio::test]
+async fn version_and_uptime_only_after_sign_in() {
+    use futures::{SinkExt as _, StreamExt as _};
+    use tokio_tungstenite::tungstenite::Message;
+    let t = setup();
+    // Anonymous health: status and an opaque restart marker only.
+    let (st, v) = call(&t, "GET", "/api/health", None, None, None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(v["status"], "ok");
+    assert!(v.get("version").is_none() && v.get("uptime_s").is_none(), "{v}");
+    let boot = v["boot_id"].as_str().unwrap_or_default().to_owned();
+    assert!(boot.len() >= 8, "{v}");
+    // A bad token counts as anonymous; a signed-in caller gets both.
+    let (_, v) = call(&t, "GET", "/api/health", Some("not-a-token"), None, None).await;
+    assert!(v.get("version").is_none(), "{v}");
+    let (_, v) = call(&t, "GET", "/api/health", Some(&t.user), None, None).await;
+    assert_eq!(v["version"], env!("CARGO_PKG_VERSION"));
+    assert!(v["uptime_s"].is_u64() && v["boot_id"] == boot, "{v}");
+    // WebSocket: auth_required carries no version; auth_ok does.
+    let addr = crate::testkit::serve(t.app.clone()).await;
+    let (mut ws, _) = tokio_tungstenite::connect_async(format!("ws://{addr}/api/websocket")).await.unwrap();
+    let first: Value = serde_json::from_str(ws.next().await.unwrap().unwrap().to_text().unwrap()).unwrap();
+    assert_eq!(first, json!({ "type": "auth_required" }));
+    ws.send(Message::Text(json!({ "type": "auth", "access_token": t.user }).to_string().into())).await.unwrap();
+    let ok: Value = serde_json::from_str(ws.next().await.unwrap().unwrap().to_text().unwrap()).unwrap();
+    assert_eq!((ok["type"].as_str(), ok["version"].as_str()), (Some("auth_ok"), Some(env!("CARGO_PKG_VERSION"))));
+}

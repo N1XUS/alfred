@@ -16,10 +16,44 @@ use std::sync::Arc;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Target {
-    Ntfy { url: String, topic: String, token: Option<String> },
-    Telegram { bot_token: String, chat_id: String },
-    Pushover { user_key: String, api_token: String },
-    Webhook { url: String },
+    /// `allow_local`: the server may be on this hub itself (loopback / its own addresses).
+    Ntfy {
+        url: String,
+        topic: String,
+        token: Option<String>,
+        allow_local: bool,
+    },
+    Telegram {
+        bot_token: String,
+        chat_id: String,
+    },
+    Pushover {
+        user_key: String,
+        api_token: String,
+    },
+    Webhook {
+        url: String,
+        allow_local: bool,
+    },
+}
+
+impl Target {
+    /// Where the target's requests may go (`net_guard`): Telegram / Pushover are fixed public
+    /// services; ntfy and webhook URLs reach public and home-network addresses, this hub itself
+    /// (loopback, its own addresses) only with `allow_local`; link-local / cloud metadata never.
+    pub fn reach(&self) -> crate::net_guard::Reach {
+        use crate::net_guard::Reach;
+        match self {
+            Target::Telegram { .. } | Target::Pushover { .. } => Reach::Public,
+            Target::Ntfy { allow_local, .. } | Target::Webhook { allow_local, .. } => {
+                if *allow_local {
+                    Reach::Local
+                } else {
+                    Reach::Lan
+                }
+            }
+        }
+    }
 }
 
 /// A message ready to send.
@@ -34,7 +68,7 @@ pub struct Message {
 pub fn build_request(t: &Target, m: &Message) -> (String, Vec<(String, String)>, String) {
     let json_ct = ("Content-Type".to_owned(), "application/json".to_owned());
     match t {
-        Target::Ntfy { url, topic, token } => {
+        Target::Ntfy { url, topic, token, .. } => {
             // JSON publishing (handles non-ASCII titles, unlike headers).
             let mut h = vec![json_ct];
             if let Some(tk) = token {
@@ -82,15 +116,44 @@ pub fn build_request(t: &Target, m: &Message) -> (String, Vec<(String, String)>,
             }
             ("https://api.pushover.net/1/messages.json".into(), vec![json_ct], Value::Object(body).to_string())
         }
-        Target::Webhook { url } => (url.clone(), vec![json_ct], json!({ "title": m.title, "message": m.message, "data": m.data }).to_string()),
+        Target::Webhook { url, .. } => (url.clone(), vec![json_ct], json!({ "title": m.title, "message": m.message, "data": m.data }).to_string()),
+    }
+}
+
+/// One guarded client per reach (20 s timeout, redirects re-checked, no env proxies).
+fn client(reach: crate::net_guard::Reach) -> &'static reqwest::Client {
+    use crate::net_guard::{client_reach, Reach};
+    static PUBLIC: Lazy<reqwest::Client> = Lazy::new(|| client_reach(Reach::Public, std::time::Duration::from_secs(20)));
+    static LAN: Lazy<reqwest::Client> = Lazy::new(|| client_reach(Reach::Lan, std::time::Duration::from_secs(20)));
+    static LOCAL: Lazy<reqwest::Client> = Lazy::new(|| client_reach(Reach::Local, std::time::Duration::from_secs(20)));
+    match reach {
+        Reach::Public => &PUBLIC,
+        Reach::Lan => &LAN,
+        Reach::Local => &LOCAL,
     }
 }
 
 pub async fn send(t: &Target, m: &Message) -> Result<()> {
     let (url, headers, body) = build_request(t, m);
-    let (status, resp) = super::rest::request("POST", &url, &headers, Some(body), true, None).await?;
+    let u = url::Url::parse(&url).map_err(|e| anyhow!("invalid url: {e}"))?;
+    if !matches!(u.scheme(), "http" | "https") {
+        bail!("only http(s) URLs are supported");
+    }
+    let reach = t.reach();
+    crate::net_guard::check_url_reach(&u, reach)?;
+    // The URL may carry a secret (a bot token in the path, a webhook key): errors name the host only.
+    let host = u.host_str().unwrap_or("the server").to_owned();
+    let mut rb = client(reach).post(u).body(body);
+    for (k, v) in &headers {
+        rb = rb.header(k, v);
+    }
+    let res = rb.send().await.map_err(|e| match crate::net_guard::msg_in(&e) {
+        Some(m) => crate::i18n::error(m),
+        None => anyhow!("request to {host} failed: {}", super::rest::error_chain(&e.without_url())),
+    })?;
+    let status = res.status().as_u16();
     if !(200..300).contains(&status) {
-        let mut snippet = resp;
+        let mut snippet = res.text().await.unwrap_or_default();
         snippet.truncate(200);
         bail!("HTTP {status}: {snippet}");
     }
@@ -296,8 +359,9 @@ impl Drop for TargetGuard {
 pub fn target_from_options(o: &Map<String, Value>) -> Result<Target> {
     let s = |k: &str| o.get(k).and_then(Value::as_str).map(str::trim).filter(|v| !v.is_empty()).map(str::to_owned);
     let need = |k: &str| s(k).ok_or_else(|| anyhow!("'{k}' is required"));
+    let allow_local = o.get("allow_local").and_then(Value::as_bool).unwrap_or(false);
     Ok(match s("kind").as_deref() {
-        Some("ntfy") => Target::Ntfy { url: s("url").unwrap_or_else(|| "https://ntfy.sh".into()), topic: need("topic")?, token: s("token") },
+        Some("ntfy") => Target::Ntfy { url: s("url").unwrap_or_else(|| "https://ntfy.sh".into()), topic: need("topic")?, token: s("token"), allow_local },
         Some("telegram") => Target::Telegram {
             bot_token: need("bot_token")?,
             chat_id: o
@@ -309,7 +373,7 @@ pub fn target_from_options(o: &Map<String, Value>) -> Result<Target> {
         Some("webhook") => {
             let url = need("url")?;
             url::Url::parse(&url).map_err(|e| anyhow!("invalid url: {e}"))?;
-            Target::Webhook { url }
+            Target::Webhook { url, allow_local }
         }
         Some(k) => bail!("unknown kind '{k}'"),
         None => bail!("'kind' is required"),
@@ -342,7 +406,8 @@ impl Integration for Notify {
                 "bot_token": { "type": "string", "title": "Telegram bot token", "format": "password" },
                 "chat_id": { "type": "string", "title": "Telegram chat id" },
                 "user_key": { "type": "string", "title": "Pushover user key", "format": "password" },
-                "api_token": { "type": "string", "title": "Pushover API token", "format": "password" }
+                "api_token": { "type": "string", "title": "Pushover API token", "format": "password" },
+                "allow_local": { "type": "boolean", "title": "Allow addresses on this hub", "default": false, "description": "Needed only for an ntfy server or webhook running on this hub itself (localhost). Home network addresses work without it." }
             }
         })
     }
@@ -404,7 +469,8 @@ mod tests {
 
     #[test]
     fn builds_target_requests() {
-        let (url, h, body) = build_request(&Target::Ntfy { url: "https://ntfy.sh/".into(), topic: "home".into(), token: Some("tk".into()) }, &msg());
+        let (url, h, body) =
+            build_request(&Target::Ntfy { url: "https://ntfy.sh/".into(), topic: "home".into(), token: Some("tk".into()), allow_local: false }, &msg());
         assert_eq!(url, "https://ntfy.sh");
         assert!(h.contains(&("Authorization".into(), "Bearer tk".into())));
         let b: Value = serde_json::from_str(&body).unwrap();
@@ -420,7 +486,7 @@ mod tests {
         let b: Value = serde_json::from_str(&body).unwrap();
         assert_eq!((b["user"].as_str(), b["token"].as_str(), b["title"].as_str(), b["priority"].as_str()), (Some("u"), Some("t"), Some("Alert"), Some("high")));
 
-        let (url, _, body) = build_request(&Target::Webhook { url: "http://x/hook".into() }, &msg());
+        let (url, _, body) = build_request(&Target::Webhook { url: "http://x/hook".into(), allow_local: false }, &msg());
         assert_eq!(url, "http://x/hook");
         assert_eq!(serde_json::from_str::<Value>(&body).unwrap()["message"], "Door open");
     }
@@ -430,7 +496,7 @@ mod tests {
         let o = |v: Value| v.as_object().cloned().unwrap();
         assert_eq!(
             target_from_options(&o(json!({"kind": "ntfy", "topic": "t"}))).unwrap(),
-            Target::Ntfy { url: "https://ntfy.sh".into(), topic: "t".into(), token: None }
+            Target::Ntfy { url: "https://ntfy.sh".into(), topic: "t".into(), token: None, allow_local: false }
         );
         assert_eq!(
             target_from_options(&o(json!({"kind": "telegram", "bot_token": "b", "chat_id": 5}))).unwrap(),
@@ -438,6 +504,54 @@ mod tests {
         );
         assert!(target_from_options(&o(json!({"kind": "pushover", "user_key": "u"}))).is_err());
         assert!(target_from_options(&o(json!({"kind": "webhook", "url": "not a url"}))).is_err());
+    }
+
+    /// HTTP server on 127.0.0.1 answering 200 to every request; counts requests.
+    async fn hook_server() -> (u16, Arc<std::sync::atomic::AtomicUsize>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = l.local_addr().unwrap().port();
+        let hits = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let h = hits.clone();
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut s, _)) = l.accept().await else { return };
+                h.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                tokio::spawn(async move {
+                    let mut buf = [0u8; 8192];
+                    let _ = s.read(&mut buf).await;
+                    let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok").await;
+                });
+            }
+        });
+        (port, hits)
+    }
+
+    #[tokio::test]
+    async fn targets_cannot_reach_this_hub_unless_allowed() {
+        let (port, hits) = hook_server().await;
+        let m = msg();
+        for url in
+            [format!("http://127.0.0.1:{port}/api/webhook/x"), format!("http://localhost:{port}/hook"), "http://169.254.169.254/latest/meta-data/".into()]
+        {
+            let hook = Target::Webhook { url: url.clone(), allow_local: false };
+            assert!(send(&hook, &m).await.is_err(), "{url}");
+            let ntfy = Target::Ntfy { url: url.clone(), topic: "t".into(), token: None, allow_local: false };
+            assert!(send(&ntfy, &m).await.is_err(), "{url}");
+        }
+        assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 0, "nothing on this hub was called");
+        // Link-local stays refused even when this hub's addresses are allowed.
+        assert!(send(&Target::Webhook { url: "http://169.254.169.254/".into(), allow_local: true }, &m).await.is_err());
+        // The switch allows a server on this hub.
+        send(&Target::Webhook { url: format!("http://127.0.0.1:{port}/hook"), allow_local: true }, &m).await.unwrap();
+        send(&Target::Ntfy { url: format!("http://localhost:{port}"), topic: "t".into(), token: None, allow_local: true }, &m).await.unwrap();
+        assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 2);
+        let o = |v: Value| v.as_object().cloned().unwrap();
+        assert_eq!(target_from_options(&o(json!({"kind": "webhook", "url": "http://x/"}))).unwrap().reach(), crate::net_guard::Reach::Lan);
+        assert_eq!(
+            target_from_options(&o(json!({"kind": "webhook", "url": "http://x/", "allow_local": true}))).unwrap().reach(),
+            crate::net_guard::Reach::Local
+        );
     }
 
     #[tokio::test]

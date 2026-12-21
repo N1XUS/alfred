@@ -19,4 +19,12 @@ describe("restartDone", () => {
     const w = { since: 10_000, wentDown: false };
     assert.equal(restartDone(w, { uptime_s: 1 }, 14_000), true);
   });
+  it("signed out (no uptime): a new boot id is a new process", () => {
+    const w: { since: number; wentDown: boolean; boot?: string } = { since: 0, wentDown: false, boot: "aaaa" };
+    assert.equal(restartDone(w, { boot_id: "aaaa" }, 2000), false);
+    assert.equal(restartDone(w, { boot_id: "bbbb" }, 4000), true);
+    const first: { since: number; wentDown: boolean; boot?: string } = { since: 0, wentDown: false };
+    assert.equal(restartDone(first, { boot_id: "cccc" }, 2000), false);
+    assert.equal(restartDone(first, { boot_id: "dddd" }, 4000), true);
+  });
 });
