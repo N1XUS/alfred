@@ -20,6 +20,9 @@ pub struct CmdOutput {
 /// Run `cmd` through `sh -c` with a timeout; the child is killed on timeout.
 pub async fn run_command(cmd: &str, timeout: Duration) -> Result<CmdOutput> {
     let mut c = tokio::process::Command::new("sh");
+    // Nothing of the hub's environment (API keys, tokens) or its capabilities.
+    let home = std::env::var_os("HOME").map_or_else(|| std::path::PathBuf::from("/"), std::path::PathBuf::from);
+    crate::plugins::contain_child(&mut c, &home);
     c.arg("-c").arg(cmd).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).kill_on_drop(true);
     // Own process group so a timeout kills the whole pipeline, not just `sh`.
     #[cfg(unix)]
@@ -215,6 +218,17 @@ mod tests {
         let err = run_command("sleep 5", Duration::from_millis(200)).await.unwrap_err();
         assert!(err.to_string().contains("timed out"));
         assert!(t.elapsed() < Duration::from_secs(2));
+    }
+
+    /// A command-line entity's command never sees the hub's environment (API keys from
+    /// /etc/alfred/env); PATH and HOME are there.
+    #[tokio::test]
+    async fn commands_do_not_inherit_the_hubs_environment() {
+        // Cargo sets this for test runs: a stand-in for a secret in the hub's environment.
+        assert!(std::env::var_os("CARGO_MANIFEST_DIR").is_some());
+        let out = run_command("env", Duration::from_secs(5)).await.unwrap().stdout;
+        assert!(!out.contains("CARGO_MANIFEST_DIR"), "{out}");
+        assert!(out.lines().any(|l| l.starts_with("PATH=")) && out.lines().any(|l| l.starts_with("HOME=")), "{out}");
     }
 
     #[tokio::test]

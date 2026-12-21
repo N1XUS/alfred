@@ -28,6 +28,7 @@ Settings → System → Update hub. Release builds look for a new version once a
 
 - Only releases signed with Alfred's key are accepted, and never an older version.
 - If the new version does not come up, the previous one is put back by itself.
+- An update also brings the new version's service settings; nothing to run by hand.
 - Running the installer again also upgrades.
 - With Docker, rebuild the image and start a new container on the same volume.
 

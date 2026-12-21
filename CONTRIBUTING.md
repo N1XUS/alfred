@@ -57,6 +57,8 @@ ssh -t pi@raspberrypi 'sudo ./scripts/install.sh ./alfred'
 ALFRED_HOST=alfred@alfred.local ./scripts/deploy-pi.sh
 ```
 
+A local build has no release signature: `deploy-pi.sh` marks it as unsigned for the update helper, which installs it but keeps the service files as they are (only signed releases update those).
+
 ## Layout
 
 | Path | What |

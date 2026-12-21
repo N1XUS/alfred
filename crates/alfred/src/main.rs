@@ -87,6 +87,11 @@ enum Cmd {
         upload: bool,
         file: PathBuf,
     },
+    /// Print one of the systemd units / the update helper this build ships (`alfred.service`,
+    /// `alfred-update.path`, `alfred-update.service`, `apply-update.sh`). The root update helper
+    /// installs them from a build whose release signature it checked.
+    #[command(hide = true)]
+    HostFile { name: String },
     /// Voice tools (talk to a running hub's API).
     Voice {
         #[command(subcommand)]
@@ -153,7 +158,12 @@ fn main() -> Result<()> {
     match &cli.cmd {
         Some(Cmd::ReleaseKeygen { out }) => return release_keygen(out),
         Some(Cmd::ReleaseSign { key, expect_public, upload, file }) => return release_sign(key, expect_public.as_deref(), *upload, file),
-        // Before the config dir is created: `sudo alfred setup-code` must not make `./data`.
+        Some(Cmd::HostFile { name }) => {
+            let body = alfred::update::host_file(name).with_context(|| format!("no such file: {name}"))?;
+            print!("{body}");
+            return Ok(());
+        }
+        // Before the config dir is created: `sudo -u alfred alfred setup-code` must not make `./data`.
         Some(Cmd::SetupCode) => return print_setup_code(&setup_code_dir(&cli.config, config_is_default)),
         _ => {}
     }
@@ -213,7 +223,7 @@ fn main() -> Result<()> {
                 VoiceCmd::Corpus { out, count, pipeline, url, token } => alfred::voice::cli::corpus(&url, &token, pipeline, count, &out).await,
             }
         }),
-        Cmd::Mcp { .. } | Cmd::ReleaseKeygen { .. } | Cmd::ReleaseSign { .. } | Cmd::SetupCode => Ok(()),
+        Cmd::Mcp { .. } | Cmd::ReleaseKeygen { .. } | Cmd::ReleaseSign { .. } | Cmd::HostFile { .. } | Cmd::SetupCode => Ok(()),
         Cmd::Check => {
             println!("config dir: {}\nhttp: {}:{}", cli.config.display(), cfg.http.bind, cfg.http.port);
             Ok(())
@@ -222,7 +232,7 @@ fn main() -> Result<()> {
 }
 
 /// Config dir for `alfred setup-code`: as for `run`, except that without `-c` /
-/// `ALFRED_CONFIG` (e.g. `sudo alfred setup-code` from any directory: sudo drops the
+/// `ALFRED_CONFIG` (e.g. `sudo -u alfred alfred setup-code` from any directory: sudo drops the
 /// environment) an installed hub's `/var/lib/alfred` is used when `./data` has no setup code.
 fn setup_code_dir(config: &std::path::Path, is_default: bool) -> PathBuf {
     let installed = std::path::Path::new(INSTALLED_CONFIG);
@@ -243,7 +253,10 @@ fn print_setup_code(dir: &std::path::Path) -> Result<()> {
         }
         Ok(None) => println!("Onboarding is already done: sign in with the owner account (no setup code needed)."),
         Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
-            anyhow::bail!("cannot read {}: permission denied. Run it as root: `sudo alfred setup-code`.", dir.join(alfred::auth::SETUP_CODE_FILE).display())
+            anyhow::bail!(
+                "cannot read {}: permission denied. Run it as the hub's user: `sudo -u alfred alfred setup-code`.",
+                dir.join(alfred::auth::SETUP_CODE_FILE).display()
+            )
         }
         Err(e) => return Err(e).with_context(|| format!("reading {}", dir.join(alfred::auth::SETUP_CODE_FILE).display())),
     }
@@ -503,8 +516,8 @@ async fn run(dir: PathBuf, cfg: alfred::config::FileConfig, demo: bool) -> Resul
     let _all_clear = if safe { None } else { Some(alfred::all_clear::AllClear::start(hub.clone(), auth.clone())) };
     if let Some(code) = auth.onboarding_setup_code() {
         // Required to create the first admin from another machine (loopback needs none).
-        tracing::warn!("no users yet: onboarding setup code is {code} (also: `sudo alfred setup-code`)");
-        eprintln!("\n  Alfred onboarding setup code: {code}\n  (enter it on the welcome screen; not needed from this machine; `sudo alfred setup-code` prints it again)\n");
+        tracing::warn!("no users yet: onboarding setup code is {code} (also: `sudo -u alfred alfred setup-code`)");
+        eprintln!("\n  Alfred onboarding setup code: {code}\n  (enter it on the welcome screen; not needed from this machine; `sudo -u alfred alfred setup-code` prints it again)\n");
     }
     let remote = alfred::remote::Remote::new(hub.clone(), cfg.http.port);
     remote.start();

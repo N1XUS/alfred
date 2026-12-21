@@ -126,7 +126,12 @@ async fn crash_restarts_with_backoff_and_scrubs_token_from_logs() {
     let port = free_port().unwrap();
     let cf = Cloudflared::with_tuning(hub.clone(), tuning(dir.path(), Some(port)));
     cf.configure(Some(true), Some(TOKEN.into()), None, None).unwrap();
-    wait_for("restarted and connected", || cf.info(false)["status"] == "connected").await;
+    // "connected" comes with the first connection line; wait for both.
+    wait_for("restarted and connected", || {
+        let i = cf.info(false);
+        i["status"] == "connected" && i["connections"] == 2
+    })
+    .await;
     let info = cf.info(true);
     assert_eq!(info["connections"], 2);
     assert_eq!(info["restarts"], 1);

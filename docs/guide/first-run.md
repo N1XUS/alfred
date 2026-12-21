@@ -6,7 +6,7 @@
 4. Create the owner account. From another device Alfred asks for a setup code; get it on the hub:
 
    ```bash
-   sudo alfred setup-code
+   sudo -u alfred alfred setup-code
    ```
 
 5. Set where home is. Sunrise, weather and "nobody is home" depend on it. Without a secure connection, paste coordinates or a map link into Latitude, or go back to the secure connection step from there.

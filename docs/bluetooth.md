@@ -56,13 +56,19 @@ Design: kernel **Bluetooth management API** on an `AF_BLUETOOTH` / `HCI_CHANNEL_
 - Powers the controller / enables LE when needed; removes its monitor / stops discovery on unload.
 - macOS / others: scanner `hci0` in state `unsupported` (CoreBluetooth out of scope).
 
-Run as root, or systemd:
+The installed service does not grant `CAP_NET_ADMIN` (it would also let the hub change the network setup), so a local adapter reports "needs the CAP_NET_ADMIN capability" instead of scanning; an ESPHome proxy needs nothing. To allow it on one hub, a drop-in (kept across updates; the update helper only replaces `alfred.service` itself):
+
+```bash
+sudo systemctl edit alfred   # then add:
+```
 
 ```ini
 [Service]
-AmbientCapabilities=CAP_NET_ADMIN CAP_NET_RAW
-CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW
+AmbientCapabilities=CAP_NET_ADMIN
+CapabilityBoundingSet=CAP_NET_ADMIN
 ```
+
+Without the capability the kernel opens the management socket read-only: controller info works, scanning is refused (status `0x14`), and the scanner stops with that message instead of retrying.
 
 ## Raspberry Pi 2: USB dongles
 

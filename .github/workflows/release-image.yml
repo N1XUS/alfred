@@ -33,8 +33,18 @@ jobs:
         run: |
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]] || { echo "not a release tag: $TAG"; exit 1; }
           mkdir -p ctx/bin rel
-          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D rel -p 'alfred-linux-*.tar.gz' -p SHA256SUMS
-          (cd rel && sha256sum -c --ignore-missing SHA256SUMS)
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D rel -p 'alfred-linux-*.tar.gz' -p 'alfred-linux-*.tar.gz.sig' -p SHA256SUMS
+          # Exactly the three archives the image uses: each must be listed in SHA256SUMS and carry a
+          # valid release signature (the installer's own check, with deploy/release-key.pub).
+          names="alfred-linux-armv7.tar.gz alfred-linux-aarch64.tar.gz alfred-linux-x86_64.tar.gz"
+          for f in $names; do grep -E "^[0-9a-f]{64} [ *]$f\$" rel/SHA256SUMS; done >rel/used.sums
+          [ "$(wc -l <rel/used.sums)" -eq 3 ] || { echo "SHA256SUMS does not list all three archives"; exit 1; }
+          (cd rel && sha256sum --strict -c used.sums)
+          ALFRED_GET_NO_MAIN=1 ALFRED_RELEASE_PUBKEY="$(tr -d '[:space:]' <deploy/release-key.pub)" bash -c '
+            set -eu
+            . scripts/get.sh
+            for f in $0; do check_release_signature "rel/$f" "rel/$f.sig"; echo "signature ok: $f"; done
+          ' "$names"
           for pair in armv7:arm aarch64:arm64 x86_64:amd64; do
             mkdir -p "ctx/bin/${pair#*:}"
             tar -xzf "rel/alfred-linux-${pair%%:*}.tar.gz" -C "ctx/bin/${pair#*:}" --strip-components=1 --wildcards '*/alfred'

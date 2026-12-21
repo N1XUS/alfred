@@ -74,8 +74,9 @@ pub struct Client {
 pub async fn launch(bin: &Path, atomic: Option<&Path>, lib: &Path, model: &Path) -> Result<(Arc<Client>, Child)> {
     let mut cmd = Command::new(bin);
     cmd.arg(lib).arg(model).args(atomic);
-    // Nothing of the hub's environment (API keys…) reaches the engine.
+    // Nothing of the hub's environment (API keys…) or its capabilities reaches the engine.
     cmd.env_clear().current_dir(lib.parent().unwrap_or(Path::new("/")));
+    crate::plugins::drop_ambient_caps(&mut cmd);
     cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
     let mut child = cmd.spawn().with_context(|| format!("start {}", bin.display()))?;
     let (Some(mut stdin), Some(mut stdout), Some(stderr)) = (child.stdin.take(), child.stdout.take(), child.stderr.take()) else {

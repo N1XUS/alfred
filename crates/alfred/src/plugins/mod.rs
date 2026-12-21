@@ -9,8 +9,8 @@ pub mod registry;
 /// tokens or service settings from the hub's environment file).
 const CHILD_ENV: &[&str] = &["PATH", "LANG", "LC_ALL", "LC_CTYPE", "TZ", "TMPDIR", "SSL_CERT_FILE", "SSL_CERT_DIR"];
 
-/// Start a helper (plugin, cloudflared) with a clean environment (`HOME` = `home`) and,
-/// on Linux, without the hub's ambient capabilities (e.g. raw sockets for ping).
+/// Start a helper (plugin, cloudflared, git, a command-line entity) with a clean environment
+/// (`HOME` = `home`) and, on Linux, without the hub's ambient capabilities ([`drop_ambient_caps`]).
 pub fn contain_child(cmd: &mut tokio::process::Command, home: &std::path::Path) {
     cmd.env_clear();
     for k in CHILD_ENV {
@@ -19,6 +19,12 @@ pub fn contain_child(cmd: &mut tokio::process::Command, home: &std::path::Path) 
         }
     }
     cmd.env("HOME", home);
+    drop_ambient_caps(cmd);
+}
+
+/// The child starts without the hub's ambient capabilities (binding low ports, see
+/// deploy/hub/alfred.service): helpers never need them.
+pub fn drop_ambient_caps(cmd: &mut tokio::process::Command) {
     #[cfg(target_os = "linux")]
     // SAFETY: only an async-signal-safe syscall between fork and exec.
     unsafe {
@@ -28,6 +34,8 @@ pub fn contain_child(cmd: &mut tokio::process::Command, home: &std::path::Path) 
             Ok(())
         });
     }
+    #[cfg(not(target_os = "linux"))]
+    let _ = cmd;
 }
 
 #[cfg(test)]
@@ -519,9 +527,11 @@ impl PluginManager {
             }
             let protocols = git_protocols(source)?;
             let mut cmd = Command::new("git");
+            // Nothing of the hub's environment (API keys…); never asks for a password.
+            contain_child(&mut cmd, &self.dir);
             // Only authenticated transports (https, ssh); plain http only to this machine.
             // No ext::/file::/git:// helpers from untrusted URLs.
-            cmd.env("GIT_ALLOW_PROTOCOL", protocols).args(["clone", "--depth", "1"]);
+            cmd.env("GIT_ALLOW_PROTOCOL", protocols).env("GIT_TERMINAL_PROMPT", "0").args(["clone", "--depth", "1"]);
             if let Some(r) = git_ref {
                 cmd.args(["--branch", r]);
             }

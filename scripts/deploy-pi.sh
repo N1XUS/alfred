@@ -35,7 +35,9 @@ BIN="target/$TARGET/release/alfred"
 }
 before="$("${SSH[@]}" "cat $STATUS 2>/dev/null || true")"
 scp -q -i "$KEY" -o BatchMode=yes "$BIN" "$HOST:/var/lib/alfred/update/alfred.part"
-"${SSH[@]}" "mv -f /var/lib/alfred/update/alfred.part /var/lib/alfred/update/alfred"
+# A local build has no release signature: say so to the update helper (as the owner's "Allow unsigned
+# builds" switch does for an upload). It installs the build but keeps the service files as they are.
+"${SSH[@]}" "rm -f /var/lib/alfred/update/alfred.sig && echo 'deploy-pi.sh' >/var/lib/alfred/update/alfred.unsigned && mv -f /var/lib/alfred/update/alfred.part /var/lib/alfred/update/alfred"
 echo "Staged. Waiting for the hub to restart…"
 for _ in $(seq 1 60); do
   sleep 2
