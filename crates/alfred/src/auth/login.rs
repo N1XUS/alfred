@@ -191,6 +191,7 @@ impl Auth {
             return Ok(Login::Mfa(challenge));
         }
         let token = self.issue(&user.id, "Login", TokenKind::Session)?;
+        self.mark_step_up(&token);
         Ok(Login::Token(token, Box::new(user)))
     }
 

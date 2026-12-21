@@ -127,6 +127,9 @@ async fn access_log_records_sign_ins_links_tokens_and_denied_calls_without_secre
 #[tokio::test]
 async fn step_up_needed_for_unlock_from_away_not_at_home() {
     let t = setup();
+    // Tokens start without a fresh step-up here (as long after signing in).
+    t.state.auth.backdate_step_up(&t.admin, 600);
+    t.state.auth.backdate_step_up(&t.user, 600);
     roles_home(&t);
     let unlock = json!({ "entity_id": "lock.front" });
     // At home: unchanged.
@@ -190,6 +193,8 @@ async fn step_up_with_an_authenticator_code() {
         call(&t, "POST", "/api/auth/mfa/enable", Some(&t.admin), Some(json!({ "code": format!("{:06}", crate::auth::totp::code_at(&key, now())) })), None)
             .await;
     assert_eq!(st, StatusCode::OK);
+    // Later (the sign-in's step-up has gone stale):
+    t.state.auth.backdate_step_up(&t.admin, 600);
     let (_, r) = call_relay(&t, "POST", "/api/services/lock/unlock", Some(&t.admin), Some(json!({ "entity_id": "lock.front" }))).await;
     assert_eq!(r["step_up"]["methods"], json!(["password", "totp"]), "{r}");
     // A code from the next time step (the enable code was used up).
@@ -204,6 +209,8 @@ async fn step_up_with_an_authenticator_code() {
 async fn assistant_actions_from_away_wait_for_an_in_app_approval_with_step_up() {
     use crate::ai::tools::{CallOpts, Outcome};
     let t = setup();
+    // Long after signing in: no fresh step-up.
+    t.state.auth.backdate_step_up(&t.admin, 600);
     roles_home(&t);
     let (admin, info) = t.state.auth.validate_request(&t.admin, true).unwrap();
     let args = json!({ "domain": "lock", "service": "unlock", "entity_id": "lock.front" });

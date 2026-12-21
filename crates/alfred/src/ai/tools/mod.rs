@@ -619,7 +619,7 @@ impl Toolbox {
             // A person approves, never the model alone: the in-app assistant gets no echo
             // token (the chat shows Approve), and unlock / disarm / open wait for a person
             // also for grants that may otherwise act without confirmation.
-            let human_only = step_up || matches!(grant.source, Source::Assistant);
+            let human_only = step_up || matches!(grant.source, Source::Assistant) || CREDENTIAL_TOOLS.contains(&name.as_str());
             if (!opts.confirmed && (!grant.allow_sensitive || step_up)) || app_only {
                 let p = self.confirmations.create(grant.clone(), &name, args, summary, confirm::Hold { step_up, app_only, human_only });
                 return Outcome::Confirm(p);
@@ -1030,6 +1030,10 @@ fn step_entity_ids(o: &serde_json::Map<String, Value>) -> Vec<String> {
     }
     ids
 }
+
+/// Tools that create credentials or accounts: a person approves them (no echo token), in
+/// the app with a fresh step-up and never with a phone token.
+pub const CREDENTIAL_TOOLS: &[&str] = &["create_token", "create_user"];
 
 /// " on A, B, C and N more" for a confirmation summary: every target counted, names
 /// cleaned (control characters dropped, length capped) since devices and users name them.

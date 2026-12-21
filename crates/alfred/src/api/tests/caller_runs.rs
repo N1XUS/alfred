@@ -180,6 +180,9 @@ async fn home_only_accounts_cannot_start_runs_from_away() {
 #[tokio::test]
 async fn sensitive_steps_from_away_need_step_up() {
     let t = setup();
+    // Tokens start without a fresh step-up here (as long after signing in).
+    t.state.auth.backdate_step_up(&t.admin, 600);
+    t.state.auth.backdate_step_up(&t.user, 600);
     roles_home(&t);
     save_script(&t, "open_up", json!([turn_on("light.hall"), { "action": "lock.unlock", "target": { "entity_id": "lock.front" } }])).await;
     // Waiting run: the step-up challenge comes back, the lock stays locked.

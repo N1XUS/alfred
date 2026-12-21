@@ -571,6 +571,11 @@ Kinds: `sign_in` (ok / failed; an unknown username is not recorded, only "unknow
 
 `SecuritySettings = { "step_up": true, "step_up_minutes": 5 (1–60), "audit_days": 90 (7–365), "history_hours": { "member": null (unlimited) \| 1–8760, "restricted": 24 (1–720), "guest": 24 (1–720) }, "guest_cleanup_days": 7 (1–90) }`. `history_hours` limits how far back history, logbook and statistics go per role (admins: unlimited).
 
+### Account changes need a fresh password
+
+- Creating / editing users, temporary grants, invites, guest links, tokens (`POST /api/auth/tokens`, `/api/mcp/tokens`), phone / remote pairing, `POST /api/auth/mfa/enable`, `DELETE /api/users/{id}/mfa`: 401 `step_up_required` (`step_up.action: "Changing accounts and access"`) unless the session has a fresh step-up, at home too. Signing in with the password counts. Phone tokens: 403
+- `PUT /api/users/{own id}` with `password` → 403 (use `POST /api/auth/password`); `DELETE /api/users/{own id}/mfa` → 403 (use `DELETE /api/auth/mfa`); an admin lifting their own `local_only` / `expires_at` → 403
+
 ### Step-up from away
 
 Unlocking (`lock.*` except `lock.lock`), disarming (`alarm_control_panel.*` except `alarm_arm_*`) and opening entry covers (garage / gate / door) or valves through the remote relay need the password or an authenticator code entered within the last `step_up_minutes` on that session. At home nothing changes. Off with `step_up: false`.

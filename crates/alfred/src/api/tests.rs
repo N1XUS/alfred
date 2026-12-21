@@ -45,6 +45,9 @@ fn setup_full(users: bool, only: Option<Vec<Arc<dyn crate::integrations::Integra
         let u = auth.create_user("bob", "password123", "Bob", false).unwrap();
         admin = auth.issue(&a.id, "t", TokenKind::Session).unwrap();
         user = auth.issue(&u.id, "t", TokenKind::Session).unwrap();
+        // As after a real sign-in (the password was just entered).
+        auth.mark_step_up(&admin);
+        auth.mark_step_up(&user);
     }
     let flows = crate::flows::FlowManager::new(integrations.clone(), plugins.clone());
     let terminal = crate::terminal::Terminal::new(hub.storage.clone(), true, dir.path());
@@ -1400,6 +1403,8 @@ async fn plugin_install_and_registries_are_owner_only() {
     assert_ne!(st, StatusCode::FORBIDDEN, "owner may try to install");
 }
 
+/// Account and credential changes (fresh step-up, phone tokens, own account).
+mod accounts;
 /// Scripts / scenes / manual automation runs act with the caller's rights (#44).
 mod caller_runs;
 mod cloudflare;

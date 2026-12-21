@@ -46,7 +46,7 @@ pub struct StepUpRequired {
 
 impl std::fmt::Display for StepUpRequired {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{} from away needs your password or a code from your authenticator app", self.action)
+        write!(f, "{} needs your password or a code from your authenticator app", self.action)
     }
 }
 

@@ -356,6 +356,16 @@ impl Auth {
             let temporary = std::mem::take(&mut u.scope.temporary);
             u.scope = Scope { temporary, ..scope.clone() }.normalized(u.role);
         }
+        // Your own account: no password here (changing it needs the current one, see
+        // `/api/auth/password`), and an admin cannot lift their own home-only rule or end date.
+        let own = actor.is_some_and(|a| a.id == u.id);
+        if own && edit.password.is_some() {
+            return Err(forbidden("change your own password under Account, with your current password"));
+        }
+        let lifts_own_limit = edit.local_only == Some(false) && u.local_only || edit.expires_at.is_some_and(|e| e != u.expires_at && u.expires_at.is_some());
+        if own && lifts_own_limit && actor.is_some_and(|a| a.role != Role::Owner) {
+            return Err(forbidden("only the owner can lift your home-only rule or end date"));
+        }
         if let Some(l) = edit.local_only {
             u.local_only = l;
         }

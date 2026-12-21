@@ -297,6 +297,16 @@ impl Auth {
         Ok(())
     }
 
+    /// A session that just proved the password (sign-in) starts with a fresh step-up.
+    pub(crate) fn mark_step_up(&self, token: &str) {
+        let now = Utc::now();
+        let mut m = self.step_ups.lock();
+        if m.len() > 1000 {
+            m.retain(|_, at| now - *at < Duration::hours(1));
+        }
+        m.insert(hash_token(token), now);
+    }
+
     /// Test hook: pretend the session's step-up happened `mins` minutes earlier.
     #[cfg(test)]
     pub fn backdate_step_up(&self, token: &str, mins: i64) {

@@ -72,6 +72,13 @@ Roles, scopes and sensitive grants: `docs/design/user-roles.md`. This page: who 
 - MFA disable / new recovery codes: same step-up throttle
 - Login: per-IP + per-account throttle (`user|name`, 30 free failures, backoff ≤5 min) — rotating addresses cannot brute-force one account; throttle-table overflow evicts oldest address entries, never account entries
 - Guest-link sessions and phone tokens cannot reach `/api/auth/{password,mfa,tokens,revoke_all}`, `/api/oauth/`, `/api/mcp/tokens`, `/api/mobile/pair` (`api::mints_credential`): nothing that outlives the link / the phone
+- Account changes (`api::account_change`): create / edit users, temporary grants, invites, guest links, tokens (`/api/auth/tokens`, `/api/mcp/tokens`), phone / remote pairing, two-factor on, resetting someone else's two-factor
+  - Members and above: fresh step-up needed (password / authenticator code within `step_up_minutes`), at home too; 401 `step_up_required`. Password sign-in counts as fresh
+  - Phone tokens: refused (403)
+- Own account: password only via `/api/auth/password` (current password); own two-factor off only via `DELETE /api/auth/mfa` (password); admins cannot lift their own home-only rule or end date (owner can)
+- Phone tokens: no MCP (`/api/mcp` 401)
+- Agent credentials (`create_token`, `create_user`, `ai::tools::CREDENTIAL_TOOLS`): always a person's approval (no echo token); approving needs a fresh step-up, never a phone token. New token ≤ caller (no `allow_sensitive` unless the caller has it). `revoke_token`: same rule as managing the token's user
+- OAuth refresh tokens: single use (`Auth::claim_refresh`); a reused one revokes its whole family
 - Admins cannot revoke tokens of users they cannot manage (owner)
 
 ## Invites (`auth/invites.rs`, `api/invites.rs`)
@@ -129,7 +136,7 @@ Roles, scopes and sensitive grants: `docs/design/user-roles.md`. This page: who 
 - Short code (same session): 8 chars / 30 symbols (≈ 39 bits); phone sends only SHA-256(salt ‖ code); constant-time compare; generic 403; 10 lookups/min/IP, 5 failures/10 min/IP, 20 failures/10 min hub-wide → all open short codes invalidated + 15 min lock (429 + Retry-After; QR unaffected; lock is a DoS lever, accepted)
 - Hub key over plain LAN http: 6-digit check code SHA-256(hub_pub ‖ code) compared by the person before registering; attacker can't grind it without the code
 - Phone list / rename / revoke / test push and `list_phones`: own phones; admins those of users they manage
-- Phone token (`mobile`): normal API as its user; no credential endpoints (above); revoked with the phone
+- Phone token (`mobile`): normal API as its user; no credential or account-change endpoints, no MCP (above); revoked with the phone
 - Webhook: dead once the token is gone (revoke, sign out everywhere, password reset, account deleted / expired); home-only accounts refused remotely; unknown ids rate-limited per IP without taking the phone lock; per-phone limit keyed by device; limiter tables capped (4096 keys)
 - Phone writes (counter, revoke, rename, push bookkeeping) under one lock: no resurrected phones, no counter rollback
 - Push (`notify.mobile_*`, #53): members only to their own phones (`mobile_all` allowed, not critical); `data.critical` (bypasses Silent / DND) only admins, automations, scripts; checked at the call gate (REST, WS, assistant, MCP, voice) — triggered automations run as the hub, so a member-triggered (e.g. tag) automation keeps full ability; exception: automations started by a phone's notification answer run as that phone's user (#44)
