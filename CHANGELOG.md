@@ -4,6 +4,7 @@ Newest first. Versions follow [semantic versioning](https://semver.org); before 
 
 ## Unreleased
 
+- **Next step: secure connection:** the suggestion now appears on devices still using the plain `http://` address (it never showed while HTTPS was on), and "Set it up" walks through trusting the hub's certificate and switching to the secure address right there, like the first-run setup
 - **Next step on Home:** after setup, Alfred suggests one thing at a time on the Home screen (describe the house, set the home location, add places like work, connect an AI provider, turn on the secure connection, connect the phone app) and lets you finish it right there. "Not now" hides it for 3 days, "Don't suggest this" for good; at most one new suggestion a day. Steps finished anywhere else count. Members only see the phone step
 - **Chat:** when the offline chat can't understand a request and no AI provider is set, admins get a card to connect one in place; the assistant may mention your next setup step once per conversation
 - **Secure connection during setup:** opened over a plain `http://` address, the first-run setup now suggests trusting the hub's security certificate (with steps for your device) and continues on the secure address where you left off, so "Use my location", the microphone and notifications work. Recommended, and you can skip it

@@ -19,6 +19,7 @@ import { attempt, config, isAdmin } from "../api/store.ts";
 import type { AiConfig, AiProvider } from "../api/types.ts";
 import { setupDone, setupOpen, setupStep, type StepId } from "../lib/journey.ts";
 import { t } from "../lib/i18n.ts";
+import { httpsHomeUrl } from "../lib/secureSetup.ts";
 import { navigate } from "../router.ts";
 import { PROVIDERS } from "../pages/settings/Ai.tsx";
 import { AddPhone } from "../pages/settings/Phones.tsx";
@@ -26,6 +27,7 @@ import { ZonesSection } from "../pages/settings/Zones.tsx";
 import { FIELD } from "./common.tsx";
 import { HousePrompt } from "./house/HouseImport.tsx";
 import { LocateButton } from "./LocateButton.tsx";
+import { SecureTrust } from "./SecureTrust.tsx";
 import { Pick } from "./Pick.tsx";
 import { stepTitle } from "./setupSteps.ts";
 
@@ -34,7 +36,7 @@ export function SetupSheet() {
     <>
       {() => {
         const step = setupStep();
-        if (!setupOpen() || !step || step === "secure_connection") return null;
+        if (!setupOpen() || !step) return null;
         // The phone step is the pairing dialog itself (it opens on mount and closes the step when it closes).
         if (step === "phone") return untrack(() => <AddPhone bare onClosed={setupDone} />);
         return untrack(() => <StepModal step={step} />);
@@ -43,7 +45,7 @@ export function SetupSheet() {
   );
 }
 
-function StepModal(props: { step: Exclude<StepId, "phone" | "secure_connection"> }) {
+function StepModal(props: { step: Exclude<StepId, "phone"> }) {
   const s = props.step;
   return (
     <Modal.Content isOpen={setupOpen} size={s === "zones" || s === "house" ? "lg" : "md"} scroll="inside">
@@ -51,9 +53,55 @@ function StepModal(props: { step: Exclude<StepId, "phone" | "secure_connection">
         <Modal.Heading>{stepTitle(s)}</Modal.Heading>
       </Modal.Header>
       <Modal.Body class="flex flex-col gap-4 pb-2">
-        {s === "home_location" ? <LocationStep /> : s === "ai" ? <AiStep /> : s === "zones" ? <ZonesStep /> : <HouseStep />}
+        {s === "home_location" ? (
+          <LocationStep />
+        ) : s === "ai" ? (
+          <AiStep />
+        ) : s === "zones" ? (
+          <ZonesStep />
+        ) : s === "secure_connection" ? (
+          <SecureStep />
+        ) : (
+          <HouseStep />
+        )}
       </Modal.Body>
     </Modal.Content>
+  );
+}
+
+// ---------- secure connection ----------
+
+/** The first-run secure step after setup: trust the certificate on this device, then Home on the HTTPS address. */
+function SecureStep() {
+  const port = signal<number | null | undefined>(undefined);
+  clientEffect(() => {
+    api
+      .tlsStatus()
+      .then((st) => port.set(st.enabled && st.port ? st.port : null))
+      .catch(() => port.set(null));
+  });
+  const target = () => httpsHomeUrl(window.location.hostname, port() ?? 8443, window.location.pathname);
+  return (
+    <>
+      <p class="text-sm text-muted">{t("home.journey.secure_connection.sheet_intro")}</p>
+      {() =>
+        port() === undefined ? null : port() === null ? (
+          <Alert status="warning">
+            <Alert.Indicator />
+            <Alert.Content>
+              <Alert.Description>{t("home.journey.secure_connection.unavailable")}</Alert.Description>
+            </Alert.Content>
+          </Alert>
+        ) : (
+          untrack(() => <SecureTrust target={target} hint={t("home.journey.secure_connection.warning_hint")} />)
+        )
+      }
+      <div class="flex justify-end border-t border-separator pt-3">
+        <Button variant="secondary" size="sm" onPress={() => setupOpen.set(false)}>
+          {t("home.common.not_now")}
+        </Button>
+      </div>
+    </>
   );
 }
 

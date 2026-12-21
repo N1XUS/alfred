@@ -7,6 +7,7 @@ import {
   decodeProgress,
   encodeProgress,
   guessPlatform,
+  httpsHomeUrl,
   httpsSetupUrl,
   offerSecure,
   resumeStep,
@@ -55,6 +56,12 @@ describe("hand-over to the HTTPS address", () => {
     assert.deepEqual(decodeProgress(new URL(url).hash, LOCALES), { step: "choice", lang: "uk" });
     assert.match(httpsSetupUrl("fe80::1", 8443, "/", { step: "choice" }), /^https:\/\/\[fe80::1\]:8443\//);
     assert.match(httpsSetupUrl("hub.lan", 443, "/h/x/", { step: "choice" }), /^https:\/\/hub\.lan\/h\/x\/#/);
+  });
+
+  it("after setup, opens Home on the HTTPS address with nothing carried over", () => {
+    assert.equal(httpsHomeUrl("alfred.local", 8443, "/"), "https://alfred.local:8443/#/");
+    assert.equal(httpsHomeUrl("192.168.1.5", 443, ""), "https://192.168.1.5/#/");
+    assert.equal(httpsHomeUrl("fe80::1", 8443, "/h/"), "https://[fe80::1]:8443/h/#/");
   });
 
   it("lands where the user left, minus the password", () => {
