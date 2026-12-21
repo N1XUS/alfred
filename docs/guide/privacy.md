@@ -34,6 +34,7 @@ Ollama also offers cloud models. Those leave your home, and Alfred says so.
 | Address search | `nominatim.openstreetmap.org`: what you type |
 | Street map (off by default) | the map server: the area you look at and your address on the internet |
 | Voice commands | `github.com` and `alphacephei.com` for one download. What you say stays on the hub |
+| ElevenLabs (off unless you add it) | ElevenLabs: recordings of what you say to the pipelines that use it, and the texts of spoken replies |
 | Notifications | the service you pick (ntfy, Telegram, Pushover, Apple): the message text |
 | Cloud devices (Netatmo, tado, Easee, Spotify…) | their maker, as with the maker's own app |
 | Tuya | Tuya's cloud once, to read the keys of your devices; afterwards local only |

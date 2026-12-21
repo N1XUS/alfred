@@ -29,7 +29,7 @@ use anyhow::{anyhow, bail, Result};
 use parking_lot::{Mutex, RwLock};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 use stt::{SttProvider, WyomingStt};
@@ -152,9 +152,18 @@ pub struct Settings {
     pub http_port: u16,
 }
 
+/// A provider the hub talks to itself instead of over Wyoming (a cloud speech service).
+#[derive(Clone)]
+pub enum Engine {
+    Stt(Arc<dyn SttProvider>),
+    Tts(Arc<dyn TtsProvider>),
+}
+
 pub struct Voice {
     hub: Weak<Hub>,
     providers: RwLock<BTreeMap<String, Provider>>,
+    /// Built-in clients by provider entity id ([`Voice::register_engine`]).
+    engines: RwLock<HashMap<String, Engine>>,
     assistant: RwLock<Option<Arc<Assistant>>>,
     pub tts_cache: TtsCache,
     settings: RwLock<Settings>,
@@ -176,6 +185,7 @@ impl Voice {
         let v = Arc::new(Voice {
             hub: Arc::downgrade(hub),
             providers: RwLock::new(BTreeMap::new()),
+            engines: RwLock::new(HashMap::new()),
             assistant: RwLock::new(None),
             tts_cache: TtsCache::new(hub.config_dir.join("tts_cache"), 50 * 1024 * 1024, Duration::from_secs(900)),
             settings: RwLock::new(Settings { internal_url: None, http_port: 8123 }),
@@ -199,6 +209,7 @@ impl Voice {
         let v = Arc::new(Voice {
             hub: Arc::downgrade(hub),
             providers: RwLock::new(old.providers.read().clone()),
+            engines: RwLock::new(old.engines.read().clone()),
             assistant: RwLock::new(Some(ai)),
             tts_cache: TtsCache::new(
                 hub.config_dir.join("tts_cache"),
@@ -246,8 +257,20 @@ impl Voice {
         }
     }
 
+    /// A provider served by a client in the hub (no Wyoming host behind it).
+    pub fn register_engine(&self, p: Provider, engine: Engine) {
+        self.engines.write().insert(p.entity_id.clone(), engine);
+        self.register_provider(p);
+    }
+
     pub fn remove_entry(&self, entry_id: &str, generation: u64) {
-        self.providers.write().retain(|_, p| p.entry_id != entry_id || p.generation != generation);
+        let mut ps = self.providers.write();
+        let gone: Vec<String> = ps.values().filter(|p| p.entry_id == entry_id && p.generation == generation).map(|p| p.entity_id.clone()).collect();
+        let mut engines = self.engines.write();
+        for id in gone {
+            ps.remove(&id);
+            engines.remove(&id);
+        }
     }
 
     pub fn providers(&self) -> Vec<Provider> {
@@ -270,11 +293,17 @@ impl Voice {
         if p.entry_id == engine::ENTRY_ID {
             return Ok(Arc::new(engine::helper::LocalStt { engine: self.engine.clone() }));
         }
+        if let Some(Engine::Stt(e)) = self.engines.read().get(entity_id) {
+            return Ok(e.clone());
+        }
         Ok(Arc::new(WyomingStt { id: p.entity_id.clone(), host: p.host, port: p.port, model: None, closed: p.closed_vocabulary }))
     }
 
     pub fn tts(&self, entity_id: &str) -> Result<Arc<dyn TtsProvider>> {
         let p = self.provider(entity_id).filter(|p| p.kind == ProviderKind::Tts).ok_or_else(|| anyhow!("text-to-speech provider {entity_id} not found"))?;
+        if let Some(Engine::Tts(e)) = self.engines.read().get(entity_id) {
+            return Ok(e.clone());
+        }
         Ok(Arc::new(WyomingTts { id: p.entity_id, host: p.host, port: p.port }))
     }
 
