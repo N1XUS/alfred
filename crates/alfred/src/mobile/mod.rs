@@ -10,7 +10,7 @@ pub mod short_code;
 pub mod tests;
 mod webhook;
 
-pub use webhook::{handle as handle_webhook, Reply};
+pub use webhook::{handle as handle_webhook, handle_checked as handle_checked_webhook, precheck as precheck_webhook, Reply};
 
 use crate::auth::{Auth, TokenKind, User};
 use crate::core::privacy::{Rule, Visibility};
@@ -274,32 +274,64 @@ pub fn sender_check(hub: &Hub, user_id: Option<&str>, domain: &str, service: &st
     }
 }
 
-/// Fixed-window per-key rate limiter.
+/// Rate-limit key for a client address: IPv4 as is, IPv6 by its /64 network (one home
+/// or one host's whole range), so rotating addresses inside it buys no fresh budget.
+pub fn rate_key(ip: &str) -> String {
+    match ip.trim().parse::<std::net::IpAddr>().map(|i| i.to_canonical()) {
+        Ok(std::net::IpAddr::V6(v)) => {
+            let s = v.segments();
+            format!("{:x}:{:x}:{:x}:{:x}::/64", s[0], s[1], s[2], s[3])
+        }
+        Ok(std::net::IpAddr::V4(v)) => v.to_string(),
+        Err(_) => ip.to_owned(),
+    }
+}
+
+/// Fixed-window per-key rate limiter. The table is bounded ([`LIMITER_KEYS`]): when it is
+/// full of keys used this minute, the least recently used ones are dropped, so a flood of
+/// new keys never locks out a legitimate caller.
 pub struct Limiter {
     per_min: u32,
-    w: Mutex<HashMap<String, (i64, u32)>>,
+    w: Mutex<(u64, LimiterTable)>,
 }
+
+/// Key → (minute, calls this minute, last use); with a use counter for recency order.
+type LimiterTable = HashMap<String, (i64, u32, u64)>;
 
 impl Limiter {
     pub fn new(per_min: u32) -> Self {
-        Limiter { per_min, w: Mutex::new(HashMap::new()) }
+        Limiter { per_min, w: Mutex::new((0, HashMap::new())) }
     }
     pub fn allow(&self, key: &str) -> bool {
         let minute = Utc::now().timestamp() / 60;
-        let mut w = self.w.lock();
+        let mut g = self.w.lock();
+        let (tick, w) = &mut *g;
+        *tick += 1;
         if w.len() >= LIMITER_KEYS && !w.contains_key(key) {
-            w.retain(|_, (m, _)| *m == minute);
-            // Still full within this minute (a flood of new keys): refuse new keys, keep the memory bounded.
+            w.retain(|_, (m, _, _)| *m == minute);
             if w.len() >= LIMITER_KEYS {
-                return false;
+                // Still full within this minute (a flood of new keys): drop the least
+                // recently used eighth instead of refusing new keys.
+                let mut by_use: Vec<(u64, String)> = w.iter().map(|(k, (_, _, used))| (*used, k.clone())).collect();
+                by_use.sort_unstable();
+                for (_, k) in by_use.into_iter().take(LIMITER_KEYS / 8) {
+                    w.remove(&k);
+                }
             }
         }
-        let e = w.entry(key.to_owned()).or_insert((minute, 0));
+        let e = w.entry(key.to_owned()).or_insert((minute, 0, 0));
         if e.0 != minute {
-            *e = (minute, 0);
+            *e = (minute, 0, 0);
         }
         e.1 += 1;
+        e.2 = *tick;
         e.1 <= self.per_min
+    }
+
+    /// Keys held now (tests).
+    #[cfg(test)]
+    pub(crate) fn len(&self) -> usize {
+        self.w.lock().1.len()
     }
 }
 

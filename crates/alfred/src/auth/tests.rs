@@ -402,3 +402,100 @@ fn loopback_onboarding_skips_code() {
     let a = Auth::new(s);
     assert!(a.onboard("admin", "password123", "", None, true).is_ok());
 }
+
+// ------------------------------------------------------------ hashing slots and in-flight attempts
+
+/// Take every password-hashing slot (as parallel sign-ins would).
+fn hold_all_slots(a: &Auth) -> Vec<HashPermit<'_>> {
+    (0..MAX_PARALLEL_HASHES).map(|_| a.hash_permit().unwrap()).collect()
+}
+
+#[test]
+fn password_checks_are_refused_while_every_hashing_slot_is_busy() {
+    let (s, _d) = Storage::temp();
+    let a = Auth::new(s);
+    let u = a.create_user("x", "password123", "", true).unwrap();
+    let (tok, _) = signed_in(a.login("x", "password123", "1.1.1.1", false).unwrap());
+    let slots = hold_all_slots(&a);
+    let busy = |e: anyhow::Error| e.downcast_ref::<HashBusy>().is_some() && e.to_string().contains("too many");
+    assert!(busy(a.login("x", "password123", "1.1.1.1", false).unwrap_err()));
+    assert!(busy(a.login("nobody", "password123", "1.1.1.1", false).unwrap_err()));
+    assert!(busy(a.verify_own_password(&u.id, "password123", "1.1.1.1").unwrap_err()));
+    assert!(busy(a.step_up(&u.id, &tok, Some("password123"), None, "1.1.1.1").unwrap_err()));
+    assert!(busy(a.set_password(&u.id, "password456").unwrap_err()));
+    assert!(busy(a.create_user("y", "password123", "", false).unwrap_err()));
+    assert!(matches!(a.reauthenticate(&u.id, "password123", "", "1.1.1.1"), Err(security::Reauth::Throttled(1))));
+    // A busy refusal is not a failed attempt.
+    assert!(a.blocked().is_empty(), "{:?}", a.blocked());
+    drop(slots);
+    signed_in(a.login("x", "password123", "1.1.1.1", false).unwrap());
+}
+
+#[test]
+fn an_attempt_counts_as_failed_while_in_flight() {
+    let (s, _d) = Storage::temp();
+    let a = Auth::new(s);
+    // Parallel attempts that have not finished yet still use up the free ones.
+    let keys = ["1.1.1.1|x", "1.1.1.1"];
+    let in_flight: Vec<_> = (0..FREE_FAILURES_PAIR).map(|_| a.begin_attempt(&keys, false).unwrap()).collect();
+    assert!(matches!(a.begin_attempt(&keys, false), Err(login::Refused::Wait(w)) if w > 0));
+    // Success takes back its own count; the client address keeps the others.
+    for at in in_flight {
+        at.succeeded(&[]);
+    }
+    assert!(a.blocked().is_empty(), "{:?}", a.blocked());
+    let at = a.begin_attempt(&keys, false).unwrap();
+    drop(at);
+    assert_eq!(a.blocked()[0].failures, 1, "dropped without success = failed");
+}
+
+#[test]
+fn parallel_wrong_passwords_get_no_more_tries_than_the_free_ones() {
+    let (s, _d) = Storage::temp();
+    let a = std::sync::Arc::new(Auth::new(s));
+    a.create_user("x", "password123", "", true).unwrap();
+    let barrier = std::sync::Arc::new(std::sync::Barrier::new(24));
+    let handles: Vec<_> = (0..24)
+        .map(|_| {
+            let (a, b) = (a.clone(), barrier.clone());
+            std::thread::spawn(move || {
+                b.wait();
+                loop {
+                    match a.login("x", "wrong-password", "9.9.9.9", false) {
+                        Err(e) if e.downcast_ref::<HashBusy>().is_some() => std::thread::yield_now(),
+                        Err(e) => return e.to_string(),
+                        Ok(_) => return "signed in".into(),
+                    }
+                }
+            })
+        })
+        .collect();
+    let checked = handles.into_iter().map(|h| h.join().unwrap()).filter(|m| m == "invalid username or password").count();
+    assert!(checked <= FREE_FAILURES_PAIR as usize, "{checked} passwords were checked, {FREE_FAILURES_PAIR} allowed");
+}
+
+#[test]
+fn a_full_throttle_table_keeps_every_per_account_key() {
+    let (s, _d) = Storage::temp();
+    let a = Auth::new(s);
+    let account_keys = ["user|x", "mfa|u1", "stepup|u1", "guest-link|l1"];
+    // Oldest entries: the per-account throttles, all holding attempts back.
+    for k in account_keys {
+        for _ in 0..FREE_FAILURES_USER + 1 {
+            a.fail(k);
+        }
+    }
+    // Then a flood from many addresses (each a new per-address key).
+    for i in 0..MAX_FAILURE_KEYS * 2 {
+        let ip = format!("10.{}.{}.{}", i / 65536, (i / 256) % 256, i % 256);
+        a.fail(&if i % 2 == 0 { ip } else { format!("guest:{ip}") });
+    }
+    let f = a.failures.lock();
+    assert!(f.len() <= MAX_FAILURE_KEYS, "bounded: {}", f.len());
+    for k in account_keys {
+        assert!(f.contains_key(k), "{k} was evicted");
+    }
+    // The newest per-address entries are kept, the oldest went first.
+    assert!(f.contains_key(&format!("guest:10.0.{}.{}", (MAX_FAILURE_KEYS * 2 - 1) / 256 % 256, (MAX_FAILURE_KEYS * 2 - 1) % 256)));
+    assert!(!f.contains_key("10.0.0.0"));
+}

@@ -35,6 +35,10 @@ sha2 = { workspace = true }
 hex = { workspace = true }
 rand = { workspace = true }
 tower-http = { version = "0.7", features = ["compression-gzip", "cors"] }
+# Own accept loop (crate::serve): header-read timeout and connection caps; already in the tree via axum
+hyper = { version = "1", features = ["server", "http1"] }
+hyper-util = { version = "0.1", features = ["server-auto", "tokio", "service"] }
+tower = { version = "0.5", features = ["util"] }
 async-stream = "0.3"
 clap = { version = "4", features = ["derive", "env"] }
 # YAML (HA config import, blueprints, packages): maintained fork of the deprecated serde_yaml 0.9

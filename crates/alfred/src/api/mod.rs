@@ -16,6 +16,7 @@ mod house;
 mod interview;
 mod invites;
 mod journey;
+pub mod limits;
 mod media;
 mod mobile;
 mod notifications;
@@ -150,7 +151,10 @@ pub fn router(state: AppState) -> axum::Router {
         .route("/api/websocket", axum::routing::get(ws::handler))
         .with_state(state)
         .fallback_service(ui)
-        .layer(axum::extract::DefaultBodyLimit::max(16 * 1024 * 1024))
+        // Small bodies unless a route sets its own limit; body / answer deadlines and the
+        // in-flight cap (see `limits`).
+        .layer(axum::extract::DefaultBodyLimit::max(limits::MAX_BODY_BYTES))
+        .layer(axum::middleware::from_fn_with_state(limits::Limits::default(), limits::enforce))
         .layer(tower_http::compression::CompressionLayer::new().compress_when({
             // Live MJPEG / video must not be buffered by the gzip encoder.
             use tower_http::compression::predicate::{DefaultPredicate, NotForContentType, Predicate};

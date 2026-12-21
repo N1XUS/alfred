@@ -61,6 +61,11 @@ fn set_sid(token: &str, sid: Option<String>) {
     }
 }
 
+/// Is `token` an open subscription callback? Checked before a NOTIFY body is read.
+pub fn known(token: &str) -> bool {
+    SLOTS.lock().contains_key(token)
+}
+
 /// A NOTIFY arrived: HTTP status to answer (200, or 412 for unknown token / SID).
 pub fn dispatch(token: &str, sid: &str, seq: Option<u64>, body: &str) -> u16 {
     let tx = {

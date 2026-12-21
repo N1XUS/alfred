@@ -35,11 +35,11 @@ mod tokens;
 mod users;
 
 pub use login::{ip_in_networks, Blocked, Login};
-use login::{FREE_FAILURES_IP, FREE_FAILURES_PAIR};
+use login::{Refused, FREE_FAILURES_IP, FREE_FAILURES_PAIR};
 use mfa::{Challenge, MFA_CHALLENGE_SECS};
 pub use onboarding::{read_setup_code, SETUP_CODE_FILE};
-pub use passwords::random_token;
-use passwords::{argon, ct_eq, hash_token, DUMMY_HASH};
+use passwords::{argon, ct_eq, hash_token, HashPermit, DUMMY_HASH};
+pub use passwords::{random_token, HashBusy, MAX_PARALLEL_HASHES};
 pub use tokens::{TokenGrant, TokenInfo, TokenKind};
 pub(crate) use users::may_manage;
 use users::{forbidden, Stored};
@@ -56,6 +56,8 @@ pub struct Auth {
     storage: Storage,
     /// Failed login attempts per key (`ip` or `ip|username`) → (count, last failure).
     failures: Mutex<HashMap<String, (u32, DateTime<Utc>)>>,
+    /// Password / PIN hashing slots in use (see [`passwords::MAX_PARALLEL_HASHES`]).
+    hashing: std::sync::atomic::AtomicUsize,
     /// Throttle last_used writes.
     last_touch: Mutex<HashMap<String, DateTime<Utc>>>,
     /// Serializes user creation (first-admin onboarding must happen exactly once).
@@ -101,6 +103,7 @@ impl Auth {
     pub fn new(storage: Storage) -> Self {
         let a = Self {
             failures: Mutex::new(HashMap::new()),
+            hashing: Default::default(),
             last_touch: Mutex::new(HashMap::new()),
             create_lock: Mutex::new(()),
             refresh_lock: Mutex::new(()),

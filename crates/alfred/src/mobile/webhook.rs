@@ -43,26 +43,48 @@ impl std::fmt::Display for UnknownAction {
 
 impl std::error::Error for UnknownAction {}
 
-/// Process one webhook request. `client` is the caller's IP (rate limit of unknown ids);
-/// `remote`: the request came through the relay / Cloudflare (home-only accounts refused).
-pub async fn handle(m: &Arc<Mobile>, webhook_id: &str, body: &[u8], client: &str, remote: bool) -> Reply {
+/// A webhook call that passed [`precheck`]: the phone and its signed-in user.
+pub struct Checked {
+    found: Device,
+    user: crate::auth::User,
+}
+
+/// The checks before the body is read: a known phone with a live token, home-only accounts
+/// at home, and the rate limits. `client` is the caller's IP (rate limit of unknown ids, by
+/// [`super::rate_key`]); `remote`: the request came through the relay / Cloudflare.
+pub fn precheck(m: &Arc<Mobile>, webhook_id: &str, client: &str, remote: bool) -> std::result::Result<Checked, Reply> {
     let unknown = || {
         // Unknown ids cost the caller's IP budget (guessing); they never touch the phone lock.
-        if !m.unknown_limit.allow(client) {
+        if !m.unknown_limit.allow(&super::rate_key(client)) {
             return err(429, "rate_limited", "too many requests");
         }
         err(404, "not_found", "unknown webhook")
     };
-    let Some(found) = m.by_webhook(webhook_id).filter(|_| webhook_id.len() >= 32) else { return unknown() };
+    let Some(found) = m.by_webhook(webhook_id).filter(|_| webhook_id.len() >= 32) else { return Err(unknown()) };
     // The phone's token is its life: revoked ("sign out everywhere", password reset, account
     // deleted or expired) → the webhook is dead too.
-    let Some((user, _)) = m.auth().ok().and_then(|a| a.token_user(&found.token_id)).filter(|(u, _)| u.id == found.user_id) else { return unknown() };
+    let Some((user, _)) = m.auth().ok().and_then(|a| a.token_user(&found.token_id)).filter(|(u, _)| u.id == found.user_id) else { return Err(unknown()) };
     if remote && user.local_only {
-        return err(403, "local_only", "this account only works at home");
+        return Err(err(403, "local_only", "this account only works at home"));
     }
     if !m.webhook_limit.allow(&found.id) {
-        return err(429, "rate_limited", "too many requests");
+        return Err(err(429, "rate_limited", "too many requests"));
     }
+    Ok(Checked { found, user })
+}
+
+/// Process one webhook request ([`precheck`], then the body).
+pub async fn handle(m: &Arc<Mobile>, webhook_id: &str, body: &[u8], client: &str, remote: bool) -> Reply {
+    match precheck(m, webhook_id, client, remote) {
+        Ok(c) => handle_checked(m, webhook_id, c, body, remote).await,
+        Err(r) => r,
+    }
+}
+
+/// Process the body of a webhook call that passed [`precheck`].
+pub async fn handle_checked(m: &Arc<Mobile>, webhook_id: &str, checked: Checked, body: &[u8], remote: bool) -> Reply {
+    let Checked { found, user } = checked;
+    let unknown = || err(404, "not_found", "unknown webhook");
     let _g = m.lock.lock().await;
     // Fresh copy under the lock (counter); gone if revoked meanwhile.
     let Some(mut d) = m.device(&found.id) else { return unknown() };

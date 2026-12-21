@@ -56,6 +56,10 @@ pub const META_SUB: &str = "io.modelcontextprotocol/subscriptionId";
 
 pub const PAGE: usize = 50;
 const MAX_SESSIONS: usize = 64;
+/// Legacy sessions per token (or OAuth grant); a new one replaces that token's oldest.
+pub const MAX_SESSIONS_PER_TOKEN: usize = 8;
+/// Open SSE streams (streamed tool calls, `subscriptions/listen`, legacy GET) per token.
+pub const MAX_STREAMS_PER_TOKEN: usize = 8;
 const SESSION_IDLE: Duration = Duration::from_secs(3600);
 const ELICIT_WAIT: Duration = Duration::from_secs(120);
 const REQUEST_STATE_SECS: i64 = 300;
@@ -137,6 +141,8 @@ impl Session {
 /// Shared MCP server state (one per router).
 pub struct Mcp {
     sessions: Mutex<HashMap<String, Arc<Session>>>,
+    /// Open SSE streams per principal ([`MAX_STREAMS_PER_TOKEN`]).
+    streams: Mutex<HashMap<String, usize>>,
     /// HMAC key for `requestState` (modern confirmations); per process.
     key: [u8; 32],
     /// Resource-change fan-out: updated URIs, or `"#tools"` for a tools list change.
@@ -149,7 +155,7 @@ impl Mcp {
         let mut key = [0u8; 32];
         rand::RngCore::fill_bytes(&mut rand::thread_rng(), &mut key);
         let (tx, _) = broadcast::channel(256);
-        let me = Arc::new(Self { sessions: Mutex::new(HashMap::new()), key, updates: tx, oauth: oauth::OAuthState::default() });
+        let me = Arc::new(Self { sessions: Mutex::new(HashMap::new()), streams: Default::default(), key, updates: tx, oauth: oauth::OAuthState::default() });
         resources::start_watch(&state.hub, &me);
         me
     }
@@ -164,12 +170,28 @@ impl Mcp {
         Some(s)
     }
 
+    /// A new legacy session. Bounded per token ([`MAX_SESSIONS_PER_TOKEN`]: its own oldest
+    /// goes) and in all ([`MAX_SESSIONS`]: the oldest of the token holding the most goes), so
+    /// one token cannot push out other clients' sessions.
     fn create_session(&self, principal: String, version: String, caps: Value, client: Option<String>) -> Arc<Session> {
         let mut map = self.sessions.lock();
         map.retain(|_, s| s.last_seen.lock().elapsed() < SESSION_IDLE);
+        let oldest_of = |map: &HashMap<String, Arc<Session>>, who: &str| {
+            map.iter().filter(|(_, s)| s.principal == who).min_by_key(|(_, s)| *s.last_seen.lock()).map(|(k, _)| k.clone())
+        };
+        if map.values().filter(|s| s.principal == principal).count() >= MAX_SESSIONS_PER_TOKEN {
+            if let Some(k) = oldest_of(&map, &principal) {
+                map.remove(&k);
+            }
+        }
         if map.len() >= MAX_SESSIONS {
-            if let Some(oldest) = map.iter().min_by_key(|(_, s)| *s.last_seen.lock()).map(|(k, _)| k.clone()) {
-                map.remove(&oldest);
+            let mut counts: HashMap<&str, usize> = HashMap::new();
+            for s in map.values() {
+                *counts.entry(s.principal.as_str()).or_default() += 1;
+            }
+            let busiest = counts.into_iter().max_by_key(|(_, n)| *n).map(|(p, _)| p.to_owned());
+            if let Some(k) = busiest.and_then(|p| oldest_of(&map, &p)) {
+                map.remove(&k);
             }
         }
         let s = Arc::new(Session {
@@ -187,6 +209,18 @@ impl Mcp {
         });
         map.insert(s.id.clone(), s.clone());
         s
+    }
+
+    /// Open an SSE stream for `principal`, or None when it already has
+    /// [`MAX_STREAMS_PER_TOKEN`] open. The slot is released when the stream ends.
+    fn open_stream(self: &Arc<Self>, principal: &str) -> Option<StreamSlot> {
+        let mut m = self.streams.lock();
+        let n = m.entry(principal.to_owned()).or_default();
+        if *n >= MAX_STREAMS_PER_TOKEN {
+            return None;
+        }
+        *n += 1;
+        Some(StreamSlot { mcp: self.clone(), principal: principal.to_owned() })
     }
 
     // ------------------------------------------------- requestState (HMAC)
@@ -226,6 +260,31 @@ impl Mcp {
         }
         Ok(v["p"].as_str().unwrap_or_default().to_owned())
     }
+}
+
+/// One open SSE stream of a principal (see [`Mcp::open_stream`]).
+struct StreamSlot {
+    mcp: Arc<Mcp>,
+    principal: String,
+}
+
+impl Drop for StreamSlot {
+    fn drop(&mut self) {
+        let mut m = self.mcp.streams.lock();
+        if let Some(n) = m.get_mut(&self.principal) {
+            *n = n.saturating_sub(1);
+            if *n == 0 {
+                m.remove(&self.principal);
+            }
+        }
+    }
+}
+
+fn too_many_streams(id: &Value) -> Response {
+    json_response(
+        StatusCode::TOO_MANY_REQUESTS,
+        rpc_err(id, INTERNAL, &format!("too many open streams for this token (at most {MAX_STREAMS_PER_TOKEN})"), None),
+    )
 }
 
 /// Digest binding a confirmation to one tool call (name + canonical arguments).
@@ -842,6 +901,7 @@ async fn tools_call(cx: &Cx, params: &Value, out: Option<&mpsc::UnboundedSender<
 /// `tools/call` answered on an SSE stream (progress, logging and legacy elicitation
 /// travel before the response). Closing the stream cancels the call.
 fn call_streaming(cx: Cx, id: Value, params: Value) -> Response {
+    let Some(slot) = cx.mcp.open_stream(&cx.grant.principal) else { return too_many_streams(&id) };
     let (tx, mut rx) = mpsc::unbounded_channel::<Value>();
     let cancel = Arc::new(Notify::new());
     if let Some(s) = &cx.session {
@@ -849,6 +909,7 @@ fn call_streaming(cx: Cx, id: Value, params: Value) -> Response {
         s.inflight.lock().insert(key, cancel.clone());
     }
     let stream = async_stream::stream! {
+        let _slot = slot;
         let cx2 = cx.clone();
         let fut = async move { dispatch(&cx2, "tools/call", &params, Some(&tx)).await };
         tokio::pin!(fut);
@@ -890,10 +951,12 @@ fn listen(cx: Cx, id: Value, params: Value) -> Response {
             return json_response(StatusCode::BAD_REQUEST, rpc_err(&id, e.0, &e.1, None));
         }
     }
+    let Some(slot) = cx.mcp.open_stream(&cx.grant.principal) else { return too_many_streams(&id) };
     let sub_meta = json!({ META_SUB: id });
     let stopped = cx.st.hub.shutdown_wait();
     let mut rx = cx.mcp.updates.subscribe();
     let stream = async_stream::stream! {
+        let _slot = slot;
         yield sse_event(&json!({ "jsonrpc": "2.0", "method": "notifications/subscriptions/acknowledged", "params": { "_meta": sub_meta } }));
         loop {
             let u = match rx.recv().await {
@@ -937,10 +1000,12 @@ async fn get_stream(State(st): State<AppState>, Extension(mcp): Extension<Arc<Mc
     if s.principal != grant.principal {
         return StatusCode::FORBIDDEN.into_response();
     }
+    let Some(slot) = mcp.open_stream(&grant.principal) else { return too_many_streams(&Value::Null) };
     let st_hub = st.hub.clone();
     let cx = Cx { st, mcp: mcp.clone(), grant, era: Era::Legacy(s.version.clone()), session: Some(s.clone()), caps: s.caps.clone(), base, log_level: None };
     let mut rx = mcp.updates.subscribe();
     let stream = async_stream::stream! {
+        let _slot = slot;
         loop {
             let u = match rx.recv().await {
                 Ok(u) => u,

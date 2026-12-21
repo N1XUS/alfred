@@ -10,10 +10,9 @@
 //! client address and per link).
 
 use super::{
-    argon, ct_eq, forbidden, hash_token, random_token, Auth, NewUser, Role, Scope, TokenInfo, TokenKind, User, FREE_FAILURES_IP, FREE_FAILURES_PAIR, K_TOKEN,
+    ct_eq, forbidden, hash_token, random_token, Auth, NewUser, Refused, Role, Scope, TokenInfo, TokenKind, User, FREE_FAILURES_IP, FREE_FAILURES_PAIR, K_TOKEN,
 };
 use anyhow::{anyhow, bail, Result};
-use argon2::password_hash::{rand_core::OsRng, PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
 use chrono::{DateTime, Duration, Utc};
 use rand::RngCore;
 use serde::{Deserialize, Serialize};
@@ -144,11 +143,6 @@ fn valid_pin(pin: &str) -> bool {
     (4..=8).contains(&pin.len()) && pin.chars().all(|c| c.is_ascii_digit())
 }
 
-fn hash_secret(s: &str) -> Result<String> {
-    let salt = SaltString::generate(&mut OsRng);
-    Ok(argon().hash_password(s.as_bytes(), &salt).map_err(|e| anyhow!("hashing: {e}"))?.to_string())
-}
-
 const INVALID: &str = "this guest link is invalid, expired or was revoked";
 
 impl Auth {
@@ -252,7 +246,7 @@ impl Auth {
             name: if name.is_empty() { user.display_name() } else { name.to_owned() },
             user_id: user.id.clone(),
             code_hash: hash_token(&code),
-            pin_hash: pin.map(hash_secret).transpose()?,
+            pin_hash: pin.map(|p| self.hash_secret(p)).transpose()?,
             expires_at,
             kiosk: req.kiosk,
             chat: req.chat,
@@ -337,14 +331,13 @@ impl Auth {
                 bail!("too many failed attempts, try again in {wait} s");
             }
             let Some(pin) = pin.map(str::trim).filter(|p| !p.is_empty()) else { return Err(anyhow::Error::new(PinRequired)) };
-            let ok = valid_pin(pin) && PasswordHash::new(ph).map(|h| argon().verify_password(pin.as_bytes(), &h).is_ok()).unwrap_or(false);
-            if !ok {
-                self.fail(&link_key);
-                self.fail(&ip_key);
+            // Counted as a failure until the PIN matched, so parallel guesses see each other.
+            let attempt = self.begin_attempt(&[&link_key, &ip_key], true).map_err(Refused::into_error)?;
+            if !(valid_pin(pin) && attempt.verify(ph, pin)) {
                 tracing::warn!("wrong PIN for guest link {} from {client}", link.id);
                 bail!("wrong PIN");
             }
-            self.failures.lock().remove(&link_key);
+            attempt.succeeded(&[&link_key]);
         }
         let expires = user.expires_at.map_or(link.expires_at, |e| e.min(link.expires_at));
         let session = LinkSession { link_id: link.id.clone(), local_only: !link.remote, kiosk: link.kiosk, chat: link.chat };
