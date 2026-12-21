@@ -2,15 +2,16 @@
 #   docker build -f deploy/relay/Dockerfile -t alfred-relay .
 #   docker run -d -p 8443:8443 -v alfred-relay:/data \
 #     -e ALFRED_RELAY_PUBLIC_URL=https://relay.example.com alfred-relay
+# Base images are pinned by digest (tag@sha256:…, the multi-arch index); Dependabot updates them.
 # Same compiler as rust-toolchain.toml (bump both together).
-FROM rust:1.97-slim-bookworm AS build
+FROM rust:1.97-slim-bookworm@sha256:2775a09d208ff0d7c1f50490c45b62db929e87ba1dcbc3f2132ac71a704bcdd3 AS build
 WORKDIR /src
 COPY . .
 RUN cargo build --release -p alfred-relay --features tls \
  && cp target/release/alfred-relay /alfred-relay \
  && mkdir /data-empty
 
-FROM gcr.io/distroless/cc-debian12:nonroot
+FROM gcr.io/distroless/cc-debian12:nonroot@sha256:9dac0a79194e45a7da0158a9c6da57b217585af0786db3845d1f0ec1a0dd182f
 COPY --from=build /alfred-relay /usr/local/bin/alfred-relay
 COPY --from=build --chown=65532:65532 /data-empty /data
 ENV ALFRED_RELAY_LISTEN=0.0.0.0:8443 \

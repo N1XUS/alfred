@@ -21,7 +21,8 @@
 #   x86_64  x86_64-unknown-linux-musl        PCs, NUCs, VMs
 # Env: TARGETS="armv7 aarch64 x86_64" to choose, SKIP_BUILD=1 to package existing builds,
 #      FROM_RUN=<id> to take the binaries of a "Release build" run on GitHub for this very commit
-#      (all processors, no Rust targets needed here),
+#      (all processors, no Rust targets needed here; the run's SBOM is published as
+#      alfred-sbom.spdx.json and its build provenance is on GitHub, docs/security.md),
 #      SKIP_UI=1 to reuse the current ui/dist, NOTES=file for release notes (default: this version's
 #      section of CHANGELOG.md),
 #      NO_VOICE=1 to build without the speech helper (needs the *-linux-gnu* Rust targets otherwise),
@@ -65,6 +66,10 @@ if [ -n "${FROM_RUN:-}" ]; then
   [ "$got" = "$want" ] || { echo "run $FROM_RUN does not fit this commit:"; echo "  want: $want"; echo "  got:  $got"; exit 1; }
   DL="$(mktemp -d)"
   gh run download "$FROM_RUN" --repo "$REPO" --pattern 'hub-*' --dir "$DL"
+  # Software bill of materials of the same commit (SPDX JSON), published with the release.
+  SBOM_FILE="$(mktemp)"
+  gh run download "$FROM_RUN" --repo "$REPO" --name sbom --dir "$DL/sbom"
+  install -m 0644 "$DL/sbom/alfred.spdx.json" "$SBOM_FILE"
   TARGETS="${TARGETS:-armv7 aarch64 x86_64}"
   for a in $TARGETS; do
     mkdir -p "target/$(triple "$a")/release"
@@ -117,7 +122,7 @@ OUT="dist/release/$TAG"
 rm -rf "$OUT"
 mkdir -p "$OUT"
 STAGE="$(mktemp -d)"
-trap 'rm -rf "$STAGE" ${NOTES_TMP:+"$NOTES_TMP"}' EXIT
+trap 'rm -rf "$STAGE" ${NOTES_TMP:+"$NOTES_TMP"} ${SBOM_FILE:+"$SBOM_FILE"}' EXIT
 
 for a in $TARGETS; do
   bin="target/$(triple "$a")/release/alfred"
@@ -141,7 +146,13 @@ done
 
 sed "s|@REPO@|$REPO|g" scripts/get.sh >"$OUT/install.sh"
 chmod 0644 "$OUT/install.sh"
-(cd "$OUT" && if command -v sha256sum >/dev/null; then sha256sum ./*.tar.gz install.sh; else shasum -a 256 ./*.tar.gz install.sh; fi | sed 's| \./| |') >"$OUT/SHA256SUMS"
+SBOM_ASSET=""
+if [ -n "${SBOM_FILE:-}" ]; then
+  SBOM_ASSET="alfred-sbom.spdx.json"
+  install -m 0644 "$SBOM_FILE" "$OUT/$SBOM_ASSET"
+fi
+(cd "$OUT" && files=(./*.tar.gz install.sh ${SBOM_ASSET:+"$SBOM_ASSET"}) &&
+  if command -v sha256sum >/dev/null; then sha256sum "${files[@]}"; else shasum -a 256 "${files[@]}"; fi | sed 's| \./| |') >"$OUT/SHA256SUMS"
 
 if [ "$SIGNED" = 1 ]; then
   {

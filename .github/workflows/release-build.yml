@@ -31,17 +31,18 @@ jobs:
     name: UI
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-          cache: npm
-          cache-dependency-path: ui/package-lock.json
-      - run: npm ci
+      # No dependency cache in release builds: everything comes from the lockfile, fresh.
+      - run: npm ci --ignore-scripts
         working-directory: ui
       - run: npm run build
         working-directory: ui
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ui-dist
           path: ui/dist
@@ -51,6 +52,17 @@ jobs:
     name: Build (${{ matrix.arch }})
     needs: ui
     runs-on: ubuntu-latest
+    # id-token + attestations + artifact-metadata: only to sign the build provenance (Sigstore,
+    # through GitHub's OIDC token). Nothing here can push code, packages or releases.
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+    env:
+      ARCH: ${{ matrix.arch }}
+      MUSL: ${{ matrix.musl }}
+      GNU: ${{ matrix.gnu }}
     strategy:
       fail-fast: false
       matrix:
@@ -59,31 +71,67 @@ jobs:
           - { arch: aarch64, musl: aarch64-unknown-linux-musl, gnu: aarch64-unknown-linux-gnu }
           - { arch: x86_64, musl: x86_64-unknown-linux-musl, gnu: x86_64-unknown-linux-gnu }
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ui-dist
           path: ui/dist
       - run: rustup toolchain install
-      - run: rustup target add ${{ matrix.musl }} ${{ matrix.gnu }}
-      - uses: mlugg/setup-zig@v2
-      - uses: taiki-e/install-action@v2
+      - run: rustup target add "$MUSL" "$GNU"
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+      - uses: taiki-e/install-action@8ec25d6ca4de8cb6c8261af8377a9b9bab4fa112 # v2.91.5
         with:
           tool: cargo-zigbuild
-      - run: scripts/build-voice-helper.sh ${{ matrix.arch }}
+      - run: scripts/build-voice-helper.sh "$ARCH"
       # The key that updates must be signed with, and where to look for them, are part of the binary.
       - name: Build the hub
         run: |
           export ALFRED_RELEASE_PUBKEY="$(tr -d '[:space:]' < deploy/release-key.pub)"
           export ALFRED_RELEASE_FEED="https://github.com/$GITHUB_REPOSITORY/releases/latest/download"
-          cargo zigbuild -p alfred --release --target ${{ matrix.musl }}
-          mkdir -p out/${{ matrix.musl }}/release
-          cp target/${{ matrix.musl }}/release/alfred out/${{ matrix.musl }}/release/
-          ls -l out/${{ matrix.musl }}/release/alfred
-      - uses: actions/upload-artifact@v7
+          cargo zigbuild -p alfred --release --target "$MUSL"
+          mkdir -p "out/$MUSL/release"
+          cp "target/$MUSL/release/alfred" "out/$MUSL/release/"
+          ls -l "out/$MUSL/release/alfred"
+      # Signed SLSA build provenance for the binary (manual runs only, the ones a release is made from):
+      # gh attestation verify alfred --repo <owner>/alfred (docs/security.md).
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          subject-path: out/${{ matrix.musl }}/release/alfred
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: hub-${{ matrix.arch }}
           path: out
+          if-no-files-found: error
+          retention-days: 14
+
+  # Software bill of materials (SPDX JSON) of what goes into the hub binary: the Rust crates of
+  # Cargo.lock and the UI packages of ui/package-lock.json. scripts/release.sh publishes it with the release.
+  sbom:
+    name: SBOM
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Lockfiles only
+        run: |
+          mkdir -p sbom-src/ui
+          cp Cargo.toml Cargo.lock sbom-src/
+          cp ui/package.json ui/package-lock.json sbom-src/ui/
+      - uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          path: sbom-src
+          format: spdx-json
+          output-file: sbom/alfred.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom
+          path: sbom/alfred.spdx.json
           if-no-files-found: error
           retention-days: 14
 
@@ -92,8 +140,10 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: hub-*
           path: target

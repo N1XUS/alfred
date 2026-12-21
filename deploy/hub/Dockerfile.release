@@ -1,6 +1,7 @@
 # Image made from the binaries of a published release (.github/workflows/release-image.yml).
 # To build Alfred from source in Docker use Dockerfile.
-FROM debian:bookworm-slim
+# Base images are pinned by digest (tag@sha256:…, the multi-arch index); Dependabot updates them.
+FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c
 # python3: runtime for Python plugins, as in Dockerfile.
 RUN apt-get update \
   && apt-get install -y --no-install-recommends ca-certificates tzdata python3 libstdc++6 \

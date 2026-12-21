@@ -4,6 +4,10 @@ Newest first. Versions follow [semantic versioning](https://semver.org); before 
 
 ## Unreleased
 
+- **Release builds you can check:** each release now includes a list of every library and package inside it (`alfred-sbom.spdx.json`), and GitHub keeps a signed record of which build made each `alfred` program, checkable with `gh attestation verify` (see docs/security.md)
+- **Dependencies:** updated `serde_json` (fixes for malformed or deeply nested JSON) and `serde`; dependency updates now come weekly for the web app, website and Docker images too
+- **Build hardening:** the build pipeline uses fixed versions of every tool and base image, runs with the least access it needs, and checks each change for known vulnerable dependencies, leaked secrets and unsafe workflow settings
+
 - **Sign-in links ask first:** opening a sign-in link (a pairing QR code) while you are already signed in on that device now asks "Sign in as …?" instead of switching accounts silently
 - **Signing out:** if the hub cannot be reached to end your session, you are still signed out on the device and a warning tells you to sign that session out in Settings › Account & tokens › Sessions
 - **Album art and thumbnails:** pictures that speakers and media servers report are fetched only from your home network or the internet, never from the hub itself; a Plex token is sent only to the Plex server you set up
