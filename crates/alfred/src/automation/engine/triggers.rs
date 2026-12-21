@@ -116,7 +116,7 @@ pub(super) fn tag_match(tag_ids: &[String], device_ids: &Option<Vec<String>>, ev
     let tag = ev.data.get("tag_id").and_then(Value::as_str)?;
     let dev = ev.data.get("device_id").and_then(Value::as_str);
     (tag_ids.iter().any(|t| t == tag) && device_ids.as_ref().is_none_or(|d| dev.is_some_and(|dev| d.iter().any(|x| x == dev))))
-        .then(|| json!({ "platform": "tag", "tag_id": tag, "device_id": dev, "event": { "event_type": ev.event_type, "data": ev.data }, "description": format!("tag {tag} scanned") }))
+        .then(|| json!({ "platform": "tag", "tag_id": tag, "device_id": dev, "event": { "event_type": ev.event_type, "data": ev.data }, "description": "tag scanned" }))
 }
 
 pub(super) fn state_json(s: Option<&State>) -> Value {

@@ -102,9 +102,15 @@ pub(super) async fn call_service(
 }
 
 /// Admins only (users: `tag_scanned`), see [`crate::api::check_fire_allowed`].
-pub(super) async fn fire_event(State(s): State<AppState>, u: CurrentUser, Path(et): Path<String>, body: Option<Json<Value>>) -> ApiResult<Json<Value>> {
+pub(super) async fn fire_event(
+    State(s): State<AppState>,
+    u: CurrentUser,
+    req: crate::api::ReqCtx,
+    Path(et): Path<String>,
+    body: Option<Json<Value>>,
+) -> ApiResult<Json<Value>> {
     crate::api::check_fire_allowed(&u.0, &et)?;
-    s.hub.bus.fire(Event::new(et, body.map(|b| b.0).unwrap_or(json!({})), ctx(&u)));
+    s.hub.bus.fire(crate::api::api_event(&s, &u.0, &req, et, body.map(|b| b.0).unwrap_or(json!({}))));
     Ok(Json(json!({})))
 }
 

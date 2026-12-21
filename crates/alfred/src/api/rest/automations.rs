@@ -16,9 +16,35 @@ pub(super) async fn list_automations(State(s): State<AppState>, u: CurrentUser) 
     Json(Value::Array(l.iter().map(|a| crate::automation::redact::config_for_viewer(json!(a))).collect()))
 }
 
-pub(super) async fn create_automation(State(s): State<AppState>, _a: Admin, Json(a): Json<Automation>) -> ApiResult<Json<Value>> {
-    crate::automation::check::saving(&s.engine, &a)?;
-    Ok(Json(json!(s.engine.save(a)?)))
+/// From away without a fresh step-up, saving steps that unlock, disarm or open an entry
+/// is refused like running them (a later trigger would run them with nobody there).
+fn saving_step_up(s: &AppState, u: &crate::auth::User, req: &crate::api::ReqCtx, actions: &[Value]) -> Result<(), Response> {
+    if !crate::api::security::needs_step_up(s, req.relay, req.token.as_deref()) {
+        return Ok(());
+    }
+    match s.engine.first_step_up(actions) {
+        Some(action) => Err(crate::api::step_up_challenge(s, u, action).into_response()),
+        None => Ok(()),
+    }
+}
+
+fn automation_steps(s: &AppState, a: &Automation) -> Vec<Value> {
+    s.engine.resolve(a).map(|r| r.actions).unwrap_or_else(|_| a.actions.clone())
+}
+
+fn script_steps(s: &AppState, sc: &Script) -> Vec<Value> {
+    s.engine.resolve_script(sc).map(|r| r.sequence).unwrap_or_else(|_| sc.sequence.clone())
+}
+
+pub(super) async fn create_automation(
+    State(s): State<AppState>,
+    Admin(u): Admin,
+    req: crate::api::ReqCtx,
+    Json(a): Json<Automation>,
+) -> Result<Json<Value>, Response> {
+    saving_step_up(&s, &u, &req, &automation_steps(&s, &a))?;
+    crate::automation::check::saving(&s.engine, &a).map_err(|e| ApiError::from(e).into_response())?;
+    Ok(Json(json!(s.engine.save(a).map_err(|e| ApiError::from(e).into_response())?)))
 }
 
 pub(super) async fn get_automation(State(s): State<AppState>, u: CurrentUser, Path(id): Path<String>) -> ApiResult<Json<Value>> {
@@ -27,10 +53,17 @@ pub(super) async fn get_automation(State(s): State<AppState>, u: CurrentUser, Pa
     Ok(Json(if p.is_admin() { json!(a) } else { crate::automation::redact::config_for_viewer(json!(a)) }))
 }
 
-pub(super) async fn put_automation(State(s): State<AppState>, _a: Admin, Path(id): Path<String>, Json(mut a): Json<Automation>) -> ApiResult<Json<Value>> {
+pub(super) async fn put_automation(
+    State(s): State<AppState>,
+    Admin(u): Admin,
+    req: crate::api::ReqCtx,
+    Path(id): Path<String>,
+    Json(mut a): Json<Automation>,
+) -> Result<Json<Value>, Response> {
     a.id = id;
-    crate::automation::check::saving(&s.engine, &a)?;
-    Ok(Json(json!(s.engine.save(a)?)))
+    saving_step_up(&s, &u, &req, &automation_steps(&s, &a))?;
+    crate::automation::check::saving(&s.engine, &a).map_err(|e| ApiError::from(e).into_response())?;
+    Ok(Json(json!(s.engine.save(a).map_err(|e| ApiError::from(e).into_response())?)))
 }
 
 pub(super) async fn delete_automation(State(s): State<AppState>, _a: Admin, Path(id): Path<String>) -> ApiResult<Json<Value>> {
@@ -78,15 +111,23 @@ pub(super) async fn list_scripts(State(s): State<AppState>, u: CurrentUser) -> J
     Json(Value::Array(l.iter().map(|x| crate::automation::redact::config_for_viewer(json!(x))).collect()))
 }
 
-pub(super) async fn save_script(State(s): State<AppState>, _a: Admin, Json(sc): Json<Script>) -> ApiResult<Json<Value>> {
-    crate::automation::check::saving_script(&s.engine, &sc)?;
-    Ok(Json(json!(s.engine.save_script(sc)?)))
+pub(super) async fn save_script(State(s): State<AppState>, Admin(u): Admin, req: crate::api::ReqCtx, Json(sc): Json<Script>) -> Result<Json<Value>, Response> {
+    saving_step_up(&s, &u, &req, &script_steps(&s, &sc))?;
+    crate::automation::check::saving_script(&s.engine, &sc).map_err(|e| ApiError::from(e).into_response())?;
+    Ok(Json(json!(s.engine.save_script(sc).map_err(|e| ApiError::from(e).into_response())?)))
 }
 
-pub(super) async fn put_script(State(s): State<AppState>, _a: Admin, Path(id): Path<String>, Json(mut sc): Json<Script>) -> ApiResult<Json<Value>> {
+pub(super) async fn put_script(
+    State(s): State<AppState>,
+    Admin(u): Admin,
+    req: crate::api::ReqCtx,
+    Path(id): Path<String>,
+    Json(mut sc): Json<Script>,
+) -> Result<Json<Value>, Response> {
     sc.id = id;
-    crate::automation::check::saving_script(&s.engine, &sc)?;
-    Ok(Json(json!(s.engine.save_script(sc)?)))
+    saving_step_up(&s, &u, &req, &script_steps(&s, &sc))?;
+    crate::automation::check::saving_script(&s.engine, &sc).map_err(|e| ApiError::from(e).into_response())?;
+    Ok(Json(json!(s.engine.save_script(sc).map_err(|e| ApiError::from(e).into_response())?)))
 }
 
 pub(super) async fn delete_script(State(s): State<AppState>, _a: Admin, Path(id): Path<String>) -> ApiResult<Json<Value>> {

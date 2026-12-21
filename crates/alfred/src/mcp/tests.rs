@@ -1173,3 +1173,62 @@ async fn agents_cannot_run_commands_or_redirect_backups() {
     assert_eq!(r["result"]["isError"], false, "{r}");
     assert_eq!(crate::core::backups::config(&t.state.hub).keep, 3);
 }
+
+/// Saving or switching on an automation that unlocks waits for a person in the app,
+/// even for an agent allowed to act without confirmation (a later trigger would
+/// unlock with nobody there).
+#[tokio::test]
+async fn saving_unlock_steps_waits_for_a_person() {
+    let t = setup();
+    let tok = scoped(&t, "admin", "admin", true, &[]);
+    let auto = json!({ "id": "night", "alias": "Night", "triggers": [{ "platform": "time", "at": "03:00" }],
+        "actions": [{ "service": "lock.unlock", "target": { "entity_id": "lock.front" } }] });
+    let r = tool(&t, &tok, "create_automation", json!({ "automation": auto })).await;
+    let sc = &r["result"]["structuredContent"];
+    assert_eq!((sc["status"].as_str(), sc["approve_in_app"].as_bool()), (Some("confirmation_required"), Some(true)), "{r}");
+    assert!(sc["confirm_token"].is_null(), "{r}");
+    assert!(t.state.engine.get("night").is_none(), "nothing saved yet");
+    // A disabled one saved by the admin in the app: switching it on waits too.
+    let mut off: crate::automation::Automation = serde_json::from_value(auto).unwrap();
+    off.enabled = false;
+    t.state.engine.save(off).unwrap();
+    let r = tool(&t, &tok, "set_automation_enabled", json!({ "id": "night", "enabled": true })).await;
+    assert_eq!(r["result"]["structuredContent"]["approve_in_app"].as_bool(), Some(true), "{r}");
+    assert!(!t.state.engine.get("night").unwrap().enabled);
+    // Locking: no wait.
+    let r = tool(
+        &t,
+        &tok,
+        "create_automation",
+        json!({ "automation": { "id": "lock_night", "alias": "Lock", "triggers": [{ "platform": "time", "at": "03:00" }],
+        "actions": [{ "service": "lock.lock", "target": { "entity_id": "lock.front" } }] } }),
+    )
+    .await;
+    assert_eq!(r["result"]["isError"], false, "{r}");
+    assert!(t.state.engine.get("lock_night").is_some());
+}
+
+/// A member's AI app reads automations as the member does in the app: webhook ids,
+/// codes and tag ids masked; an allowlisted token sees none.
+#[tokio::test]
+async fn automation_resources_are_masked_for_members() {
+    let t = setup();
+    let a: crate::automation::Automation = serde_json::from_value(json!({ "id": "hook", "alias": "Hook",
+        "triggers": [{ "platform": "webhook", "webhook_id": "secret-hook-123" }],
+        "actions": [{ "service": "alarm_control_panel.alarm_disarm", "data": { "code": "4321" } }] }))
+    .unwrap();
+    t.state.engine.save(a).unwrap();
+    let bob = scoped(&t, "bob", "read", false, &[]);
+    let r = modern(&t, &bob, "resources/read", json!({ "uri": "alfred://automations/hook" }), json!({})).await.json();
+    let text = r["result"]["contents"][0]["text"].as_str().unwrap_or_default().to_owned();
+    assert!(!text.is_empty(), "{r}");
+    assert!(!text.contains("secret-hook-123") && !text.contains("4321"), "{text}");
+    let admin = scoped(&t, "admin", "read", false, &[]);
+    let r = modern(&t, &admin, "resources/read", json!({ "uri": "alfred://automations/hook" }), json!({})).await.json();
+    assert!(r["result"]["contents"][0]["text"].as_str().unwrap().contains("secret-hook-123"));
+    let narrow = scoped(&t, "admin", "read", false, &["light.kitchen"]);
+    let r = modern(&t, &narrow, "resources/list", json!({}), json!({})).await.json();
+    assert!(!r.to_string().contains("alfred://automations/"), "{r}");
+    let r = modern(&t, &narrow, "resources/read", json!({ "uri": "alfred://automations/hook" }), json!({})).await.json();
+    assert!(r["result"]["contents"].is_null() && !r["error"].is_null(), "an allowlisted token cannot read automations: {r}");
+}

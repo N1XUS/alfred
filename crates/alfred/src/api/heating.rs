@@ -22,20 +22,42 @@ fn not_running() -> Value {
     json!({"configured": false, "mode": "home", "effective_mode": "home", "headline": "Heating is not running.", "price": {"current": 0, "unit": "€/kWh"}, "tariff": {"price": 0, "level": "normal", "unit": "€/kWh"}, "power_w": 0, "power_measured": false, "today": {"kwh": 0, "cost": 0, "baseline_cost": 0, "saved": 0}, "sources": [], "zones": [], "plan": null})
 }
 
-async fn status(_u: CurrentUser) -> ApiResult<Json<Value>> {
-    Ok(Json(crate::integrations::heating::runtime().map(|r| r.status()).unwrap_or_else(not_running)))
+/// The heating plan and its mode ("away") describe the whole home: callers without a
+/// whole-home scope (restricted users, guests, guest links) see it as not running.
+fn whole_home(s: &AppState, u: &CurrentUser) -> bool {
+    s.principal(&u.0).all_scope()
 }
 
-async fn live(_u: CurrentUser) -> ApiResult<Json<Value>> {
+/// The running heating, if this caller may see it.
+fn for_caller<T>(whole_home: bool, runtime: Option<T>) -> Option<T> {
+    runtime.filter(|_| whole_home)
+}
+
+#[cfg(test)]
+#[test]
+fn heating_is_hidden_without_a_whole_home_scope() {
+    assert_eq!(for_caller(false, Some(1)), None);
+    assert_eq!(for_caller(true, Some(1)), Some(1));
+}
+
+async fn status(State(s): State<AppState>, u: CurrentUser) -> ApiResult<Json<Value>> {
+    Ok(Json(for_caller(whole_home(&s, &u), crate::integrations::heating::runtime()).map(|r| r.status()).unwrap_or_else(not_running)))
+}
+
+async fn live(State(s): State<AppState>, u: CurrentUser) -> ApiResult<Json<Value>> {
     Ok(Json(
-        crate::integrations::heating::runtime()
+        for_caller(whole_home(&s, &u), crate::integrations::heating::runtime())
             .map(|r| r.live_view())
             .unwrap_or_else(|| json!({"zones": [], "sources": [], "power_w": 0, "updated": chrono::Utc::now().to_rfc3339()})),
     ))
 }
 
-async fn automations(_u: CurrentUser) -> ApiResult<Json<Value>> {
-    Ok(Json(crate::integrations::heating::runtime().map(|r| json!(crate::integrations::heating::services::automations(&r))).unwrap_or_else(|| json!([]))))
+async fn automations(State(s): State<AppState>, u: CurrentUser) -> ApiResult<Json<Value>> {
+    Ok(Json(
+        for_caller(whole_home(&s, &u), crate::integrations::heating::runtime())
+            .map(|r| json!(crate::integrations::heating::services::automations(&r)))
+            .unwrap_or_else(|| json!([])),
+    ))
 }
 
 fn heating() -> Result<std::sync::Arc<crate::integrations::heating::runtime::Runtime>, super::ApiError> {

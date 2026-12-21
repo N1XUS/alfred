@@ -198,7 +198,7 @@ pub fn to_json(m: &Move, tz: chrono_tz::Tz) -> Value {
 /// `moves.list {hours?, domain?}`: what Alfred timed smartly and what it saved.
 pub fn register_services(hub: &Arc<Hub>) {
     hub.register_service_access(
-        crate::core::Access::Control,
+        crate::core::Access::Home,
         "moves",
         "list",
         "List smart moves",

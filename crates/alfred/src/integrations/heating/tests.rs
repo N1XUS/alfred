@@ -230,7 +230,7 @@ async fn weather_curve_and_admin_only_services() {
     let access = |s: &str| crate::auth::perm::service_access(&r.h, "heating", s);
     use crate::core::Access;
     assert_eq!((access("apply_template"), access("set_topology")), (Access::Admin, Access::Admin));
-    assert_eq!((access("status"), access("boost")), (Access::Control, Access::Control));
+    assert_eq!((access("status"), access("boost")), (Access::Home, Access::Home));
 }
 
 // ---------------------------------------------------------------------------

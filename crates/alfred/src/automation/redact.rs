@@ -5,15 +5,21 @@
 use serde_json::{Map, Value};
 
 /// Keys masked in configs shown to non-admins, on top of [`crate::api::is_secret_key`]:
-/// webhook ids (they are the webhook's only credential), alarm / lock codes, PINs.
-const CONFIG_SECRET_KEYS: &[&str] = &["webhook_id", "code", "pin", "pincode", "passcode"];
+/// webhook ids (they are the webhook's only credential), alarm / lock codes, PINs,
+/// NFC tag ids (anyone who knows one can report it scanned).
+const CONFIG_SECRET_KEYS: &[&str] = &["webhook_id", "code", "pin", "pincode", "passcode", "tag_id", "tag_ids"];
 
 fn mask(v: &mut Value) {
     match v {
         Value::Object(m) => {
             for (k, c) in m.iter_mut() {
-                if (CONFIG_SECRET_KEYS.contains(&k.as_str()) || crate::api::is_secret_key(k)) && matches!(c, Value::String(_) | Value::Number(_)) {
+                let secret = CONFIG_SECRET_KEYS.contains(&k.as_str()) || crate::api::is_secret_key(k);
+                if secret && matches!(c, Value::String(_) | Value::Number(_)) {
                     *c = Value::String(crate::api::REDACTED.into());
+                } else if let (true, Value::Array(a)) = (secret, &mut *c) {
+                    for x in a.iter_mut().filter(|x| matches!(x, Value::String(_) | Value::Number(_))) {
+                        *x = Value::String(crate::api::REDACTED.into());
+                    }
                 } else {
                     mask(c);
                 }

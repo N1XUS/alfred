@@ -304,7 +304,7 @@ async fn session(s: AppState, sock: WebSocket, pre: Option<(String, crate::auth:
                     send(err("unauthorized", e.1)).await;
                     continue;
                 }
-                s.hub.bus.fire(crate::core::Event::new(et, cmd.get("event_data").cloned().unwrap_or(json!({})), Context::user(user.id.clone())));
+                s.hub.bus.fire(super::api_event(&s, &user, &req, et, cmd.get("event_data").cloned().unwrap_or(json!({}))));
                 send(ok(Value::Null)).await
             }
             "render_template" => {

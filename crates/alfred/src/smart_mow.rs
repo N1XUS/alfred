@@ -567,7 +567,7 @@ impl SmartMow {
         let me = move || w.upgrade().ok_or_else(|| anyhow!("smart mowing gone"));
         let m = me.clone();
         self.hub.register_service_access(
-            crate::core::Access::Control,
+            crate::core::Access::Home,
             DOMAIN,
             "get",
             "Smart mowing",

@@ -3,7 +3,9 @@
 Roles, scopes and sensitive grants: `docs/design/user-roles.md`. This page: who may call what, and the hub's baseline hardening. Revision 2026-12-13.
 
 ## Services: deny by default
-- `ServiceDesc.access` (`core::Access`): `control` (members, own scope) · `configure` · `admin` (default) · `sensitive` (admin + step-up / confirmation)
+- `ServiceDesc.access` (`core::Access`): `control` (members, own scope) · `home` (whole-home scope only; a target never narrows it) · `configure` · `admin` (default) · `sensitive` (admin + step-up / confirmation)
+- `home`: services that read their real target from data (heating zone, person) or act on the whole home — heating, wifi sensing, learning (routines, anomalies, suggestions), brief, moves, savings, smart charge / mow `get`, `house.check` / `fix` / `get` / `describe`, onboarding `get`, `automation.explain`, `persistent_notification.create`, `notify.*`. Restricted users, guests and guest links: refused even when they name a device they control
+- `control` handler services: entity ids in the call's fields (a speaker for `tts.speak`, a zone switch) count as targets and must be controllable
 - `hub.register_service` / `SetupCtx::add_service`: admin, unless the name is a well-known entity service (`light.turn_on`…) → control
 - `register_service_access` / `add_service_access(Access::Control, …)`: opt in for member use; plugins: `access` in the service description (Python `service(..., access="control")`, Node `opts.access`)
 - Declaration = effective level (`perm::service_access` = `hub.services.access`); no tables on top (#6: moved into the registrations; `auth/perm/access_snapshot.json` + `service_access_never_loosens` guard that no level dropped)
@@ -38,6 +40,9 @@ Roles, scopes and sensitive grants: `docs/design/user-roles.md`. This page: who 
   - Human approval only (`confirm::Pending.human_only`): in-app assistant (any sensitive action) and unlock / disarm / open entry (any source, also `allow_sensitive`, also at home) get no echo token; `confirm_action` refuses them. Approve = app card / Inbox or MCP elicitation
   - Summaries: all targets counted, names cleaned (`tools::clean_name`), wrapped in `<alfred_data>` for the model
 - Event steps: admins only, except `tag_scanned` (`script.event_not_allowed`)
+- `tag_scanned` over REST / WS: members and admins only (restricted / guests 403); automations it triggers run as the reporter (`api::api_event` → `Event::actor`), step-up from away checked before the first step; `tag_id` / `tag_ids` masked for non-admins, trace description without the id
+- Groups and switch_as_x fan out as the caller: each member entity checked on its own (a garage door in a "Doors" cover group still needs the garage grant / step-up)
+- Saving or enabling automations / scripts with unlock / disarm / open-entry steps: from away needs a fresh step-up (REST); AI / MCP `create_automation`, `save_script`, `use_blueprint`, `set_automation_enabled` with such steps wait for a person in the app (no echo token), also with `allow_sensitive`
 - Reads inside a run (templates, conditions) still see the whole home; only effects are checked
 - Triggered, scheduled and system runs stay hub runs (no actor); a caller's runs are not resumed after a restart
 - Saving automations / scripts / scenes: admin only (REST, WS, AI) — unchanged, covered by tests
@@ -47,7 +52,7 @@ Roles, scopes and sensitive grants: `docs/design/user-roles.md`. This page: who 
   - Via relay (offline chat from away): step-up actions refused (no step-up prompt there)
   - Conversation-trigger automations (`trigger: conversation`) stay triggered runs (hub)
 - Phone webhooks (`notification_action`): automations the answer triggers run as the phone's user (`Event::actor` → `Engine::trigger_by`): their rights per step; via relay / Cloudflare with step-up on → automations with unlock / disarm / open-entry steps refused before the first step (a webhook has no step-up; logged). Location / sensor / registration updates only touch the phone's own entities (unchanged)
-- Not yet threaded (start runs as the hub): plugin JSON-RPC calls (#47: capability-scoped instead); `tag_scanned` events from members (tag automations stay hub runs)
+- Not yet threaded (start runs as the hub): plugin JSON-RPC calls (#47: capability-scoped instead)
 
 ## Assistant / MCP
 - `run_script` / `call_service` on scripts: entities in variables count as targets (allowlist + scope)
@@ -92,7 +97,9 @@ Roles, scopes and sensitive grants: `docs/design/user-roles.md`. This page: who 
 - Audit: `invite_create` (ok/denied), `invite_accept` (ok; failed only for bad / throttled codes, rate-limited log), `invite_revoke`
 
 ## Reads (non-admins)
-- Brief, moves, savings: whole-home scope only; brief items about hidden entities dropped
+- Brief, moves, savings, heating (`/api/heating*` reads "not running"): whole-home scope only; brief items about hidden entities dropped
+- House plan (`GET /api/house`): without a whole-home scope only placements of visible entities
+- MCP `alfred://automations/{id}`: listed / readable only when the user can view the automation; masked like the app for non-admins; none for allowlisted tokens
 - Automations / scripts: `webhook_id`, codes, PINs, secret-looking keys masked; trace steps on hidden entities redacted
 - Integration / plugin options: not returned
 - Dashboards: cards of hidden entities dropped
@@ -165,6 +172,9 @@ Roles, scopes and sensitive grants: `docs/design/user-roles.md`. This page: who 
 ## Address search
 - Off by default; admin only (REST + AI); query 3–200 chars, cache 100 × 24 h, 1 req/s with ≤2 s queue, 8 s timeout, 512 KiB body, no redirects; sends only the text + language
 - `geocoding.url`: SSRF guard below (`geocoding.allow_local` for a self-hosted Nominatim)
+
+## Test overrides
+- `x_*` integration options (`x_base_url`, `x_auth_url`, `x_scan_ms`) ignored by release hubs (`integrations::dev_override_allowed`): an admin cannot point a cloud integration holding the owner's API key at another server. Honoured in tests and with `ALFRED_DEV_OVERRIDES=1` (development only)
 
 ## Outbound fetchers: SSRF guard (#49, `crates/alfred/src/net_guard.rs`)
 - Covers admin-set URLs: calendar subscription (ICS), CalDAV, AI provider `base_url` (+ model list), WebDAV backup target, address search `geocoding.url`, plugin registries (index, `archive_url`, `repo`), tunnel "Test from outside"

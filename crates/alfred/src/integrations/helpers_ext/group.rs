@@ -360,7 +360,9 @@ impl EntityOwner for Rt {
         if targets.is_empty() {
             return Ok(Value::Null);
         }
-        hub.call_service(&call.domain, &call.service, Target::entities(targets), call.data.clone(), call.context.child()).await?;
+        // As the caller: each member is checked on its own (scope, sensitive class such as
+        // a garage door in a "Doors" group, step-up from away), not as the group.
+        hub.call_service_by(call.actor.as_ref(), &call.domain, &call.service, Target::entities(targets), call.data.clone(), call.context.child()).await?;
         Ok(Value::Null)
     }
 }
@@ -475,5 +477,41 @@ mod tests {
         assert_eq!(aggregate("last", &v).1["last_entity_id"], "sensor.c");
         assert_eq!(aggregate("min", &v).1["min_entity_id"], "sensor.a");
         assert_eq!(aggregate("median", &v[..2]).0, 2.5);
+    }
+
+    /// Fan-out runs as the caller: a member without the garage grant cannot open the
+    /// garage door through a "Doors" cover group; an admin can.
+    #[tokio::test]
+    async fn fan_out_checks_each_member_as_the_caller() {
+        use crate::auth::perm::Permissions;
+        use crate::auth::{Actor, Principal, Role, Scope};
+        let (h, _d) = hub();
+        virtual_entity(&h, "cover.garage", "closed", json!({"device_class": "garage"}));
+        virtual_entity(&h, "cover.blind", "closed", json!({"device_class": "blind"}));
+        let _c = setup(
+            &h,
+            &Group,
+            "group",
+            "g1",
+            json!({"group_type": "cover", "name": "Doors", "device_class": "blind", "entities": ["cover.garage", "cover.blind"]}),
+        )
+        .await
+        .unwrap();
+        let who = |role: Role| {
+            let scope = Scope { all: true, ..Default::default() };
+            Arc::new(Actor::new(Principal::new(Some("u".into()), "U".into(), role, Arc::new(Permissions::compile(role, &scope, Some(&h))))))
+        };
+        let member = who(Role::Member);
+        // The group itself looks like a blind (not sensitive): only checking each member stops this.
+        member.authorize(&h, "cover", "open_cover", &Target::entities(["cover.doors"]), &Default::default()).expect("the group alone is allowed");
+        let r =
+            h.call_service_by(Some(&member), "cover", "open_cover", Target::entities(["cover.doors"]), Default::default(), crate::core::Context::new()).await;
+        assert!(r.is_err(), "the member may not open the garage");
+        assert_eq!(state(&h, "cover.garage"), "closed");
+        let admin = who(Role::Admin);
+        h.call_service_by(Some(&admin), "cover", "open_cover", Target::entities(["cover.doors"]), Default::default(), crate::core::Context::new())
+            .await
+            .unwrap();
+        wait_for(|| state(&h, "cover.garage") == "open", "garage opened by the admin").await;
     }
 }

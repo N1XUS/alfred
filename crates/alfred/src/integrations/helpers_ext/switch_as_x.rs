@@ -121,7 +121,8 @@ impl EntityOwner for Rt {
         };
         let svc = if on != self.invert { "turn_on" } else { "turn_off" };
         let domain = split_entity_id(&self.source).map(|(d, _)| d).unwrap_or("switch");
-        hub.call_service(domain, svc, Target::entities([self.source.clone()]), Default::default(), call.context.child()).await?;
+        // As the caller: the switch behind it is checked on its own.
+        hub.call_service_by(call.actor.as_ref(), domain, svc, Target::entities([self.source.clone()]), Default::default(), call.context.child()).await?;
         self.publish(&call.context);
         Ok(Value::Null)
     }
