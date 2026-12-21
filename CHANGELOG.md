@@ -4,6 +4,13 @@ Newest first. Versions follow [semantic versioning](https://semver.org); before 
 
 ## Unreleased
 
+- **Signed installs:** the installer now checks that the download is signed by the Alfred project, not only its checksum, and stops if the signature is missing or does not match
+- **Signed updates:** the hub's update helper checks the release signature of a new build itself before it runs or installs it. Unsigned builds still install when you allow them in Settings → System
+- **Service settings arrive with updates:** an update now also brings the new version's service settings (and the updater itself), so there is nothing to re-run by hand; a rollback puts the old ones back
+- **Tighter service:** Alfred runs with fewer rights (no raw network access, a limited set of system calls, no access to kernel settings or logs); ping presence uses ordinary pings or TCP. Local Bluetooth adapters need an extra right that is not granted by default: use an ESPHome Bluetooth proxy, or see the Bluetooth docs
+- **Setup code:** read it with `sudo -u alfred alfred setup-code` (as the hub's user, not as root)
+- **Release key:** a different release key can no longer be set in `alfred.toml`; only a root-owned `/etc/alfred/release-key.pub` overrides it
+- **Helpers:** command-line sensors and switches, plugin downloads and the speech helper no longer see the hub's environment or extra rights
 - **Sign-in links ask first:** opening a sign-in link (a pairing QR code) while you are already signed in on that device now asks "Sign in as …?" instead of switching accounts silently
 - **Signing out:** if the hub cannot be reached to end your session, you are still signed out on the device and a warning tells you to sign that session out in Settings › Account & tokens › Sessions
 - **Album art and thumbnails:** pictures that speakers and media servers report are fetched only from your home network or the internet, never from the hub itself; a Plex token is sent only to the Plex server you set up

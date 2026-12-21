@@ -105,7 +105,7 @@ impl Auth {
                 tracing::warn!("onboarding setup code: {}", c.unwrap_or_default());
             }
             if !setup_code.is_some_and(|c| self.setup_code_ok(c)) {
-                bail!("invalid setup code (run `sudo alfred setup-code` on the hub, or check its log)");
+                bail!("invalid setup code (run `sudo -u alfred alfred setup-code` on the hub, or check its log)");
             }
         }
         let u = self.create_user_unlocked(&NewUser {

@@ -1,9 +1,33 @@
-# Build context for deploy/hub/Dockerfile and deploy/relay/Dockerfile (built from the repo root).
+# Build context for deploy/hub/Dockerfile and deploy/relay/Dockerfile (built from the repo root,
+# `COPY . .`). Nothing local, secret or bulky goes into an image layer.
+# Build output and dependencies
 target
+**/target
 **/node_modules
 dist
 ui/dist
-sketches
-site/img-src
+**/__pycache__
+# Local hub data (database, TLS keys, backups) and logs
+data
+**/data/alfred.redb*
+**/*.redb
+**/*.log
+# Secrets
+.env
+.env.*
+**/.env
+**/.env.*
+**/secrets.yaml
+**/*.key
+**/*.pem
+**/*.p12
+**/*.pfx
+**/release.key
+**/setup-code
+firmware/esphome/.esphome
+# Repository and tooling
 .git
 .claude
+**/.DS_Store
+sketches
+site/img-src

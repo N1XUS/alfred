@@ -9,9 +9,10 @@
 # Downloads use the GitHub Releases layout:
 #   <base>/latest/download/<asset>      newest release
 #   <base>/download/v<version>/<asset>  a given release
-# with assets alfred-linux-<arch>.tar.gz and SHA256SUMS.
+# with assets alfred-linux-<arch>.tar.gz, its .sig and SHA256SUMS.
 #
-# What it does: downloads the build for this CPU, checks its SHA-256, creates an
+# What it does: downloads the build for this CPU, checks its SHA-256 and its release
+# signature (Ed25519, with the release key built in below), creates an
 # unprivileged `alfred` user, installs /usr/local/bin/alfred plus the systemd units,
 # starts the hub and waits until it answers. An upgrade keeps the previous binary
 # and puts it back if the new one does not come up. Your settings and history
@@ -36,6 +37,9 @@ LIB=/usr/local/lib/alfred
 DATA=/var/lib/alfred
 UNITS=/etc/systemd/system
 TMP=""
+# The release public key (deploy/release-key.pub; scripts/release.sh checks they match). A download is
+# installed only with a valid signature by it. ALFRED_RELEASE_PUBKEY: a self-hosted release's key.
+RELEASE_KEY="${ALFRED_RELEASE_PUBKEY:-JHWPQoAaIY/FI3ud3K9Foy6+O0hjwEYS+itHza8FQqU=}"
 
 FETCH_PID=""
 STEP=0
@@ -102,7 +106,10 @@ Options:
   -h, --help      this help
 
 Env: ALFRED_VERSION, ALFRED_ARCH (armv7 | aarch64 | x86_64, overrides detection),
-     ALFRED_BASE_URL (a GitHub-style releases URL; default: this project's GitHub Releases).
+     ALFRED_BASE_URL (a GitHub-style releases URL; default: this project's GitHub Releases),
+     ALFRED_RELEASE_PUBKEY (the release key of such a self-hosted release),
+     ALFRED_INSECURE_SKIP_SIGNATURE=1 (experts only: install a download without a release
+     signature, or where neither OpenSSL 3 nor python3 can check one).
 The hub's HTTP port is [http] port in /var/lib/alfred/alfred.toml (default 8123).
 EOF
 }
@@ -164,6 +171,127 @@ release_info() { # dl asset: "version size" from the release's release.json (bes
   case "$v" in *[!0-9A-Za-z.+-]* | "") v="" ;; esac
   case "$z" in *[!0-9]* | "") z="" ;; esac
   echo "${v:--} ${z:--}"
+}
+
+# >>> release signature check: the same text in scripts/get.sh and scripts/apply-update.sh
+# (scripts/test-update-helper.sh checks that both copies match).
+# ed25519_verify KEY MSG_FILE SIG_FILE: is SIG_FILE (base64, as `alfred release-sign` prints it) an
+# Ed25519 signature of MSG_FILE's exact bytes by the release key KEY (base64, 32 bytes)?
+# 0 = yes, 1 = no, 2 = this system has nothing to check it with (OpenSSL 3 or python3).
+# A built-in RFC 8032 test vector first proves that OpenSSL can check Ed25519 at all.
+ED25519_PY='
+import sys, hashlib, base64
+p = 2**255 - 19
+L = 2**252 + 27742317777372353535851937790883648493
+d = -121665 * pow(121666, p - 2, p) % p
+I = pow(2, (p - 1) // 4, p)
+def add(P, Q):
+    A = (P[1] - P[0]) * (Q[1] - Q[0]) % p
+    B = (P[1] + P[0]) * (Q[1] + Q[0]) % p
+    C = 2 * P[3] * Q[3] * d % p
+    D = 2 * P[2] * Q[2] % p
+    E, F, G, H = B - A, D - C, D + C, B + A
+    return (E * F % p, G * H % p, F * G % p, E * H % p)
+def mul(s, P):
+    Q = (0, 1, 1, 0)
+    while s:
+        if s & 1:
+            Q = add(Q, P)
+        P = add(P, P)
+        s >>= 1
+    return Q
+def point(b):
+    y = int.from_bytes(b, "little")
+    sign = y >> 255
+    y &= (1 << 255) - 1
+    if y >= p:
+        return None
+    x2 = (y * y - 1) * pow(d * y * y + 1, p - 2, p) % p
+    x = pow(x2, (p + 3) // 8, p)
+    if (x * x - x2) % p:
+        x = x * I % p
+    if (x * x - x2) % p or (x == 0 and sign):
+        return None
+    if x & 1 != sign:
+        x = p - x
+    return (x, y, 1, x * y % p)
+def same(P, Q):
+    return (P[0] * Q[2] - Q[0] * P[2]) % p == 0 and (P[1] * Q[2] - Q[1] * P[2]) % p == 0
+def ok(key, msg, sig):
+    if len(key) != 32 or len(sig) != 64:
+        return False
+    A, R, S = point(key), point(sig[:32]), int.from_bytes(sig[32:], "little")
+    if A is None or R is None or S >= L:
+        return False
+    G = point((4 * pow(5, p - 2, p) % p).to_bytes(32, "little"))
+    h = int.from_bytes(hashlib.sha512(sig[:32] + key + msg).digest(), "little") % L
+    return same(mul(S, G), add(R, mul(h, A)))
+try:
+    key = base64.b64decode(sys.argv[1], validate=True)
+    sig = base64.b64decode(sys.argv[3], validate=True)
+    msg = open(sys.argv[2], "rb").read()
+    sys.exit(0 if ok(key, msg, sig) else 1)
+except Exception:
+    sys.exit(1)
+'
+ed25519_openssl() { # key msg_file sig_b64
+  _ed="$(mktemp -d)" || return 1
+  printf '%s\n' '-----BEGIN PUBLIC KEY-----' "MCowBQYDK2VwAyEA$1" '-----END PUBLIC KEY-----' >"$_ed/k.pem"
+  _er=1
+  if printf '%s' "$3" | openssl base64 -d -A >"$_ed/s" 2>/dev/null &&
+    openssl pkeyutl -verify -pubin -inkey "$_ed/k.pem" -rawin -in "$2" -sigfile "$_ed/s" >/dev/null 2>&1; then
+    _er=0
+  fi
+  rm -rf "$_ed"
+  return $_er
+}
+ED25519_OPENSSL=""
+ed25519_verify() {
+  _ek="$(printf '%s' "$1" | tr -d ' \t\r\n')"
+  _es="$(tr -d ' \t\r\n' 2>/dev/null <"$3")" || return 1
+  case "$_ek" in "" | *[!A-Za-z0-9+/=]*) return 1 ;; esac
+  case "$_es" in "" | *[!A-Za-z0-9+/=]*) return 1 ;; esac
+  [ ${#_ek} -eq 44 ] && [ ${#_es} -eq 88 ] && [ -r "$2" ] || return 1
+  if [ -z "$ED25519_OPENSSL" ]; then
+    ED25519_OPENSSL=no
+    if command -v openssl >/dev/null 2>&1 && _ev="$(mktemp)"; then
+      printf r >"$_ev"
+      ed25519_openssl PUAXw+hDiVqStwqnTRt+vJyYLM8uxJaMwM1V8Sr0Zgw= "$_ev" \
+        kqAJqfDUyrhyDoILX2QlQKKye1QWUD+Ps3YiI+vbadoIWsHkPhWZbkWPNhPQ8R2MOHsurrQwKu6wDSkWErsMAA== && ED25519_OPENSSL=yes
+      rm -f "$_ev"
+    fi
+  fi
+  if [ "$ED25519_OPENSSL" = yes ]; then
+    ed25519_openssl "$_ek" "$2" "$_es"
+  elif command -v python3 >/dev/null 2>&1; then
+    python3 -I -c "$ED25519_PY" "$_ek" "$2" "$_es" 2>/dev/null
+  else
+    return 2
+  fi
+}
+# <<< release signature check
+
+check_release_signature() { # file sigfile: dies unless the file carries a valid release signature
+  if [ ! -s "$2" ]; then
+    [ "${ALFRED_INSECURE_SKIP_SIGNATURE:-0}" = 1 ] || die "the release has no signature for $(basename "$1") ($(basename "$2")); not installing it.
+Unsigned builds install only with ALFRED_INSECURE_SKIP_SIGNATURE=1 (experts only)."
+    warn "No release signature; installing anyway (ALFRED_INSECURE_SKIP_SIGNATURE=1)"
+    return 0
+  fi
+  printf 'alfred-upload-v1 sha256:%s' "$(sha256 "$1")" >"$2.statement"
+  rc=0
+  ed25519_verify "$RELEASE_KEY" "$2.statement" "$2" || rc=$?
+  rm -f "$2.statement"
+  case $rc in
+    0) return 0 ;;
+    2)
+      [ "${ALFRED_INSECURE_SKIP_SIGNATURE:-0}" = 1 ] || die "cannot check the release signature here: needs OpenSSL 3 or python3.
+Install one (e.g. apt install python3-minimal) and run this again; ALFRED_INSECURE_SKIP_SIGNATURE=1 skips the check (experts only)."
+      warn "Release signature not checked: no OpenSSL 3 or python3 (ALFRED_INSECURE_SKIP_SIGNATURE=1)"
+      return 0
+      ;;
+    *) die "release signature check failed for $(basename "$1") (not published with the Alfred release key, or tampered with)" ;;
+  esac
 }
 
 sha256() {
@@ -343,7 +471,8 @@ install_alfred() {
   mkdir "$TMP/pkg"
 
   current=""
-  if [ -x "$BIN" ]; then current="$("$BIN" --version 2>/dev/null | awk '{print $NF}')" || current=""; fi
+  # As the hub's user: root never runs the installed build (the hub can stage updates for it).
+  if [ -x "$BIN" ] && id alfred >/dev/null 2>&1; then current="$(as_alfred "$BIN" --version 2>/dev/null | awk '{print $NF}')" || current=""; fi
 
   if [ -n "$LOCAL_BIN" ]; then
     # A local build plus the units and update helper from this repository checkout.
@@ -365,6 +494,11 @@ install_alfred() {
       [ -f "$ARCHIVE" ] || die "no such file: $ARCHIVE"
       header "from $ARCHIVE ($(uname -m))" "about a minute"
       step "Unpacking $ARCHIVE ($(mb "$(wc -c <"$ARCHIVE")"))"
+      # A local file is the user's choice; its signature (alfred-linux-<arch>.tar.gz.sig) is checked when it is next to it.
+      if [ -f "$ARCHIVE.sig" ]; then
+        check_release_signature "$ARCHIVE" "$ARCHIVE.sig"
+        ok "Signed with the Alfred release key"
+      fi
       tar -xzf "$ARCHIVE" -C "$TMP/pkg" || die "$ARCHIVE is not a release archive (.tar.gz)"
     else
       case "$BASE_URL" in
@@ -406,13 +540,16 @@ install_alfred() {
       took="$(since "$t0")"
       ok "Downloaded $(mb "$(wc -c <"$TMP/$asset")")${took:+ in $took}"
 
-      step "Checking the download is complete and unaltered (SHA-256)"
+      step "Checking the download is complete and unaltered (SHA-256, release signature)"
       fetch "$dl/SHA256SUMS" "$TMP/SHA256SUMS" || die "could not download checksums from $dl/"
       want="$(awk -v f="$asset" '$2 == f || $2 == "*" f {print $1}' "$TMP/SHA256SUMS")"
       [ -n "$want" ] || die "$asset is not listed in SHA256SUMS"
       got="$(sha256 "$TMP/$asset")"
       [ "$want" = "$got" ] || die "checksum mismatch for $asset (download corrupted or tampered with)"
       ok "Checksum matches the release's SHA256SUMS"
+      fetch "$dl/$asset.sig" "$TMP/$asset.sig" 2>/dev/null || rm -f "$TMP/$asset.sig"
+      check_release_signature "$TMP/$asset" "$TMP/$asset.sig"
+      [ -s "$TMP/$asset.sig" ] && ok "Signed with the Alfred release key"
 
       step "Unpacking"
       tar -xzf "$TMP/$asset" -C "$TMP/pkg"
@@ -517,7 +654,7 @@ install_alfred() {
     say ""
     say "The first person to open it creates the owner account."
     say "From another device it asks for a one-time setup code:"
-    say "  sudo alfred setup-code"
+    say "  sudo -u alfred alfred setup-code"
     say "  ${D}(older builds: journalctl -u alfred | grep -i 'setup code')${N}"
   fi
   say ""
@@ -579,4 +716,5 @@ main() {
   if [ $ACTION = uninstall ]; then uninstall_alfred; else install_alfred; fi
 }
 
-main "$@"
+# ALFRED_GET_NO_MAIN=1: only define the functions (scripts/test-update-helper.sh, the release image workflow).
+[ "${ALFRED_GET_NO_MAIN:-0}" = 1 ] || main "$@"

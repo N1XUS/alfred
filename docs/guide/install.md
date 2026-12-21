@@ -12,11 +12,12 @@
 curl -fsSL https://github.com/N1XUS/alfred/releases/latest/download/install.sh | sudo sh
 ```
 
-It downloads the build for your processor, checks it, installs Alfred as a service that starts with the Pi, and prints the address to open. Nothing is changed if the port is taken or the disk is too full.
+It downloads the build for your processor, checks that it is complete and signed by the Alfred project, installs Alfred as a service that starts with the Pi, and prints the address to open. Nothing is changed if the port is taken, the disk is too full or the signature does not match.
 
 It takes about 6 minutes on a Pi 2, mostly the download (about 23 MB). It shows the size and an estimate first, then a progress bar and numbered steps (download, checksum, unpack, system check, install, start), and at the end the address, how to see the log and how to uninstall.
 
 - Running it again upgrades; your data stays. A version that does not start is rolled back.
+- Later updates come from Settings → System, with the same signature check; they also bring the service settings of the new version, so there is nothing to run by hand.
 - Options go after `sh -s --`, for example `| sudo sh -s -- --version 0.1.0`. `-h` lists them.
 - `--uninstall` removes Alfred and keeps your data. `--purge` deletes the data too, and the `alfred` service user. An `alfred` account you log in with (home in `/home`) is kept.
 
@@ -46,6 +47,7 @@ On a computer with [Rust](https://rustup.rs), Node 24 and [Zig](https://ziglang.
 | Configuration file (port and similar) | `/var/lib/alfred/alfred.toml` |
 | Secrets as environment variables | `/etc/alfred/env` |
 | Log | `journalctl -u alfred` |
+| Setup code for the first account | `sudo -u alfred alfred setup-code` |
 
 ## If it does not start
 

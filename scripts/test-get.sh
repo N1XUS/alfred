@@ -7,7 +7,9 @@
 #
 # The container has no systemd, so a small stand-in `systemctl` starts and stops
 # the hub as the alfred user; everything else (download, checksum, user, files,
-# health check, rollback, uninstall) is the real installer.
+# health check, rollback, uninstall) is the real installer. The archives are signed again with a
+# throwaway key (ALFRED_RELEASE_PUBKEY), so any packaged release works; scripts/test-update-helper.sh
+# covers the signature check itself without Docker.
 # Env: IMAGE (default node:24-bookworm), ARCH (default armv7: runs under qemu on any host).
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -19,6 +21,7 @@ REL="$(ls -d dist/release/v* 2>/dev/null | sort -V | tail -1)"
 docker run --rm -i \
   -v "$PWD/$REL:/release/$(basename "$REL"):ro" \
   -v "$PWD/scripts/get.sh:/get.sh:ro" \
+  -v "$PWD/deploy/release-key.pub:/release-key.pub:ro" \
   -e ARCH="$ARCH" \
   "$IMAGE" bash -s <<'IN_CONTAINER'
 set -uo pipefail
@@ -31,6 +34,14 @@ bad() { printf '\033[31mFAIL\033[0m %s\n' "$*"; fail=1; }
 #   /releases/download/<tag>/<asset>   -> /srv/<tag>/<asset>
 mkdir -p /srv && cp -r /release/. /srv/ && cd /srv
 TAG="$(ls -d v* | sort -V | tail -1)"; echo "$TAG" >/srv/LATEST
+# A throwaway release key (the real one never leaves the release machine).
+openssl genpkey -algorithm ed25519 -out /tmp/test-release.pem
+export ALFRED_RELEASE_PUBKEY="$(openssl pkey -in /tmp/test-release.pem -pubout -outform DER | tail -c 32 | openssl base64 -A)"
+sign() { # file -> file.sig, as `alfred release-sign --upload` makes it
+  printf 'alfred-upload-v1 sha256:%s' "$(sha256sum "$1" | cut -d' ' -f1)" >/tmp/stmt
+  openssl pkeyutl -sign -inkey /tmp/test-release.pem -rawin -in /tmp/stmt | openssl base64 -A >"$1.sig"
+}
+for f in /srv/v*/alfred-linux-*.tar.gz; do sign "$f"; done
 node -e '
   const http = require("http"), fs = require("fs"), path = require("path");
   http.createServer((q, r) => {
@@ -79,7 +90,8 @@ if out="$(sh /get.sh 2>&1)"; then
   echo "$out" | sed 's/^/   /'
   echo "$out" | grep -q "Alfred $V is running" && pass "fresh install starts the hub" || bad "no running message"
   echo "$out" | grep -q "creates the owner account" && pass "first-run hint shown" || bad "no first-run hint"
-  echo "$out" | grep -q "alfred setup-code" && pass "setup-code hint shown" || bad "no setup-code hint"
+  echo "$out" | grep -q "sudo -u alfred alfred setup-code" && pass "setup-code hint shown (as the alfred user)" || bad "no setup-code hint"
+  echo "$out" | grep -q "Signed with the Alfred release key" && pass "release signature checked" || bad "no signature check"
   echo "$out" | grep -q "Installing:  Alfred $V (newest release) for $ARCH" && echo "$out" | grep -q "Your data:   /var/lib/alfred" && pass "header shows version from release.json" || bad "no header with version"
   echo "$out" | grep -Eq "^Step 1/6: Downloading Alfred for $ARCH \([0-9.]+ MB\)$" && pass "size shown before the download" || bad "no size before download"
   for n in 1 2 3 4 5 6; do echo "$out" | grep -q "^Step $n/6: " || bad "no Step $n/6 line"; done
@@ -110,6 +122,14 @@ cp "/srv/$TAG/SHA256SUMS" /tmp/sums.bak
 sed -i 's/^./0/' "/srv/$TAG/SHA256SUMS"
 out="$(sh /get.sh 2>&1)" && bad "tampered archive accepted" || { echo "$out" | grep -q "checksum mismatch" && pass "checksum mismatch refused" || { echo "$out"; bad "wrong error"; }; }
 cp /tmp/sums.bak "/srv/$TAG/SHA256SUMS"
+A="/srv/$TAG/alfred-linux-$ARCH.tar.gz"
+cp "$A.sig" /tmp/sig.bak
+if [ "$(head -c 1 "$A.sig")" = A ]; then sed -i 's/^./B/' "$A.sig"; else sed -i 's/^./A/' "$A.sig"; fi
+out="$(sh /get.sh 2>&1)" && bad "tampered signature accepted" || { echo "$out" | grep -q "signature check failed" && pass "tampered signature refused" || { echo "$out"; bad "wrong error (signature)"; }; }
+rm -f "$A.sig"
+out="$(sh /get.sh 2>&1)" && bad "missing signature accepted" || { echo "$out" | grep -q "no signature" && pass "missing signature refused" || { echo "$out"; bad "wrong error (no signature)"; }; }
+cp /tmp/sig.bak "$A.sig"
+out="$(ALFRED_RELEASE_PUBKEY="$(tr -d '[:space:]' </release-key.pub)" sh /get.sh 2>&1)" && bad "throwaway signature accepted with the real key" || pass "signature by another key refused"
 curl -fs http://127.0.0.1:8123/api/health >/dev/null && pass "hub untouched after refused download" || bad "hub down after refusal"
 
 echo "== 4. a broken new version rolls back"
@@ -122,6 +142,7 @@ mkdir -p /tmp/cur && tar -xzf "/srv/$TAG/alfred-linux-$ARCH.tar.gz" -C /tmp/cur
 cp /tmp/cur/*/apply-update.sh "$d/"; cp /tmp/cur/*/systemd/* "$d/systemd/"; echo "$B" >"$d/VERSION"
 tar -C /tmp/stage -czf "/srv/v$B/alfred-linux-$ARCH.tar.gz" "alfred-$B-linux-$ARCH"
 (cd "/srv/v$B" && sha256sum "alfred-linux-$ARCH.tar.gz" >SHA256SUMS)
+sign "/srv/v$B/alfred-linux-$ARCH.tar.gz"
 out="$(sh /get.sh --version $B 2>&1)" && bad "broken upgrade reported success" || {
   echo "$out" | grep -q "restoring $V" && pass "broken upgrade detected, rolling back" || { echo "$out"; bad "no rollback"; }
 }

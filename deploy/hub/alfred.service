@@ -28,13 +28,42 @@ SuccessExitStatus=10
 # heartbeat ping): a stuck hub is killed and restarted. No WatchdogSec= here,
 # so an older build without the heartbeat is never killed for missing it.
 NotifyAccess=main
-AmbientCapabilities=CAP_NET_BIND_SERVICE CAP_NET_RAW
+MemoryHigh=400M
+
+# Hardening. The update helper keeps this file in step with each signed release, so an
+# installed hub gets new settings with its next update (scripts/apply-update.sh).
+# Capabilities: only binding ports below 1024 (an [http] port of 80 / 443). Ping uses
+# unprivileged ICMP (net.ipv4.ping_group_range, set by systemd) or TCP; no raw sockets.
+# A local Bluetooth adapter needs CAP_NET_ADMIN, which is not granted: see docs/security.md.
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+AmbientCapabilities=CAP_NET_BIND_SERVICE
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
 ReadWritePaths=/var/lib/alfred
 PrivateTmp=true
-MemoryHigh=400M
+UMask=0077
+# Serial (Zigbee / Z-Wave sticks), GPIO, audio and cameras stay reachable: no PrivateDevices=
+# or DeviceAllow=, and no ProtectClock= (it limits device access on some systemd versions).
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectHostname=true
+# systemd 247+; older versions skip it with a warning.
+ProtectProc=invisible
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+# Netlink: network interface list (discovery, TLS names); Bluetooth: local adapters.
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK AF_BLUETOOTH
+SystemCallArchitectures=native
+# Plugins, the terminal and the voice helper need nothing beyond @system-service. A call
+# outside it fails with EPERM instead of killing the hub. No MemoryDenyWriteExecute=:
+# plugins may run on a JIT (node).
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
 
 [Install]
 WantedBy=multi-user.target
