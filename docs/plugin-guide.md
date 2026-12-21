@@ -183,7 +183,8 @@ Calls to services nobody owns are emulated: `switch|light|fan|input_boolean.turn
 ## 4. Install on a hub
 
 - Copy the SDK file into the plugin folder (Python/Node) or build binaries (Rust).
-- `POST /api/plugins/install {"source": "https://github.com/you/alfred-hello"}` (git) or a local path — or drop the folder into `<config_dir>/plugins/hello/` and restart.
+- `POST /api/plugins/install {"source": "https://github.com/you/alfred-hello"}` (git) or a local path, as the owner (fresh password) — or drop the folder into `<config_dir>/plugins/hello/` and restart.
+- Plugins run as the hub's user with its file access: owners install only code they trust (docs/plugins.md → Trust).
 - Configure in the UI (form from `config_schema`); logs: `GET /api/plugins/hello/logs`.
 
 ## SDK cheat sheet

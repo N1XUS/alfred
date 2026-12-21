@@ -30,9 +30,9 @@ Alfred is configurable and controllable by AI agents. One tool registry (`crates
 
 ## Auth & scopes
 
-- Bearer tokens: scoped MCP tokens (Settings or `create_token` tool), OAuth access tokens, or plain long-lived/session tokens (= user's role, sensitive actions need confirmation).
+- Bearer tokens: scoped MCP tokens (Settings or `create_token` tool), OAuth access tokens, or plain long-lived/session tokens (= user's role, sensitive actions need confirmation). Never phone tokens or guest-link sessions (401); `local_only` accounts not from away.
 - Scoped/OAuth tokens only work on `/api/mcp`; REST/WS reject them.
-- Scopes: `read` (state, history, logbook, search, explain) < `control` (+ services, scripts, scenes) < `admin` (+ configuration). Capped by the user's role at use time (owner / admin: up to admin; member: control; restricted / guest: no tokens), and intersected with the user's scope: a token never sees or controls more than its user can now, `allow_sensitive` included (a lock the user may not operate stays refused). Read tokens never see write tools.
+- Scopes: `read` (state, history, logbook, search, explain) < `control` (+ services, scripts, scenes) < `admin` (+ configuration). Capped by the user's role at use time (owner / admin: up to admin; others: control; restricted users / guests cannot create tokens or approve OAuth clients), and intersected with the user's scope: a token never sees or controls more than its user can now, `allow_sensitive` included (a lock the user may not operate stays refused). Read tokens never see write tools.
 - Allowlist: entity ids, `domain.*` globs, areas. Allowlisted tokens: no admin tools, no `render_template` (templates read any entity), service calls must target allowed entities explicitly, resources filtered; `list_scripts` / `list_scenes` (and scene member entities) / `presence_status` trackers filtered by `script.<id>` / `scene.<id>` / entity id.
 - OAuth 2.1: `/oauth/authorize` (code + PKCE S256 only, `resource` audience, `iss` in response), `/oauth/token` (code, refresh with rotation; family revoked on refresh; refresh tokens single use, a replayed one signs the client out), `/oauth/register` (DCR; https / loopback http / private-use scheme redirect URIs; 10/min/IP; 200 clients max: approved clients never evicted, stale never-approved (>1 h) evicted oldest first, ≤20 fresh pending per IP, else 429), `/oauth/revoke`, client ID metadata documents (HTTPS `client_id`, SSRF-guarded fetch). Access 1 h, refresh 30 d. Metadata: `/.well-known/oauth-authorization-server[/…]`, `/.well-known/openid-configuration`, `/.well-known/oauth-protected-resource[/api/mcp]`. 401 carries `WWW-Authenticate: Bearer resource_metadata="…"`.
 - Behind the relay: base URL from trusted `X-Forwarded-Proto/Host/Prefix`; relay maps `/.well-known/oauth-*/h/<id>` → hub.
@@ -41,14 +41,15 @@ Alfred is configurable and controllable by AI agents. One tool registry (`crates
 
 - Sensitive actions: locks, alarm panels, opening covers/valves/garage doors, notify, network/MQTT/shell services, scenes (may unlock), deleting automations/scripts/scenes, removing integrations, creating tokens/users, restart.
 - Stored steps count too: `create_automation` / `save_script` / `use_blueprint` (not dry runs) whose resolved steps include a sensitive action; `run_script` / `trigger_automation` of one that does; `set_automation_enabled` switching one on (disabling never asks); `call_service` starting one (`script.turn_on` / `toggle`, `script.<id>`, `homeassistant.turn_on` on a script). Steps walked through `choose` / `default` / `if`-`then`-`else` / `repeat` / `parallel` / `sequence` and called scripts; templated services and templated targets (`target`, or `entity_id` / `device_id` / `area_id` / `floor_id` / `label_id` at top level or in `data`, incl. device actions) count as sensitive, whatever the service. `import_blueprint` with `overwrite` too.
+- `allow_sensitive` = the agent may run sensitive actions without asking (never beyond the user's own rights). Exceptions, always held for a person: unlock / disarm / open entry covers & valves, `import_blueprint` from an unlisted host.
 - Unless the token has `allow_sensitive`, the call is held and confirmed by, in order of preference:
   1. MCP elicitation — stateless: `resultType: "input_required"` + HMAC-signed `requestState` (principal, 5 min TTL, call digest); legacy: `elicitation/create` on the POST SSE stream (120 s).
   2. Echo: result `status: confirmation_required` + `confirm_token`; agent calls `confirm_action` within 60 s after the user agreed (same token/principal only, single use).
      - Never for unlock / disarm / open entry covers & valves (any token, also `allow_sensitive`, also at home): no token handed out, `confirm_action` refuses; result `approve_in_app: true`. Person approves via elicitation or the in-app card only.
      - Never for the in-app assistant: no token, no `confirm_action` tool; chat shows an Approve card.
   - Summary shown to the user / agent: every target counted ("… and N more"), names stripped of control chars and capped at 60 chars; agent text wraps it in `<alfred_data>`.
-  3. In-app approval card (5 min): floating approve/deny card; `GET /api/mcp/confirmations`, `POST …/{id}/approve|deny`; bus events `mcp_confirmation_created` / `mcp_confirmation_resolved` (`{id}`) and `ai_confirmations` (`{count}`).
-- From away (request through the remote relay, Security setting "step-up" on): unlocking, disarming and opening entry covers / valves are always held, even with `allow_sensitive`, and only the in-app card runs them (no elicitation, no echo token; result `approve_in_app: true`). Approving from away asks for the password or an authenticator code first (docs/api.md "Step-up from away"). Approvals and declines go to the access log.
+  3. In-app approval card (5 min): floating approve/deny card; approvable by the user it acts for or an owner / admin (`confirm::may_decide`), runs with the requester's rights; `create_token` / `create_user` need a fresh password / code and never a phone token; `GET /api/mcp/confirmations`, `POST …/{id}/approve|deny`; bus events `mcp_confirmation_created` / `mcp_confirmation_resolved` (`{id}`) and `ai_confirmations` (`{count}`).
+- From away (relay, Cloudflare Tunnel or any other way from outside, docs/security.md "Away from home"; Security setting "step-up" on): unlocking, disarming and opening entry covers / valves are always held, even with `allow_sensitive`, and only the in-app card runs them (no elicitation, no echo token; result `approve_in_app: true`). Approving from away asks for the password or an authenticator code first (docs/api.md "Step-up from away"). Approvals and declines go to the access log.
 - Admin-only services stay admin-only; `ai.*` never callable by agents.
 - Rate limit: 120 write calls/min per token (`rate_limited`).
 - Audit: every tool call (time, source, user, token, client, tool, redacted args, status, error, duration); 30 days; successful read-only calls kept apart (2000) from changes, sensitive actions, refusals and errors (5000), so reads never push those out; `GET /api/mcp/audit?limit=&tool=&status=&user_id=` (admin, both newest first).
@@ -101,7 +102,7 @@ Unknown kinds: ignore.
 ## REST (app)
 
 - `GET /api/mcp/info` → endpoints (LAN/remote), versions, tool count, scopes.
-- `GET|POST /api/mcp/tokens`, `DELETE /api/mcp/tokens/{id}` (own; admins any).
+- `GET|POST /api/mcp/tokens` (own; creating needs a fresh step-up, restricted / guest 403), `DELETE /api/mcp/tokens/{id}` (own; admins also tokens of users they manage, never the owner's).
 - `GET /api/oauth/requests/{id}`, `POST /api/oauth/requests/{id} {approve, scope?, allow_sensitive?}` → `{redirect_to}` (consent screen).
 
 ## Tools

@@ -58,11 +58,18 @@ ssdp = [{ st = "urn:schemas-upnp-org:device:Basic:1", manufacturer = "Acme" }]
 
 Discovery matches show under Integrations → Discovered; Configure saves the pre-filled values as the plugin's options (`PUT /api/plugins/:id/options`). Template vars: `{name}` `{host}` `{hostname}` `{port}` `{txt:key}` (mDNS), `{host}` `{port}` `{usn}` `{uuid}` `{header:x}` `{friendly_name}` `{manufacturer}` `{model}` `{serial}` (SSDP); `a|b` = first non-empty.
 
-Install: `POST /api/plugins/install {"source": "<git url | local path>"}` (git clone / copy into plugins dir), or drop the folder in manually and restart. User options stored by hub, passed in `initialize`.
+Install: `POST /api/plugins/install {"source": "<git url | local path>"}` (git clone / copy into plugins dir; owner only, fresh password), or drop the folder in manually and restart. User options stored by hub, passed in `initialize`.
+
+## Trust
+
+- A plugin is fully trusted code: its process runs as the hub's service user on the hub and can read what that user can, stored secrets included. Install only plugins you trust.
+- Hence installing plugins and adding plugin sources (registries) is owner only, with a fresh password (docs/security.md). Admins configure, start / stop and remove installed plugins.
+- Started with a cleared environment (no hub API keys or tokens from the environment; `plugins::contain_child`), on Linux without ambient capabilities; no file system sandbox beyond the hub's own systemd limits.
+- The scope below limits what a plugin may ask the hub to do over JSON-RPC, not what its code can do on the machine.
 
 ## Scope (least privilege)
 
-Plugins run with no hub rights beyond their own entities. Enforced in `plugins/mod.rs` `dispatch`, declared in `plugin.toml`, shown to admins on the plugin card (Integrations → Plugins → "Access"; `GET /api/plugins` → `scope`).
+Over JSON-RPC a plugin gets no hub rights beyond its own entities. Enforced in `plugins/mod.rs` `dispatch`, declared in `plugin.toml`, shown to admins on the plugin card (Integrations → Plugins → "Access"; `GET /api/plugins` → `scope`).
 
 | request | allowed when | error names |
 |---|---|---|
@@ -217,7 +224,7 @@ Errors: JSON-RPC error object `{ "code": -32000, "message": "..." }`.
 - `log` levels: `debug|info|warn|warning|error`.
 - `register_entity` without `state` keeps existing state. `set_state` merges attributes by default (`merge: false` replaces).
 - `remove_entity` fires `state_changed` with `new_state: null`.
-- `ServiceDesc.access` — who may call the service: `control` (anyone who may operate the entities it targets; untargeted calls need a whole-home scope), `configure`, `admin` or `sensitive` (admins; the assistant only with `ai.allow_sensitive`). **Omitted = `admin`** (deny by default). SDKs: `service(..., access="control")` / `{ access: 'control' }`.
+- `ServiceDesc.access` — who may call the service: `control` (anyone who may operate the entities it targets; untargeted calls need a whole-home scope), `configure`, `admin` or `sensitive` (admins; agents ask a person first unless allowed to act without asking). **Omitted = `admin`** (deny by default). SDKs: `service(..., access="control")` / `{ access: 'control' }`.
 - Reserved names keep the hub's floor whatever is declared: `*.reload`, `automation.turn_on/off/toggle`, `homeassistant.*` → at least `configure`; `rest*`, `shell_command.*`, `command_line.*`, `python_script.*`, `mqtt.publish/dump`, `ai.*`, `zwave_js.*`, `matter.*`, `system.*` → `sensitive` (`core::services::unregistered_access`).
 - `register_service` for an entity domain (light, switch, …) is not registered globally — calls route to the plugin via entity ownership (`call_service` request to plugin with only plugin-owned `entity_id`s).
 - `call_service` hub → plugin params: `{ domain, service, entity_ids: [...], data, context }` — targets already resolved to plugin-owned entity ids.

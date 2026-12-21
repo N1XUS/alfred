@@ -41,6 +41,6 @@ Ollama also offers cloud models. Those leave your home, and Alfred says so.
 | Cloud devices (Netatmo, tado, Easee, Spotify…) | their maker, as with the maker's own app |
 | Tuya | Tuya's cloud once, to read the keys of your devices; afterwards local only |
 | Remote access | see [Use it away from home](remote-access.md#who-can-see-the-traffic) |
-| Plugins | whatever the plugin does; its page lists what it may touch in the hub |
+| Plugins | whatever the plugin does: it runs on the hub with the hub's rights and can read what the hub stores. Its page lists what it may ask the hub to do. Install only plugins you trust (the owner installs them) |
 
 Found something missing from this page? That is a bug, please [report it](https://github.com/N1XUS/alfred/issues).

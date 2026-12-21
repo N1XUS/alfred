@@ -2,7 +2,7 @@
 
 ## Backups
 
-Settings → System → Backup.
+Settings → System → Backup. Admins can back up now; the schedule, passwords, downloading, uploading and restoring are for the owner, who enters the password again.
 
 - **Back up now**, or every day or week at a set time. Old ones are deleted once there are more than you want to keep.
 - **Keep a copy off the hub.** SD cards fail. Alfred can copy each backup to a mounted folder (network drive, USB stick) or a WebDAV server.
@@ -10,7 +10,7 @@ Settings → System → Backup.
 
 ### Restore
 
-- From the app: pick a backup or upload one, then **Restore**. The hub restarts with it and keeps the previous database next to it.
+- From the app (owner): pick a backup or upload one, then **Restore**. The hub restarts with it and keeps the previous database next to it.
 - On a new hub: choose **Restore from a backup** on the very first screen.
 - When the app does not open:
 
@@ -24,9 +24,9 @@ Settings → System → Backup.
 
 ## Updates
 
-Settings → System → Update hub. Release builds look for a new version once a day and tell you; installing is one tap.
+Settings → System → Update hub. Release builds look for a new version once a day and tell you; installing is one tap (owner, after entering the password again).
 
-- Only releases signed with Alfred's key are accepted, and never an older version.
+- Only releases signed with Alfred's key are accepted; one-tap updates never install an older version.
 - If the new version does not come up, the previous one is put back by itself.
 - An update also brings the new version's service settings; nothing to run by hand.
 - Running the installer again also upgrades.

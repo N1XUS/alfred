@@ -9,7 +9,7 @@ All paths relative to hub base. UI must call them **relative** (`api/...`, never
 - `?access_token=<token>` query is accepted **only** on `GET /api/websocket` and `POST /api/ai/conversation/stream`; elsewhere it is ignored (→ 401).
 - Token types: session (from login, 30 day sliding; from a guest link: fixed, ends with the link) and long-lived (created by user, for scripts/mobile; not for restricted users / guests).
 - Password change (own or admin reset) revokes **all** of the user's tokens incl. long-lived; a self-change keeps the token used for the request.
-- Login throttling: per (client IP, username) 5 free failures, per client IP 20; then backoff 30 s doubling to 1 h → 429. Client IP = TCP peer, or last `X-Forwarded-For` hop from `http.trusted_proxies`.
+- Login throttling: per (client IP, username) 5 free failures, per client IP 20; then backoff 30 s doubling to 1 h → 429. Per username from all addresses together 30 free failures, then backoff capped at 5 min (rotating addresses cannot brute-force one account, and an account cannot be locked out for long). Client IP = TCP peer, or last `X-Forwarded-For` hop from `http.trusted_proxies`.
 - 401 → UI shows login.
 
 | Method | Path | Body | Response |
@@ -28,7 +28,7 @@ All paths relative to hub base. UI must call them **relative** (`api/...`, never
 | POST | `/api/brief/evening/send` | admin | Send today's summary now → `{sent, service?, title?, message?}`; `sent:false` when nothing new. |
 | POST | `/api/onboarding/interview/describe` | `{ "text" }` (admin) | Free-form answer: fills floors / rooms / heating / emitters the text covers (AI provider if set up, else local reader), rebuilds the house, returns the view of the first open question + `understood: { by: ai\|local, floors?, rooms?, heating?, emitters? }`. 400 when nothing was understood. View has `can_describe` on floors/rooms/heating/emitters. |
 | POST | `/api/onboarding/interview/back` · `/skip` `{ "all"?: bool }` · `/restart` | – (admin) | Previous step (answers kept) · skip a step (house steps only all at once) or end it · start again (an existing plan is kept: starts at heating). |
-| POST | `/api/auth/login` | `{ "username","password" }` | `{ "token","user": User }`, or `{ "mfa_required": true, "mfa_token" }` when the user has two-factor on (no session yet). 401 wrong credentials; 429 backoff (5 failures per ip+username or 20 per ip → 30 s doubling to 1 h) |
+| POST | `/api/auth/login` | `{ "username","password" }` | `{ "token","user": User }`, or `{ "mfa_required": true, "mfa_token" }` when the user has two-factor on (no session yet). 401 wrong credentials; 429 backoff (5 failures per ip+username or 20 per ip → 30 s doubling to 1 h; 30 per username from all addresses → capped at 5 min) |
 | POST | `/api/auth/login/mfa` | `{ "mfa_token","code" }` | `{ "token","user": User }`; `code` = 6-digit TOTP (each 30 s step accepted once, ±1 step drift) or an unused recovery code (consumed). Challenge: 5 min, 5 wrong codes, bound to the client ip; per-user code throttle. 401 `invalid code` / `sign-in expired…` |
 | GET | `/api/auth/mfa` | – | `{ "enabled": bool, "recovery_codes_left": n\|null }` |
 | POST | `/api/auth/mfa/setup` | – | `{ "secret","uri" }` (base32 secret, `otpauth://` URI for the QR); pending 10 min |
@@ -379,10 +379,10 @@ OAuth2 integrations list `"oauth2": { "console_url","credentials": bool,"device"
 | POST | `/api/homekit/:entry_id/reset` | – (admin) | reset pairing (new identity + setup code); returns status |
 | POST | `/api/homekit/accessory` | `{ "entity_id" }` (admin) | create an accessory-mode HomeKit entry (TVs) on the next free port; returns the entry |
 | GET | `/api/plugins` | – | `[{ "id","name","version","description","author","status":"running"\|"stopped"\|"crashed"\|"disabled","pid","restarts","entities":n,"last_error","homepage" }]` |
-| POST | `/api/plugins/install` | `{ "source": "git URL or local path" }` | Plugin |
-| POST | `/api/plugins/:id/(start\|stop\|restart\|enable\|disable)` | – | Plugin |
-| DELETE | `/api/plugins/:id` | – | `{}` |
-| GET | `/api/plugins/:id/logs` | – | `[{ "time","level","message" }]` |
+| POST | `/api/plugins/install` | `{ "source": "git URL or local path" }` (owner; fresh step-up) | Plugin |
+| POST | `/api/plugins/:id/(start\|stop\|restart\|enable\|disable)` | – (admin) | Plugin |
+| DELETE | `/api/plugins/:id` | – (admin) | `{}` |
+| GET | `/api/plugins/:id/logs` | – (admin) | `[{ "time","level","message" }]` |
 
 `ConfigEntry = { "entry_id","domain","title","options":{},"state":"loaded"\|"failed"\|"not_loaded","error"? }`
 
@@ -636,7 +636,7 @@ Token also accepted as `?access_token=` query (browser) — first frame then ski
 Limits per connection: 256 subscriptions (`too_many_subscriptions`); reusing a subscription `id` replaces (stops) the previous one; 32 concurrent `call_service` (`too_many_calls`). `call_service` of a sensitive service, or of a target outside the caller's role / scope, by a non-admin → `unauthorized` (same rules as REST, "Users and roles"); unlock / disarm / open through the relay without a fresh step-up → `step_up_required` (see "Step-up from away"). Role, scope and temporary-access changes apply to open connections at once. `render_template` has the `/api/template` limits.
 
 Non-admins (WS):
-- `fire_event` → `unauthorized` except `tag_scanned` (as `POST /api/events`).
+- `fire_event` → `unauthorized` except `tag_scanned` for members (restricted users / guests: `unauthorized`; as `POST /api/events`).
 - `subscribe_events` limited to (non-admins): `state_changed`, `automation_triggered`, `automation_reloaded`, `script_started`, `scene_reloaded`, `component_loaded`, `core_config_updated`, `service_registered`, `service_removed`, `themes_updated`, `panels_updated`, `lovelace_updated`, `*_registry_updated` (area, device, entity, floor, label, category, repairs_issue), `persistent_notifications_updated`, `homeassistant_started`, `homeassistant_stop`, `house_updated`, `heating_updated`, `mcp_confirmation_created`, `mcp_confirmation_resolved`. Other type → `unauthorized`; no `event_type` → only these.
 - `call_service` events (who did what, with codes): admins only. `state_changed`, `automation_triggered`, `script_started` events and `get_states` / `subscribe_entities`: only entities the caller can see.
 

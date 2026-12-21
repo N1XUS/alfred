@@ -4,8 +4,8 @@ Home Assistant style custom cards: a JavaScript module defines a web component; 
 
 ## Security model
 
-- A module runs in the app page with the **viewing user's session**: reads all they can see, calls services as them. Same as HA.
-- Admin-only: upload, replace, enable, delete (`Admin` extractor); step-up (password / code) when done through the remote relay; every change in the access log (`security_settings`).
+- A module runs in the app page with the **viewing user's session**: reads all they can see, calls services as them. Same as HA. Upload or enable only code you trust.
+- Admin-only: upload, replace, enable, delete (`Admin` extractor); step-up (password / code) when done from away (relay, Cloudflare Tunnel, other outside access); every change in the access log (`security_settings`).
 - UI asks before adding / replacing / enabling, with the warning above.
 - Hub-served only: modules come from `/api/dashboard_resources/…` on the hub itself. No external URLs (the UI refuses anything else).
 - Loaded only after sign-in, only when a dashboard shows a `custom:` card or the card picker opens.
@@ -14,7 +14,7 @@ Home Assistant style custom cards: a JavaScript module defines a web component; 
   - admin switch off: Settings › System › Dashboard resources › "Load custom cards",
   - page opened with `?safe=1` (query or hash route, e.g. `http://hub:8123/?safe=1#/`): recover from a card that breaks the UI.
 - Served files: `Content-Type: text/javascript; charset=utf-8`, `X-Content-Type-Options: nosniff`, `Cross-Origin-Resource-Policy: same-origin`, `ETag`; `Cache-Control: public, max-age=31536000, immutable` under the versioned URL (`?v=<hash>`), else `no-cache`. No auth (module scripts can't send a Bearer header); disabled resources 404.
-- No CSP is set by the UI today; if one is added, `script-src 'self'` covers these modules.
+- The hub's Content-Security-Policy (`script-src 'self' blob:`, docs/security.md › HTTP headers) allows these modules since the hub serves them; scripts from other origins are blocked.
 - Permissions stay server-side: `hass.states` only holds what the hub sends this user; `callService` / `callWS` go through the normal API.
 
 ## Resources

@@ -1,10 +1,90 @@
 # Security model (hub)
 
-Roles, scopes and sensitive grants: `docs/design/user-roles.md`. This page: who may call what, and the hub's baseline hardening. Revision 2026-12-13.
+This page: threat model, who may do what, and how the hub enforces it. Design notes for roles and scopes: [design/user-roles.md](design/user-roles.md). Reporting a problem: [SECURITY.md](../SECURITY.md). Revision 2026-12-21.
+
+## Threat model
+
+### Assets
+- Control of the home: switches, heating, scripts, automations; above all locks, alarm panels, garage / gate / door covers, valves
+- Cameras and pictures; location and presence history (people, phones, router presence, what the hub learned about routines)
+- Credentials: passwords (argon2 hashes), two-factor secrets, sessions and tokens, integration keys and cloud tokens, AI provider keys, the phone push key, backup passwords
+- The hub machine itself (the hub's service user and what it can read)
+
+### Actors and trust
+- **Owner**: fully trusted; may run code on the hub (plugins, `command_line`, terminal, updates, backups / restores)
+- **Admins**: trusted to configure the home and manage members; not trusted with code on the hub, backups / restores or other admins
+- **Members**: whole home by default (scope can narrow it); unlock / disarm / open, cameras and presence only when granted
+- **Restricted users, guests, guest links**: only their scope, never sensitive domains (one-entity temporary grants aside); guest links home-only unless the admin allowed away
+- **Assistant** (in-app AI): acts as the person chatting; its input (home data, names, web pages) may carry prompt injection → treated as untrusted
+- **MCP clients**: act through a token capped by the user's role and scope at use time; same injection risk
+- **Phones** (Alfred app): act as their user; cannot mint credentials or change accounts
+- **Plugins**: fully trusted code once installed (run as the hub's user); their JSON-RPC calls into the hub are scoped
+- **Devices and services on the LAN**: may be compromised or lie; the hub limits what their data can reach (outbound fetch guard, parsers, limits)
+- **Internet**: reaches the hub only through the relay, Cloudflare Tunnel, a reverse proxy or port forwarding → counted as away from home
+- **Relay / Cloudflare operator**: forwards traffic; authentication stays on the hub
+- **Update channel** (GitHub releases, mirrors): untrusted transport; only builds signed with the release key install
+
+### Trust boundaries
+- Browser / app / MCP client ↔ hub API: every call authenticated (bearer token) and checked as its caller
+- Home network ↔ away: decided once per request, fail closed ([Away from home](#away-from-home-apiis_remote))
+- Agent (model) ↔ person: sensitive actions wait for a person unless the token / assistant setting allows acting without asking; unlock / disarm / open always wait ([Assistant / MCP](#assistant--mcp))
+- Plugin JSON-RPC ↔ hub: declared scope only ([Plugins](#plugins-process-plugins-47))
+- Hub service user ↔ root: root update helper checks signatures itself, never runs the new build as root ([Hub updates](#hub-updates-docsupdatesmd))
+- Hub ↔ outbound addresses from settings or device data: [SSRF guard](#outbound-fetchers-ssrf-guard-49-cratesalfredsrcnet_guardrs)
+
+### What Alfred defends against
+- Members, restricted users and guests doing more than their role / scope → one permission check on every surface ([Who may do what](#who-may-do-what), [Services](#services-deny-by-default))
+- A stolen session used from outside → step-up for unlock / disarm / open from away, home-only accounts and links ([Away from home](#away-from-home-apiis_remote))
+- Admins running code on the hub or taking the whole database → owner-only code, backups, restores, updates, with a fresh password ([Backups](#backups), [Hub updates](#hub-updates-docsupdatesmd), [Terminal](#terminal-docsterminalmd-terminal-apiterminalrs))
+- Prompt injection driving the assistant or an MCP client → data wrapped and marked as data; sensitive actions held for a person (unless allowed); unlock / disarm / open never on the model's word ([Assistant / MCP](#assistant--mcp), [Runs as the caller](#runs-as-the-caller-scripts-scenes-automations-44))
+- Guessing passwords, codes, PINs → throttles per address and per account ([Accounts](#accounts))
+- Credential theft spreading: phone tokens and guest links cannot mint credentials; account changes need a fresh password ([Accounts](#accounts))
+- Server-side request forgery through URLs in settings or device data → [SSRF guard](#outbound-fetchers-ssrf-guard-49-cratesalfredsrcnet_guardrs)
+- Cross-site attacks on the web UI → bearer tokens only (no cookies), CSP, framing limited ([HTTP headers](#http-headers-every-response))
+- Overload of a 1 GiB hub → connection, body, time and parser limits ([Resource limits](#resource-limits-hub-on-a-1-gib-raspberry-pi-2-servers-apilimitsrs))
+- Tampered updates or installs → Ed25519 release signatures, root helper verifies ([Hub updates](#hub-updates-docsupdatesmd))
+- Compromised dependencies or CI → pinned actions / images, scans, provenance ([Supply chain](#supply-chain-ci-dependencies-releases))
+- Hub process compromise spreading on the machine → systemd sandbox, own user ([Service hardening](#service-hardening-deployhubalfredservice))
+
+### Not defended (assumptions)
+- Root or the hub's service user on the hub machine: full control (reads every stored secret)
+- Someone with physical access to the hub or its storage (backups can be encrypted; the live data folder is protected only by file permissions)
+- A malicious plugin the owner installed, or a malicious `command_line` command the owner set up
+- The owner acting against the household
+- Devices that lie about their own state (a sensor reporting "closed"); integrations trust the device protocol they speak
+- A relay or Cloudflare operator reading forwarded traffic (TLS ends there; use Tailscale / WireGuard to avoid)
+- Compromise of the maintainer's release signing key
+- Third-party clouds an integration uses (AI provider, Tuya, push services): their own security
+
+## Who may do what
+
+| | owner | admin | member | restricted | guest / guest link |
+|---|---|---|---|---|---|
+| See / control devices | all | all | scope (default all) | scope | scope |
+| Unlock, disarm, open entry; cameras, presence | ✓ | ✓ | when granted | one entity, temporary grant | one entity, temporary grant |
+| Configure (integrations, automations, dashboards, areas, remote access, security settings) | ✓ | ✓ | – | – | – |
+| Users: members, restricted, guests, guest links, invites | ✓ | ✓ | – | – | – |
+| Users: admins, admin invites, ownership transfer | ✓ | – | – | – | – |
+| Approve others' held assistant / MCP actions | ✓ | ✓ | own only | own only | own only |
+| Own tokens / MCP tokens | ≤ admin | ≤ admin | ≤ control | – | – |
+| Pair phones, browser sign-in links | ✓ | ✓ (users they manage) | own | – | – |
+| `tag_scanned` events | ✓ | ✓ | ✓ | – | – |
+| Backups: list, back up now, delete | ✓ | ✓ | – | – | – |
+| Backups: settings, download, upload, restore | ✓ | – | – | – | – |
+| Updates: status, check | ✓ | ✓ | – | – | – |
+| Updates: install, upload, allow unsigned | ✓ | – | – | – | – |
+| Plugins: configure, start / stop, remove | ✓ | ✓ | – | – | – |
+| Plugins: install, plugin sources | ✓ | – | – | – | – |
+| `command_line` entries, Cloudflare `binary_path`, terminal, factory reset | ✓ | – | – | – | – |
+
+- Owner-only code / data actions and account changes need a fresh password or authenticator code (at home too); phone tokens refused
+- Guest-link sessions: chat off unless the link allows it; never MCP; home only unless the link allows away
+- Phone tokens: their user's rights, minus MCP, credential and account-change endpoints
+- Sources: `auth/perm.rs` (`Principal`, `check_call`), `api/mod.rs` (`Admin` / `Owner` extractors, `account_change`, `owner_code_change`), [api.md "Users and roles"](api.md#users-and-roles)
 
 ## Services: deny by default
 - `ServiceDesc.access` (`core::Access`): `control` (members, own scope) · `home` (whole-home scope only; a target never narrows it) · `configure` · `admin` (default) · `sensitive` (admin + step-up / confirmation)
-- `home`: services that read their real target from data (heating zone, person) or act on the whole home — heating, wifi sensing, learning (routines, anomalies, suggestions), brief, moves, savings, smart charge / mow `get`, `house.check` / `fix` / `get` / `describe`, onboarding `get`, `automation.explain`, `persistent_notification.create`, `notify.*`. Restricted users, guests and guest links: refused even when they name a device they control
+- `home`: services that read their real target from data (heating zone, person) or act on the whole home — heating, wifi sensing, learning (routines, anomalies, suggestions), brief, moves, savings, smart charge / mow `get`, `house.check` / `fix` / `get` / `describe` / `validate`, onboarding `get`, `automation.explain`, `persistent_notification.create`, `notify.*`. Restricted users, guests and guest links: refused even when they name a device they control
 - `control` handler services: entity ids in the call's fields (a speaker for `tts.speak`, a zone switch) count as targets and must be controllable
 - `hub.register_service` / `SetupCtx::add_service`: admin, unless the name is a well-known entity service (`light.turn_on`…) → control
 - `register_service_access` / `add_service_access(Access::Control, …)`: opt in for member use; plugins: `access` in the service description (Python `service(..., access="control")`, Node `opts.access`)
@@ -14,7 +94,7 @@ Roles, scopes and sensitive grants: `docs/design/user-roles.md`. This page: who 
 - No handler, routed to the targeted entities of that domain: `core::services::unregistered_access` — `control`, except configuration (`*.reload`, `automation.turn_on/off/toggle`, `scene.apply`, `homeassistant.*` housekeeping → `configure`) and reserved outside-the-home names (`rest*`, `shell_command`, `command_line`, `python_script`, `mqtt.publish/dump`, `scene.create`, `ai.*` but `ask`, `zwave_js`, `matter`, `system`, `homeassistant.restart/stop/reload_all/reload_core_config` → `sensitive`)
 - Plugins: declared `access` raised to at least `unregistered_access` (no member-callable `*.reload`, `shell_command.*`…); scripts: `control` (one named `reload` → `configure`)
 - Target-dependent sensitivity (unlock, disarm, opening entry covers / valves, cameras, presence): per entity, `perm::sensitive` in `check_call`, not per service
-- Assistant: `ai::sensitive_service_name` (reserved names + `ai.*`) or a declared `sensitive` level → needs `ai.allow_sensitive`
+- Assistant / MCP: `ai::sensitive_service_name` (reserved names) or a declared `sensitive` level → held for a person's approval unless the grant has `allow_sensitive`; `ai.*` never callable by agents
 - Member UI audit (#6): member screens call only `control` services; config screens gate on `isAdmin()`. Exception: Home floor plan lets anyone drag a device (`house.move_device`, admin → 403 for members)
 - Admin-only entities: `update.*` (firmware), Zigbee2MQTT permit-join switch (`AdminOnlyOwner`) — non-admins cannot operate them via any path
 - Same check everywhere: REST, WS, AI / MCP tools (`call_service`, `svc_*` listing), voice, scripts started by users
@@ -55,6 +135,9 @@ Roles, scopes and sensitive grants: `docs/design/user-roles.md`. This page: who 
 - Not yet threaded (start runs as the hub): plugin JSON-RPC calls (#47: capability-scoped instead)
 
 ## Assistant / MCP
+- Agents act as their user: MCP token scope capped by the role at use time (owner / admin ≤ admin, members ≤ control) and intersected with the user's scope; allowlisted tokens never admin (`mcp::grant_for`). Guest-link sessions and phone tokens never reach `/api/mcp`
+- `allow_sensitive` (MCP token or OAuth consent; `ai.allow_sensitive` for the in-app assistant and voice): sensitive actions run without asking. Still held for a person: unlock / disarm / open entry (any source, also at home; from away only the in-app approval with step-up runs it), blueprint fetches from unlisted hosts. Never widens what the user may do (`ai::tools::Toolbox::call`)
+- Who approves a held action (`confirm::may_decide`): the user it acts for, or an owner / admin; it runs with the requester's rights, checked again when it runs. Approving unlock / disarm / open from away needs a fresh step-up
 - `run_script` / `call_service` on scripts: entities in variables count as targets (allowlist + scope)
 - Learned context (house state, occupied rooms, next arrival) only for callers who may see `sensor.learned_house_state`; anomalies / suggestions admin only
 - House check (`docs/all-clear.md`): `house.check` / `house.fix` `control`, whole-home access only; findings filtered by `can_view`, each fix re-checked as the caller, never unlock / open / disarm; `house.check_settings` admin. Its notices go only to people who may see `sensor.learned_house_state`, never over the event bus; notification targets (ntfy, Telegram, …) get a count, without names or that the house is empty
@@ -66,6 +149,7 @@ Roles, scopes and sensitive grants: `docs/design/user-roles.md`. This page: who 
 - OAuth DCR (`/oauth/register`, unauthenticated by spec): clients with a live grant never evicted; never-approved ones kept 1 h (consent in progress), then evicted oldest first only when the 200-client table is full; ≤20 fresh pending per IP; full of approved / fresh → 429 `temporarily_unavailable` (#50)
 
 ## Plugins (process plugins, #47)
+- Plugins are fully trusted code: the process runs as the hub's service user and can read what that user can (stored secrets included). Only the owner installs them or adds plugin sources (fresh password); admins configure, start / stop and remove installed ones. The scope below limits what a plugin may ask the hub to do over JSON-RPC, not what its code can do on the machine
 - JSON-RPC from a plugin = no hub rights beyond its own entities; scope declared in `plugin.toml`, enforced in `plugins/mod.rs` `dispatch` (docs/plugins.md → Scope)
 - `set_state` / `set_states` / `remove_entity`: only entities the plugin registered; `register_entity` never takes over an existing state / owner (free `_2` id)
 - `call_service`: own services, or `call_services` entries; `domain.*` covers `control` services only, `admin` / `configure` / `sensitive` must be named
@@ -276,6 +360,3 @@ Roles, scopes and sensitive grants: `docs/design/user-roles.md`. This page: who 
     --signer-workflow N1XUS/alfred/.github/workflows/release-build.yml
   ```
   (checks the binary's SHA-256 against the signed provenance: repository, workflow, commit). The release signature (`.sig`, `release.json.sig`) stays what hubs and the installer check
-
-## Open items (GitHub, label `bug`)
-- #6: move the legacy tables in `auth/perm.rs` into registrations
