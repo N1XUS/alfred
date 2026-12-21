@@ -77,10 +77,20 @@ export function resumeStep(p: SetupProgress): SetupStep {
   return p.step === "home" ? "account" : p.step;
 }
 
-/** The same setup page on the hub's HTTPS listener (same host name the user typed), carrying the progress. */
-export function httpsSetupUrl(hostname: string, port: number, pathname: string, p: SetupProgress): string {
+/** This page's address on the hub's HTTPS listener (same host name the user typed) with the given fragment. */
+export function httpsUrl(hostname: string, port: number, pathname: string, fragment: string): string {
   const host = hostname.includes(":") && !hostname.startsWith("[") ? `[${hostname}]` : hostname;
-  return `https://${host}${port === 443 ? "" : `:${port}`}${pathname || "/"}#${encodeProgress(p)}`;
+  return `https://${host}${port === 443 ? "" : `:${port}`}${pathname || "/"}#${fragment.replace(/^#/, "")}`;
+}
+
+/** The same setup page on the hub's HTTPS listener, carrying the progress. */
+export function httpsSetupUrl(hostname: string, port: number, pathname: string, p: SetupProgress): string {
+  return httpsUrl(hostname, port, pathname, encodeProgress(p));
+}
+
+/** Home on the hub's HTTPS listener (the "Next step" sheet after setup: nothing to carry over, the session is per origin). */
+export function httpsHomeUrl(hostname: string, port: number, pathname: string): string {
+  return httpsUrl(hostname, port, pathname, "/");
 }
 
 /** Whether to offer the secure step: a plain-http page and a hub that serves HTTPS. */

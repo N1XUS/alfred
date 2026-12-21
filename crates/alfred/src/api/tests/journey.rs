@@ -32,7 +32,7 @@ async fn each_step_is_derived_from_state() {
     let t = setup();
     let hub = &t.state.hub;
     let admin = uid(&t, &t.admin);
-    let f = |secure: bool| Facts::gather(hub, &admin, t.state.ai.setup_ok(), secure);
+    let f = |secure: bool| Facts::gather_with(hub, &admin, t.state.ai.setup_ok(), secure, true);
     assert_eq!(f(false), Facts::default(), "fresh hub: nothing done");
 
     hub.storage.set(crate::house::K_PLAN, &crate::house::demo::plan()).unwrap();
@@ -58,8 +58,9 @@ async fn each_step_is_derived_from_state() {
     t.state.ai.set_config(t.state.ai.config(), Some("sk-ant-api03-other".into())).unwrap();
     assert!(f(false).ai);
 
-    assert!(!f(false).secure);
+    assert!(!f(false).secure, "the hub serves HTTPS and this page is plain http");
     assert!(f(true).secure, "client on a secure page");
+    assert!(Facts::gather_with(hub, &admin, true, false, false).secure, "no HTTPS on the hub: nothing to switch to");
 
     assert!(!f(false).phone);
     let other = crate::mobile::Device { id: "p1".into(), user_id: uid(&t, &t.user), created_at: chrono::Utc::now(), ..Default::default() };

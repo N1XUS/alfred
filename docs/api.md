@@ -417,7 +417,7 @@ AI permissions: continuing someone else's `conversation_id` fails (owner or admi
 
 | Method | Path | Body | Response |
 |---|---|---|---|
-| GET | `/api/journey[?secure=1]` | – | `{ "next": { "id" } \| null, "steps": [{ "id","done":bool,"snoozed_until":RFC3339\|null,"dismissed":bool }] }`; ids `house`, `home_location`, `zones`, `ai`, `secure_connection`, `phone` in suggestion order. `secure=1`: the client's page is already secure (counts `secure_connection` done). A new `next` is recorded as shown (≤ 1 new step per local day; the shown one keeps showing until done / snoozed / dismissed) |
+| GET | `/api/journey[?secure=1]` | – | `{ "next": { "id" } \| null, "steps": [{ "id","done":bool,"snoozed_until":RFC3339\|null,"dismissed":bool }] }`; ids `house`, `home_location`, `zones`, `ai`, `secure_connection`, `phone` in suggestion order. `secure=1`: the client's page is already secure (counts `secure_connection` done; it is also done when the hub serves no HTTPS). A new `next` is recorded as shown (≤ 1 new step per local day; the shown one keeps showing until done / snoozed / dismissed) |
 | POST | `/api/journey/:id/snooze` | – | same shape; "Not now": hidden 3 days |
 | POST | `/api/journey/:id/dismiss` | – | same; "Don't suggest this" |
 | POST | `/api/journey/:id/restore` | – | same; undoes dismiss / snooze |
