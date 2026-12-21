@@ -162,10 +162,20 @@ async fn proxy(Path(token): Path<String>) -> Response {
     }
 }
 
-async fn upnp_notify(method: Method, Path(token): Path<String>, headers: HeaderMap, body: Bytes) -> Response {
+/// Largest UPnP event body read (bytes); larger → 413.
+pub const UPNP_NOTIFY_MAX_BYTES: usize = 256 * 1024;
+
+/// The callback token is checked before the body (at most [`UPNP_NOTIFY_MAX_BYTES`]) is read.
+async fn upnp_notify(method: Method, Path(token): Path<String>, headers: HeaderMap, body: axum::body::Body) -> Response {
     if method.as_str() != "NOTIFY" {
         return (StatusCode::METHOD_NOT_ALLOWED, "").into_response();
     }
+    if !crate::integrations::upnp::gena::known(&token) {
+        return (StatusCode::PRECONDITION_FAILED, "").into_response();
+    }
+    let Ok(body) = axum::body::to_bytes(body, UPNP_NOTIFY_MAX_BYTES).await else {
+        return (StatusCode::PAYLOAD_TOO_LARGE, "").into_response();
+    };
     let h = |k: &str| headers.get(k).and_then(|v| v.to_str().ok()).unwrap_or("").to_owned();
     let seq = h("seq").parse::<u64>().ok();
     let status = crate::integrations::upnp::gena::dispatch(&token, &h("sid"), seq, &String::from_utf8_lossy(&body));

@@ -13,7 +13,7 @@ use serde_json::{json, Value};
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/blueprints", get(list))
-        .route("/api/blueprints/import", post(import))
+        .route("/api/blueprints/import", post(import).layer(super::rest::large_body()))
         .route("/api/blueprints/reimport", post(reimport))
         .route("/api/blueprints/validate", post(validate))
         .route("/api/blueprints/{domain}/{*path}", get(get_one).delete(delete))

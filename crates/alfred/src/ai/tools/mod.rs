@@ -312,6 +312,11 @@ fn open_obj(props: Value, required: &[&str]) -> Value {
 }
 
 /// Every static tool. Typed per-domain service tools are generated in [`schema`].
+/// A built-in tool that only reads (its successful calls go to the audit log's read ring).
+pub(crate) fn is_read_only(name: &str) -> bool {
+    specs().iter().any(|s| s.name == name && s.read_only)
+}
+
 fn specs() -> Vec<Spec> {
     let str_ = || json!({ "type": "string" });
     vec![

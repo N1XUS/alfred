@@ -602,9 +602,9 @@ async fn run(dir: PathBuf, cfg: alfred::config::FileConfig, demo: bool) -> Resul
     // (stream, slow client) must not stall restart/update/restore or the final
     // disk sync below, so in-flight requests get a bounded grace period. HTTP and
     // HTTPS stop on the same signal and share it, before anything is unloaded.
+    // Own accept loop: header-read timeout and connection caps (see `alfred::serve`).
     let graceful = hub.shutdown_wait();
-    let http =
-        std::future::IntoFuture::into_future(axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()).with_graceful_shutdown(graceful));
+    let http = alfred::serve::serve(listener, app, graceful);
     let https = async move {
         if let Some(server) = https {
             server.await;
@@ -694,9 +694,8 @@ async fn start_https(
     let tcp = bind(&http.bind, http.https_port).await?;
     let listener = alfred::tls::TlsListener::new(tcp, tls.server_config()?)?;
     let addr = axum::serve::Listener::local_addr(&listener)?;
-    let app = alfred::tls::with_peer_addr(app);
     let server = async move {
-        if let Err(e) = axum::serve(listener, app.into_make_service_with_connect_info::<alfred::tls::TlsPeer>()).with_graceful_shutdown(shutdown).await {
+        if let Err(e) = alfred::serve::serve(listener, app, shutdown).await {
             tracing::warn!("https server stopped: {e}");
         }
     };

@@ -184,16 +184,34 @@ fn provider_token_is_es256_and_cached() {
     assert_eq!(cfg.base_url(), APNS_SANDBOX);
 }
 
-/// Rate-limit tables keyed by attacker-chosen ids / addresses stay bounded within a minute.
+/// Rate-limit tables keyed by attacker-chosen ids / addresses stay bounded within a minute,
+/// and a flood of new keys does not lock out a newcomer (the least recently used go).
 #[test]
-fn limiter_table_is_bounded() {
+fn limiter_table_is_bounded_and_evicts_the_oldest() {
     let l = super::Limiter::new(5);
+    for _ in 0..6 {
+        l.allow("hot");
+    }
     for i in 0..(super::LIMITER_KEYS + 500) {
         l.allow(&format!("k{i}"));
+        if i % 64 == 0 {
+            // Kept in use during the flood: never the least recently used.
+            assert!(!l.allow("hot"), "over its budget");
+        }
     }
-    assert!(l.w.lock().len() <= super::LIMITER_KEYS);
-    assert!(!l.allow("brand-new"), "full table: new keys refused");
-    assert!(l.allow("k1"), "known keys keep their budget");
+    assert!(l.len() <= super::LIMITER_KEYS);
+    assert!(l.allow("brand-new"), "full table: a new key still gets its budget");
+    assert!(!l.allow("hot"), "a key in use keeps its count");
+}
+
+#[test]
+fn rate_keys_group_ipv6_by_network() {
+    use super::rate_key;
+    assert_eq!(rate_key("2001:db8:1:2:aaaa::1"), rate_key("2001:db8:1:2:ffff:ffff:ffff:ffff"));
+    assert_ne!(rate_key("2001:db8:1:2::1"), rate_key("2001:db8:1:3::1"));
+    assert_eq!(rate_key("::ffff:192.168.1.5"), "192.168.1.5");
+    assert_eq!(rate_key("10.0.0.1"), "10.0.0.1");
+    assert_eq!(rate_key("unknown"), "unknown");
 }
 
 // ------------------------------------------------------------ short codes

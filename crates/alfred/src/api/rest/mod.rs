@@ -7,7 +7,6 @@ use crate::auth::perm::Cap;
 use crate::auth::{Login, Scope, TokenKind};
 use crate::automation::{Automation, Scene, Script};
 use crate::core::{Context, Event, Target, EVENT_WEBHOOK};
-use axum::body::Bytes;
 use axum::extract::{Path, Query, State};
 use axum::http::{header, StatusCode};
 use axum::response::sse::{Event as SseEvent, KeepAlive, Sse};
@@ -38,6 +37,12 @@ use registry::*;
 use remote::*;
 use system::*;
 
+/// Body limit of the routes that carry big JSON (assistant attachments, imports, dashboards,
+/// service data); every other route has the small default (`api::limits`).
+pub(in crate::api) fn large_body() -> axum::extract::DefaultBodyLimit {
+    axum::extract::DefaultBodyLimit::max(super::limits::LARGE_BODY_BYTES)
+}
+
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/health", get(health))
@@ -66,7 +71,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/states", get(states))
         .route("/api/states/{entity_id}", get(get_state).post(set_state).delete(delete_state))
         .route("/api/services", get(services))
-        .route("/api/services/{domain}/{service}", post(call_service))
+        .route("/api/services/{domain}/{service}", post(call_service).layer(large_body()))
         .route("/api/events/{event_type}", post(fire_event))
         .route("/api/history", get(history))
         .route("/api/logbook", get(logbook))
@@ -81,8 +86,8 @@ pub fn routes() -> Router<AppState> {
         .route("/api/entities", get(entities))
         .route("/api/entities/{entity_id}", get(get_entity).patch(patch_entity))
         .route("/api/dashboards", get(dashboards))
-        .route("/api/dashboards/{id}", put(put_dashboard).delete(delete_dashboard))
-        .route("/api/dashboards/{id}/raw", get(raw_dashboard).put(put_raw_dashboard))
+        .route("/api/dashboards/{id}", put(put_dashboard).delete(delete_dashboard).layer(large_body()))
+        .route("/api/dashboards/{id}/raw", get(raw_dashboard).put(put_raw_dashboard).layer(large_body()))
         .route("/api/automations", get(list_automations).post(create_automation))
         .route("/api/automations/{id}", get(get_automation).put(put_automation).delete(delete_automation))
         .route("/api/automations/{id}/trigger", post(trigger_automation))
@@ -115,7 +120,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/ai/models", post(ai_models))
         .route("/api/ai/preview", get(ai_preview))
         .route("/api/ai/usage", get(ai_usage))
-        .route("/api/ai/conversation", post(ai_converse))
+        .route("/api/ai/conversation", post(ai_converse).layer(large_body()))
         // Attachments (base64) can be a few MB.
         .route("/api/ai/conversation/stream", post(ai_stream).layer(axum::extract::DefaultBodyLimit::max(32 * 1024 * 1024)))
         .route("/api/ai/conversations", get(ai_conversations))
@@ -136,7 +141,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/system/update/config", put(update_config))
         .route("/api/system/update", get(update_status).post(update_upload))
         .route("/api/backup", get(backup))
-        .route("/api/import/homeassistant", post(import_ha))
+        .route("/api/import/homeassistant", post(import_ha).layer(large_body()))
 }
 
 fn ctx(u: &CurrentUser) -> Context {

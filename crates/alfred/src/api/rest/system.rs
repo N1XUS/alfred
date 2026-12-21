@@ -7,7 +7,9 @@ pub(super) static WEBHOOK_GUARD: std::sync::LazyLock<crate::automation::webhook:
 
 /// Unauthenticated webhook trigger (see `automation::webhook`): POST / PUT fire the
 /// `webhook` event; GET / HEAD only when a trigger for this id allows them (else 405).
-/// Always 200 otherwise, whether or not a trigger listens (ids are not enumerable).
+/// Always 200 otherwise, whether or not a trigger listens (ids are not enumerable); an id
+/// no trigger uses fires nothing. Rate limits and the id are checked before the body
+/// (at most 64 KiB, else 413) is read.
 pub(super) async fn webhook(
     State(s): State<AppState>,
     method: axum::http::Method,
@@ -15,15 +17,22 @@ pub(super) async fn webhook(
     headers: axum::http::HeaderMap,
     Path(id): Path<String>,
     Query(q): Query<HashMap<String, String>>,
-    body: Bytes,
+    body: axum::body::Body,
 ) -> StatusCode {
-    if !WEBHOOK_GUARD.allow(&id, &ip.0) {
+    let known = crate::automation::webhook::known(&s.engine, &id);
+    if !WEBHOOK_GUARD.allow(&id, &ip.0, known) {
         return StatusCode::TOO_MANY_REQUESTS;
     }
     let method = method.as_str().to_ascii_uppercase();
     if matches!(method.as_str(), "GET" | "HEAD") && !crate::automation::webhook::method_allowed(&s.engine, &id, &method) {
         return StatusCode::METHOD_NOT_ALLOWED;
     }
+    if !known {
+        return StatusCode::OK;
+    }
+    let Ok(body) = axum::body::to_bytes(body, crate::automation::webhook::MAX_BODY_BYTES).await else {
+        return StatusCode::PAYLOAD_TOO_LARGE;
+    };
     let relay = crate::api::via_relay(&headers);
     let local = !relay && (crate::automation::webhook::is_local_ip(&ip.0) || s.auth.is_trusted_network(&ip.0, relay));
     let text = String::from_utf8_lossy(&body).to_string();

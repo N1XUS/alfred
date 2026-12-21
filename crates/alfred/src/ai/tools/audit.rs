@@ -9,11 +9,16 @@ use serde_json::{Map, Value};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+/// Changes, sensitive actions, refusals and errors.
 const K_AUDIT: &str = "ai/audit/";
+/// Successful read-only calls, kept apart so a flood of reads never pushes out the rest.
+const K_AUDIT_READS: &str = "ai/audit_reads/";
 /// Retention: entries older than this are pruned …
 const KEEP_DAYS: i64 = 30;
-/// … and at most this many are kept.
-const KEEP_MAX: usize = 5000;
+/// … and at most this many changes / sensitive / refused calls are kept …
+pub const KEEP_MAX: usize = 5000;
+/// … and at most this many successful reads.
+pub const KEEP_MAX_READS: usize = 2000;
 const MAX_STR: usize = 200;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -38,6 +43,8 @@ pub struct AuditEntry {
 pub struct AuditLog {
     storage: Storage,
     writes: AtomicUsize,
+    /// Entries kept: main ring, read ring ([`KEEP_MAX`], [`KEEP_MAX_READS`]).
+    keep: (usize, usize),
 }
 
 /// Redact secret-looking keys and truncate long strings (recursive).
@@ -63,7 +70,7 @@ pub fn redact(v: &Value) -> Value {
 
 impl AuditLog {
     pub fn new(storage: Storage) -> Self {
-        Self { storage, writes: AtomicUsize::new(0) }
+        Self { storage, writes: AtomicUsize::new(0), keep: (KEEP_MAX, KEEP_MAX_READS) }
     }
 
     pub fn record(&self, grant: &Grant, tool: &str, args: &Value, out: &Outcome, took: std::time::Duration) {
@@ -90,7 +97,10 @@ impl AuditLog {
             error,
             duration_ms: took.as_millis() as u64,
         };
-        if let Err(err) = self.storage.set(&format!("{K_AUDIT}{}", e.id), &e) {
+        // Only a successful read-only tool goes to the read ring; everything else
+        // (changes, service calls, confirmations, refusals, errors) to the main one.
+        let prefix = if matches!(out, Outcome::Done(_)) && super::is_read_only(tool) { K_AUDIT_READS } else { K_AUDIT };
+        if let Err(err) = self.storage.set(&format!("{prefix}{}", e.id), &e) {
             tracing::warn!("audit write failed: {err:#}");
         }
         if self.writes.fetch_add(1, Ordering::Relaxed) % 100 == 99 {
@@ -98,10 +108,11 @@ impl AuditLog {
         }
     }
 
-    /// Newest first.
+    /// Newest first (both rings, by time-ordered id).
     pub fn list(&self, limit: usize, user_id: Option<&str>, tool: Option<&str>, status: Option<&str>) -> Vec<AuditEntry> {
-        let mut v: Vec<AuditEntry> = self.storage.scan::<AuditEntry>(K_AUDIT).unwrap_or_default().into_iter().map(|(_, e)| e).collect();
-        v.reverse();
+        let mut v: Vec<AuditEntry> =
+            [K_AUDIT, K_AUDIT_READS].into_iter().flat_map(|p| self.storage.scan::<AuditEntry>(p).unwrap_or_default()).map(|(_, e)| e).collect();
+        v.sort_by(|a, b| b.id.cmp(&a.id));
         v.into_iter()
             .filter(|e| user_id.is_none_or(|u| e.user_id.as_deref() == Some(u)))
             .filter(|e| tool.is_none_or(|t| e.tool.contains(t)))
@@ -110,11 +121,15 @@ impl AuditLog {
             .collect()
     }
 
-    /// Apply retention (age + count).
+    /// Apply retention (age + count, each ring on its own).
     pub fn prune(&self) -> usize {
-        let keys: Vec<(String, AuditEntry)> = self.storage.scan(K_AUDIT).unwrap_or_default();
+        self.prune_ring(K_AUDIT, self.keep.0) + self.prune_ring(K_AUDIT_READS, self.keep.1)
+    }
+
+    fn prune_ring(&self, prefix: &str, keep: usize) -> usize {
+        let keys: Vec<(String, AuditEntry)> = self.storage.scan(prefix).unwrap_or_default();
         let cutoff = Utc::now() - Duration::days(KEEP_DAYS);
-        let excess = keys.len().saturating_sub(KEEP_MAX);
+        let excess = keys.len().saturating_sub(keep);
         let mut n = 0;
         for (i, (k, e)) in keys.iter().enumerate() {
             if i < excess || e.at < cutoff {
@@ -149,5 +164,43 @@ impl RateLimiter {
         }
         e.1 += 1;
         e.1 <= self.per_min
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ai::tools::Level;
+
+    #[test]
+    fn a_flood_of_reads_never_pushes_out_changes() {
+        let (storage, _d) = Storage::temp();
+        let mut log = AuditLog::new(storage);
+        log.keep = (5, 10);
+        let g = Grant {
+            user_id: Some("u".into()),
+            user_name: None,
+            level: Level::Admin,
+            allow_sensitive: false,
+            entities: vec![],
+            areas: vec![],
+            source: Source::Ui,
+            principal: "p".into(),
+            call_ctx: None,
+            request: None,
+            who: None,
+        };
+        let took = std::time::Duration::from_millis(1);
+        log.record(&g, "manage_area", &serde_json::json!({ "action": "create" }), &Outcome::Done(Value::Null), took);
+        log.record(&g, "get_state", &serde_json::json!({}), &Outcome::Failed(Status::Denied, "no".into()), took);
+        for _ in 0..30 {
+            log.record(&g, "get_state", &serde_json::json!({ "entity_id": "light.x" }), &Outcome::Done(Value::Null), took);
+        }
+        log.prune();
+        let all = log.list(1000, None, None, None);
+        assert!(all.iter().any(|e| e.tool == "manage_area"), "the change was pushed out by reads");
+        assert!(all.iter().any(|e| e.tool == "get_state" && e.status == Status::Denied), "a refused read is kept with the changes");
+        assert_eq!(all.iter().filter(|e| e.status == Status::Ok && e.tool == "get_state").count(), 10, "reads kept up to their own cap");
+        assert!(all.windows(2).all(|w| w[0].id > w[1].id), "newest first across both rings");
     }
 }

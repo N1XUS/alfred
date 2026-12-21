@@ -5,11 +5,27 @@
 //! RRULE: FREQ=DAILY|WEEKLY|MONTHLY|YEARLY with INTERVAL, COUNT, UNTIL and BYDAY
 //! (weekday list for WEEKLY; `1MO` / `-1FR` style for MONTHLY). Expansion runs on
 //! local wall-clock time, so a 07:00 event stays at 07:00 across DST changes.
+//!
+//! Feeds and service calls are untrusted: out-of-range values ([`MAX_INTERVAL`],
+//! [`MAX_ORDINAL`], [`MAX_BYDAY`], dates past chrono's range) are errors or end the
+//! expansion; nothing here panics on hostile input.
 
 use super::{CalEvent, When};
 use anyhow::{anyhow, bail, Result};
 use chrono::{DateTime, Datelike, Duration, NaiveDate, NaiveDateTime, TimeZone, Utc, Weekday};
 use chrono_tz::Tz;
+
+/// Largest RRULE `INTERVAL` accepted.
+pub const MAX_INTERVAL: u32 = 1000;
+/// Largest BYDAY ordinal (`53MO` / `-53MO`, the RFC 5545 range).
+pub const MAX_ORDINAL: i32 = 53;
+/// Most BYDAY entries in one rule.
+pub const MAX_BYDAY: usize = 64;
+
+/// `d` plus `days` (None past chrono's range).
+pub fn add_days(d: NaiveDate, days: i64) -> Option<NaiveDate> {
+    Duration::try_days(days).and_then(|x| d.checked_add_signed(x))
+}
 
 /// A content line: (NAME, [(PARAM, value)], value).
 type Prop = (String, Vec<(String, String)>, String);
@@ -95,7 +111,7 @@ fn parse_when(value: &str, params: &[(String, String)], tz: Tz) -> Result<When> 
 pub fn local_to_utc(tz: Tz, n: NaiveDateTime) -> DateTime<Utc> {
     tz.from_local_datetime(&n)
         .earliest()
-        .or_else(|| tz.from_local_datetime(&(n + Duration::hours(1))).earliest())
+        .or_else(|| n.checked_add_signed(Duration::hours(1)).and_then(|n| tz.from_local_datetime(&n).earliest()))
         .map(|d| d.with_timezone(&Utc))
         .unwrap_or_else(|| Utc.from_utc_datetime(&n))
 }
@@ -111,14 +127,15 @@ fn parse_ics_duration(s: &str) -> Option<Duration> {
             d if d.is_ascii_digit() => num.push(d),
             u => {
                 let n: i64 = std::mem::take(&mut num).parse().ok()?;
-                total += match (u, in_time) {
-                    ('W', _) => Duration::weeks(n),
-                    ('D', _) => Duration::days(n),
-                    ('H', true) => Duration::hours(n),
-                    ('M', true) => Duration::minutes(n),
-                    ('S', true) => Duration::seconds(n),
+                let part = match (u, in_time) {
+                    ('W', _) => Duration::try_weeks(n),
+                    ('D', _) => Duration::try_days(n),
+                    ('H', true) => Duration::try_hours(n),
+                    ('M', true) => Duration::try_minutes(n),
+                    ('S', true) => Duration::try_seconds(n),
                     _ => return None,
-                };
+                }?;
+                total = total.checked_add(&part)?;
             }
         }
     }
@@ -169,14 +186,15 @@ fn event(props: &[Prop], tz: Tz) -> Result<(CalEvent, Option<When>)> {
     let end = match (get("DTEND"), get("DURATION")) {
         (Some((_, p, v)), _) => parse_when(v, p, tz)?,
         (None, Some((_, _, d))) => {
-            let d = parse_ics_duration(d).ok_or_else(|| anyhow!("bad DURATION {d}"))?;
+            let bad = || anyhow!("bad DURATION {d}");
+            let d = parse_ics_duration(d).ok_or_else(bad)?;
             match start {
-                When::Date(x) => When::Date(x + Duration::days(d.num_days().max(1))),
-                When::Time(t) => When::Time(t + d),
+                When::Date(x) => When::Date(add_days(x, d.num_days().max(1)).ok_or_else(bad)?),
+                When::Time(t) => When::Time(t.checked_add_signed(d).ok_or_else(bad)?),
             }
         }
         (None, None) => match start {
-            When::Date(x) => When::Date(x + Duration::days(1)),
+            When::Date(x) => When::Date(add_days(x, 1).ok_or_else(|| anyhow!("date out of range"))?),
             When::Time(t) => When::Time(t),
         },
     };
@@ -295,15 +313,29 @@ pub fn parse_rrule(s: &str, tz: Tz) -> Result<Rule> {
                     o => bail!("unsupported FREQ {o}"),
                 }
             }
-            "INTERVAL" => r.interval = v.parse::<u32>().map_err(|_| anyhow!("bad INTERVAL"))?.max(1),
+            "INTERVAL" => {
+                r.interval = v.parse::<u32>().map_err(|_| anyhow!("bad INTERVAL"))?.max(1);
+                if r.interval > MAX_INTERVAL {
+                    bail!("INTERVAL too large (at most {MAX_INTERVAL})");
+                }
+            }
             "COUNT" => r.count = Some(v.parse().map_err(|_| anyhow!("bad COUNT"))?),
             "UNTIL" => r.until = Some(parse_when(v, &[], tz)?),
             "BYDAY" => {
                 for d in v.split(',') {
                     let d = d.trim().to_ascii_uppercase();
-                    let (ord, wd) = d.split_at(d.len().saturating_sub(2));
-                    let wd = weekday(wd).ok_or_else(|| anyhow!("bad BYDAY {d}"))?;
-                    let ord = if ord.is_empty() { 0 } else { ord.trim_start_matches('+').parse().map_err(|_| anyhow!("bad BYDAY {d}"))? };
+                    let bad = || anyhow!("bad BYDAY {d}");
+                    // Weekday = the last two bytes; a split inside a multi-byte character is just invalid.
+                    let at = d.len().saturating_sub(2);
+                    let (ord, wd) = d.get(..at).zip(d.get(at..)).ok_or_else(bad)?;
+                    let wd = weekday(wd).ok_or_else(bad)?;
+                    let ord: i32 = if ord.is_empty() { 0 } else { ord.strip_prefix('+').unwrap_or(ord).parse().map_err(|_| bad())? };
+                    if ord.unsigned_abs() > MAX_ORDINAL.unsigned_abs() {
+                        return Err(bad());
+                    }
+                    if r.byday.len() >= MAX_BYDAY {
+                        bail!("too many BYDAY entries (at most {MAX_BYDAY})");
+                    }
                     r.byday.push((ord, wd));
                 }
             }
@@ -318,7 +350,7 @@ pub fn parse_rrule(s: &str, tz: Tz) -> Result<Rule> {
 }
 
 fn add_months(d: NaiveDate, months: i32) -> Option<NaiveDate> {
-    let total = d.year() * 12 + d.month0() as i32 + months;
+    let total = d.year().checked_mul(12)?.checked_add(d.month0() as i32)?.checked_add(months)?;
     NaiveDate::from_ymd_opt(total.div_euclid(12), (total.rem_euclid(12) + 1) as u32, d.day())
 }
 
@@ -327,33 +359,35 @@ fn nth_weekday(d: NaiveDate, ord: i32, wd: Weekday) -> Option<NaiveDate> {
     let first = d.with_day(1)?;
     if ord > 0 {
         let off = (7 + wd.num_days_from_monday() as i64 - first.weekday().num_days_from_monday() as i64) % 7;
-        let day = first + Duration::days(off + 7 * (ord as i64 - 1));
+        let day = add_days(first, off + 7 * (ord as i64 - 1))?;
         (day.month() == first.month()).then_some(day)
     } else {
-        let last = add_months(first, 1)? - Duration::days(1);
+        let last = add_days(add_months(first, 1)?, -1)?;
         let off = (7 + last.weekday().num_days_from_monday() as i64 - wd.num_days_from_monday() as i64) % 7;
-        let day = last - Duration::days(off + 7 * (-ord as i64 - 1));
+        let day = add_days(last, -(off + 7 * (-(ord as i64) - 1)))?;
         (day.month() == first.month()).then_some(day)
     }
 }
 
-/// Start dates (local) of a rule's occurrences, in order, for periods from `dtstart`.
+/// Start dates (local) of a rule's occurrences, in order, for periods from `dtstart`
+/// (empty once the dates leave chrono's range).
 fn period_dates(rule: &Rule, dtstart: NaiveDate, k: i64) -> Vec<NaiveDate> {
-    let step = rule.interval as i64 * k;
+    let Some(step) = (rule.interval as i64).checked_mul(k) else { return vec![] };
     match rule.freq {
-        Freq::Daily => vec![dtstart + Duration::days(step)],
+        Freq::Daily => add_days(dtstart, step).into_iter().collect(),
         Freq::Weekly => {
+            let Some(days) = step.checked_mul(7) else { return vec![] };
             if rule.byday.is_empty() {
-                return vec![dtstart + Duration::weeks(step)];
+                return add_days(dtstart, days).into_iter().collect();
             }
-            let week = dtstart - Duration::days(dtstart.weekday().num_days_from_monday() as i64) + Duration::weeks(step);
-            let mut v: Vec<NaiveDate> = rule.byday.iter().map(|(_, wd)| week + Duration::days(wd.num_days_from_monday() as i64)).collect();
+            let Some(week) = add_days(dtstart, days.saturating_sub(dtstart.weekday().num_days_from_monday() as i64)) else { return vec![] };
+            let mut v: Vec<NaiveDate> = rule.byday.iter().filter_map(|(_, wd)| add_days(week, wd.num_days_from_monday() as i64)).collect();
             v.sort();
             v.dedup();
             v
         }
         Freq::Monthly => {
-            let Some(m) = add_months(dtstart.with_day(1).unwrap_or(dtstart), step as i32) else { return vec![] };
+            let Some(m) = i32::try_from(step).ok().and_then(|step| add_months(dtstart.with_day(1).unwrap_or(dtstart), step)) else { return vec![] };
             if rule.byday.is_empty() {
                 return NaiveDate::from_ymd_opt(m.year(), m.month(), dtstart.day()).into_iter().collect();
             }
@@ -363,7 +397,7 @@ fn period_dates(rule: &Rule, dtstart: NaiveDate, k: i64) -> Vec<NaiveDate> {
                     let mut d = nth_weekday(m, 1, *wd);
                     while let Some(x) = d.filter(|x| x.month() == m.month()) {
                         v.push(x);
-                        d = Some(x + Duration::weeks(1));
+                        d = add_days(x, 7);
                     }
                 } else if let Some(x) = nth_weekday(m, *ord, *wd) {
                     v.push(x);
@@ -373,13 +407,21 @@ fn period_dates(rule: &Rule, dtstart: NaiveDate, k: i64) -> Vec<NaiveDate> {
             v.dedup();
             v
         }
-        Freq::Yearly => NaiveDate::from_ymd_opt(dtstart.year() + step as i32, dtstart.month(), dtstart.day()).into_iter().collect(),
+        Freq::Yearly => i32::try_from(step)
+            .ok()
+            .and_then(|step| dtstart.year().checked_add(step))
+            .and_then(|y| NaiveDate::from_ymd_opt(y, dtstart.month(), dtstart.day()))
+            .into_iter()
+            .collect(),
     }
 }
 
 /// Instances (start, end) of `ev` that overlap [from, to), at most `max`.
 pub fn expand(ev: &CalEvent, from: DateTime<Utc>, to: DateTime<Utc>, tz: Tz, max: usize) -> Vec<(When, When)> {
-    let overlaps = |s: &When, e: &When| s.utc(tz) < to && e.utc(tz).max(s.utc(tz) + Duration::seconds(1)) > from;
+    let overlaps = |s: &When, e: &When| {
+        let su = s.utc(tz);
+        su < to && e.utc(tz).max(su.checked_add_signed(Duration::seconds(1)).unwrap_or(su)) > from
+    };
     let Some(rule) = ev.rrule.as_deref().and_then(|r| parse_rrule(r, tz).map_err(|e| tracing::debug!("{}: {e:#}", ev.uid)).ok()) else {
         return if overlaps(&ev.start, &ev.end) { vec![(ev.start.clone(), ev.end.clone())] } else { vec![] };
     };
@@ -422,9 +464,11 @@ pub fn expand(ev: &CalEvent, from: DateTime<Utc>, to: DateTime<Utc>, tz: Tz, max
                 continue;
             }
             let e = match &s {
-                When::Date(d) => When::Date(*d + len),
-                When::Time(t) => When::Time(*t + len),
+                When::Date(d) => d.checked_add_signed(len).map(When::Date),
+                When::Time(t) => t.checked_add_signed(len).map(When::Time),
             };
+            // An end past chrono's range: no later instance fits either.
+            let Some(e) = e else { break 'outer };
             if overlaps(&s, &e) {
                 out.push((s, e));
                 if out.len() >= max {
@@ -515,5 +559,137 @@ mod tests {
         assert_eq!(parse_ics_duration("-PT15M"), Some(Duration::minutes(-15)));
         assert_eq!(parse_ics_duration("P1W"), Some(Duration::weeks(1)));
         assert_eq!(parse_ics_duration("1H"), None);
+    }
+
+    // ---------------------------------------------------------------- hostile input
+
+    fn event_with(start: When, end: When, rrule: &str) -> CalEvent {
+        CalEvent { uid: "u".into(), summary: "s".into(), start, end, description: None, location: None, rrule: Some(rrule.into()), exdates: vec![] }
+    }
+
+    #[test]
+    fn byday_with_multibyte_characters_is_an_error_not_a_panic() {
+        for r in [
+            "FREQ=WEEKLY;BYDAY=é",
+            "FREQ=WEEKLY;BYDAY=1é",
+            "FREQ=MONTHLY;BYDAY=ÉMO",
+            "FREQ=WEEKLY;BYDAY=MÖ",
+            "FREQ=WEEKLY;BYDAY=日本",
+            "FREQ=WEEKLY;BYDAY=\u{1F600}",
+        ] {
+            assert!(parse_rrule(r, tz()).is_err(), "{r}");
+        }
+        assert!(parse_rrule("FREQ=WEEKLY;BYDAY=+1MO", tz()).is_ok());
+    }
+
+    #[test]
+    fn interval_and_ordinals_are_capped() {
+        assert!(parse_rrule(&format!("FREQ=DAILY;INTERVAL={MAX_INTERVAL}"), tz()).is_ok());
+        assert!(parse_rrule(&format!("FREQ=DAILY;INTERVAL={}", MAX_INTERVAL + 1), tz()).is_err());
+        assert!(parse_rrule("FREQ=DAILY;INTERVAL=4294967295", tz()).is_err());
+        assert!(parse_rrule("FREQ=MONTHLY;BYDAY=53MO,-53FR", tz()).is_ok());
+        for r in ["FREQ=MONTHLY;BYDAY=54MO", "FREQ=MONTHLY;BYDAY=-54MO", "FREQ=MONTHLY;BYDAY=2147483647MO", "FREQ=MONTHLY;BYDAY=-2147483648MO"] {
+            assert!(parse_rrule(r, tz()).is_err(), "{r}");
+        }
+        let many = vec!["MO"; MAX_BYDAY + 1].join(",");
+        assert!(parse_rrule(&format!("FREQ=WEEKLY;BYDAY={many}"), tz()).is_err());
+    }
+
+    #[test]
+    fn huge_durations_and_dates_at_the_edge_do_not_panic() {
+        assert_eq!(parse_ics_duration("P9999999999999999W"), None);
+        assert_eq!(parse_ics_duration("P999999999999D"), None);
+        assert_eq!(parse_ics_duration("PT9223372036854775807S"), None);
+        let max_date = "VALUE=DATE:+2621431231";
+        let feed = format!(
+            "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:a\r\nDTSTART:20261208T080000Z\r\nDURATION:P9999999999999W\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:b\r\nDTSTART;{max_date}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+        );
+        let _ = parse(&feed, tz()).unwrap();
+        // Expansion right at the end of chrono's range ends quietly.
+        let from = Utc.with_ymd_and_hms(2026, 1, 1, 0, 0, 0).unwrap();
+        let to = DateTime::<Utc>::MAX_UTC;
+        let last = NaiveDate::MAX;
+        for rule in ["FREQ=DAILY", "FREQ=WEEKLY;BYDAY=MO,SU", "FREQ=MONTHLY;BYDAY=-1FR", "FREQ=YEARLY;INTERVAL=1000", "FREQ=MONTHLY;INTERVAL=1000;BYDAY=53SU"] {
+            let ev = event_with(When::Date(last - Duration::days(3)), When::Date(last), rule);
+            let _ = expand(&ev, from, to, tz(), 100);
+            let ev = event_with(When::Time(DateTime::<Utc>::MAX_UTC - Duration::days(2)), When::Time(DateTime::<Utc>::MAX_UTC), rule);
+            let _ = expand(&ev, from, to, tz(), 100);
+        }
+    }
+
+    /// Many generated hostile RRULEs, start dates and lengths: parsing and expansion return
+    /// (possibly nothing) without panicking.
+    #[test]
+    fn generated_hostile_rules_never_panic() {
+        use rand::{Rng, SeedableRng};
+        let mut rng = rand::rngs::StdRng::seed_from_u64(0x5ec_ca1);
+        let freqs = ["DAILY", "WEEKLY", "MONTHLY", "YEARLY", "daily", "HOURLY", ""];
+        let nums = [
+            "0",
+            "1",
+            "-1",
+            "53",
+            "-53",
+            "54",
+            "999",
+            "1000",
+            "1001",
+            "65535",
+            "4294967295",
+            "4294967296",
+            "-2147483648",
+            "2147483647",
+            "9223372036854775807",
+            "+5",
+            "1e9",
+            "",
+            "ß",
+            "５",
+        ];
+        let days = ["MO", "TU", "WE", "TH", "FR", "SA", "SU", "XX", "é", "ÉÉ", "日", "M", ""];
+        let dates = [
+            NaiveDate::MIN,
+            NaiveDate::MIN + Duration::days(40),
+            NaiveDate::from_ymd_opt(1, 1, 1).unwrap(),
+            NaiveDate::from_ymd_opt(2026, 1, 31).unwrap(),
+            NaiveDate::from_ymd_opt(2024, 2, 29).unwrap(),
+            NaiveDate::from_ymd_opt(9999, 12, 31).unwrap(),
+            NaiveDate::MAX - Duration::days(400),
+            NaiveDate::MAX,
+        ];
+        let windows = [
+            (Utc.with_ymd_and_hms(2026, 1, 1, 0, 0, 0).unwrap(), Utc.with_ymd_and_hms(2027, 1, 1, 0, 0, 0).unwrap()),
+            (DateTime::<Utc>::MIN_UTC, DateTime::<Utc>::MAX_UTC),
+            (DateTime::<Utc>::MAX_UTC - Duration::days(3), DateTime::<Utc>::MAX_UTC),
+        ];
+        for i in 0..3000 {
+            let pick = |rng: &mut rand::rngs::StdRng, v: &[&'static str]| v[rng.gen_range(0..v.len())];
+            let mut parts = vec![format!("FREQ={}", pick(&mut rng, &freqs))];
+            for _ in 0..rng.gen_range(0..5) {
+                parts.push(match rng.gen_range(0..5) {
+                    0 => format!("INTERVAL={}", pick(&mut rng, &nums)),
+                    1 => format!("COUNT={}", pick(&mut rng, &nums)),
+                    2 => {
+                        let n = rng.gen_range(1..5);
+                        let list: Vec<String> =
+                            (0..n).map(|_| format!("{}{}", if rng.gen_bool(0.5) { pick(&mut rng, &nums) } else { "" }, pick(&mut rng, &days))).collect();
+                        format!("BYDAY={}", list.join(","))
+                    }
+                    3 => format!("UNTIL={}", ["20271231", "+2621431231", "99991231T235959Z", "garbage", ""][rng.gen_range(0..5)]),
+                    _ => ["WKST=MO", "BYMONTH=1", "X-Y=1", "=", ";", "INTERVAL"][rng.gen_range(0..6)].to_owned(),
+                });
+            }
+            let rule = parts.join(";");
+            let _ = parse_rrule(&rule, tz());
+            let start = dates[i % dates.len()];
+            let len = [0i64, 1, 7, 400, 1_000_000][rng.gen_range(0..5)];
+            let end = start.checked_add_signed(Duration::days(len)).unwrap_or(start);
+            let (from, to) = windows[rng.gen_range(0..windows.len())];
+            let ev = event_with(When::Date(start), When::Date(end), &rule);
+            let _ = expand(&ev, from, to, tz(), 50);
+            let t = start.and_hms_opt(7, 0, 0).unwrap().and_utc();
+            let ev = event_with(When::Time(t), When::Time(t.checked_add_signed(Duration::hours(len)).unwrap_or(t)), &rule);
+            let _ = expand(&ev, from, to, tz(), 50);
+        }
     }
 }

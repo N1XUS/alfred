@@ -1232,3 +1232,95 @@ async fn automation_resources_are_masked_for_members() {
     let r = modern(&t, &narrow, "resources/read", json!({ "uri": "alfred://automations/hook" }), json!({})).await.json();
     assert!(r["result"]["contents"].is_null() && !r["error"].is_null(), "an allowlisted token cannot read automations: {r}");
 }
+
+// ------------------------------------------------------------------ per-token limits
+
+#[tokio::test]
+async fn one_token_cannot_push_out_other_clients_sessions() {
+    let t = setup();
+    let other = scoped(&t, "bob", "read", false, &[]);
+    let (theirs, _) = initialize(&t, &other, "2025-06-18", json!({})).await;
+    let busy = scoped(&t, "admin", "read", false, &[]);
+    let mut mine = vec![];
+    for _ in 0..MAX_SESSIONS + 4 {
+        mine.push(initialize(&t, &busy, "2025-06-18", json!({})).await.0);
+    }
+    let alive = |tok: String, sid: String| {
+        let t = &t;
+        async move { legacy(t, &tok, &sid, 1, "ping", json!({}), "application/json").await.status == StatusCode::OK }
+    };
+    assert!(alive(other.clone(), theirs.clone()).await, "another token's session was evicted");
+    assert!(!alive(busy.clone(), mine[0].clone()).await, "the busy token's oldest session goes first");
+    assert!(alive(busy.clone(), mine.last().unwrap().clone()).await);
+    let mut kept = 0;
+    for sid in &mine {
+        kept += usize::from(alive(busy.clone(), sid.clone()).await);
+    }
+    assert_eq!(kept, MAX_SESSIONS_PER_TOKEN);
+}
+
+/// Open a `subscriptions/listen` stream and keep it open (the response body is not read).
+async fn open_listen(t: &T, token: &str) -> axum::response::Response {
+    let mut params = json!({ "notifications": { "toolsListChanged": true } });
+    params["_meta"] = modern_meta(json!({}));
+    let body = json!({ "jsonrpc": "2.0", "id": 1, "method": "subscriptions/listen", "params": params }).to_string();
+    let req = HttpRequest::builder()
+        .method("POST")
+        .uri("/api/mcp")
+        .header("authorization", format!("Bearer {token}"))
+        .header("content-type", "application/json")
+        .header("accept", "application/json, text/event-stream")
+        .header("mcp-protocol-version", MODERN)
+        .header("mcp-method", "subscriptions/listen")
+        .body(Body::from(body))
+        .unwrap();
+    t.app.clone().oneshot(req).await.unwrap()
+}
+
+#[tokio::test]
+async fn open_streams_are_capped_per_token() {
+    let t = setup();
+    let tok = scoped(&t, "admin", "read", false, &[]);
+    let mut open = vec![];
+    for _ in 0..MAX_STREAMS_PER_TOKEN {
+        let r = open_listen(&t, &tok).await;
+        assert_eq!(r.status(), StatusCode::OK);
+        open.push(r);
+    }
+    assert_eq!(open_listen(&t, &tok).await.status(), StatusCode::TOO_MANY_REQUESTS);
+    // Other tokens are not affected; closing a stream frees its slot.
+    let other = scoped(&t, "bob", "read", false, &[]);
+    assert_eq!(open_listen(&t, &other).await.status(), StatusCode::OK);
+    drop(open.pop());
+    assert_eq!(open_listen(&t, &tok).await.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn authorize_and_client_metadata_lookups_are_rate_limited() {
+    let t = setup();
+    let get = |q: String| {
+        let t = &t;
+        async move { send(t, "GET", &format!("/oauth/authorize?{q}"), None, &[], None).await }
+    };
+    // Client metadata documents: a hub-wide budget of lookups (this one is refused
+    // before any request: a loopback address).
+    let mut refused = None;
+    for i in 0..oauth::METADATA_FETCHES_PER_MIN + 1 {
+        let r = get(format!("client_id=https%3A%2F%2F127.0.0.1%2Fclient{i}.json&response_type=code")).await;
+        assert_eq!(r.status, StatusCode::BAD_REQUEST);
+        if r.body.contains("too many client metadata lookups") {
+            refused = Some(i);
+            break;
+        }
+    }
+    assert!(refused.is_some_and(|i| i >= oauth::METADATA_FETCHES_PER_MIN - 1), "{refused:?}");
+    // And a per-address budget of authorization requests.
+    let mut limited = false;
+    for _ in 0..oauth::AUTHORIZE_PER_MIN + 1 {
+        if get("client_id=nope&response_type=code".into()).await.status == StatusCode::TOO_MANY_REQUESTS {
+            limited = true;
+            break;
+        }
+    }
+    assert!(limited, "authorize never rate limited");
+}

@@ -90,6 +90,8 @@ pub(super) async fn onboard(
                 StatusCode::CONFLICT
             } else if m.contains("already onboarded") || m.contains("setup code") {
                 StatusCode::FORBIDDEN
+            } else if e.downcast_ref::<crate::auth::HashBusy>().is_some() {
+                StatusCode::TOO_MANY_REQUESTS
             } else {
                 StatusCode::BAD_REQUEST
             };
