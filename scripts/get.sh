@@ -37,20 +37,52 @@ DATA=/var/lib/alfred
 UNITS=/etc/systemd/system
 TMP=""
 
-if [ -t 1 ]; then
+FETCH_PID=""
+STEP=0
+STEPS=4
+START=""
+
+# Output: colours only on a terminal and without NO_COLOR (https://no-color.org). Progress bars
+# and in-place counters only on a terminal; piped or in CI every update is a plain line.
+TTY_OUT=0 TTY_ERR=0
+if [ "${TERM:-}" != dumb ]; then
+  [ -t 1 ] && TTY_OUT=1
+  [ -t 2 ] && TTY_ERR=1
+fi
+if [ $TTY_OUT = 1 ] && [ -z "${NO_COLOR:-}" ]; then
   B="$(printf '\033[1m')" D="$(printf '\033[2m')" R="$(printf '\033[31m')" G="$(printf '\033[32m')" N="$(printf '\033[0m')"
 else
   B="" D="" R="" G="" N=""
 fi
 say() { printf '%s\n' "$*"; }
-step() { printf '%s→%s %s\n' "$B" "$N" "$*"; }
-ok() { printf '%s✓%s %s\n' "$G" "$N" "$*"; }
+info() { printf '  %s\n' "$*"; }
+step() { # one numbered step of the install
+  STEP=$((STEP + 1))
+  printf '\n%sStep %s/%s:%s %s\n' "$B" "$STEP" "$STEPS" "$N" "$*"
+}
+ok() { printf '  %s✓%s %s\n' "$G" "$N" "$*"; }
 die() {
   printf '%sError:%s %s\n' "$R" "$N" "$*" >&2
   exit 1
 }
-warn() { printf '%s!%s %s\n' "$R" "$N" "$*"; }
-cleanup() { [ -n "$TMP" ] && rm -rf "$TMP"; }
+warn() { printf '  %s!%s %s\n' "$R" "$N" "$*"; }
+cleanup() {
+  [ -n "$FETCH_PID" ] && kill "$FETCH_PID" 2>/dev/null
+  [ -n "$TMP" ] && rm -rf "$TMP"
+}
+
+now_s() { # seconds since the epoch, or nothing where date has no %s
+  t="$(date +%s 2>/dev/null)" || t=""
+  case "$t" in "" | *[!0-9]*) t="" ;; esac
+  echo "$t"
+}
+since() { # human duration since $1 (from now_s); empty if unknown
+  t="$(now_s)"
+  [ -n "$1" ] && [ -n "$t" ] || return 0
+  e=$((t - $1))
+  if [ $e -ge 60 ]; then echo "$((e / 60)) min $((e % 60)) s"; else echo "$e s"; fi
+}
+mb() { awk -v b="$1" 'BEGIN { printf "%.1f MB", b / 1000000 }'; }
 
 usage() {
   cat <<'EOF'
@@ -65,7 +97,8 @@ Options:
   --binary FILE   install a local alfred binary; the units and update helper come from the
                   repository checkout this script lives in (scripts/, deploy/hub/)
   --uninstall     stop and remove Alfred; keeps your data (/var/lib/alfred) and secrets (/etc/alfred/env)
-  --purge         remove Alfred and also delete /var/lib/alfred, /etc/alfred and the alfred user
+  --purge         remove Alfred and also delete /var/lib/alfred, /etc/alfred and the alfred
+                  service user (an existing alfred login account is kept)
   -h, --help      this help
 
 Env: ALFRED_VERSION, ALFRED_ARCH (armv7 | aarch64 | x86_64, overrides detection),
@@ -89,6 +122,42 @@ fetch() { # url dest
   else
     die "need curl or wget to download Alfred"
   fi
+}
+
+fetch_progress() { # url dest: fetch with visible progress (the release archive is tens of MB)
+  if [ $TTY_ERR = 1 ]; then
+    if has curl; then
+      if local_url "$1"; then proto='=http'; else proto='=https'; fi
+      curl -fL --progress-bar --proto "$proto" --tlsv1.2 --retry 3 --connect-timeout 15 -o "$2" "$1"
+      return
+    elif has wget && wget --help 2>&1 | grep -q -- --show-progress; then
+      if local_url "$1"; then wget -q --show-progress -O "$2" "$1"; else wget -q --show-progress --https-only -O "$2" "$1"; fi
+      return
+    fi
+  fi
+  # Not a terminal (piped, CI, a log) or no progress bar: a plain line with the size so far.
+  fetch "$1" "$2" &
+  FETCH_PID=$!
+  n=0
+  while kill -0 "$FETCH_PID" 2>/dev/null; do
+    sleep 1
+    n=$((n + 1))
+    if [ $((n % 10)) -eq 0 ] && [ -f "$2" ]; then info "… $(mb "$(wc -c <"$2")") so far ($n s)"; fi
+  done
+  rc=0
+  wait "$FETCH_PID" || rc=$?
+  FETCH_PID=""
+  return $rc
+}
+
+resolve_latest() { # best effort, for the header only: GitHub redirects <base>/latest to <base>/tag/v<version>
+  has curl || return 0
+  if local_url "$BASE_URL"; then proto='=http'; else proto='=https'; fi
+  loc="$(curl -fsSI --proto "$proto" --tlsv1.2 --max-time 10 -o /dev/null -w '%{redirect_url}' "$BASE_URL/latest" 2>/dev/null)" || return 0
+  v="${loc##*/tag/v}"
+  [ "$v" != "$loc" ] || return 0
+  case "$v" in *[!0-9A-Za-z.+-]* | "") return 0 ;; esac
+  echo "$v"
 }
 
 sha256() {
@@ -181,10 +250,19 @@ healthy() {
 wait_healthy() { # up to ~90 s: a Pi 2 takes a while on first start
   i=0
   while [ $i -lt 45 ]; do
-    if healthy; then return 0; fi
+    if healthy; then
+      [ $TTY_OUT = 1 ] && [ $i -gt 0 ] && printf '\r%60s\r' ''
+      return 0
+    fi
     sleep 2
     i=$((i + 1))
+    if [ $TTY_OUT = 1 ]; then
+      printf '\r  waiting for it to answer… %s s (up to 90 s)' $((i * 2))
+    elif [ $((i % 5)) -eq 0 ]; then
+      info "still starting… $((i * 2)) s (up to 90 s)"
+    fi
   done
+  [ $TTY_OUT = 1 ] && printf '\n'
   return 1
 }
 
@@ -198,11 +276,25 @@ as_alfred() { # run a command as the alfred user
   fi
 }
 
+user_field() { # passwd field N (6 home, 7 shell) of the alfred account
+  { getent passwd alfred 2>/dev/null || grep '^alfred:' /etc/passwd 2>/dev/null; } | head -1 | cut -d: -f"$1"
+}
+
+service_user() { # the alfred account is the one this installer creates: home $DATA, no login shell
+  [ "$(user_field 6)" = "$DATA" ] || return 1
+  case "$(user_field 7)" in */nologin | */false) return 0 ;; *) return 1 ;; esac
+}
+
 ensure_user() {
   if ! id alfred >/dev/null 2>&1; then
     nologin=/usr/sbin/nologin
     [ -x "$nologin" ] || nologin=/sbin/nologin
     useradd --system --home-dir "$DATA" --no-create-home --shell "$nologin" alfred
+    info "Created the alfred service user (no login, home $DATA)"
+  elif service_user; then
+    info "Using the existing alfred service user"
+  else
+    info "Using the existing alfred account (home $(user_field 6)); Alfred runs as it"
   fi
   # dialout: Zigbee / Z-Wave USB sticks; gpio: Raspberry Pi GPIO; bluetooth: BLE sensors.
   for g in dialout gpio bluetooth; do
@@ -219,16 +311,33 @@ lan_address() {
   echo "$ip"
 }
 
+header() { # what is about to happen, before anything is downloaded or changed
+  say ""
+  say "${B}Alfred installer${N}"
+  if [ -n "$current" ]; then
+    info "Upgrading:   Alfred $current → $1 (settings and history are kept)"
+  else
+    info "Installing:  Alfred $1"
+  fi
+  info "Program:     $BIN, started by systemd as alfred.service"
+  info "Your data:   $DATA (kept on upgrade and uninstall)"
+  info "Takes:       $2"
+}
+
 install_alfred() {
   [ "$(uname -s)" = Linux ] || die "Alfred installs on Linux (Raspberry Pi OS, Debian, Ubuntu…)."
   [ "$(id -u)" -eq 0 ] || die "run as root: curl -fsSL $BASE_URL/latest/download/install.sh | sudo sh"
   has useradd || die "need useradd (package: passwd)"
   [ -z "$ARCHIVE" ] || [ -z "$LOCAL_BIN" ] || die "use --archive or --binary, not both"
+  START="$(now_s)"
 
   TMP="$(mktemp -d)"
   trap cleanup EXIT
   trap 'cleanup; exit 130' INT TERM
   mkdir "$TMP/pkg"
+
+  current=""
+  if [ -x "$BIN" ]; then current="$("$BIN" --version 2>/dev/null | awk '{print $NF}')" || current=""; fi
 
   if [ -n "$LOCAL_BIN" ]; then
     # A local build plus the units and update helper from this repository checkout.
@@ -236,6 +345,8 @@ install_alfred() {
     src="$(cd "$(dirname "$0")/.." 2>/dev/null && pwd)" || src=""
     [ -n "$src" ] && [ -f "$src/scripts/apply-update.sh" ] && [ -f "$src/deploy/hub/alfred.service" ] ||
       die "--binary needs scripts/apply-update.sh and deploy/hub/*.service next to this script (a repository checkout); or use --archive"
+    header "local build $LOCAL_BIN ($(uname -m))" "about a minute"
+    step "Preparing the local build"
     pkg="$TMP/pkg/alfred-local"
     mkdir -p "$pkg/systemd"
     cp "$LOCAL_BIN" "$pkg/alfred"
@@ -246,7 +357,8 @@ install_alfred() {
     has tar || die "need tar"
     if [ -n "$ARCHIVE" ]; then
       [ -f "$ARCHIVE" ] || die "no such file: $ARCHIVE"
-      step "Installing from $ARCHIVE"
+      header "from $ARCHIVE ($(uname -m))" "about a minute"
+      step "Unpacking $ARCHIVE ($(mb "$(wc -c <"$ARCHIVE")"))"
       tar -xzf "$ARCHIVE" -C "$TMP/pkg" || die "$ARCHIVE is not a release archive (.tar.gz)"
     else
       case "$BASE_URL" in
@@ -257,16 +369,32 @@ install_alfred() {
       VERSION="${VERSION#v}"
       case "$VERSION" in *[!0-9A-Za-z.+-]* | "") die "bad version: $VERSION" ;; esac
       if [ "$VERSION" = latest ]; then dl="$BASE_URL/latest/download"; else dl="$BASE_URL/download/v$VERSION"; fi
+      if [ "$VERSION" = latest ]; then
+        newest="$(resolve_latest)"
+        if [ -n "$newest" ]; then shown="$newest (newest release)"; else shown="(newest release)"; fi
+      else
+        shown="$VERSION"
+      fi
+      STEPS=6
+      header "$shown for $arch" "about 2–5 minutes on a Raspberry Pi 2, mostly the download; less on newer boards"
 
       asset="alfred-linux-$arch.tar.gz"
-      step "Downloading Alfred ${VERSION} for $arch"
-      fetch "$dl/$asset" "$TMP/$asset" || die "no Alfred $VERSION build for $arch at $dl/"
+      step "Downloading Alfred for $arch"
+      info "from $dl/$asset"
+      t0="$(now_s)"
+      fetch_progress "$dl/$asset" "$TMP/$asset" || die "no Alfred $VERSION build for $arch at $dl/"
+      took="$(since "$t0")"
+      ok "Downloaded $(mb "$(wc -c <"$TMP/$asset")")${took:+ in $took}"
+
+      step "Checking the download is complete and unaltered (SHA-256)"
       fetch "$dl/SHA256SUMS" "$TMP/SHA256SUMS" || die "could not download checksums from $dl/"
       want="$(awk -v f="$asset" '$2 == f || $2 == "*" f {print $1}' "$TMP/SHA256SUMS")"
       [ -n "$want" ] || die "$asset is not listed in SHA256SUMS"
       got="$(sha256 "$TMP/$asset")"
       [ "$want" = "$got" ] || die "checksum mismatch for $asset (download corrupted or tampered with)"
-      ok "Downloaded and verified"
+      ok "Checksum matches the release's SHA256SUMS"
+
+      step "Unpacking"
       tar -xzf "$TMP/$asset" -C "$TMP/pkg"
     fi
     pkg="$TMP/pkg/$(ls "$TMP/pkg" | head -1)"
@@ -274,25 +402,27 @@ install_alfred() {
     case "$VERSION" in *[!0-9A-Za-z.+-]* | "") die "bad version in archive: $VERSION" ;; esac
   fi
 
-  current=""
-  if [ -x "$BIN" ]; then current="$("$BIN" --version 2>/dev/null | awk '{print $NF}')" || current=""; fi
   shown="$VERSION"
   [ "$VERSION" = local ] && shown="(local build)"
   if [ -n "$current" ]; then
-    step "Upgrading Alfred $current → $shown"
+    ok "Upgrading Alfred $current → $shown"
   else
-    step "Installing Alfred $shown"
+    ok "Installing Alfred $shown"
   fi
   for f in alfred apply-update.sh systemd/alfred.service systemd/alfred-update.path systemd/alfred-update.service; do
     [ -f "$pkg/$f" ] || die "archive is missing $f"
   done
 
   PORT="$(hub_port)"
+  step "Checking this system: port $PORT, disk space, clock"
   preflight "$(wc -c <"$pkg/alfred" | tr -d ' ')"
+  ok "Ready to install (nothing has been changed so far)"
 
+  step "Installing the program and the alfred.service"
   ensure_user
 
   # Sanity-check the new build as the unprivileged user before it goes anywhere near root.
+  info "Test-running the new build as the alfred user"
   install -m 0755 "$pkg/alfred" "$LIB/alfred.new"
   newver="$(as_alfred "$LIB/alfred.new" --version 2>/dev/null)" || {
     rm -f "$LIB/alfred.new"
@@ -314,29 +444,34 @@ install_alfred() {
   fi
   if grep -q '"state":"installing"' "$LIB/update-status.json" 2>/dev/null; then rm -f "$LIB/update-status.json"; fi
 
-  if [ $has_systemd = 1 ] && systemctl is-active --quiet alfred 2>/dev/null; then systemctl stop alfred; fi
+  if [ $has_systemd = 1 ] && systemctl is-active --quiet alfred 2>/dev/null; then
+    info "Stopping the running hub"
+    systemctl stop alfred
+  fi
   if [ -x "$BIN" ]; then
     cp -f "$BIN" "$LIB/alfred.prev.tmp" && sync && mv -f "$LIB/alfred.prev.tmp" "$LIB/alfred.prev" ||
       die "could not keep a copy of the current build in $LIB (disk full?); nothing changed"
+    info "Kept the current build in $LIB/alfred.prev, to roll back to"
   fi
   swap_in "$LIB/alfred.new" || die "could not install $BIN (disk full?)"
   rm -f "$LIB/alfred.new"
   install -m 0755 "$pkg/apply-update.sh" "$LIB/apply-update.sh"
   install -m 0644 "$pkg/systemd/alfred.service" "$pkg/systemd/alfred-update.path" "$pkg/systemd/alfred-update.service" "$UNITS/"
-  ok "Installed $BIN"
+  ok "Installed $BIN and the systemd units"
 
   if [ $has_systemd = 0 ]; then
+    step "Starting Alfred: skipped, no systemd here"
     say ""
-    say "No systemd here, so Alfred was installed but not started. Run it with:"
+    say "Alfred was installed but not started. Run it with:"
     say "  sudo -u alfred ALFRED_CONFIG=$DATA ALFRED_DEMO=0 $BIN run"
     return 0
   fi
 
+  step "Starting Alfred and waiting until it answers (the first start on a Pi 2 can take a minute)"
   systemctl daemon-reload
   systemctl enable --quiet alfred
   systemctl enable --now --quiet alfred-update.path
   systemctl restart alfred
-  step "Starting the hub (first start on a Pi 2 can take a minute)…"
   if wait_healthy; then
     ok "Alfred $VERSION is running"
   elif [ -f "$LIB/alfred.prev" ] && [ -n "$current" ]; then
@@ -352,6 +487,9 @@ install_alfred() {
 
   host="$(hostname 2>/dev/null || echo alfred)"
   ip="$(lan_address)"
+  took="$(since "$START")"
+  say ""
+  say "${G}${B}Done${N}${took:+ in $took}. Alfred $VERSION is installed and starts with this computer."
   say ""
   say "${B}Open Alfred:${N}  http://$host.local:$PORT"
   [ -n "$ip" ] && say "          or  http://$ip:$PORT"
@@ -362,12 +500,18 @@ install_alfred() {
     say "  sudo alfred setup-code"
     say "  ${D}(older builds: journalctl -u alfred | grep -i 'setup code')${N}"
   fi
-  say "${D}Updates: Settings → System in Alfred, or run this installer again.${N}"
+  say ""
+  say "${B}Useful commands${N}"
+  say "  Status:     systemctl status alfred"
+  say "  Logs:       journalctl -u alfred -f"
+  say "  Update:     Settings → System in Alfred, or run this installer again"
+  say "  Uninstall:  curl -fsSL $BASE_URL/latest/download/install.sh | sudo sh -s -- --uninstall"
+  say "              ${D}(keeps your data; --purge instead also deletes $DATA)${N}"
 }
 
 uninstall_alfred() {
   [ "$(id -u)" -eq 0 ] || die "run as root: sudo sh -s -- --uninstall"
-  step "Removing Alfred"
+  say "Removing Alfred"
   if [ -d /run/systemd/system ]; then
     systemctl disable --now --quiet alfred-update.path 2>/dev/null || true
     systemctl disable --now --quiet alfred 2>/dev/null || true
@@ -377,13 +521,21 @@ uninstall_alfred() {
   [ -d /run/systemd/system ] && systemctl daemon-reload
   if [ $PURGE = 1 ]; then
     rm -rf "$DATA" /etc/alfred
-    id alfred >/dev/null 2>&1 && userdel alfred 2>/dev/null || true
+    # Only the service user this installer creates. An `alfred` account that is a person's
+    # login (home in /home, a real shell; often the Pi's own SSH user) is never deleted.
+    if id alfred >/dev/null 2>&1; then
+      if service_user; then
+        userdel alfred 2>/dev/null || true
+      else
+        info "Kept the alfred account: it is a login account (home $(user_field 6)), not the service user this installer creates"
+      fi
+    fi
     ok "Alfred and all its data removed"
   else
     ok "Alfred removed. Kept (reinstalling picks them up again):"
     say "  $DATA          settings, history, backups"
     say "  /etc/alfred/env          secrets (API keys)"
-    id alfred >/dev/null 2>&1 && say "  user alfred"
+    id alfred >/dev/null 2>&1 && service_user && say "  user alfred"
     say "Remove them too with: --purge"
   fi
 }

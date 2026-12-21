@@ -80,6 +80,12 @@ if out="$(sh /get.sh 2>&1)"; then
   echo "$out" | grep -q "Alfred $V is running" && pass "fresh install starts the hub" || bad "no running message"
   echo "$out" | grep -q "creates the owner account" && pass "first-run hint shown" || bad "no first-run hint"
   echo "$out" | grep -q "alfred setup-code" && pass "setup-code hint shown" || bad "no setup-code hint"
+  echo "$out" | grep -q "Installing:  Alfred" && echo "$out" | grep -q "Your data:   /var/lib/alfred" && pass "header shown" || bad "no header"
+  for n in 1 2 3 4 5 6; do echo "$out" | grep -q "^Step $n/6: " || bad "no Step $n/6 line"; done
+  echo "$out" | grep -q "^Step 6/6: " && pass "numbered steps 1-6 shown" || true
+  echo "$out" | grep -Eq "Downloaded [0-9.]+ MB" && pass "download size shown" || bad "no download size"
+  echo "$out" | grep -q "journalctl -u alfred -f" && echo "$out" | grep -q -- "--uninstall" && pass "summary lists logs + uninstall" || bad "no summary"
+  printf '%s' "$out" | grep -q "$(printf '\033')" && bad "escape codes in piped output" || pass "no escape codes when not a terminal"
 else
   echo "$out"; bad "fresh install exited non-zero"
 fi
@@ -136,6 +142,18 @@ echo "$out" | grep -q "/etc/alfred/env" && pass "uninstall lists what it keeps" 
 curl -fs http://127.0.0.1:8123/api/health >/dev/null && bad "hub still running" || pass "hub stopped"
 sh /get.sh --purge >/dev/null 2>&1
 [ ! -e /var/lib/alfred ] && ! id alfred >/dev/null 2>&1 && pass "--purge alone uninstalls and removes data + user" || bad "purge incomplete"
+
+echo "== 7. purge keeps an alfred login account that existed before the install"
+useradd --create-home --home-dir /home/alfred --shell /bin/bash alfred
+touch /home/alfred/my-file
+out="$(sh /get.sh --archive "/srv/$TAG/alfred-linux-$ARCH.tar.gz" 2>&1)" && echo "$out" | grep -q "Alfred $V is running" && pass "installs with an existing login account" || { echo "$out"; bad "install with login account"; }
+echo "$out" | grep -q "existing alfred account (home /home/alfred)" && pass "says it uses the existing account" || bad "no existing-account note"
+out="$(sh /get.sh --purge 2>&1)"
+id alfred >/dev/null 2>&1 && pass "purge keeps the pre-existing alfred account" || bad "purge deleted a login account"
+[ -f /home/alfred/my-file ] && pass "purge keeps its home" || bad "purge touched /home/alfred"
+echo "$out" | grep -q "Kept the alfred account" && pass "purge says why it kept the account" || { echo "$out"; bad "no kept-account note"; }
+[ ! -e /var/lib/alfred ] && [ ! -e /usr/local/bin/alfred ] && pass "purge still removes Alfred and its data" || bad "purge incomplete with login account"
+userdel -r alfred >/dev/null 2>&1
 
 echo
 [ $fail = 0 ] && echo "ALL PASSED" || { echo "SOME FAILED"; tail -20 /run/alfred.log 2>/dev/null; }
