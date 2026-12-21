@@ -17,6 +17,7 @@ use tokio::task::JoinHandle;
 pub mod calendar;
 pub mod demo;
 pub mod digest; // HTTP digest auth (cameras, ONVIF, FRITZ!Box, Shelly)
+pub mod elevenlabs;
 pub mod entsoe;
 pub mod esphome;
 pub mod heating; // whole-house heating planner (integrations/heating)
@@ -1013,6 +1014,7 @@ fn extra_builtin() -> Vec<Arc<dyn Integration>> {
         Arc::new(samsungtv::SamsungTv),
         Arc::new(homekit::HomeKit),
         Arc::new(wyoming::Wyoming),
+        Arc::new(elevenlabs::ElevenLabs),
         Arc::new(zwave_js::ZwaveJs),
         Arc::new(matter::Matter),
         Arc::new(zigbee2mqtt::Zigbee2Mqtt),

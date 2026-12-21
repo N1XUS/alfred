@@ -128,6 +128,17 @@ services:
 - Fallback chain: the next provider runs when the previous one gives an empty transcript or `confidence < stt_min_confidence` (0 = off). The audio is buffered once and replayed to the next provider.
 - Commands are recognised on the hub. Free speech goes on to whisper.
 
+## ElevenLabs (cloud)
+
+Opt-in alternative when no computer at home can run whisper: Integrations → **ElevenLabs (cloud speech)** → API key (elevenlabs.io → Developers → API keys; scopes speech-to-text, text-to-speech, voices read).
+
+- Gives `stt.elevenlabs_speech_to_text` (Scribe v2: any sentence, ~90 languages) and `tts.elevenlabs_text_to_speech` (the account's voices, first 100). Pick them in a pipeline like any provider; each can be switched off.
+- **Leaves the house:** recorded commands and reply texts go to ElevenLabs. Entities carry `sent_to: ElevenLabs`. Zero retention (`enable_logging=false`) is an option; ElevenLabs grants it to enterprise plans only. Server option: standard, US, or EU / India / Singapore data residency (plan with residency needed).
+- **Cost** (list prices, checked 2026-12-21): recognition $0.20 per hour of audio; speech $0.04 per 1,000 characters (Flash v2.5, default) or $0.08 (Multilingual v2, v3). Repeated replies come from the TTS cache and cost nothing. `sensor.elevenlabs_this_month`: estimated US dollars, characters, audio minutes. Optional monthly limit: once reached, both stop until the next month (recognition then gives an empty transcript, so a pipeline moves on to its next STT provider).
+- Hebrew replies use Eleven v3 whatever model is chosen (the only one that speaks it).
+- Good pairing: `stt_engines: ["stt.alfred_voice", "stt.elevenlabs_speech_to_text"]`: commands stay on the hub, only what the hub does not know goes out. Transcripts go to the offline commands first, then the assistant.
+- Requests: one per command, sent when it ends (no streaming); 30 s of audio at most, under 0.1 s not sent. 30 s timeout. Unreachable at boot: last known voices, provider unavailable, rechecked every 5 min; a refused key fails the setup.
+
 ## Pipelines
 
 - Fields:
@@ -275,6 +286,7 @@ Hub on Apple M4 Pro (aarch64, 14 cores). Docker whisper `tiny-int8` and piper `e
 - TTS proxy tokens are random, expire, and are capped in number. Cache files are named by hash and never listed.
 - Voice commands on the hub: the engine runs in its own process without the hub's environment or a network port; downloads are HTTPS, pinned by SHA-256, and unpacked with path checks. The same gates apply in every language.
 - All Wyoming connections have connect/read timeouts and frame caps (64 KiB header line, 1 MiB data, 4 MiB payload).
+- ElevenLabs: key sent only in the `xi-api-key` header over HTTPS; audio capped at 30 s per request, synthesized audio at the TTS cap.
 
 ## Limits / not yet
 

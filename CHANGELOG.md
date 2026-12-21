@@ -9,6 +9,7 @@ Newest first. Versions follow [semantic versioning](https://semver.org); before 
 - **AI costs:** Settings → Assistant shows what the provider cost this month, per model; the evening summary mentions it. Optional monthly limit: when it is reached, only offline commands work until the next month
 - **Cheaper default model:** new setups start with a small model (Claude Haiku 5.5 or GPT-6 Luna); the model list shows a rough monthly cost. Saved Claude settings keep their model. Hubs that get their key only from `ANTHROPIC_API_KEY` move to the small model: pick another in Settings → Assistant
 - **OpenAI:** `gpt-4o-mini` and `gpt-4.1-mini` shut down on 14 January 2027; pick another model if you use one of them
+- **ElevenLabs (opt-in):** speech recognition for any sentence and natural spoken replies through the ElevenLabs cloud, with your own API key. Shows this month's estimated cost; optional monthly limit. Recordings and reply texts leave the house, so it is off unless you add it
 - **Fixed:** voice commands answered on the hub now say "Answered offline"; one offline answer no longer makes the chat look as if no AI provider is set up
 
 ## 0.1.0
