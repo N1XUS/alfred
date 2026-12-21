@@ -5,6 +5,8 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
+# Not published on crates.io (also lets cargo-deny accept the path dependencies).
+publish = false
 
 [[bin]]
 name = "alfred-relay"

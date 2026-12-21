@@ -88,5 +88,6 @@ python3 -m unittest discover -s sdk/testing   # Python fake hub
 ```
 
 CI (`.github/workflows/ci.yml`) runs the same gates, plus an armv7 musl build (pull requests: the faster `ci-pi` profile; `main`: `release`).
+Security checks run on every pull request too, without blocking the merge: `.github/workflows/security.yml` (cargo-deny with `deny.toml`, npm audit, zizmor, gitleaks) and `.github/workflows/codeql.yml`. New Actions steps are pinned by commit SHA (docs/security.md → Supply chain).
 
 Translations: [docs/i18n.md](docs/i18n.md).

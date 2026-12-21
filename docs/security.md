@@ -254,5 +254,28 @@ Roles, scopes and sensitive grants: `docs/design/user-roles.md`. This page: who 
 - Links from data (`ui/src/lib/links.ts`: `webUrl`, `openExternal`): blueprint `source_url`, Zigbee2MQTT frontend, inbox links, OAuth / device-code pages, plugin homepages, setup-flow external steps, update release notes open only when http(s), in a new tab with `noopener,noreferrer`. The hub also returns only http(s) for blueprint `source_url` and the Zigbee2MQTT frontend URL
 - No cookies: auth is bearer tokens only → no CSRF / cross-site WebSocket hijack
 
+## Supply chain (CI, dependencies, releases)
+- GitHub Actions pinned by full commit SHA, version in a trailing comment (`uses: actions/checkout@<sha> # v7.0.1`); Dependabot bumps both. New workflow steps: pin the same way (`gh api repos/<owner>/<repo>/git/ref/tags/<tag>`, annotated tags → `git/tags/<sha>`)
+- Workflow permissions: top level `contents: read` or none; wider only on the job that needs it — `packages: write` (release image push), `id-token` + `attestations` + `artifact-metadata: write` (release build provenance), `security-events: write` (CodeQL). Every checkout `persist-credentials: false`; no `pull_request_target`; untrusted values reach `run:` only through `env:`
+- Docker base images (`deploy/hub/Dockerfile`, `Dockerfile.release`, `deploy/relay/Dockerfile`) pinned `image:tag@sha256:<index digest>`; Dependabot updates the digest
+- Dependabot (`.github/dependabot.yml`): weekly; cargo, npm (`ui`, `site`, `tools/zigbee-extract`), Docker, Actions; minor + patch grouped per ecosystem, `@rivetjs/*` (alpha) in its own group; 7-day cooldown before a new version is proposed
+- npm: `npm ci --ignore-scripts` in CI and Docker (lockfile only, no install scripts; nothing the UI needs has one); `@rivetjs/*` alpha versions pinned exactly
+- `.github/workflows/security.yml` (PRs, `main`, weekly; not required checks):
+  - `cargo deny check advisories bans licenses sources` (`deny.toml`): RustSec advisories, permissive licenses only, crates.io only (no git / other registries). Ignored advisories listed in `deny.toml` with the reason each does not apply
+  - `npm audit --omit=dev --audit-level=high` for `ui` and `site` (lockfile only)
+  - zizmor (workflow lint: injection, permissions, credentials, pinning, Dependabot cooldown)
+  - gitleaks (secrets in the commits of a PR / push)
+- `.github/workflows/codeql.yml`: CodeQL for `actions`, `javascript-typescript`, `rust` (PRs, `main`, weekly) → Security tab
+- Releases: binaries built by `release-build.yml` (manual run); signing stays on the maintainer's computer (docs/updates.md), never in CI. Each run also produces:
+  - signed SLSA build provenance for every `alfred` binary (Sigstore via GitHub's OIDC token, `actions/attest-build-provenance`)
+  - an SPDX JSON SBOM of `Cargo.lock` + `ui/package-lock.json` (artifact `sbom`; `scripts/release.sh FROM_RUN=…` publishes it as `alfred-sbom.spdx.json`, listed in `SHA256SUMS`)
+- Verify a release binary came from this repository's workflow:
+  ```sh
+  tar -xzf alfred-linux-aarch64.tar.gz
+  gh attestation verify alfred-*/alfred --repo N1XUS/alfred \
+    --signer-workflow N1XUS/alfred/.github/workflows/release-build.yml
+  ```
+  (checks the binary's SHA-256 against the signed provenance: repository, workflow, commit). The release signature (`.sig`, `release.json.sig`) stays what hubs and the installer check
+
 ## Open items (GitHub, label `bug`)
 - #6: move the legacy tables in `auth/perm.rs` into registrations

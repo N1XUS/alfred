@@ -1,16 +1,83 @@
-# Actions are referenced by major tag (not pinned by SHA); Dependabot keeps them and the Rust
-# dependencies current with weekly PRs.
+# Weekly dependency updates. Actions are pinned by commit SHA with the version in a comment, and
+# Docker base images by digest: Dependabot updates both. Minor and patch updates come grouped, one
+# PR per ecosystem; major updates come one by one. New versions wait a week (cooldown) before a PR,
+# so a release that gets yanked or compromised in its first days is not picked up.
 version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     groups:
       actions:
         patterns: ["*"]
+        update-types: [minor, patch]
+
   - package-ecosystem: cargo
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 5
+    groups:
+      cargo:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  - package-ecosystem: npm
+    directory: /ui
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 5
+    groups:
+      # Rivet is an alpha: its packages move together, in their own PR.
+      rivet-ui:
+        patterns: ["@rivetjs/*"]
+      ui:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  - package-ecosystem: npm
+    directory: /site
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 5
+    groups:
+      # Rivet is an alpha: its packages move together, in their own PR.
+      rivet-site:
+        patterns: ["@rivetjs/*"]
+      site:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  - package-ecosystem: npm
+    directory: /tools/zigbee-extract
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 2
+    groups:
+      zigbee-extract:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  - package-ecosystem: docker
+    directories:
+      - /deploy/hub
+      - /deploy/relay
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      docker:
+        patterns: ["*"]
+        update-types: [minor, patch]

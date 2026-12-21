@@ -4,6 +4,10 @@ Newest first. Versions follow [semantic versioning](https://semver.org); before 
 
 ## Unreleased
 
+- **Release builds you can check:** each release now includes a list of every library and package inside it (`alfred-sbom.spdx.json`), and GitHub keeps a signed record of which build made each `alfred` program, checkable with `gh attestation verify` (see docs/security.md)
+- **Dependencies:** updated `serde_json` (fixes for malformed or deeply nested JSON) and `serde`; dependency updates now come weekly for the web app, website and Docker images too
+- **Build hardening:** the build pipeline uses fixed versions of every tool and base image, runs with the least access it needs, and checks each change for known vulnerable dependencies, leaked secrets and unsafe workflow settings
+
 - **Signed installs:** the installer now checks that the download is signed by the Alfred project, not only its checksum, and stops if the signature is missing or does not match
 - **Signed updates:** the hub's update helper checks the release signature of a new build itself before it runs or installs it. Unsigned builds still install when you allow them in Settings → System
 - **Service settings arrive with updates:** an update now also brings the new version's service settings (and the updater itself), so there is nothing to re-run by hand; a rollback puts the old ones back
