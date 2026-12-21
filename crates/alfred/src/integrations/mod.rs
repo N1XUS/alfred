@@ -871,6 +871,10 @@ pub fn diagnostics_bundle(hub: &Hub, integration: Value, entry: Value, entities:
     })
 }
 
+/// Integrations whose options run commands on the hub: only the owner sets them up or
+/// changes them (fresh step-up), never an agent.
+pub const RUNS_CODE: &[&str] = &["command_line"];
+
 /// Minimal JSON-Schema validation: required keys + primitive types + enums.
 pub fn validate_options(schema: &Value, options: &Map<String, Value>) -> Result<()> {
     match options_error(schema, options) {

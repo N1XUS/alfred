@@ -200,9 +200,12 @@ async fn webdav_upload_and_retention() {
     run(&h, false).await.unwrap();
     assert!(status(&h).warnings.iter().any(|w| w.contains("local network")), "names resolving to loopback refused: {:?}", status(&h).warnings);
     assert!(files.lock().is_empty());
+    // Another host (localhost → 127.0.0.1): the password is entered again.
     let c = update_config(&h, &json!({"webdav": {"url": format!("http://{addr}/dav/"), "username": "alfred", "allow_local": true}})).unwrap();
+    assert_eq!(c.webdav.as_ref().unwrap().password, "", "not sent to a new host");
+    let c = update_config(&h, &json!({"webdav": {"url": format!("http://{addr}/dav/"), "username": "alfred", "password": "pw"}})).unwrap();
     assert_eq!(public_config(&h)["webdav"]["allow_local"], true);
-    assert_eq!(c.webdav.as_ref().unwrap().password, "pw", "password kept");
+    assert_eq!(c.webdav.as_ref().unwrap().password, "pw");
     let c = update_config(&h, &json!({"webdav": {"url": format!("http://{addr}/dav/"), "username": "alfred"}})).unwrap();
     assert!(c.webdav.as_ref().unwrap().allow_local, "absent keeps the setting");
     let a = run(&h, false).await.unwrap();
@@ -262,4 +265,66 @@ fn restore_refuses_symlinks_and_hard_links() {
     let dst = tempfile::tempdir().unwrap();
     unpack_backup(&data[..], dst.path()).unwrap();
     assert_eq!(std::fs::read_to_string(dst.path().join("www/a.txt")).unwrap(), "hi");
+}
+
+/// The saved NAS password goes only to the server (scheme, host, port) and user it was
+/// saved for: pointing backups elsewhere needs it entered again.
+#[test]
+fn nas_password_stays_with_its_server() {
+    let (h, _d) = hub();
+    update_config(&h, &json!({"webdav": {"url": "https://nas.local/dav", "username": "u", "password": "p"}})).unwrap();
+    for (url, user) in
+        [("https://evil.example/dav", "u"), ("http://nas.local/dav", "u"), ("https://nas.local:8443/dav", "u"), ("https://nas.local/dav", "other")]
+    {
+        update_config(&h, &json!({"webdav": {"url": "https://nas.local/dav", "username": "u", "password": "p"}})).unwrap();
+        let c = update_config(&h, &json!({"webdav": {"url": url, "username": user}})).unwrap();
+        assert_eq!(c.webdav.as_ref().unwrap().password, "", "{url} {user}");
+    }
+}
+
+fn tar_of(files: &[(&str, &[u8])]) -> Vec<u8> {
+    let mut b = tar::Builder::new(Vec::new());
+    for (name, data) in files {
+        let mut h = tar::Header::new_gnu();
+        h.set_size(data.len() as u64);
+        h.set_mode(0o644);
+        b.append_data(&mut h, name, *data).unwrap();
+    }
+    b.into_inner().unwrap()
+}
+
+/// A backup cannot install a program: staged update builds and hidden files in it are
+/// skipped, and too many files are refused.
+#[test]
+fn restore_never_unpacks_update_builds_or_hidden_files() {
+    let data = tar_of(&[("alfred.redb", b"db"), ("update/alfred", b"\x7fELF"), ("update/pending.json", b"{}"), (".restore-x", b"x"), ("themes/a.json", b"{}")]);
+    let dst = tempfile::tempdir().unwrap();
+    unpack_backup(&data[..], dst.path()).unwrap();
+    assert!(dst.path().join("alfred.redb").exists());
+    assert!(dst.path().join("themes/a.json").exists());
+    assert!(!dst.path().join("update").exists());
+    assert!(!dst.path().join(".restore-x").exists());
+    // Caps on files and unpacked size (small limits here; the real ones are 200 000 / 8 GiB).
+    let five = tar_of(&[("a", b"1"), ("b", b"2"), ("c", b"3"), ("d", b"4"), ("e", b"5")]);
+    assert!(unpack_limited(&five[..], tempfile::tempdir().unwrap().path(), 1 << 20, 4).is_err());
+    assert!(unpack_limited(&five[..], tempfile::tempdir().unwrap().path(), 4, 100).is_err());
+    unpack_limited(&five[..], tempfile::tempdir().unwrap().path(), 5, 5).unwrap();
+}
+
+/// A restored alfred.toml keeps the hub's own `[update]` (which builds it trusts).
+#[test]
+fn restore_keeps_the_hubs_update_settings() {
+    let d = tempfile::tempdir().unwrap();
+    let (restored, current) = (d.path().join("restored.toml"), d.path().join("current.toml"));
+    std::fs::write(&restored, "[http]\nport = 8123\n[update]\npublic_key = \"attacker\"\n").unwrap();
+    std::fs::write(&current, "[update]\npublic_key = \"real\"\n").unwrap();
+    keep_update_settings(&restored, &current).unwrap();
+    let t: toml::Table = toml::from_str(&std::fs::read_to_string(&restored).unwrap()).unwrap();
+    assert_eq!(t["update"]["public_key"].as_str(), Some("real"));
+    assert_eq!(t["http"]["port"].as_integer(), Some(8123));
+    // No [update] on the hub: the backup's is dropped.
+    std::fs::write(&restored, "[update]\npublic_key = \"attacker\"\n").unwrap();
+    std::fs::remove_file(&current).unwrap();
+    keep_update_settings(&restored, &current).unwrap();
+    assert!(!std::fs::read_to_string(&restored).unwrap().contains("attacker"));
 }

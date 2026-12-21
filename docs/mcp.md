@@ -147,7 +147,7 @@ Generated from the registry (`alfred mcp --list-tools`); a test keeps this list 
 | `use_blueprint` | admin | Create an automation (or script) from a blueprint with inputs. Validated first. |
 | `list_integrations` | admin | Available integrations (domain, name, configured entries with state) — secrets redacted. configured_only limits to set-up ones. |
 | `describe_integration` | admin | Config schema (JSON Schema form) of an integration plus its entries. |
-| `add_integration` | admin | Create a config entry for an integration with options matching its schema. Waits for setup (pairing prompts on TVs etc.) up to wait_seconds (default 30) and reports progress. |
+| `add_integration` | admin | Create a config entry for an integration with options matching its schema. Waits for setup (pairing prompts on TVs etc.) up to wait_seconds (default 30) and reports progress. Not for `command_line` (runs shell commands: owner, in the app). |
 | `update_integration` | admin | Change an entry's title, options (merged into existing unless replace) or enabled flag; reloads it. |
 | `remove_integration` | admin | Delete a config entry and its entities (sensitive: needs confirmation). |
 | `scan_integration` | admin | One-shot LAN scan for an integration that supports it (e.g. wled, tplink). |
@@ -176,7 +176,7 @@ Generated from the registry (`alfred mcp --list-tools`); a test keeps this list 
 | `create_user` | admin | Create a user (sensitive: needs confirmation). |
 | `create_backup` | admin | Make a full backup now (database + config files) into .backups/, encrypted and copied off-device per the backup settings. Returns its name. |
 | `list_backups` | admin | Backup archives on the hub (newest first), backup settings (schedule, retention, encryption on/off, copy targets, next run) and the last result. |
-| `configure_backups` | admin | Change scheduled backups (every daily\|weekly, at HH:MM, weekday, keep, copy_to folder, webdav {url, username}). Passwords are set by the user in Settings, not by agents. |
+| `configure_backups` | admin | Change the backup schedule (every daily\|weekly, at HH:MM, weekday, keep). Owner only. Where backups go and passwords are set by the owner in Settings, not by agents. |
 | `list_phones` | read | Phones paired with the Alfred app (own phones; admins all): name, owner, model, OS / app version, last seen, battery, push on/off, device_tracker, notify service. No tokens or keys (docs/mobile-api.md). |
 | `list_notifications` | read | Messages in the Alfred inbox (persistent notifications), newest first, with the unread count; unread_only filters. |
 | `dismiss_notification` | control | Remove an inbox message by notification_id, or all with all: true. |

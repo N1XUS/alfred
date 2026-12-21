@@ -4,6 +4,32 @@
 pub mod entries;
 mod manifest;
 pub mod registry;
+
+/// Environment a helper process inherits from the hub: nothing but these (no API keys,
+/// tokens or service settings from the hub's environment file).
+const CHILD_ENV: &[&str] = &["PATH", "LANG", "LC_ALL", "LC_CTYPE", "TZ", "TMPDIR", "SSL_CERT_FILE", "SSL_CERT_DIR"];
+
+/// Start a helper (plugin, cloudflared) with a clean environment (`HOME` = `home`) and,
+/// on Linux, without the hub's ambient capabilities (e.g. raw sockets for ping).
+pub fn contain_child(cmd: &mut tokio::process::Command, home: &std::path::Path) {
+    cmd.env_clear();
+    for k in CHILD_ENV {
+        if let Some(v) = std::env::var_os(k) {
+            cmd.env(k, v);
+        }
+    }
+    cmd.env("HOME", home);
+    #[cfg(target_os = "linux")]
+    // SAFETY: only an async-signal-safe syscall between fork and exec.
+    unsafe {
+        cmd.pre_exec(|| {
+            // Fails on kernels without ambient capabilities (nothing to drop there).
+            libc::prctl(libc::PR_CAP_AMBIENT, libc::PR_CAP_AMBIENT_CLEAR_ALL, 0, 0, 0);
+            Ok(())
+        });
+    }
+}
+
 #[cfg(test)]
 mod tests_scope;
 #[cfg(test)]
@@ -597,7 +623,9 @@ impl PluginManager {
         let cmd = manifest.resolve_command(&dir);
         let data_dir = self.hub.config_dir.join("plugin_data").join(id);
         std::fs::create_dir_all(&data_dir)?;
-        let mut child: Child = Command::new(&cmd[0])
+        let mut c = Command::new(&cmd[0]);
+        contain_child(&mut c, &data_dir);
+        let mut child: Child = c
             .args(&cmd[1..])
             .current_dir(&dir)
             .envs(&manifest.env)
@@ -1079,5 +1107,22 @@ mod source_tests {
         assert_eq!(super::git_protocols("http://127.0.0.1:9/p.git").unwrap(), "https:ssh:http");
         assert_eq!(super::git_protocols("https://github.com/x/y").unwrap(), "https:ssh");
         assert!(!super::git_protocols("git@github.com:x/y.git").unwrap().contains("http:"));
+    }
+}
+
+#[cfg(all(test, unix))]
+mod contain_tests {
+    /// Plugins and cloudflared start without the hub's environment (API keys, tokens).
+    #[tokio::test]
+    async fn helpers_do_not_inherit_the_hubs_environment() {
+        // Cargo sets this for test runs: a stand-in for a secret in the hub's environment.
+        assert!(std::env::var_os("CARGO_MANIFEST_DIR").is_some());
+        let home = tempfile::tempdir().unwrap();
+        let mut c = tokio::process::Command::new("/usr/bin/env");
+        super::contain_child(&mut c, home.path());
+        let out = String::from_utf8(c.output().await.unwrap().stdout).unwrap();
+        assert!(!out.contains("CARGO_MANIFEST_DIR"), "{out}");
+        assert!(out.contains(&format!("HOME={}", home.path().display())), "{out}");
+        assert!(out.lines().any(|l| l.starts_with("PATH=")), "{out}");
     }
 }

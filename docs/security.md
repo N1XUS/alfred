@@ -66,6 +66,7 @@ Roles, scopes and sensitive grants: `docs/design/user-roles.md`. This page: who 
 - `register_service`: never replaces a hub / other plugin service (no intercepting `backup.*`, `notify.*`…)
 - `subscribe_events`: declared types (`"*"` explicit); `state_changed` and `get_state(s)` only for own entities + `read_states` domains
 - Declarations shown on the plugin card (admin); calls still run as the hub (no user), so a declared `lock.unlock` reaches every lock — documented limit
+- Process started with a cleared environment (`plugins::contain_child`): only `PATH`, locale, `TZ`, `TMPDIR`, CA paths, `HOME` = its data folder, plus `[env]` from `plugin.toml`; no API keys / tokens from the hub's environment. Linux: ambient capabilities dropped (no raw sockets inherited). cloudflared started the same way
 
 ## Accounts
 - Password change: current password required, throttled (`stepup|user`), audited; guests and guest-link sessions refused
@@ -107,7 +108,10 @@ Roles, scopes and sensitive grants: `docs/design/user-roles.md`. This page: who 
 - Settings, download, upload, restore (and legacy `/api/backup`): owner only (archive = all password hashes + TOTP secrets); admins: list, back up now, delete
 - Uploads (backup ≤1 GiB, hub build ≤64 MiB) streamed to a temp file chunk by chunk (`api/upload.rs`, size cap → 413, SHA-256 on the way), never held in RAM; temp removed on error (#52)
 - Restore before onboarding (`POST /api/onboarding/restore`): only while no account exists (rechecked after upload; flag blocks onboarding meanwhile); setup code exactly when onboarding needs one (any proxy / relay header → code), shared throttle with onboarding; same size cap and staging as owner restore
-- Restore unpacks regular files / folders only (no symlinks, hard links, devices); absolute / `..` paths refused
+- Restore unpacks regular files / folders only (no symlinks, hard links, devices); absolute / `..` paths refused; at most 200 000 entries / 8 GiB; `update/` (staged builds) and hidden files skipped; the hub's own `alfred.toml [update]` (release key, feed) kept — a backup cannot install a program or change which builds are trusted
+- Download, upload, restore and settings need a fresh step-up (at home too); phone tokens refused (`api::owner_code_change`)
+- Saved WebDAV password sent only to the server it was saved for: a new scheme / host / port or user clears it
+- Assistant / MCP `configure_backups`: owner only, schedule only (`enabled`, `every`, `at`, `weekday`, `keep`); destinations and passwords refused
 
 ## Hub updates (docs/updates.md)
 - Upload (`POST /api/system/update`) and online install: owner only; status / check: admins (#51)
@@ -116,6 +120,8 @@ Roles, scopes and sensitive grants: `docs/design/user-roles.md`. This page: who 
 - No downgrade check for manual uploads (owner may roll back on purpose); online install still needs a higher version
 - Owner-only developer switch `allow_unsigned` (`PUT /api/system/update/config`, default off, logged) accepts unsigned builds; UI warns while on
 - Plugin installs (`POST /api/plugins/install`, `/api/plugins/registry/install`) and plugin sources (`PUT /api/plugins/registry`): owner only, since plugins run code on the hub. Admins can still configure, start/stop and remove installed plugins
+- Upload, online install, `allow_unsigned`, plugin installs and plugin sources: fresh step-up needed (at home too), phone tokens refused
+- `command_line` integration entries (run shell commands; `integrations::RUNS_CODE`): create / edit owner only with a fresh step-up; the assistant and MCP refuse `add_integration` / `update_integration` for them
 
 ## Templates
 - User-supplied (`/api/template`, WS, AI): source ≤32 KiB, ≤2 concurrent renders (slot held until a timed-out render really ends), 5 s timeout, fuel + 256 KiB output cap

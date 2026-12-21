@@ -367,6 +367,9 @@ pub async fn run(t: &Arc<Toolbox>, grant: &Grant, name: &str, args: &Value, ctx:
         }
         "add_integration" => {
             let d = s("domain").ok_or_else(|| anyhow!("domain required"))?;
+            if crate::integrations::RUNS_CODE.contains(&d.as_str()) {
+                bail!("{d} runs commands on the hub: only the owner sets it up, in the app");
+            }
             let im = t.ext()?.integrations.clone();
             let i = im.get(&d).ok_or_else(|| anyhow!("unknown integration {d}"))?;
             let options = obj_arg(args, "options");
@@ -384,6 +387,9 @@ pub async fn run(t: &Arc<Toolbox>, grant: &Grant, name: &str, args: &Value, ctx:
             let im = t.ext()?.integrations.clone();
             let id = s("entry_id").unwrap_or_default();
             let before = im.entries().into_iter().find(|e| e.entry_id == id).ok_or_else(|| anyhow!("entry not found"))?;
+            if crate::integrations::RUNS_CODE.contains(&before.domain.as_str()) {
+                bail!("{} runs commands on the hub: only the owner changes it, in the app", before.domain);
+            }
             let options = args.get("options").and_then(Value::as_object).cloned().map(|o| {
                 let mut o = if b("replace") == Some(true) { merge_options(&Map::new(), o) } else { merge_options(&before.options, o) };
                 // Redacted keys echoed back inside device lists keep the stored ones.
@@ -801,15 +807,23 @@ pub async fn run(t: &Arc<Toolbox>, grant: &Grant, name: &str, args: &Value, ctx:
             "status": crate::core::backups::status(hub),
         })),
         "configure_backups" => {
-            let mut patch = args.clone();
-            if let Some(o) = patch.as_object_mut() {
-                // Secrets are set by the user in Settings, never through an agent.
-                o.remove("password");
-                if let Some(w) = o.get_mut("webdav").and_then(Value::as_object_mut) {
-                    w.remove("password");
+            // Owner only (as in the app), and only the schedule: where backups go (NAS,
+            // folder) and their passwords are set by the owner in Settings, never by an agent.
+            let ext = t.ext()?;
+            if !grant.user_id.as_deref().and_then(|u| ext.auth.user(u)).is_some_and(|u| u.role == crate::auth::Role::Owner) {
+                bail!("backup settings are owner only");
+            }
+            let mut patch = serde_json::Map::new();
+            for (k, v) in args.as_object().into_iter().flatten() {
+                match k.as_str() {
+                    "enabled" | "every" | "at" | "weekday" | "keep" => {
+                        patch.insert(k.clone(), v.clone());
+                    }
+                    "webdav" | "copy_to" | "password" => bail!("where backups go and their passwords are set by the owner in Settings › Backups"),
+                    _ => {}
                 }
             }
-            crate::core::backups::update_config(hub, &patch)?;
+            crate::core::backups::update_config(hub, &Value::Object(patch))?;
             let pc = crate::core::backups::public_config(hub);
             let summary = if pc["enabled"] == true {
                 format!("Backups scheduled {} at {}, keeping {}", pc["every"].as_str().unwrap_or("daily"), pc["at"].as_str().unwrap_or(""), pc["keep"])
