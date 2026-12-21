@@ -287,7 +287,7 @@ export function SystemSection() {
         </Panel>
         {isAdmin() && <div id="settings-backups" class="scroll-mt-4"><BackupsPanel /></div>}
         <div id="settings-https" class="scroll-mt-4"><HttpsPanel /></div>
-        {isAdmin() && <div id="settings-resources" class="scroll-mt-4"><DashboardResourcesPanel /></div>}
+        {isOwner() && <div id="settings-resources" class="scroll-mt-4"><DashboardResourcesPanel /></div>}
         {isAdmin() && <div id="settings-update" class="scroll-mt-4"><UpdatePanel /></div>}
         <div id="settings-firmware" class="scroll-mt-4"><FirmwarePanel /></div>
         {isOwner() && <div id="settings-reset" class="scroll-mt-4"><ResetPanel /></div>}

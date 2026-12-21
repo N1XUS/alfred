@@ -159,9 +159,9 @@ AI SSE stream errors: `event: error`, data `{ "message" }`.
 | GET | `/api/dashboards/:id/raw` (admin) | – | `{id, yaml}` (raw config editor, docs/dashboards.md) |
 | PUT | `/api/dashboards/:id/raw` (admin) | `{yaml}` (YAML or JSON; HA dashboards map) | `Dashboard`; 400 `{error, message, i18n?, path?, line?, column?}` |
 | GET | `/api/dashboard_resources` | – | `{safe_mode, disabled, max_bytes, resources:[{id,name,url,enabled,source:"upload"\|"plugin",plugin?,size?,created_at?,updated_at?}]}` (members: enabled only, no size/dates) |
-| POST | `/api/dashboard_resources` (admin, step-up from away) | `{name, content, enabled? = true}` (JS module text ≤ 1 MiB; 413 above) | same + `added` |
-| PUT/DELETE | `/api/dashboard_resources/:id` (admin) | `{name?, enabled?, content?}` (plugin modules: `enabled` only; not deletable) | same |
-| PUT | `/api/dashboard_resources/settings` (admin) | `{disabled}` (load no custom cards) | same |
+| POST | `/api/dashboard_resources` (owner, step-up from away) | `{name, content, enabled? = true}` (JS module text ≤ 1 MiB; 413 above) | same + `added` |
+| PUT/DELETE | `/api/dashboard_resources/:id` (owner) | `{name?, enabled?, content?}` (plugin modules: `enabled` only; not deletable) | same |
+| PUT | `/api/dashboard_resources/settings` (owner) | `{disabled}` (load no custom cards) | same |
 | GET | `/api/dashboard_resources/files/:id.js`, `/api/dashboard_resources/plugins/:plugin/cards/…` | – (no auth; enabled resources only, 404 in safe mode) | JS module (docs/custom-cards.md) |
 
 `Dashboard = { "id","title","icon","views":[ { "title","type"?,"badges"?,"visibility"?,"cards":[ Card ],"sections"?,"max_columns"? } ] }`; stored as-is (unknown fields kept). View `type`: `masonry` (default) / `sections` (`sections:[{cards, column_span?}]`, card `grid_options {columns, rows}`) / `panel`; stack cards `vertical-stack` / `horizontal-stack` / `grid {columns, square}` (docs/dashboards.md). Errors name the bad value's path (`views[1].sections[0].cards[2]: …`). When no dashboard stored, UI renders an auto-generated one grouped by area. A dashboard with top-level `cards` (older saves) renders as one view.

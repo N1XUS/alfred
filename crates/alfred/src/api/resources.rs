@@ -1,19 +1,19 @@
 //! Dashboard resources (docs/custom-cards.md): JavaScript modules that define custom dashboard cards.
 //!
-//! - Uploads: an admin sends a module (≤ 1 MiB); it is stored as `<config>/www/cards/<id>.js` (part of backups),
+//! - Uploads: the owner sends a module (≤ 1 MiB); it is stored as `<config>/www/cards/<id>.js` (part of backups),
 //!   its metadata under `dashboard_resources/list`.
-//! - Plugins: `cards = ["cards/x.js"]` in `plugin.toml`; listed here, off until an admin turns them on.
+//! - Plugins: `cards = ["cards/x.js"]` in `plugin.toml`; listed here, off until the owner turns them on.
 //! - Served by the hub only (no external URLs): `GET /api/dashboard_resources/files/<id>.js` and
 //!   `GET /api/dashboard_resources/plugins/<plugin>/cards/…`, without auth (a module script cannot send a
 //!   Bearer header), and only while the resource is enabled and the hub is not in safe mode.
-//! - The UI loads enabled modules after sign-in, unless the hub is in safe mode, the admin switch
+//! - The UI loads enabled modules after sign-in, unless the hub is in safe mode, the owner switch
 //!   "don't load custom cards" is on, or the page was opened with `?safe=1`.
 //!
-//! A module runs in the page with the viewing user's session: adding or enabling one is admin-only, asks
+//! A module runs in the page with the viewing user's session: adding or enabling one is owner-only, asks
 //! for a step-up from away, and is written to the access log.
 
 use super::security::{needs_step_up, step_up_challenge, ReqCtx};
-use super::{Admin, ApiError, AppState, CurrentUser};
+use super::{ApiError, AppState, CurrentUser, Owner};
 use crate::auth::audit::{kind, Outcome};
 use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::{header, HeaderMap, StatusCode};
@@ -56,10 +56,10 @@ struct Upload {
 
 #[derive(Serialize, Deserialize, Default)]
 struct Settings {
-    /// Admin switch: load no custom resources at all.
+    /// Owner switch: load no custom resources at all.
     #[serde(default)]
     disabled: bool,
-    /// Plugin card modules an admin turned on (resource id → on).
+    /// Plugin card modules the owner turned on (resource id → on).
     #[serde(default)]
     plugins: BTreeMap<String, bool>,
 }
@@ -113,7 +113,7 @@ fn plugin_cards(s: &AppState) -> Vec<PluginCard> {
 }
 
 /// Everything listed (admins see all; others only what loads for them).
-fn overview_json(s: &AppState, admin: bool) -> Value {
+fn overview_json(s: &AppState, owner: bool) -> Value {
     let set = load_settings(s);
     let safe = crate::keepalive::is_safe_mode();
     let mut items: Vec<Value> = uploads(s)
@@ -134,7 +134,7 @@ fn overview_json(s: &AppState, admin: bool) -> Value {
             "size": meta.map_or(0, |m| m.len()), "url": format!("/api/dashboard_resources/plugins/{}/{}?v={tag:x}", c.plugin, c.path),
         }));
     }
-    if !admin {
+    if !owner {
         items.retain(|v| v["enabled"] == json!(true));
         for v in &mut items {
             if let Some(o) = v.as_object_mut() {
@@ -156,14 +156,14 @@ fn internal(e: impl std::fmt::Display) -> Response {
 }
 
 /// Adding / enabling code from away (through the relay) needs a fresh password or code.
-fn step_up(s: &AppState, req: &ReqCtx, a: &Admin, action: &str) -> Result<(), Response> {
+fn step_up(s: &AppState, req: &ReqCtx, a: &Owner, action: &str) -> Result<(), Response> {
     if needs_step_up(s, req.relay, req.token.as_deref()) {
         return Err(step_up_challenge(s, &a.0, action.into()).into_response());
     }
     Ok(())
 }
 
-fn audit(s: &AppState, req: &ReqCtx, a: &Admin, what: String) {
+fn audit(s: &AppState, req: &ReqCtx, a: &Owner, what: String) {
     s.auth.audit.record(req.entry(kind::SETTINGS, Outcome::Ok).user(&a.0).action(what));
 }
 
@@ -197,7 +197,7 @@ fn write_module(s: &AppState, id: &str, content: &str) -> std::io::Result<()> {
 }
 
 async fn overview(State(s): State<AppState>, CurrentUser(u): CurrentUser) -> Json<Value> {
-    Json(overview_json(&s, u.role.is_admin()))
+    Json(overview_json(&s, u.role == crate::auth::Role::Owner))
 }
 
 #[derive(Deserialize)]
@@ -212,7 +212,7 @@ fn yes() -> bool {
     true
 }
 
-async fn create(State(s): State<AppState>, a: Admin, req: ReqCtx, Json(body): Json<CreateReq>) -> Res {
+async fn create(State(s): State<AppState>, a: Owner, req: ReqCtx, Json(body): Json<CreateReq>) -> Res {
     step_up(&s, &req, &a, "dashboard_resources.add")?;
     let name = check_name(&body.name)?;
     check_content(&body.content)?;
@@ -243,7 +243,7 @@ struct UpdateReq {
     content: Option<String>,
 }
 
-async fn update(State(s): State<AppState>, a: Admin, req: ReqCtx, Path(id): Path<String>, Json(body): Json<UpdateReq>) -> Res {
+async fn update(State(s): State<AppState>, a: Owner, req: ReqCtx, Path(id): Path<String>, Json(body): Json<UpdateReq>) -> Res {
     if body.enabled == Some(true) || body.content.is_some() {
         step_up(&s, &req, &a, "dashboard_resources.enable")?;
     }
@@ -287,7 +287,7 @@ async fn update(State(s): State<AppState>, a: Admin, req: ReqCtx, Path(id): Path
     Ok(Json(overview_json(&s, true)))
 }
 
-async fn remove(State(s): State<AppState>, a: Admin, req: ReqCtx, Path(id): Path<String>) -> Res {
+async fn remove(State(s): State<AppState>, a: Owner, req: ReqCtx, Path(id): Path<String>) -> Res {
     if plugin_cards(&s).iter().any(|c| c.id == id) {
         return Err(err(StatusCode::BAD_REQUEST, "plugin card modules go away with the plugin: turn it off instead"));
     }
@@ -307,7 +307,7 @@ struct SettingsReq {
     disabled: bool,
 }
 
-async fn settings(State(s): State<AppState>, a: Admin, req: ReqCtx, Json(body): Json<SettingsReq>) -> Res {
+async fn settings(State(s): State<AppState>, a: Owner, req: ReqCtx, Json(body): Json<SettingsReq>) -> Res {
     if !body.disabled {
         step_up(&s, &req, &a, "dashboard_resources.enable")?;
     }

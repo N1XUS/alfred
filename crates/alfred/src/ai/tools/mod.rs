@@ -627,8 +627,11 @@ impl Toolbox {
             // An outbound fetch to an address the model chose waits for a person, also for
             // grants that may otherwise act without confirmation.
             let outbound = unlisted_blueprint_fetch(&name, &args);
-            let human_only = step_up || outbound || matches!(grant.source, Source::Assistant) || CREDENTIAL_TOOLS.contains(&name.as_str());
-            if (!opts.confirmed && (!grant.allow_sensitive || step_up || outbound)) || app_only {
+            // New tokens and users always wait for a person, also for grants that may
+            // otherwise act without confirmation.
+            let credential = CREDENTIAL_TOOLS.contains(&name.as_str());
+            let human_only = step_up || outbound || credential || matches!(grant.source, Source::Assistant);
+            if (!opts.confirmed && (!grant.allow_sensitive || step_up || outbound || credential)) || app_only {
                 let p = self.confirmations.create(grant.clone(), &name, args, summary, confirm::Hold { step_up, app_only, human_only });
                 return Outcome::Confirm(p);
             }

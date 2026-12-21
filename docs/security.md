@@ -11,7 +11,7 @@ This page: threat model, who may do what, and how the hub enforces it. Design no
 - The hub machine itself (the hub's service user and what it can read)
 
 ### Actors and trust
-- **Owner**: fully trusted; may run code on the hub (plugins, `command_line`, terminal, updates, backups / restores)
+- **Owner**: fully trusted; may run code on the hub (plugins, `command_line`, terminal, updates, backups / restores) and in everyone's browser (custom dashboard cards)
 - **Admins**: trusted to configure the home and manage members; not trusted with code on the hub, backups / restores or other admins
 - **Members**: whole home by default (scope can narrow it); unlock / disarm / open, cameras and presence only when granted
 - **Restricted users, guests, guest links**: only their scope, never sensitive domains (one-entity temporary grants aside); guest links home-only unless the admin allowed away
@@ -35,7 +35,7 @@ This page: threat model, who may do what, and how the hub enforces it. Design no
 ### What Alfred defends against
 - Members, restricted users and guests doing more than their role / scope → one permission check on every surface ([Who may do what](#who-may-do-what), [Services](#services-deny-by-default))
 - A stolen session used from outside → step-up for unlock / disarm / open from away, home-only accounts and links ([Away from home](#away-from-home-apiis_remote))
-- Admins running code on the hub or taking the whole database → owner-only code, backups, restores, updates, with a fresh password ([Backups](#backups), [Hub updates](#hub-updates-docsupdatesmd), [Terminal](#terminal-docsterminalmd-terminal-apiterminalrs))
+- Admins running code on the hub or taking the whole database → owner-only code (also custom dashboard cards, which run in every viewer's session), backups, restores, updates, with a fresh password ([Backups](#backups), [Hub updates](#hub-updates-docsupdatesmd), [Terminal](#terminal-docsterminalmd-terminal-apiterminalrs))
 - Prompt injection driving the assistant or an MCP client → data wrapped and marked as data; sensitive actions held for a person (unless allowed); unlock / disarm / open never on the model's word ([Assistant / MCP](#assistant--mcp), [Runs as the caller](#runs-as-the-caller-scripts-scenes-automations-44))
 - Guessing passwords, codes, PINs → throttles per address and per account ([Accounts](#accounts))
 - Credential theft spreading: phone tokens and guest links cannot mint credentials; account changes need a fresh password ([Accounts](#accounts))
@@ -75,6 +75,7 @@ This page: threat model, who may do what, and how the hub enforces it. Design no
 | Updates: install, upload, allow unsigned | ✓ | – | – | – | – |
 | Plugins: configure, start / stop, remove | ✓ | ✓ | – | – | – |
 | Plugins: install, plugin sources | ✓ | – | – | – | – |
+| Custom dashboard cards: upload, enable, delete | ✓ | – | – | – | – |
 | `command_line` entries, Cloudflare `binary_path`, terminal, factory reset | ✓ | – | – | – | – |
 
 - Owner-only code / data actions and account changes need a fresh password or authenticator code (at home too); phone tokens refused

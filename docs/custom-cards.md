@@ -5,13 +5,13 @@ Home Assistant style custom cards: a JavaScript module defines a web component; 
 ## Security model
 
 - A module runs in the app page with the **viewing user's session**: reads all they can see, calls services as them. Same as HA. Upload or enable only code you trust.
-- Admin-only: upload, replace, enable, delete (`Admin` extractor); step-up (password / code) when done from away (relay, Cloudflare Tunnel, other outside access); every change in the access log (`security_settings`).
+- Owner-only: upload, replace, enable, delete (`Owner` extractor; a module runs in every viewer's session, the owner's included, so admins cannot add one); step-up (password / code) when done from away (relay, Cloudflare Tunnel, other outside access); every change in the access log (`security_settings`).
 - UI asks before adding / replacing / enabling, with the warning above.
 - Hub-served only: modules come from `/api/dashboard_resources/…` on the hub itself. No external URLs (the UI refuses anything else).
 - Loaded only after sign-in, only when a dashboard shows a `custom:` card or the card picker opens.
 - Skipped (nothing loads, cards show why):
   - hub in safe mode (`ALFRED_SAFE_MODE=1` or after repeated crashes; files also 404),
-  - admin switch off: Settings › System › Dashboard resources › "Load custom cards",
+  - owner switch off: Settings › System › Dashboard resources › "Load custom cards",
   - page opened with `?safe=1` (query or hash route, e.g. `http://hub:8123/?safe=1#/`): recover from a card that breaks the UI.
 - Served files: `Content-Type: text/javascript; charset=utf-8`, `X-Content-Type-Options: nosniff`, `Cross-Origin-Resource-Policy: same-origin`, `ETag`; `Cache-Control: public, max-age=31536000, immutable` under the versioned URL (`?v=<hash>`), else `no-cache`. No auth (module scripts can't send a Bearer header); disabled resources 404.
 - The hub's Content-Security-Policy (`script-src 'self' blob:`, docs/security.md › HTTP headers) allows these modules since the hub serves them; scripts from other origins are blocked.
@@ -19,9 +19,9 @@ Home Assistant style custom cards: a JavaScript module defines a web component; 
 
 ## Resources
 
-- Settings › System › Dashboard resources (admins): upload `.js` / `.mjs` (≤ 1 MiB), turn on / off, replace, delete; shows source, size and whether each loaded in this window (with the error when it failed).
+- Settings › System › Dashboard resources (owner only: modules run in every viewer's session, the owner's included): upload `.js` / `.mjs` (≤ 1 MiB), turn on / off, replace, delete; shows source, size and whether each loaded in this window (with the error when it failed).
 - Stored as `<config>/www/cards/<id>.js` (in backups); metadata in storage `dashboard_resources/list`, switch + plugin toggles in `dashboard_resources/settings`.
-- Plugins: `cards = ["cards/my-card.js"]` in `plugin.toml` (paths under the plugin's `cards/` folder, `.js` / `.mjs`). Listed as `plugin-<id>-<n>`, **off until an admin turns them on**. Every file under `cards/` is served while one is on, so relative imports work; symlinks out of `cards/` 404.
+- Plugins: `cards = ["cards/my-card.js"]` in `plugin.toml` (paths under the plugin's `cards/` folder, `.js` / `.mjs`). Listed as `plugin-<id>-<n>`, **off until the owner turns them on**. Every file under `cards/` is served while one is on, so relative imports work; symlinks out of `cards/` 404.
 - API: docs/api.md "Dashboards".
 
 ## Card contract (HA compatible subset)
