@@ -533,6 +533,8 @@ impl Toolbox {
             .filter(|s| !(grant.restricted() && s.level == Level::Admin))
             // Templates read any entity, past the allowlist.
             .filter(|s| !(grant.restricted() && s.name == "render_template"))
+            // The in-app assistant never holds an echo token (the user taps Approve).
+            .filter(|s| !(matches!(grant.source, Source::Assistant) && s.name == "confirm_action"))
             .map(|s| ToolDef {
                 name: s.name.into(),
                 title: s.title.into(),
@@ -614,8 +616,12 @@ impl Toolbox {
             let step_up = self.step_up_needed(&name, &args);
             let enabled = self.ext().ok().is_none_or(|x| x.auth.security().step_up);
             let app_only = step_up && enabled && grant.who.as_ref().is_some_and(|p| p.remote);
-            if (!grant.allow_sensitive && !opts.confirmed) || app_only {
-                let p = self.confirmations.create(grant.clone(), &name, args, summary, step_up, app_only);
+            // A person approves, never the model alone: the in-app assistant gets no echo
+            // token (the chat shows Approve), and unlock / disarm / open wait for a person
+            // also for grants that may otherwise act without confirmation.
+            let human_only = step_up || matches!(grant.source, Source::Assistant);
+            if (!opts.confirmed && (!grant.allow_sensitive || step_up)) || app_only {
+                let p = self.confirmations.create(grant.clone(), &name, args, summary, confirm::Hold { step_up, app_only, human_only });
                 return Outcome::Confirm(p);
             }
         }
@@ -759,8 +765,7 @@ impl Toolbox {
                 }
                 let doms: Vec<&str> = resolved.iter().filter_map(|e| split_entity_id(e).map(|x| x.0)).collect();
                 if super::ai_sensitive_action(&domain, &service, &doms) || crate::auth::perm::service_sensitive(&self.hub, &domain, &service) {
-                    let names: Vec<String> = resolved.iter().take(4).map(|e| self.hub.states.get(e).map(|st| st.name()).unwrap_or_else(|| e.clone())).collect();
-                    let target = if names.is_empty() { String::new() } else { format!(" on {}", names.join(", ")) };
+                    let target = target_list(&self.hub, &resolved);
                     Some(format!("{}: {domain}.{service}{target}", grant.who()))
                 } else {
                     // Starting a script (script.turn_on / script.<id> / homeassistant.turn_on on
@@ -1024,6 +1029,33 @@ fn step_entity_ids(o: &serde_json::Map<String, Value>) -> Vec<String> {
         collect(o.get(k).and_then(|d| d.get("entity_id")));
     }
     ids
+}
+
+/// " on A, B, C and N more" for a confirmation summary: every target counted, names
+/// cleaned (control characters dropped, length capped) since devices and users name them.
+fn target_list(hub: &Hub, ids: &[String]) -> String {
+    const SHOWN: usize = 6;
+    if ids.is_empty() {
+        return String::new();
+    }
+    let names: Vec<String> = ids.iter().take(SHOWN).map(|e| clean_name(&hub.states.get(e).map(|st| st.name()).unwrap_or_else(|| e.clone()))).collect();
+    let more = ids.len().saturating_sub(SHOWN);
+    if more > 0 {
+        format!(" on {} and {more} more", names.join(", "))
+    } else {
+        format!(" on {}", names.join(", "))
+    }
+}
+
+/// A device / entity name for a prompt: control characters dropped, at most 60 characters.
+pub(crate) fn clean_name(s: &str) -> String {
+    let t: String = s.chars().filter(|c| !c.is_control()).collect();
+    let t = t.split_whitespace().collect::<Vec<_>>().join(" ");
+    if t.chars().count() > 60 {
+        format!("{}…", t.chars().take(59).collect::<String>())
+    } else {
+        t
+    }
 }
 
 /// Escape `<`/`>` in serialized JSON so data can never close a delimiting tag.

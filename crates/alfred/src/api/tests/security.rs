@@ -233,12 +233,20 @@ async fn assistant_actions_from_away_wait_for_an_in_app_approval_with_step_up() 
         entries(&log).iter().any(|e| e["kind"] == "service_call" && e["surface"] == "mcp" && e["target"] == "lock.front" && e["source"] == "relay"),
         "{log}"
     );
-    // At home the same token acts directly (it may act without confirmation).
+    // At home the same token still waits for a person (unlocking never runs on the
+    // model's word alone), but the app approval needs no step-up there.
     t.state.hub.states.set("lock.front", "locked", Default::default(), false, crate::core::Context::new());
     let mut home = crate::mcp::grant_for(&admin, Some(t.state.principal(&admin)), &info, None);
     home.allow_sensitive = true;
     let o = t.state.ai.toolbox.call(&home, "call_service", args, CallOpts { confirmed: false, progress: None }).await;
-    assert!(matches!(o, Outcome::Done(_)), "{:?}", o.into_result());
+    let p = match o {
+        Outcome::Confirm(p) => p,
+        o => panic!("expected a held action, got {:?}", o.into_result()),
+    };
+    assert!(p.human_only && !p.app_only, "{p:?}");
+    assert!(p.result().get("confirm_token").is_none());
+    let (st, r) = call(&t, "POST", &format!("/api/mcp/confirmations/{}/approve", p.id), Some(&t.admin), None, None).await;
+    assert_eq!((st, r["ok"].as_bool()), (StatusCode::OK, Some(true)), "{r}");
     assert_eq!(t.state.hub.states.get("lock.front").unwrap().state, "unlocked");
 }
 
@@ -325,4 +333,55 @@ async fn security_settings_admin_only_validated_and_history_window_applies() {
     assert!(earliest(&h) > chrono::Utc::now() - chrono::Duration::minutes(121), "{h}");
     let (_, h) = call(&t, "GET", &uri, Some(&t.admin), None, None).await;
     assert!(earliest(&h) < chrono::Utc::now() - chrono::Duration::hours(4), "{h}");
+}
+
+/// Typed voice commands that reach the AI from away carry the away flag: an unlock the
+/// model asks for waits for an in-app approval with step-up (not the at-home card).
+/// The AI provider is a fake OpenAI-compatible server on 127.0.0.1.
+#[tokio::test]
+async fn voice_text_from_away_reaches_the_ai_as_away() {
+    use axum::{routing::post, Json, Router};
+    use std::sync::Arc;
+    let t = setup();
+    roles_home(&t);
+    t.state.hub.states.set("lock.front", "locked", Default::default(), false, crate::core::Context::new());
+    // Fake provider: first turn asks to unlock, later turns answer with text. Bodies kept.
+    let seen: Arc<parking_lot::Mutex<Vec<Value>>> = Default::default();
+    let log = seen.clone();
+    let fake = Router::new().route(
+        "/v1/chat/completions",
+        post(move |Json(body): Json<Value>| {
+            let log = log.clone();
+            async move {
+                let first = log.lock().is_empty();
+                log.lock().push(body);
+                let msg = if first {
+                    json!({ "role": "assistant", "content": "", "tool_calls": [{ "id": "c1", "type": "function", "function": {
+                        "name": "call_service", "arguments": json!({ "domain": "lock", "service": "unlock", "entity_id": "lock.front" }).to_string() } }] })
+                } else {
+                    json!({ "role": "assistant", "content": "Waiting for your approval." })
+                };
+                Json(json!({ "choices": [{ "message": msg }] }))
+            }
+        }),
+    );
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = l.local_addr().unwrap().port();
+    tokio::spawn(async move { axum::serve(l, fake).await });
+    let mut c = t.state.ai.config();
+    c.provider = "ollama".into();
+    c.model = "test".into();
+    c.base_url = format!("http://127.0.0.1:{port}/v1");
+    c.allow_local = true;
+    c.allow_control = true;
+    t.state.ai.set_config(c, None).unwrap();
+
+    let (st, r) = call_relay(&t, "POST", "/api/voice/run", Some(&t.admin), Some(json!({ "text": "unlock the front door" }))).await;
+    assert_eq!(st, StatusCode::OK, "{r}");
+    assert_eq!(t.state.hub.states.get("lock.front").unwrap().state, "locked");
+    let bodies = seen.lock().clone();
+    assert!(bodies.len() >= 2, "the model was asked: {bodies:?}");
+    let tool_result = bodies[1].to_string();
+    assert!(tool_result.contains("requested from away"), "held as away (app approval with step-up): {tool_result}");
+    assert!(!tool_result.contains("confirm_token"), "{tool_result}");
 }

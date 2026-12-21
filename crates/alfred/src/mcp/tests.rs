@@ -91,10 +91,13 @@ async fn tokens_are_capped_by_the_users_role_and_scope_at_use_time() {
     let r = tool(&t, &tok, "call_service", json!({ "domain": "light", "service": "turn_on", "entity_id": "light.kitchen" })).await;
     assert_eq!(r["result"]["isError"], false, "{r}");
     // Grant the lock: the same token now may (no reissue).
+    // (Unlocking always waits for a person: held for approval, no echo token.)
     grant_bob(&t, &["lock"]);
     let r = tool(&t, &tok, "call_service", json!({ "domain": "lock", "service": "unlock", "entity_id": "lock.front" })).await;
     assert_eq!(r["result"]["isError"], false, "{r}");
-    assert_eq!(t.state.hub.states.get("lock.front").unwrap().state, "unlocked");
+    assert_eq!(r["result"]["structuredContent"]["status"], "confirmation_required", "{r}");
+    assert!(r["result"]["structuredContent"]["confirm_token"].is_null(), "{r}");
+    t.state.hub.states.set("lock.front", "unlocked", Default::default(), false, Context::new());
     // Restricted to the light only: reads and writes narrow at once.
     let mut u = t.state.auth.users().into_iter().find(|x| x.username == "bob").unwrap();
     u.role = crate::auth::Role::Restricted;
@@ -364,12 +367,14 @@ async fn control_toggles_light_with_ui_hint() {
 #[tokio::test]
 async fn sensitive_action_needs_echoed_confirmation() {
     let t = setup();
+    t.state.hub.states.set("lock.front", "unlocked", Default::default(), false, Context::new());
     let tok = scoped(&t, "admin", "control", false, &[]);
-    let r = tool(&t, &tok, "call_service", json!({ "domain": "lock", "service": "unlock", "entity_id": "lock.front" })).await;
+    // Locking is sensitive but not an entry opening: the echo path works for MCP clients.
+    let r = tool(&t, &tok, "call_service", json!({ "domain": "lock", "service": "lock", "entity_id": "lock.front" })).await;
     let sc = &r["result"]["structuredContent"];
     assert_eq!(sc["status"], "confirmation_required", "{r}");
     assert_eq!(sc["ui_hint"]["kind"], "confirmation_required");
-    assert_eq!(t.state.hub.states.get("lock.front").unwrap().state, "locked");
+    assert_eq!(t.state.hub.states.get("lock.front").unwrap().state, "unlocked");
     let ct = sc["confirm_token"].as_str().unwrap().to_owned();
     // Another principal cannot use the token.
     let other = scoped(&t, "admin", "control", false, &[]);
@@ -377,11 +382,12 @@ async fn sensitive_action_needs_echoed_confirmation() {
     assert_eq!(r["result"]["isError"], true);
     let r = tool(&t, &tok, "confirm_action", json!({ "confirm_token": ct })).await;
     assert_eq!(r["result"]["isError"], false, "{r}");
-    assert_eq!(t.state.hub.states.get("lock.front").unwrap().state, "unlocked");
+    assert_eq!(t.state.hub.states.get("lock.front").unwrap().state, "locked");
     // Single use.
     let r = tool(&t, &tok, "confirm_action", json!({ "confirm_token": ct })).await;
     assert_eq!(r["result"]["isError"], true);
     // Expired after 60 s.
+    t.state.hub.states.set("lock.front", "unlocked", Default::default(), false, Context::new());
     let r = tool(&t, &tok, "call_service", json!({ "domain": "lock", "service": "lock", "entity_id": "lock.front" })).await;
     let sc = &r["result"]["structuredContent"];
     let (id, ct) = (sc["confirmation_id"].as_str().unwrap().to_owned(), sc["confirm_token"].as_str().unwrap().to_owned());
@@ -394,6 +400,33 @@ async fn sensitive_action_needs_echoed_confirmation() {
     let r = tool(&t, &trusted, "call_service", json!({ "domain": "lock", "service": "lock", "entity_id": "lock.front" })).await;
     assert_eq!(r["result"]["isError"], false, "{r}");
     assert_eq!(t.state.hub.states.get("lock.front").unwrap().state, "locked");
+}
+
+/// Unlocking (like disarming or opening an entry) never runs on the model's word: no
+/// echo token, `confirm_action` refuses, also for allow_sensitive tokens. A person
+/// approves in the app (or in the MCP client's own prompt).
+#[tokio::test]
+async fn unlocking_waits_for_a_person_not_the_model() {
+    let t = setup();
+    for allow_sensitive in [false, true] {
+        t.state.hub.states.set("lock.front", "locked", Default::default(), false, Context::new());
+        let tok = scoped(&t, "admin", "control", allow_sensitive, &[]);
+        let r = tool(&t, &tok, "call_service", json!({ "domain": "lock", "service": "unlock", "entity_id": "lock.front" })).await;
+        let sc = &r["result"]["structuredContent"];
+        assert_eq!((sc["status"].as_str(), sc["approve_in_app"].as_bool()), (Some("confirmation_required"), Some(true)), "{r}");
+        assert!(sc["confirm_token"].is_null(), "no echo token: {r}");
+        let text = r["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(!text.contains("confirm_token"), "{text}");
+        assert_eq!(t.state.hub.states.get("lock.front").unwrap().state, "locked");
+        // Guessing the held item's token does not help: the echo path refuses it.
+        let id = sc["confirmation_id"].as_str().unwrap().to_owned();
+        let token = t.state.ai.toolbox.confirmations.list(&t.state.principal(&t.state.auth.users().into_iter().find(|u| u.username == "admin").unwrap()));
+        assert!(token.iter().any(|p| p["id"] == id.as_str()), "pending for the user to approve");
+        // Approved in the app by the user: it runs.
+        let r = send(&t, "POST", &format!("/api/mcp/confirmations/{id}/approve"), Some(&t.admin), &[], None).await;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+        assert_eq!(t.state.hub.states.get("lock.front").unwrap().state, "unlocked");
+    }
 }
 
 #[tokio::test]
@@ -625,6 +658,9 @@ async fn registry_parity_assistant_vs_mcp() {
             None => break,
         }
     }
+    // Same tools, except confirm_action: the in-app assistant never holds an echo token.
+    assert!(mcp.iter().any(|n| n == "confirm_action") && !assistant.iter().any(|n| n == "confirm_action"));
+    let mcp: Vec<String> = mcp.into_iter().filter(|n| n != "confirm_action").collect();
     assert_eq!(assistant, mcp);
     for n in [
         "get_entities",
