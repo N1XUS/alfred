@@ -118,7 +118,7 @@ jobs:
           persist-credentials: false
       - name: Lockfiles only
         run: |
-          mkdir -p sbom-src/ui
+          mkdir -p sbom-src/ui sbom
           cp Cargo.toml Cargo.lock sbom-src/
           cp ui/package.json ui/package-lock.json sbom-src/ui/
       - uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
