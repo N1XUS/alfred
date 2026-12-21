@@ -7,12 +7,13 @@ import type { Content } from "@rivetjs/runtime/jsx-runtime";
 import { Alert } from "@rivetjs/ui/alert";
 import { Button } from "@rivetjs/ui/button";
 import { Card } from "@rivetjs/ui/card";
+import { Segment } from "@rivetjs/ui/segment";
 import { Spinner } from "@rivetjs/ui/spinner";
 import { TextField } from "@rivetjs/ui/textfield";
 import { toast } from "@rivetjs/ui/toast";
-import { ArchiveRestore, ArrowLeft, ArrowRight, CloudOff, DoorOpen, Home, KeyRound, Languages, LogIn, MapPin, RefreshCw, ShieldCheck, Sparkles, Upload } from "lucide";
+import { ArchiveRestore, ArrowLeft, ArrowRight, CloudOff, DoorOpen, Download, ExternalLink, Home, KeyRound, Languages, LogIn, MapPin, RefreshCw, ShieldCheck, Sparkles, Upload } from "lucide";
 import { api, errorCode, errorMessage, errorStatus, token } from "../api/client.ts";
-import { bootError, completeAuth, guestCode, redeemGuest, setupCodeRequired, startApp } from "../api/store.ts";
+import { bootError, completeAuth, guestCode, redeemGuest, setupCodeRequired, setupHttpsPort, setupResume, startApp } from "../api/store.ts";
 import { FIELD } from "../components/common.tsx";
 import { LocateButton } from "../components/LocateButton.tsx";
 import { OtpField } from "../components/OtpField.tsx";
@@ -22,6 +23,18 @@ import { restartDone } from "../lib/hubRestart.ts";
 import { LOCALES, locale, t } from "../lib/i18n.ts";
 import { applyLocale } from "../lib/i18nLoad.ts";
 import { accountProblem, browserLocale, isEncryptedBackup, looksLikeBackup, MIN_PASSWORD } from "../lib/onboarding.ts";
+import {
+  afterLanguage,
+  beforeChoice,
+  guessPlatform,
+  httpsSetupUrl,
+  offerSecure,
+  type Platform,
+  resumeStep,
+  type SetupStep,
+  stepNumber,
+  TRUST_STEPS,
+} from "../lib/secureSetup.ts";
 
 export function AuthFrame(props: { title: string; subtitle: string; children?: Content }) {
   return (
@@ -191,25 +204,33 @@ function LanguageChoice(props: { code: string; name: string; dir: "ltr" | "rtl";
   );
 }
 
-type SetupStep = "language" | "choice" | "account" | "home" | "restore" | "restarting";
-
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /**
- * First run: language → new home or restore → (new home) owner account → location and time zone, or (restore) archive +
+ * First run: language → (plain http, hub serves HTTPS) secure connection, recommended and skippable → new home or restore → (new home) owner account → location and time zone, or (restore) archive +
  * password → wait for the hub to restart → sign in.
  */
 export function Onboarding() {
-  const step = signal<SetupStep>("language");
+  // Progress handed over by the plain-http page that switched here (read once: a reload starts over).
+  const resume = untrack(setupResume);
+  if (resume) setupResume.set(null);
+  const step = signal<SetupStep>(resume ? resumeStep(resume) : "language");
   const lang = signal(locale());
-  const name = signal("");
-  const username = signal("");
+  const name = signal(resume?.name ?? "");
+  const username = signal(resume?.username ?? "");
   const password = signal("");
   const password2 = signal("");
-  const location = signal(t("auth.onboarding.default_location"));
+  const location = signal(resume?.location ?? t("auth.onboarding.default_location"));
   const lat = signal("");
   const lon = signal("");
-  const tz = signal(Intl.DateTimeFormat().resolvedOptions().timeZone ?? "UTC");
+  const tz = signal(resume?.tz ?? Intl.DateTimeFormat().resolvedOptions().timeZone ?? "UTC");
+  // "You are on the secure connection now": shown on the step the hand-over landed on.
+  const resumed = signal(!!resume);
+  // Secure connection step: offered on a plain-http page when the hub serves HTTPS.
+  const withSecure = signal(false);
+  const returnTo = signal<SetupStep>("choice");
+  const platform = signal<string | number | null>("mac");
+  const probe = signal<"idle" | "checking" | "failed">("idle");
   const error = signal("");
   const busy = signal(false);
   const setupCode = signal("");
@@ -228,16 +249,59 @@ export function Onboarding() {
     if (untouched) location.set(t("auth.onboarding.default_location"));
   };
 
-  // The first screen offers the browser's language (the page itself may have started in the hub's).
+  // The first screen offers the browser's language (the page itself may have started in the hub's); a hand-over from
+  // the plain-http page keeps the language picked there.
   clientEffect(() => {
-    const preferred = browserLocale(navigator.language);
-    if (untrack(step) === "language" && preferred !== untrack(locale)) void pickLanguage(preferred);
+    const preferred = resume?.lang ?? browserLocale(navigator.language);
+    if ((resume || untrack(step) === "language") && preferred !== untrack(locale)) void pickLanguage(preferred);
   });
 
+  clientEffect(() => {
+    withSecure.set(offerSecure(window.isSecureContext, setupHttpsPort()));
+  });
+  clientEffect(() => {
+    platform.set(guessPlatform(navigator.userAgent, navigator.maxTouchPoints));
+  });
 
   const go = (s: SetupStep) => {
     error.set("");
+    resumed.set(false);
+    probe.set("idle");
     step.set(s);
+  };
+
+  /** Open the secure step; "Skip" and "Back" there return to `from`. */
+  const toSecure = (from: SetupStep) => {
+    returnTo.set(from);
+    go("secure");
+  };
+
+  /** The same setup on the hub's HTTPS address, at the step the user came from (non-secret fields only). */
+  const secureUrl = () =>
+    httpsSetupUrl(window.location.hostname, setupHttpsPort() ?? 8443, window.location.pathname, {
+      step: returnTo(),
+      lang: lang(),
+      name: name(),
+      username: username(),
+      location: location(),
+      tz: tz(),
+    });
+
+  /**
+   * Check that this device already trusts the hub's certificate before leaving: an untrusted certificate (or a blocked
+   * port) makes a request fail outright, while the page itself would only show the browser's warning. A failed check
+   * does not block: "Open anyway" still goes.
+   */
+  const continueSecure = async () => {
+    if (probe() === "checking") return;
+    probe.set("checking");
+    const target = secureUrl();
+    try {
+      await fetch(new URL("api/health", target.split("#")[0]), { mode: "no-cors", cache: "no-store", credentials: "omit", signal: AbortSignal.timeout(6000) });
+      window.location.href = target;
+    } catch {
+      probe.set("failed");
+    }
   };
 
   const problem = (key: string | null): boolean => {
@@ -330,20 +394,14 @@ export function Onboarding() {
 
   const titles: Record<SetupStep, () => [string, string]> = {
     language: () => [t("auth.onboarding.title"), t("auth.onboarding.language_subtitle")],
+    secure: () => [t("auth.onboarding.secure_title"), t("auth.onboarding.secure_subtitle")],
     choice: () => [t("auth.onboarding.choice_title"), t("auth.onboarding.choice_subtitle")],
     account: () => [t("auth.onboarding.account_title"), t("auth.onboarding.subtitle")],
     home: () => [t("auth.onboarding.home_title"), t("auth.onboarding.home_subtitle")],
     restore: () => [t("auth.onboarding.restore"), t("auth.onboarding.restore_subtitle")],
     restarting: () => [t("auth.onboarding.restoring_title"), t("auth.onboarding.restoring_subtitle")],
   };
-  const stepNo = (): [number, number] => {
-    const s = step();
-    if (s === "language") return [1, 3];
-    if (s === "choice") return [2, 3];
-    if (s === "account") return [3, 4];
-    if (s === "home") return [4, 4];
-    return [3, 3];
-  };
+  const stepNo = (): [number, number] => stepNumber(step(), withSecure());
 
   const codeField = () =>
     setupCodeRequired() && (
@@ -371,6 +429,14 @@ export function Onboarding() {
     <AuthFrame title={titles[step()]()[0]} subtitle={titles[step()]()[1]}>
       {step() !== "restarting" && <Steps at={stepNo()[0]} total={stepNo()[1]} />}
       {error() && <ErrorAlert message={error()} />}
+      {resumed() && (
+        <Alert status="accent">
+          <Alert.Indicator />
+          <Alert.Content>
+            <Alert.Description>{t("auth.onboarding.secure_resumed")}</Alert.Description>
+          </Alert.Content>
+        </Alert>
+      )}
       {() => {
         switch (step()) {
           case "language":
@@ -385,10 +451,78 @@ export function Onboarding() {
                     <LanguageChoice code={l.code} name={l.name} dir={l.dir} selected={lang() === l.code} onPick={(c) => void pickLanguage(c)} />
                   ))}
                 </div>
-                <Button variant="primary" class="w-full" onPress={() => go("choice")}>
+                <Button
+                  variant="primary"
+                  class="w-full"
+                  onPress={() => {
+                    returnTo.set("choice");
+                    go(afterLanguage(withSecure()));
+                  }}
+                >
                   {t("common.action.continue")}
                   <Icon icon={ArrowRight} size={16} class="rtl:-scale-x-100" />
                 </Button>
+              </div>
+            ));
+          case "secure":
+            return untrack(() => (
+              <div class="flex flex-col gap-4">
+                <p class="text-sm text-muted">{t("auth.onboarding.secure_intro")}</p>
+                <section class="flex flex-col gap-3" aria-labelledby="secure-trust">
+                  <h2 id="secure-trust" class="text-sm font-medium">
+                    {t("auth.onboarding.secure_trust_title")}
+                  </h2>
+                  <p class="text-xs text-muted">{t("auth.onboarding.secure_trust_hint")}</p>
+                  <Button variant="secondary" size="sm" class="self-start" onPress={() => (window.location.href = "api/tls/ca.crt")}>
+                    <Icon icon={Download} size={14} />
+                    {t("admin.https.download")}
+                  </Button>
+                  <Segment aria-label={t("admin.https.device")} size="sm" selectedKey={platform}>
+                    {/* i18n-ignore: platform names */}
+                    <Segment.Item id="ios">iPhone / iPad</Segment.Item>
+                    {/* i18n-ignore */}
+                    <Segment.Item id="mac">Mac</Segment.Item>
+                    {/* i18n-ignore */}
+                    <Segment.Item id="android">Android</Segment.Item>
+                    {/* i18n-ignore */}
+                    <Segment.Item id="windows">Windows</Segment.Item>
+                    {/* i18n-ignore */}
+                    <Segment.Item id="linux">Linux</Segment.Item>
+                  </Segment>
+                  <ol class="list-decimal space-y-1 ps-5 text-sm">{() => TRUST_STEPS[platform() as Platform].map((key) => <li>{t(key)}</li>)}</ol>
+                </section>
+                <section class="flex flex-col gap-2" aria-labelledby="secure-open">
+                  <h2 id="secure-open" class="text-sm font-medium">
+                    {t("auth.onboarding.secure_open_title")}
+                  </h2>
+                  {probe() === "failed" && (
+                    <Alert status="warning">
+                      <Alert.Indicator />
+                      <Alert.Content>
+                        <Alert.Description>{t("auth.onboarding.secure_not_trusted")}</Alert.Description>
+                      </Alert.Content>
+                    </Alert>
+                  )}
+                  <Button variant="primary" class="w-full" isPending={probe() === "checking"} onPress={() => void continueSecure()}>
+                    <Icon icon={ShieldCheck} size={16} />
+                    {t("auth.onboarding.secure_continue")}
+                  </Button>
+                  {probe() === "failed" && (
+                    <Button variant="ghost" size="sm" class="self-center" onPress={() => (window.location.href = secureUrl())}>
+                      <Icon icon={ExternalLink} size={14} />
+                      {t("auth.onboarding.secure_open_anyway")}
+                    </Button>
+                  )}
+                  <p class="text-xs text-muted">{t("auth.onboarding.secure_warning_hint")}</p>
+                </section>
+                <div class="flex flex-col items-center gap-1 border-t border-separator pt-3">
+                  <Button variant="secondary" class="w-full" onPress={() => go(returnTo())}>
+                    {t("auth.onboarding.secure_skip")}
+                    <Icon icon={ArrowRight} size={16} class="rtl:-scale-x-100" />
+                  </Button>
+                  <p class="text-center text-xs text-muted">{t("auth.onboarding.secure_skip_hint")}</p>
+                </div>
+                {returnTo() === "choice" && back("language")}
               </div>
             ));
           case "choice":
@@ -408,7 +542,7 @@ export function Onboarding() {
                   </span>
                   <span class="text-xs font-normal text-muted">{t("auth.onboarding.restore_hint")}</span>
                 </Button>
-                {back("language")}
+                {back(beforeChoice(withSecure()))}
               </div>
             ));
           case "account":
@@ -440,7 +574,7 @@ export function Onboarding() {
                   <TextField isReadOnly={busy()} variant={FIELD} label={t("auth.onboarding.latitude")} value={lat} inputMode="decimal" />
                   <TextField isReadOnly={busy()} variant={FIELD} label={t("auth.onboarding.longitude")} value={lon} inputMode="decimal" />
                 </div>
-                <LocateButton lat={lat} lon={lon} size="sm" variant="tertiary" isDisabled={busy()} />
+                <LocateButton lat={lat} lon={lon} size="sm" variant="tertiary" isDisabled={busy()} onSecure={withSecure() ? () => toSecure("home") : undefined} />
                 {(!lat().trim() || !lon().trim()) && (
                   <p class="-mt-2 text-xs text-muted" role="status">
                     {t("auth.onboarding.location_unset")}

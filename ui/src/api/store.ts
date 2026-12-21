@@ -5,9 +5,10 @@ import { api, errorMessage, onUnauthorized, setToken, token } from "./client.ts"
 import { applyStates, entity, onAuthFailed, start as startSocket, stop as stopSocket } from "./ws.ts";
 import type { Area, Config, Device, Dict, EntityEntry, I18nInfo, Role, State, User } from "./types.ts";
 import { setTimeZoneSource } from "../lib/format.ts";
-import { locale, t } from "../lib/i18n.ts";
+import { LOCALES, locale, t } from "../lib/i18n.ts";
 import { applyLocale, initialLocale } from "../lib/i18nLoad.ts";
 import { roleOf } from "../lib/roles.ts";
+import { decodeProgress, type SetupProgress, stripProgress } from "../lib/secureSetup.ts";
 
 export { roleOf };
 
@@ -17,6 +18,10 @@ export const boot = signal<BootStatus>("loading");
 export const bootError = signal<string>("");
 /** Onboarding needs the one-time setup code the hub prints at startup. */
 export const setupCodeRequired = signal(false);
+/** Port of the hub's HTTPS listener while setup is pending (null: HTTPS off): the setup offers to switch to it. */
+export const setupHttpsPort = signal<number | null>(null);
+/** Setup progress handed over from the plain-http page (`#setup=…`), read once by the setup screen. */
+export const setupResume = signal<SetupProgress | null>(null);
 export const user = signal<User | null>(null);
 /** Display name: a generic / empty name ("User", "Admin", "Owner") falls back to the login name. */
 export const displayName = computed(() => {
@@ -203,6 +208,14 @@ export function consumeFragmentToken(): void {
   window.dispatchEvent(new HashChangeEvent("hashchange"));
 }
 
+/** `#setup=…` from the plain-http setup page switching to HTTPS: keep the progress in memory, strip it from the URL. */
+export function consumeSetupProgress(): void {
+  if (!/[#&]setup=/.test(location.hash)) return;
+  setupResume.set(decodeProgress(location.hash, LOCALES.map((l) => l.code)));
+  history.replaceState(null, "", location.pathname + location.search + stripProgress(location.hash));
+  window.dispatchEvent(new HashChangeEvent("hashchange"));
+}
+
 /** `#guest=<code>` from a guest link: keep it in memory and strip it from the URL (it must not stay in history). */
 export function consumeGuestCode(): void {
   const hash = location.hash;
@@ -294,6 +307,7 @@ export async function startApp(): Promise<void> {
     const ob = await api.onboarding();
     if (ob.needs_onboarding) {
       setupCodeRequired.set(!!ob.setup_code_required);
+      setupHttpsPort.set(ob.https_port ?? null);
       boot.set("onboarding");
       return;
     }

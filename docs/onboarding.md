@@ -4,7 +4,9 @@ Goal (pillar 1): first boot → first running automation in under 10 minutes, no
 
 ## First screen (`ui/src/pages/Auth.tsx`)
 - Step 1 language: 14 locales, defaults to browser language; becomes owner's language + hub language.
-- Step 2 choice: "Set up a new home" or "Restore from a backup".
+- Step 2 secure connection (only on a non-secure page while the hub serves HTTPS: `GET /api/onboarding` → `https_port`): recommended, skippable. CA download + per-platform trust steps (platform preselected from the user agent, `lib/secureSetup.ts`). "Continue securely" probes `https://<same host>:<port>/api/health` (`no-cors`, 6 s): fails on an untrusted cert / closed port → warning + "Open anyway"; ok → opens the same page on HTTPS. Also reachable from the location step (LocateButton's http fallback).
+  - Progress hand-over: browser storage is per origin, so it rides in the URL fragment `#setup=` (never sent to the server, stripped from the address bar on arrival, `consumeSetupProgress`): step, language, name, username, home name, time zone. Never: passwords, setup code (would stay in browser history), coordinates. Left on the location step → lands on the account step (password again). Not stored on the hub: no unauthenticated write endpoint before the owner exists.
+- Step 3 choice: "Set up a new home" or "Restore from a backup".
 - New home: owner account (setup code when remote, name, username, password ≥ 8, confirm) → home location (name, lat/lon or "use my location", time zone prefilled from browser; "location not set" note) → `POST /api/onboarding`.
 - Restore: pick archive (magic bytes checked: gzip or `ALFREDENC1`), password when encrypted, setup code when remote → `POST /api/onboarding/restore` → hub restarts → page polls health (≤ 5 min) → sign-in with an account from the backup.
 

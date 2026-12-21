@@ -94,6 +94,7 @@
   "locate.use_mine": "שימוש במיקום שלי",
   "locate.https_only": "הדפדפן משתף מיקום רק דרך HTTPS. הדביקו קואורדינטות או קישור למפה בשדה „קו רוחב” (ב־OpenStreetMap: לחיצה ימנית על הבית ואז „הצגת כתובת”). דיוק ברמת העיר מספיק.",
   "locate.open_map": "פתיחת OpenStreetMap",
+  "locate.switch_secure": "הגדרת חיבור מאובטח",
   "general.time_zone": "אזור זמן",
   "general.time_zone_search": "חיפוש עיר או הפרש UTC",
   "appearance.save_failed": "לא ניתן לשמור את המראה",

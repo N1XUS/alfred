@@ -32,6 +32,8 @@ Settings → System → **Secure access (HTTPS)** → Download certificate (`GET
 
 Then open `https://alfred.local:8443` (or `https://<ip>:8443`).
 
+First-run setup over plain `http://` offers the same steps as a recommended, skippable step and continues on the HTTPS address where the user left off ([onboarding](onboarding.md)).
+
 ## Config (`alfred.toml`)
 
 ```toml

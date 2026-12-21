@@ -94,6 +94,7 @@
   "locate.use_mine": "現在地を使用",
   "locate.https_only": "ブラウザーはHTTPS経由でのみ位置情報を共有します。代わりに座標または地図のリンクを緯度欄に貼り付けてください（OpenStreetMapでは自宅を右クリックして「住所を表示」）。町単位の精度で十分です。",
   "locate.open_map": "OpenStreetMapを開く",
+  "locate.switch_secure": "安全な接続を設定",
   "general.time_zone": "タイムゾーン",
   "general.time_zone_search": "都市名またはUTCオフセットで検索",
   "appearance.save_failed": "外観を保存できませんでした",
