@@ -34,7 +34,8 @@ pub enum Step {
     Zones,
     /// An AI provider is configured and its last test did not fail.
     Ai,
-    /// The hub serves HTTPS (or this client already reaches it over a secure page).
+    /// This client already reaches the hub over a secure page, or there is nothing to switch to (the hub serves no
+    /// HTTPS: turning it on is a config-file change, not a step to suggest).
     SecureConnection,
     /// The user has paired at least one phone.
     Phone,
@@ -72,7 +73,7 @@ impl Step {
             Step::HomeLocation => "set the home location (Settings › General), so sunrise, weather and presence are right",
             Step::Zones => "add a place they often go, like work or school (Settings › Zones), for arrival and leaving automations",
             Step::Ai => "connect an AI provider (Settings › Assistant) so Alfred understands any request",
-            Step::SecureConnection => "turn on the secure connection (HTTPS, Settings › System) so passwords and camera views stay private",
+            Step::SecureConnection => "switch this device to the secure connection (trust the hub's certificate once, then use its HTTPS address; Home › Next step walks through it) so passwords and camera views stay private",
             Step::Phone => "connect the Alfred app on their phone (Settings › Phones) for notifications and presence",
         }
     }
@@ -104,13 +105,18 @@ impl Facts {
     /// Reads the hub's state. `ai_ok`: [`crate::ai::Assistant::setup_ok`]; `secure_client`: the asking client is on
     /// a secure page already (the UI passes `window.isSecureContext`).
     pub fn gather(hub: &Arc<Hub>, user_id: &str, ai_ok: bool, secure_client: bool) -> Facts {
+        Self::gather_with(hub, user_id, ai_ok, secure_client, crate::tls::current().is_some())
+    }
+
+    /// [`Facts::gather`] with whether the hub serves HTTPS given (tests cannot start the real listener).
+    pub fn gather_with(hub: &Arc<Hub>, user_id: &str, ai_ok: bool, secure_client: bool, https_served: bool) -> Facts {
         let cfg = hub.core_config();
         Facts {
             house: crate::house::load(hub).is_some(),
             home_location: location_set(&cfg),
             zones: crate::integrations::zone::list(hub).map(|z| !z.is_empty()).unwrap_or(false),
             ai: ai_ok,
-            secure: secure_client || crate::tls::current().is_some(),
+            secure: secure_client || !https_served,
             phone: crate::mobile::Mobile::of(hub).devices().iter().any(|d| d.user_id == user_id),
         }
     }

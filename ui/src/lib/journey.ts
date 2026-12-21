@@ -4,7 +4,6 @@
 // chat's `setup` card open.
 import { signal } from "@rivetjs/reactivity";
 import { request } from "../api/client.ts";
-import { navigate } from "../router.ts";
 import type { Journey, StepId } from "./journeySteps.ts";
 
 export type { Journey, StepId } from "./journeySteps.ts";
@@ -43,12 +42,8 @@ export const setupStep = signal<StepId | null>(null);
 export const setupOpen = signal(false);
 export const setupMounted = signal(false);
 
-/** Start a step: its sheet, or (secure connection) Settings › System › HTTPS, which only works as a whole page. */
+/** Start a step: open its sheet. */
 export function openSetup(id: StepId): void {
-  if (id === "secure_connection") {
-    navigate("/settings/system/https");
-    return;
-  }
   setupMounted.set(true);
   setupStep.set(id);
   setupOpen.set(true);
