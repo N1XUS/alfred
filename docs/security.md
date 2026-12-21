@@ -17,6 +17,18 @@ Roles, scopes and sensitive grants: `docs/design/user-roles.md`. This page: who 
 - Admin-only entities: `update.*` (firmware), Zigbee2MQTT permit-join switch (`AdminOnlyOwner`) — non-admins cannot operate them via any path
 - Same check everywhere: REST, WS, AI / MCP tools (`call_service`, `svc_*` listing), voice, scripts started by users
 
+## Away from home (`api::is_remote`)
+- Decided once per request by router middleware (`mark_remote`); every check that asks "away?" (`via_relay`: tokens, `local_only`, guest links, step-up, assistant / MCP / voice approvals, webhooks, onboarding code, trusted networks) reads that one result
+- Fails closed — away when any of:
+  - relay marker (`x-alfred-via`) or Cloudflare `CF-Connecting-IP`
+  - request on the tunnel origin listener (`http.tunnel_port`), also without the Cloudflare header (a Managed Transform or Worker can remove it)
+  - client address not on the home network (not loopback / RFC 1918 / link-local / ULA): port forwarding, public IPv6
+  - forwarded headers (`X-Forwarded-For`, `Forwarded`, `X-Real-IP`) from a peer not in `http.trusted_proxies`, or a form the hub cannot read
+  - from a listed proxy: last `X-Forwarded-For` hop (else `X-Real-IP`) not on the home network
+- Internal marker header (`x-alfred-remote`): any client-sent copy dropped, then recomputed
+- No peer address (in-process calls only; every listener records one): home
+- MCP OAuth metadata on the tunnel origin: configured public address, forwarded headers ignored
+
 ## Runs as the caller (scripts, scenes, automations; #44)
 - A run started by a person / token / AI / MCP carries an `auth::Actor` (principal + token allowlist + step-up need) on every `ServiceCall` (`hub.call_service_by`); nested scripts, scenes, `script.turn_on`, `automation.trigger`, `scene.apply`, `homeassistant.*` fan-out inherit it
 - Every step checked as that caller: service access level, scope / visibility, token allowlist, sensitive targets (step-up), `local_only` / guest (refused via relay before the run starts)
@@ -124,7 +136,7 @@ Roles, scopes and sensitive grants: `docs/design/user-roles.md`. This page: who 
 - Location privacy also in templates and diagnostics bundles; admins can still exfiltrate via automations (documented limit)
 
 ## Cloudflare tunnel (docs/cloudflare-tunnel.md)
-- Every request with `CF-Connecting-IP` is remote (`via_relay`): onboarding code, `local_only`, trusted networks, guest links, step-up
+- Every request with `CF-Connecting-IP`, and every request on the origin listener, is away (see Away from home): onboarding code, `local_only`, trusted networks, guest links, step-up
 - Client IP from `CF-Connecting-IP` only on the tunnel origin listener (`127.0.0.1:8124`, `http.tunnel_port`), loopback peer, tunnel on, not via relay (#54); main port: header ignored for the IP, so a local reverse proxy can't pick it. Tunnel page warns when Cloudflare traffic still hits the main port. Left: other processes on the hub can reach the origin port (per-IP throttle / log only)
 - Token write-only (env, never argv; scrubbed from logs); `GET /api/remote/cloudflare` for non-admins: summary only
 - `binary_path` names a program the hub runs: only the owner may change it (403 `remote.cloudflare.error.binary_path_owner`); admins may resend the current value and edit the rest of the tunnel settings

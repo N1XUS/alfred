@@ -120,7 +120,7 @@ struct RunReq {
 }
 
 /// Text in → intent (+ optional TTS); events returned as a list.
-async fn run_text(State(s): State<AppState>, u: CurrentUser, Json(r): Json<RunReq>) -> ApiResult<Json<Value>> {
+async fn run_text(State(s): State<AppState>, u: CurrentUser, headers: axum::http::HeaderMap, Json(r): Json<RunReq>) -> ApiResult<Json<Value>> {
     use crate::voice::pipeline::{run, RunRequest, Stage};
     let v = voice(&s);
     let p = v.pipeline(r.pipeline.as_deref())?;
@@ -131,7 +131,7 @@ async fn run_text(State(s): State<AppState>, u: CurrentUser, Json(r): Json<RunRe
         end: if r.tts { Stage::Tts } else { Stage::Intent },
         text: Some(r.text.chars().take(2000).collect()),
         conversation_id: r.conversation_id,
-        caller: crate::ai::Caller::user(s.principal(&u.0)),
+        caller: crate::ai::Caller::user(s.principal(&u.0).with_remote(crate::api::via_relay(&headers))),
         audio: None,
         sample_rate: 16000,
         vad: false,

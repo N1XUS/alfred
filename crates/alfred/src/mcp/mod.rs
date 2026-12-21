@@ -263,7 +263,14 @@ fn clean_host(h: &str) -> Option<String> {
 /// trusted reverse proxy's forwarded headers).
 pub fn base_url(parts: &Parts, st: &AppState) -> String {
     let hv = |k: &str| parts.headers.get(k).and_then(|v| v.to_str().ok());
-    if from_trusted_proxy(parts, st) {
+    // Through Cloudflare the forwarded headers are whatever the internet client sent:
+    // the configured public address is the hub's name there.
+    if parts.extensions.get::<crate::remote::cloudflare::TunnelOrigin>().is_some() {
+        if let Some(p) = st.remote.cloudflare.public_url() {
+            return p.trim_end_matches('/').to_owned();
+        }
+    }
+    if from_trusted_proxy(parts, st) && parts.extensions.get::<crate::remote::cloudflare::TunnelOrigin>().is_none() {
         if let Some(host) = hv("x-forwarded-host").and_then(clean_host) {
             let proto = match hv("x-forwarded-proto").and_then(|p| p.split(',').next()).map(str::trim) {
                 Some("https") => "https",

@@ -98,6 +98,7 @@ pub fn router(state: AppState) -> axum::Router {
             .allow_headers([axum::http::header::AUTHORIZATION, axum::http::header::CONTENT_TYPE])
     };
     let ui = ui::service(state.cfg.ui_dir.clone());
+    let trusted_proxies = Arc::new(state.cfg.http.trusted_proxies.clone());
     // Late-bound services for the shared agent tool registry (assistant + MCP).
     state.ai.toolbox.attach(crate::ai::tools::Ext {
         integrations: state.integrations.clone(),
@@ -155,6 +156,7 @@ pub fn router(state: AppState) -> axum::Router {
         }))
         .layer(cors)
         .layer(axum::middleware::map_response(security_headers))
+        .layer(axum::middleware::from_fn_with_state(trusted_proxies, mark_remote))
 }
 
 /// Baseline headers on every response (handlers may set stricter ones): the hub UI
@@ -579,15 +581,72 @@ pub fn mints_credential(path: &str) -> bool {
     ACCOUNT.iter().any(|p| path.starts_with(p))
 }
 
-/// Request came through the remote-access relay (the hub-side tunnel stamps every
-/// forwarded request and drops any client-sent copy). A direct client sending the header
-/// only makes itself less trusted.
+/// Internal marker set by [`mark_remote`] on every request the router handles: present
+/// (`1`) when the request is from away. Any copy a client sends is dropped first.
+pub const REMOTE_HEADER: &str = "x-alfred-remote";
+
+/// Request is from away from home (named after the relay, the first way in from outside).
 ///
-/// Also true for requests that came through Cloudflare (`CF-Connecting-IP`, which the
-/// Cloudflare edge always sets and clients cannot remove): they are remote, never the
-/// home network. On the LAN, sending the header yourself only makes the hub stricter.
+/// The decision is made once per request by [`mark_remote`] and fails closed: the relay
+/// or Cloudflare markers, the tunnel origin listener, a public client address, or
+/// forwarded headers the hub cannot vouch for all count as away. The relay and
+/// Cloudflare headers are also checked here directly (sending them yourself only makes
+/// the hub stricter).
 pub fn via_relay(headers: &axum::http::HeaderMap) -> bool {
-    headers.contains_key(alfred_tunnel::proto::VIA_HEADER) || headers.contains_key("cf-connecting-ip")
+    headers.contains_key(REMOTE_HEADER) || headers.contains_key(alfred_tunnel::proto::VIA_HEADER) || headers.contains_key("cf-connecting-ip")
+}
+
+const FORWARDED_HEADERS: [&str; 3] = ["x-forwarded-for", "forwarded", "x-real-ip"];
+
+/// Is this request from away from home? See [`via_relay`].
+///
+/// - Relay (`x-alfred-via`) or Cloudflare (`CF-Connecting-IP`) marker, or the tunnel
+///   origin listener (also without the Cloudflare header, which a Managed Transform or a
+///   Worker can remove): away.
+/// - Peer not on the home network (loopback, private, link-local, IPv6 ULA): away
+///   (port forwarding, public IPv6).
+/// - Forwarded headers: from a listed `http.trusted_proxies` peer the last
+///   `X-Forwarded-For` hop (else `X-Real-IP`) decides; a form the hub cannot read, or
+///   any forwarded header from an unlisted peer, is away (a reverse proxy may be
+///   forwarding the internet; browsers never send these themselves).
+/// - No peer address (in-process calls only; every listener records it): home.
+pub fn is_remote(headers: &axum::http::HeaderMap, ext: &axum::http::Extensions, trusted_proxies: &[String]) -> bool {
+    use crate::automation::webhook::is_local_ip;
+    if headers.contains_key(alfred_tunnel::proto::VIA_HEADER) || headers.contains_key("cf-connecting-ip") {
+        return true;
+    }
+    if ext.get::<crate::remote::cloudflare::TunnelOrigin>().is_some() {
+        return true;
+    }
+    let Some(peer) = ext.get::<ConnectInfo<SocketAddr>>().map(|c| c.0.ip().to_canonical()) else {
+        return false;
+    };
+    if !is_local_ip(&peer.to_string()) {
+        return true;
+    }
+    if !FORWARDED_HEADERS.iter().any(|h| headers.contains_key(*h)) {
+        return false;
+    }
+    if !trusted_proxies.iter().any(|t| t.parse::<IpAddr>().ok() == Some(peer)) {
+        return true;
+    }
+    let hv = |k: &str| headers.get(k).and_then(|v| v.to_str().ok());
+    let client = hv("x-forwarded-for").and_then(|x| x.split(',').map(str::trim).rfind(|s| !s.is_empty())).or_else(|| hv("x-real-ip").map(str::trim));
+    client.is_none_or(|c| !is_local_ip(c))
+}
+
+/// Router middleware: drop any client-sent [`REMOTE_HEADER`], then set it when
+/// [`is_remote`]. Every extractor and handler that asks [`via_relay`] sees the result.
+async fn mark_remote(
+    axum::extract::State(trusted): axum::extract::State<Arc<Vec<String>>>,
+    mut req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Response {
+    req.headers_mut().remove(REMOTE_HEADER);
+    if is_remote(req.headers(), req.extensions(), &trusted) {
+        req.headers_mut().insert(REMOTE_HEADER, axum::http::HeaderValue::from_static("1"));
+    }
+    next.run(req).await
 }
 
 /// Client IP, honouring X-Forwarded-For only from trusted proxies.
