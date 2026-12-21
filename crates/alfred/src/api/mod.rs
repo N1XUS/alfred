@@ -15,6 +15,7 @@ mod homekit;
 mod house;
 mod interview;
 mod invites;
+mod journey;
 mod media;
 mod mobile;
 mod notifications;
@@ -128,6 +129,7 @@ pub fn router(state: AppState) -> axum::Router {
         .merge(flows::routes())
         .merge(guests::routes())
         .merge(invites::routes())
+        .merge(journey::routes())
         .merge(heating::routes())
         .merge(homekit::routes())
         .merge(house::routes())

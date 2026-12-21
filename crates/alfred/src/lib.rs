@@ -18,6 +18,7 @@ pub mod house;
 pub mod i18n;
 pub mod integrations;
 pub mod intents;
+pub mod journey;
 pub mod keepalive;
 pub mod learning;
 pub mod logbuf;

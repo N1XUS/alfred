@@ -411,6 +411,17 @@ Integration secrets are write-only: `options` values of secret fields (schema pr
 
 AI permissions: continuing someone else's `conversation_id` fails (owner or admin only). Tools `create_automation` / `set_automation_enabled` are offered to admins only. With `allow_control`, `call_service` is offered, but sensitive actions are refused unless `allow_sensitive` (default false): `lock.*`, `alarm_control_panel.*`, `automation.*`, `notify.*`, `rest.*`, `mqtt.*`, `scene.*`, shell services, opening covers/valves (any service except close/stop/turn_off), and any service whose target resolves to a lock/alarm/automation entity (e.g. `homeassistant.toggle`). Home data is sent to the model as an escaped, truncated `<home_data>` block, not in the system prompt: device counts only, unless `share_overview` (default false) is on or the model runs at home. Config, replies (`done` event too) and stored messages carry `sent_to` (who received the message; absent / null = it stayed home). See docs/ai-privacy.md. `ai.ask` (automations/scripts) runs read-only (no control tools).
 
+### Setup journey ("Next step", see docs/journey.md)
+
+| Method | Path | Body | Response |
+|---|---|---|---|
+| GET | `/api/journey[?secure=1]` | – | `{ "next": { "id" } \| null, "steps": [{ "id","done":bool,"snoozed_until":RFC3339\|null,"dismissed":bool }] }`; ids `house`, `home_location`, `zones`, `ai`, `secure_connection`, `phone` in suggestion order. `secure=1`: the client's page is already secure (counts `secure_connection` done). A new `next` is recorded as shown (≤ 1 new step per local day; the shown one keeps showing until done / snoozed / dismissed) |
+| POST | `/api/journey/:id/snooze` | – | same shape; "Not now": hidden 3 days |
+| POST | `/api/journey/:id/dismiss` | – | same; "Don't suggest this" |
+| POST | `/api/journey/:id/restore` | – | same; undoes dismiss / snooze |
+
+Audience: owner / admins every step; members only `phone` (their own phones); restricted users and guests: GET → `{next: null, steps: []}`, POSTs 403. Unknown id → 404, a step not offered to the caller → 403. `done` is derived from state, never stored. Conversation messages may carry reply-level `hints` (`{kind: "setup", step}`, docs/mcp.md "UI hints").
+
 ### Remote access
 
 | Method | Path | Body | Response |

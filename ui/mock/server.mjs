@@ -1033,6 +1033,9 @@ let plugins = [
   },
 ];
 
+const JOURNEY_STEPS = ["house", "home_location", "zones", "ai", "secure_connection", "phone"];
+const journeyState = {};
+const mockZones = [];
 let aiConfig = {
   provider: "anthropic",
   model: "claude-sonnet-4-5",
@@ -2222,6 +2225,42 @@ const server = createServer(async (req, res) => {
           if (action === "enable") Object.assign(p, { status: "stopped" });
           return send(res, 200, p);
         }
+      case "zones": {
+        // Settings › Zones (docs/map.md): in-memory list, no zone states.
+        if (!user.is_admin) return fail(res, 403, "admin only", "forbidden");
+        if (m === "GET") return send(res, 200, mockZones);
+        if (m === "POST") {
+          const z = { ...body, id: String(body.name ?? "zone").toLowerCase().replace(/\W+/g, "_"), entity_id: null };
+          mockZones.push(z);
+          return send(res, 200, z);
+        }
+        const i = mockZones.findIndex((z) => z.id === seg[1]);
+        if (i < 0) return fail(res, 404, "zone not found");
+        if (m === "DELETE") mockZones.splice(i, 1);
+        else mockZones[i] = { ...mockZones[i], ...body };
+        return send(res, 200, m === "DELETE" ? {} : mockZones[i]);
+      }
+      case "journey": {
+        // Setup journey (docs/journey.md): done flags from the mock's state where it has one; per-user snooze / dismiss.
+        const st = (journeyState[user.id] ??= {});
+        const steps = JOURNEY_STEPS.filter((id) => user.is_admin || id === "phone");
+        const done = { house: false, home_location: false, zones: false, ai: aiConfig.provider !== "none", secure_connection: url.searchParams.get("secure") === "1", phone: false };
+        if (seg[1] && m === "POST") {
+          if (!JOURNEY_STEPS.includes(seg[1])) return fail(res, 404, "journey step not found");
+          if (!steps.includes(seg[1])) return fail(res, 403, "not a step for this account", "forbidden");
+          if (seg[2] === "snooze") st[seg[1]] = { snoozed_until: new Date(Date.now() + 3 * 86400_000).toISOString(), dismissed: false };
+          else if (seg[2] === "dismiss") st[seg[1]] = { snoozed_until: null, dismissed: true };
+          else delete st[seg[1]];
+        }
+        const open = (id) => !done[id] && !st[id]?.dismissed && !(st[id]?.snoozed_until && Date.parse(st[id].snoozed_until) > Date.now());
+        // MOCK_JOURNEY_NEXT=<step>: always suggest that step (to look at each sheet).
+        if (process.env.MOCK_JOURNEY_NEXT) done[process.env.MOCK_JOURNEY_NEXT] = false;
+        const nextId = process.env.MOCK_JOURNEY_NEXT || steps.find(open);
+        return send(res, 200, {
+          next: nextId ? { id: nextId } : null,
+          steps: steps.map((id) => ({ id, done: done[id], snoozed_until: st[id]?.snoozed_until ?? null, dismissed: !!st[id]?.dismissed })),
+        });
+      }
       case "ai":
         if (seg[1] === "undo" && replaceUndo(body.undo_id)) return send(res, 200, { ok: true, summary: "Replaced" });
         if (seg[1] === "config") {
@@ -2265,7 +2304,7 @@ const server = createServer(async (req, res) => {
           return send(res, 200, {
             insights: [{ title: "Bedroom window open", body: "The bedroom window has been open for 3 hours while heating is on.", severity: "warning" }],
           });
-        if (seg[1] === "conversation" && seg[2] === "stream") return streamConversation(body, res);
+        if (seg[1] === "conversation" && seg[2] === "stream") return streamConversation(body, res, user);
         if (seg[1] === "conversation") {
           if (aiConfig.provider === "none") return send(res, 200, { conversation_id: "c1", reply: offlineReply(body.text ?? ""), tool_calls: [], local: true });
           return send(res, 200, { conversation_id: "c1", reply: "Hi!", tool_calls: [] });
@@ -2326,7 +2365,7 @@ const server = createServer(async (req, res) => {
   }
 });
 
-async function streamConversation(body, res) {
+async function streamConversation(body, res, user) {
   let c = body.conversation_id && conversations.get(body.conversation_id);
   if (!c) {
     c = { id: randomUUID(), title: body.text.slice(0, 40), updated_at: now(), messages: [] };
@@ -2340,9 +2379,11 @@ async function streamConversation(body, res) {
     const reply = offlineReply(body.text);
     await sleep(150);
     ev("delta", { text: reply });
-    c.messages.push({ role: "assistant", text: reply, tool_calls: [], local: true });
+    // Not understood + no provider: admins get the "connect an AI provider" card (docs/journey.md).
+    const hints = user?.is_admin && reply.startsWith("Sorry, I didn't understand") ? [{ kind: "setup", step: "ai" }] : [];
+    c.messages.push({ role: "assistant", text: reply, tool_calls: [], local: true, hints });
     c.updated_at = now();
-    ev("done", { conversation_id: c.id, reply, local: true });
+    ev("done", { conversation_id: c.id, reply, local: true, hints });
     return res.end();
   }
   // "show cards": read tools with answer-card hints (docs/mcp.md "UI hints"), one per kind the mock has data for.

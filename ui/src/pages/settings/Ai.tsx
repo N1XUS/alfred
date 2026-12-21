@@ -20,7 +20,7 @@ import { t, tOr } from "../../lib/i18n.ts";
 import { AdminOnly } from "./AdminOnly.tsx";
 
 /** Providers; `label` reads the catalog while rendering. */
-const PROVIDERS: { value: AiProvider; label: string; model: string }[] = [
+export const PROVIDERS: { value: AiProvider; label: string; model: string }[] = [
   { value: "none", model: "", get label() { return t("admin.ai.provider_none"); } },
   { value: "anthropic", model: "claude-haiku-5-5", get label() { return "Anthropic"; } }, // i18n-ignore
   { value: "openai", model: "gpt-6-luna", get label() { return t("admin.ai.provider_openai"); } },

@@ -21,6 +21,7 @@ import { activeId, conversations, loadConversations, newChat } from "../lib/chat
 import { chunkLoaded } from "../lib/chunks.ts";
 import type { IconData } from "../lib/icons.ts";
 import { addDeviceMounted } from "../lib/addDevice.ts";
+import { setupMounted } from "../lib/journey.ts";
 import { inboxCount, inboxMounted, openInbox, refreshNotifications } from "../lib/inbox.ts";
 import { energyHasContent, HOME_VIEWS, loadEnergyContent, mainNav, navCurrent, type NavItem } from "../lib/nav.ts";
 import { refreshRepairs } from "../lib/repairs.ts";
@@ -61,6 +62,11 @@ const AddDeviceSheet = lazyComponent(
   () => import("./AddDevice.tsx"),
   (m) => chunkLoaded(m).AddDeviceSheet,
   lazyOptions(() => null, "add device"),
+);
+const SetupSheet = lazyComponent(
+  () => import("./SetupSheet.tsx"),
+  (m) => chunkLoaded(m).SetupSheet,
+  lazyOptions(() => null, "setup"),
 );
 const SearchPalette = lazyComponent(
   () => import("./Search.tsx"),
@@ -514,6 +520,7 @@ export function Shell() {
       {() => (inboxMounted() ? <InboxSheet /> : null)}
       {() => (searchOpen() ? <SearchPalette /> : null)}
       {() => (addDeviceMounted() && isAdmin() ? <AddDeviceSheet /> : null)}
+      {() => (setupMounted() ? <SetupSheet /> : null)}
     </AppLayout>
   );
 }

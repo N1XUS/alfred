@@ -132,15 +132,31 @@ pub struct ChatMessage {
     /// Who received the message when it left the house (see [`share::sent_to`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sent_to: Option<String>,
+    /// Reply-level hints not tied to a tool call (e.g. the offline chat's `{kind: "setup", step: "ai"}` card).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hints: Vec<Value>,
 }
 
 impl ChatMessage {
     fn user(text: &str, files: &[provider::Attachment]) -> Self {
-        Self { role: "user".into(), text: text.into(), tool_calls: vec![], attachments: AttachmentInfo::of(files), local: false, sent_to: None }
+        Self { role: "user".into(), text: text.into(), tool_calls: vec![], attachments: AttachmentInfo::of(files), local: false, sent_to: None, hints: vec![] }
     }
     fn assistant(text: &str, tool_calls: &[ToolTrace], local: bool, sent_to: &Option<String>) -> Self {
-        Self { role: "assistant".into(), text: text.into(), tool_calls: tool_calls.to_vec(), attachments: vec![], local, sent_to: sent_to.clone() }
+        Self {
+            role: "assistant".into(),
+            text: text.into(),
+            tool_calls: tool_calls.to_vec(),
+            attachments: vec![],
+            local,
+            sent_to: sent_to.clone(),
+            hints: vec![],
+        }
     }
+}
+
+/// Chat card that opens a setup step in place (setup journey, docs/journey.md).
+pub fn setup_hint(step: crate::journey::Step) -> Value {
+    json!({ "kind": "setup", "step": step.id() })
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -332,6 +348,15 @@ fn data_str(s: &str) -> Value {
 const K_CFG: &str = "ai/config";
 const K_KEY: &str = "ai/api_key";
 const K_CONV: &str = "ai/conv/";
+/// Outcome of the last check of the saved provider settings ([`Assistant::setup_ok`]).
+const K_CHECK: &str = "ai/check";
+
+/// Last check of the saved settings: a model listing of them (Test / Settings › Assistant) or an answered chat.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Check {
+    ok: bool,
+    at: DateTime<Utc>,
+}
 /// Model rounds per user message. Setup jobs add one integration per tool call, so this is generous; the
 /// last round is told to stop and report (see `converse_llm`).
 const MAX_ROUNDS: usize = 40;
@@ -422,6 +447,11 @@ impl Assistant {
                 bail!("{hint}");
             }
         }
+        let prev = self.config();
+        if prev.provider != c.provider || prev.base_url != c.base_url || api_key.is_some() {
+            // New connection settings are untested.
+            let _ = self.hub.storage.delete(K_CHECK);
+        }
         match api_key {
             Some(k) if k.is_empty() => {
                 self.hub.storage.delete(K_KEY)?;
@@ -436,6 +466,23 @@ impl Assistant {
         self.hub.storage.set(K_CFG, &c)?;
         *self.cfg.write() = c;
         Ok(())
+    }
+
+    /// The assistant is set up: a provider is configured and the last check of the saved settings did not fail
+    /// (never checked counts as fine; a failed chat does not count, the internet may just be down). Setup journey
+    /// step `ai` (docs/journey.md).
+    pub fn setup_ok(&self) -> bool {
+        self.enabled() && self.hub.storage.get::<Check>(K_CHECK).ok().flatten().is_none_or(|c| c.ok)
+    }
+
+    fn record_check(&self, ok: bool) {
+        let prev = self.hub.storage.get::<Check>(K_CHECK).ok().flatten();
+        if prev.is_some_and(|c| c.ok == ok) {
+            return;
+        }
+        if let Err(e) = self.hub.storage.set(K_CHECK, &Check { ok, at: Utc::now() }) {
+            tracing::warn!("ai: saving the check: {e:#}");
+        }
     }
 
     pub fn enabled(&self) -> bool {
@@ -506,6 +553,11 @@ impl Assistant {
         let saved = self.config();
         let kind = provider.filter(|p| !p.is_empty()).unwrap_or_else(|| saved.provider.clone());
         let base_url = base_url.unwrap_or_else(|| if kind == saved.provider { saved.base_url.clone() } else { String::new() });
+        // Listing with exactly the saved settings tests them (setup journey, [`Self::setup_ok`]).
+        let tests_saved = self.enabled()
+            && kind == saved.provider
+            && base_url == saved.base_url
+            && api_key.as_deref().filter(|k| !k.is_empty()).is_none_or(|k| Some(k) == saved.api_key.as_deref());
         let api_key = match api_key.filter(|k| !k.is_empty()) {
             Some(k) => Some(k),
             None if kind == saved.provider && base_url == saved.base_url => saved.api_key.clone(),
@@ -513,7 +565,7 @@ impl Assistant {
         };
         let allow_local = allow_local.unwrap_or(kind == saved.provider && base_url == saved.base_url && saved.allow_local);
         let own = share::own_api(&kind, &base_url);
-        let mut models = provider::list_models(&ProviderCfg {
+        let models = provider::list_models(&ProviderCfg {
             kind: kind.clone(),
             model: String::new(),
             base_url,
@@ -523,7 +575,11 @@ impl Assistant {
             meter: None,
             aliases: None,
         })
-        .await?;
+        .await;
+        if tests_saved {
+            self.record_check(models.is_ok());
+        }
+        let mut models = models?;
         if own {
             let fixed = self.chat_chars(caller);
             models.iter_mut().for_each(|m| m.monthly_cost = usage::monthly_estimate(&kind, &m.id, fixed));
@@ -632,6 +688,7 @@ impl Assistant {
         }
         match self.converse_llm(text, files, conversation_id.clone(), &caller, events.clone()).await {
             Ok((id, reply, traces, sent_to)) => {
+                self.record_check(true);
                 let hints = hints_of(&traces);
                 Ok(Reply { conversation_id: id, reply, tool_calls: traces, local: false, sent_to, hints, i18n: None })
             }
@@ -705,11 +762,19 @@ impl Assistant {
             Some(r) => Some(r),
             None => crate::intents::handle(&self.hub, text, self.intent_ctx(caller, text), self.intent_language(caller).as_deref()).await,
         };
+        let mut hints = vec![];
         let reply = match &r {
             Some(r) => r.reply.clone(),
             None => {
                 let lang = self.intent_language(caller);
-                crate::intents::not_found(text, lang.as_deref()).unwrap_or_else(|| crate::intents::not_understood(text, lang.as_deref()).to_owned())
+                crate::intents::not_found(text, lang.as_deref()).unwrap_or_else(|| {
+                    // "Configure AI in Settings → Assistant": admins get a card that sets it up in place (members
+                    // can't change it: text only).
+                    if !self.enabled() && caller.is_admin() {
+                        hints.push(setup_hint(crate::journey::Step::Ai));
+                    }
+                    crate::intents::not_understood(text, lang.as_deref()).to_owned()
+                })
             }
         };
         let traces: Vec<ToolTrace> = r
@@ -727,7 +792,7 @@ impl Assistant {
             raw: vec![],
         });
         conv.messages.push(ChatMessage::user(text, &[]));
-        conv.messages.push(ChatMessage::assistant(&reply, &traces, true, &sent_to));
+        conv.messages.push(ChatMessage { hints: hints.clone(), ..ChatMessage::assistant(&reply, &traces, true, &sent_to) });
         conv.updated_at = Utc::now();
         self.hub.storage.set(&format!("{K_CONV}{}", conv.id), &conv)?;
         let i18n = r.as_ref().and_then(|r| r.msg.as_ref()).map(|m| crate::i18n::fields(&[("reply", m)]));
@@ -738,11 +803,11 @@ impl Assistant {
                 reply: reply.clone(),
                 local: true,
                 sent_to: sent_to.clone(),
-                hints: vec![],
+                hints: hints.clone(),
                 i18n: i18n.clone(),
             });
         }
-        Ok(Reply { conversation_id: conv.id, reply, tool_calls: traces, local: true, sent_to, hints: vec![], i18n })
+        Ok(Reply { conversation_id: conv.id, reply, tool_calls: traces, local: true, sent_to, hints, i18n })
     }
 
     async fn converse_llm(
@@ -773,8 +838,12 @@ impl Assistant {
         }
         provider::push_user_with_attachments(&pcfg.kind, &mut conv.raw, text, files)?;
         provider::drop_old_media(&mut conv.raw, 2);
+        let first_turn = conv.messages.is_empty();
         conv.messages.push(ChatMessage::user(text, files));
-        let system = self.system_prompt(caller);
+        let mut system = self.system_prompt(caller);
+        if first_turn {
+            system.push_str(&self.journey_line(caller));
+        }
         let (detail, sent_to) = {
             let c = self.config();
             (c.chat_detail(), c.sent_to())
@@ -927,6 +996,22 @@ impl Assistant {
         s.push_str(&reply_language(caller.language.as_deref(), self.hub.core_config().language.as_deref()));
         s.push_str(&format!("\nCurrent local time: {}\n", self.hub.now_local().format("%A %Y-%m-%d %H:%M")));
         s
+    }
+
+    /// The user's next setup step (docs/journey.md) as one system-prompt line, on the first turn of a conversation
+    /// only, so the assistant brings it up at most once per conversation. Read-only: it does not count as shown.
+    /// `secure_connection` is left to the app (only the browser knows whether its page is already secure).
+    fn journey_line(&self, caller: &Caller) -> String {
+        let Some(who) = caller.who.as_ref().filter(|_| !caller.read_only) else { return String::new() };
+        let Some(uid) = who.user_id.as_deref() else { return String::new() };
+        let facts = crate::journey::Facts::gather(&self.hub, uid, self.setup_ok(), false);
+        match crate::journey::next_for(&self.hub, uid, who.role, &facts, Utc::now(), false).1 {
+            Some(step) if step != crate::journey::Step::SecureConnection => format!(
+                "- Setup suggestion for this user: {}. If it fits, mention it once in one short sentence at the end of a reply (the app's Home shows it as a card with a button); never insist, skip it when the user is busy with something urgent, and do not repeat it later in this conversation.\n",
+                step.assistant_line()
+            ),
+            _ => String::new(),
+        }
     }
 
     /// Grant for a chat caller (same registry and rules as MCP).

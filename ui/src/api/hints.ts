@@ -10,7 +10,13 @@ export type UiHint =
   | { kind: "undone"; summary: string }
   /** Assistant drafted (draft_id) or changed (draft_id null = stored plan) the house plan: show a preview card. */
   | { kind: "house_plan"; draft_id: string | null; floors?: number; rooms?: number }
+  /** Setup journey step to finish in place (docs/journey.md): the offline chat's "connect an AI provider" card. */
+  | { kind: "setup"; step: SetupStep }
   | AnswerHint;
+
+/** Setup steps a `setup` hint may name (same ids as lib/journeySteps.ts; kept here so this file stays import-free). */
+export const SETUP_STEPS = new Set(["house", "home_location", "zones", "ai", "secure_connection", "phone"]);
+export type SetupStep = "house" | "home_location" | "zones" | "ai" | "secure_connection" | "phone";
 
 /** Answer cards of read tools: parameters only (entity ids, ranges); the card fetches live data itself. */
 export type AnswerHint =
@@ -35,6 +41,7 @@ export const HINT_KINDS = new Set([
   "confirmation_required",
   "undone",
   "house_plan",
+  "setup",
   "entities",
   "chart",
   "camera",
@@ -81,6 +88,8 @@ export function isHint(v: unknown): v is UiHint {
       return isIds(h.entity_ids);
     case "diagnostics":
       return DIAG_SCOPES.has(h.scope as string) && (h.scope === "hub" || isStr(h.id));
+    case "setup":
+      return SETUP_STEPS.has(h.step as string);
     default:
       return true;
   }

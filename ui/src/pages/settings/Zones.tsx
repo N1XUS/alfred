@@ -36,7 +36,8 @@ function body(z: ZoneCfg): Omit<ZoneCfg, "id"> {
   return { name: z.name, latitude: z.latitude, longitude: z.longitude, radius: z.radius, icon: z.icon ?? null, passive: z.passive };
 }
 
-export function ZonesSection() {
+/** `compact`: just the zones (map + list), without the street-map and address-search settings (setup sheet). */
+export function ZonesSection(props: { compact?: boolean } = {}) {
   const zones = signal<ZoneCfg[]>([]);
   const homeRadius = signal(100);
   const placing = signal(false);
@@ -337,18 +338,20 @@ export function ZonesSection() {
         )}
       </Loaded>
 
-      <section id="settings-street-map" class="flex flex-col gap-3 rounded-2xl border border-separator bg-surface p-4 shadow-xs">
-        <h3 class="font-semibold">{t("map.tiles.title")}</h3>
-        <Switch isSelected={tilesOn} label={t("map.tiles.show")} />
-        <Alert status={tilesOn() ? "warning" : "default"}>
-          <Alert.Content>
-            <Alert.Description>{t("map.tiles.privacy")}</Alert.Description>
-          </Alert.Content>
-        </Alert>
-        {tilesOn() && (
-          <>
-            <TextField variant={FIELD} label={t("map.tiles.url")} value={tileUrl} description={t("map.tiles.url_hint")} />
-            <TextField variant={FIELD} label={t("map.tiles.attribution")} value={tileCredit} description={t("map.tiles.attribution_hint")} />
+      {!props.compact && (
+        <>
+          <section id="settings-street-map" class="flex flex-col gap-3 rounded-2xl border border-separator bg-surface p-4 shadow-xs">
+            <h3 class="font-semibold">{t("map.tiles.title")}</h3>
+            <Switch isSelected={tilesOn} label={t("map.tiles.show")} />
+            <Alert status={tilesOn() ? "warning" : "default"}>
+              <Alert.Content>
+                <Alert.Description>{t("map.tiles.privacy")}</Alert.Description>
+              </Alert.Content>
+            </Alert>
+            {tilesOn() && (
+              <>
+                <TextField variant={FIELD} label={t("map.tiles.url")} value={tileUrl} description={t("map.tiles.url_hint")} />
+                <TextField variant={FIELD} label={t("map.tiles.attribution")} value={tileCredit} description={t("map.tiles.attribution_hint")} />
           </>
         )}
         <div>
@@ -379,6 +382,8 @@ export function ZonesSection() {
           </Button>
         </div>
       </section>
+        </>
+      )}
 
       <FormDialog
         open={open}

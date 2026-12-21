@@ -4,6 +4,8 @@ Newest first. Versions follow [semantic versioning](https://semver.org); before 
 
 ## Unreleased
 
+- **Next step on Home:** after setup, Alfred suggests one thing at a time on the Home screen (describe the house, set the home location, add places like work, connect an AI provider, turn on the secure connection, connect the phone app) and lets you finish it right there. "Not now" hides it for 3 days, "Don't suggest this" for good; at most one new suggestion a day. Steps finished anywhere else count. Members only see the phone step
+- **Chat:** when the offline chat can't understand a request and no AI provider is set, admins get a card to connect one in place; the assistant may mention your next setup step once per conversation
 - **Offline commands:** when a command names something the hub does not have ("turn on the lights" before any light is added), Alfred now says it could not find it instead of "didn't understand", and the AI hint points to Settings → Assistant
 - **Backups, updates and plugins ask for your password:** downloading, uploading or restoring a backup, changing where backups go, installing a hub update or a plugin, and allowing unsigned builds ask for your password if you have not entered it in the last few minutes, at home too; not from a phone's sign-in. A NAS password is used only for the server it was saved for: point backups elsewhere and enter it again
 - **Restores are stricter:** a backup can no longer bring a staged hub update or change which builds the hub trusts; very large archives are refused

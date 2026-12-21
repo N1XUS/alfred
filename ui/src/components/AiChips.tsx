@@ -11,6 +11,7 @@ import { aiApi, type UiHint } from "../api/mcp.ts";
 import { href } from "../router.ts";
 import { decideConfirmation } from "../lib/approvals.ts";
 import { HousePlanCard } from "./HousePlanCard.tsx";
+import { SetupCard } from "./chat/SetupCard.tsx";
 import { attempt } from "../api/store.ts";
 import { t } from "../lib/i18n.ts";
 
@@ -25,6 +26,8 @@ function hintKey(h: UiHint, i: number): string {
       return `c:${h.confirmation_id}`;
     case "house_plan":
       return `h:${h.draft_id ?? "saved"}`;
+    case "setup":
+      return `s:${h.step}`;
     default:
       return `${h.kind}:${i}`;
   }
@@ -78,6 +81,8 @@ function Chip(props: { hint: UiHint }) {
       return <ConfirmPill id={h.confirmation_id} summary={h.summary} expiresAt={h.expires_at} />;
     case "house_plan":
       return <HousePlanCard draftId={h.draft_id} />;
+    case "setup":
+      return <SetupCard step={h.step} />;
     case "undone":
       return (
         <span class={[PILL, "text-muted"]}>
