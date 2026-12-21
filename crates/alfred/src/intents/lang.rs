@@ -187,6 +187,7 @@ pub static LANGS: &[&Lang] = &[
     &super::zh::TW,
     &super::he::LANG,
     &super::ar::LANG,
+    &super::hi::LANG,
 ];
 
 impl Lang {
@@ -261,6 +262,10 @@ pub fn is_cjk(c: char) -> bool {
 
 pub fn is_hebrew(c: char) -> bool {
     ('\u{0590}'..='\u{05ff}').contains(&c)
+}
+
+pub fn is_devanagari(c: char) -> bool {
+    ('\u{0900}'..='\u{097f}').contains(&c)
 }
 
 pub fn is_arabic(c: char) -> bool {

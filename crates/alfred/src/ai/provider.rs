@@ -41,6 +41,8 @@ pub struct ProviderCfg {
     pub allow_local: bool,
     /// Counts tokens and cost ([`super::usage`]); `None` only where nothing is asked (model list, tests).
     pub meter: Option<std::sync::Arc<super::usage::Meter>>,
+    /// Stand-in names for this request ([`super::alias`]); `None`: real names.
+    pub aliases: Option<std::sync::Arc<super::alias::Aliases>>,
 }
 
 impl ProviderCfg {
@@ -68,8 +70,31 @@ fn tools_need_no_reasoning(model: &str) -> bool {
 }
 
 /// One chat completion round. `messages` is the provider-native history and
-/// is extended with the assistant turn.
+/// is extended with the assistant turn. With stand-in names only the request sent and the answer
+/// received use them: `messages` and the returned turn stay in real names.
 pub async fn complete(cfg: &ProviderCfg, system: &str, messages: &mut Vec<Value>, tools: &[ToolSpec]) -> Result<Turn> {
+    let Some(a) = cfg.aliases.as_deref() else { return complete_as_is(cfg, system, messages, tools).await };
+    let mut wire = Value::Array(std::mem::take(messages));
+    let real = wire.clone();
+    a.hide(&mut wire);
+    let Value::Array(mut wire) = wire else { unreachable!() };
+    let sent = wire.len();
+    let r = complete_as_is(cfg, &a.hide_system(system), &mut wire, tools).await;
+    let Value::Array(real) = real else { unreachable!() };
+    *messages = real;
+    let mut turn = r?;
+    for mut m in wire.drain(sent..) {
+        a.reveal(&mut m);
+        messages.push(m);
+    }
+    turn.text = a.reveal_str(&turn.text);
+    for c in &mut turn.tool_calls {
+        a.reveal_input(&mut c.input);
+    }
+    Ok(turn)
+}
+
+async fn complete_as_is(cfg: &ProviderCfg, system: &str, messages: &mut Vec<Value>, tools: &[ToolSpec]) -> Result<Turn> {
     match cfg.kind.as_str() {
         "anthropic" => anthropic(cfg, system, messages, tools).await,
         "openai" | "ollama" => openai(cfg, system, messages, tools).await,
@@ -653,7 +678,16 @@ mod guard_tests {
     use super::*;
 
     fn cfg(kind: &str, base_url: &str, allow_local: bool) -> ProviderCfg {
-        ProviderCfg { kind: kind.into(), model: "m".into(), base_url: base_url.into(), api_key: Some("k".into()), effort: None, allow_local, meter: None }
+        ProviderCfg {
+            kind: kind.into(),
+            model: "m".into(),
+            base_url: base_url.into(),
+            api_key: Some("k".into()),
+            effort: None,
+            allow_local,
+            meter: None,
+            aliases: None,
+        }
     }
 
     /// SSRF guard (#49): a custom base URL reaches local addresses only when allowed.

@@ -21,6 +21,7 @@ export function AiSharePanel(props: { of: Load<AiPreview> }) {
               <Icon icon={v().sent_to ? Send : House} size={16} class="shrink-0 text-muted" />
               {v().sent_to ? t("admin.ai.sent.to", { name: v().sent_to! }) : t("admin.ai.sent.home")}
             </p>
+            {v().hide_names && <p class="-mt-3 text-xs text-muted">{t("admin.ai.sent.hidden")}</p>}
             <section>
               <h3 class="font-medium">{t("admin.ai.sent.chat")}</h3>
               <p class="mt-1 text-xs text-muted">{t("admin.ai.sent.chat_hint")}</p>

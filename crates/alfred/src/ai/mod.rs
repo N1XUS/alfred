@@ -1,6 +1,7 @@
 //! AI assistant: tool-using agent over the home (states, services, history,
 //! automations), automation drafting from natural language, and insights.
 
+pub mod alias;
 pub mod provider;
 pub mod share;
 pub mod tools;
@@ -50,11 +51,18 @@ pub struct AiConfig {
     /// always get it (see [`share`]).
     #[serde(default)]
     pub share_overview: bool,
+    /// Requests to a provider outside the house use stand-in names ("light 3", "room 2") for
+    /// devices, rooms and people ([`alias`]). Off by default.
+    #[serde(default)]
+    pub hide_names: bool,
     /// US dollars a month; when the counted cost ([`usage`]) reaches it, only offline commands work until
     /// the next month. `None`: no limit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub monthly_limit: Option<f64>,
 }
+
+/// Starts the owner's household notes in the system prompt (the only part of it [`alias`] swaps).
+const NOTES_HEADER: &str = "\nHousehold notes from the owner:\n";
 
 fn none() -> String {
     "none".into()
@@ -76,6 +84,7 @@ impl Default for AiConfig {
             effort: String::new(),
             allow_local: false,
             share_overview: false,
+            hide_names: false,
             monthly_limit: None,
         }
     }
@@ -442,6 +451,7 @@ impl Assistant {
             return Err(crate::i18n::error(m));
         }
         let c = self.config();
+        let aliases = self.aliases(&c);
         Ok(ProviderCfg {
             model: if c.model.is_empty() { default_model(&c.provider).to_owned() } else { c.model.clone() },
             kind: c.provider,
@@ -450,6 +460,7 @@ impl Assistant {
             effort: (!c.effort.is_empty()).then_some(c.effort),
             allow_local: c.allow_local,
             meter: Some(self.meter.clone()),
+            aliases,
         })
     }
 
@@ -502,8 +513,17 @@ impl Assistant {
         };
         let allow_local = allow_local.unwrap_or(kind == saved.provider && base_url == saved.base_url && saved.allow_local);
         let own = share::own_api(&kind, &base_url);
-        let mut models =
-            provider::list_models(&ProviderCfg { kind: kind.clone(), model: String::new(), base_url, api_key, effort: None, allow_local, meter: None }).await?;
+        let mut models = provider::list_models(&ProviderCfg {
+            kind: kind.clone(),
+            model: String::new(),
+            base_url,
+            api_key,
+            effort: None,
+            allow_local,
+            meter: None,
+            aliases: None,
+        })
+        .await?;
         if own {
             let fixed = self.chat_chars(caller);
             models.iter_mut().for_each(|m| m.monthly_cost = usage::monthly_estimate(&kind, &m.id, fixed));
@@ -897,7 +917,7 @@ impl Assistant {
         }
         s.push_str("- Replies appear in a small floating chat panel: keep them to one to three short sentences, no tables, no long lists, no markdown headings. The app shows tool results (changed devices, saved automations, confirmations) as chips, so do not repeat raw data.\n");
         if !c.system_prompt_extra.is_empty() {
-            s.push_str("\nHousehold notes from the owner:\n");
+            s.push_str(NOTES_HEADER);
             s.push_str(&c.system_prompt_extra);
             s.push('\n');
         }
@@ -1469,6 +1489,66 @@ mod tests {
         let u = a.usage();
         assert_eq!((u["models"].as_array().unwrap().len(), u["unpriced"].as_u64(), u["cost"].as_f64()), (1, Some(2), Some(0.0)), "{u}");
         assert_eq!((u["models"][0]["input"].as_u64(), u["models"][0]["output"].as_u64()), (Some(200), Some(10)));
+    }
+
+    /// Hide names (#8): the provider outside the house sees only stand-ins, and its answer in
+    /// stand-ins reaches the right device and the owner in real names.
+    #[tokio::test]
+    async fn cloud_sees_stand_in_names_only() {
+        let seen: Arc<parking_lot::Mutex<Vec<String>>> = Default::default();
+        let log = seen.clone();
+        let app = axum::Router::new().fallback(move |body: String| {
+            let first = !body.contains("\"role\":\"tool\"");
+            log.lock().push(body);
+            async move {
+                let message = if first {
+                    json!({ "role": "assistant", "content": "", "tool_calls": [{ "id": "c1", "type": "function", "function": { "name": "get_state", "arguments": "{\"entity_id\":\"light.light_1\"}" } }] })
+                } else {
+                    json!({ "role": "assistant", "content": "light 1 in room 1 is on." })
+                };
+                axum::Json(json!({ "choices": [{ "message": message, "finish_reason": "stop" }] }))
+            }
+        });
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base_url = format!("http://{}", l.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(l, app).await });
+
+        let (a, _d) = assistant();
+        let attrs: crate::core::Attributes = [("friendly_name".to_owned(), json!("Anna's lamp"))].into_iter().collect();
+        a.hub.states.set("light.anna", "on", attrs, false, Context::new());
+        let room = a.hub.registry.create_area("Anna's room", None, None).id;
+        a.hub.registry.update_entity("light.anna", |e| e.area_id = Some(room.clone()));
+        let cfg = AiConfig {
+            provider: "ollama".into(),
+            model: "big:cloud".into(),
+            base_url,
+            allow_local: true,
+            share_overview: true,
+            hide_names: true,
+            system_prompt_extra: "Anna's lamp is a night light.".into(),
+            ..Default::default()
+        };
+        a.set_config(cfg.clone(), None).unwrap();
+        let r = a.converse("is Anna's lamp on?", None, admin(), None).await.unwrap();
+        let bodies = seen.lock().clone();
+        assert_eq!(bodies.len(), 2);
+        for b in &bodies {
+            for real in ["Anna", "light.anna", &room] {
+                assert!(!b.contains(real), "{real} sent: {b}");
+            }
+        }
+        assert!(bodies[0].contains("is light 1 on?") && bodies[0].contains("light 1 is a night light."), "{}", bodies[0]);
+        // The tool ran on the real light; its result went out in stand-ins too.
+        assert_eq!(r.tool_calls[0].input["entity_id"], "light.anna", "{:?}", r.tool_calls);
+        assert!(bodies[1].contains("light.light_1"), "{}", bodies[1]);
+        assert_eq!(r.reply, "Anna's lamp in Anna's room is on.");
+        assert_eq!(a.conversation(&r.conversation_id).unwrap().messages[1].text, r.reply);
+        // The preview says the same; a model at home gets the real names.
+        let p = a.preview(&admin()).unwrap();
+        assert!(p["hide_names"].as_bool().unwrap() && !p.to_string().contains("Anna"), "{p}");
+        a.set_config(AiConfig { model: "small".into(), ..cfg }, None).unwrap();
+        let p = a.preview(&admin()).unwrap();
+        assert!(!p["hide_names"].as_bool().unwrap() && p.to_string().contains("Anna's lamp"), "{p}");
     }
 
     /// At the monthly limit nothing is asked: commands still work, the rest says why not.

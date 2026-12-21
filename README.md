@@ -20,7 +20,7 @@ Describe your home in a few answers and Alfred builds it: rooms, a 3D house you 
 - **Yours.** No account, no subscription, no cloud needed to control your home. Data stays on the hub; [what leaves it, and when](docs/guide/privacy.md), is written down.
 - **Small.** One program, about 50 MB of memory on a Raspberry Pi 2.
 
-The interface speaks 14 languages. Voice commands work on the hub itself in English and Ukrainian; typed commands work offline in every interface language except Hindi.
+The interface speaks 14 languages. Voice commands work on the hub itself in English and Ukrainian; typed commands work offline in every interface language.
 
 ## Is it for you?
 

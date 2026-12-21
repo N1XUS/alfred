@@ -278,7 +278,7 @@ Hub on Apple M4 Pro (aarch64, 14 cores). Docker whisper `tiny-int8` and piper `e
 
 ## Limits / not yet
 
-- Voice commands: Ukrainian and English. Typed commands also understand Russian, Spanish, Portuguese, Italian, Polish, Romanian, Chinese (simplified and traditional), Japanese, Hebrew and Arabic; those tables have no voice templates. Voice in another language needs templates in its `intents/` table and a model in `manifest.rs`. Hindi has no table yet.
+- Voice commands: Ukrainian and English. Typed commands also understand Russian, Spanish, Portuguese, Italian, Polish, Romanian, Chinese (simplified and traditional), Japanese, Hebrew, Arabic and Hindi; those tables have no voice templates. Voice in another language needs templates in its `intents/` table and a model in `manifest.rs`.
 - The sentence file for an external `wyoming-vosk` is English only.
 - No UDP satellite audio. No Wyoming satellites (`wyoming-satellite`) yet. No browser wake word.
 - Service CPU in bench needs a local PID (not available for Docker on macOS).

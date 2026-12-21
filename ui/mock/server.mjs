@@ -1042,6 +1042,7 @@ let aiConfig = {
   allow_sensitive: false,
   system_prompt_extra: "",
   share_overview: false,
+  hide_names: false,
   sent_to: "Anthropic",
 };
 /** GET ai/usage, shaped like the hub's (crates/alfred/src/ai/usage.rs). */
@@ -1069,13 +1070,24 @@ function aiPreview() {
   const all = [...states.values()];
   const counts = {};
   for (const s of all) counts[s.entity_id.split(".")[0]] = (counts[s.entity_id.split(".")[0]] ?? 0) + 1;
-  const name = (s) => s.attributes.friendly_name ?? s.entity_id;
-  const full = { units: "metric", entity_count: all.length, entities_columns: ["entity_id", "name", "state"], entities: all.map((s) => [s.entity_id, name(s), s.state]) };
+  // Stand-ins as the hub's ai/alias.rs makes them ("light 3", light.light_3), numbered in id order.
+  const hide = aiConfig.hide_names && !!aiConfig.sent_to;
+  const nth = new Map();
+  const per = {};
+  for (const s of [...all].sort((a, b) => a.entity_id.localeCompare(b.entity_id))) {
+    const d = s.entity_id.split(".")[0];
+    per[d] = (per[d] ?? 0) + 1;
+    nth.set(s.entity_id, [`${d}.${d}_${per[d]}`, `${d.replaceAll("_", " ")} ${per[d]}`]);
+  }
+  const id = (s) => (hide ? nth.get(s.entity_id)[0] : s.entity_id);
+  const name = (s) => (hide ? nth.get(s.entity_id)[1] : (s.attributes.friendly_name ?? s.entity_id));
+  const full = { units: "metric", entity_count: all.length, entities_columns: ["entity_id", "name", "state"], entities: all.map((s) => [id(s), name(s), s.state]) };
   const few = { units: "metric", entity_count: all.length, entities_per_domain: Object.entries(counts).sort() };
-  const names = { units: "metric", entities_columns: ["entity_id", "name"], entities: all.map((s) => [s.entity_id, name(s)]) };
+  const names = { units: "metric", entities_columns: ["entity_id", "name"], entities: all.map((s) => [id(s), name(s)]) };
   const instructions = "You are Alfred, the AI assistant built into a home automation hub.";
   return {
     sent_to: aiConfig.sent_to,
+    hide_names: hide,
     chat: { instructions, data: block(aiConfig.share_overview || !aiConfig.sent_to ? full : few), tools: ["get_entities", "get_state", "call_service"] },
     automation: { instructions, data: `${block(names)}\n\nRequest from the user:\n…` },
     insights: { instructions, data: block(full) },

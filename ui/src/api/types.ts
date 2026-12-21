@@ -898,6 +898,8 @@ export interface AiConfig {
   allow_local?: boolean;
   /** Home overview (names, states, learned habits) with every chat message, also to a provider outside the home. */
   share_overview?: boolean;
+  /** Stand-in names ("light 3", "room 2") toward a provider outside the home. */
+  hide_names?: boolean;
   /** Read-only: who receives chat messages ("Anthropic", a host name); null = the model runs at home (or no provider). */
   sent_to?: string | null;
   /** Admin-only: US dollars a month; at the limit only offline commands work. Absent = no limit. */
@@ -922,6 +924,8 @@ export interface AiUsage {
 /** GET ai/preview (admin): the texts the hub sends with the saved settings. */
 export interface AiPreview {
   sent_to: string | null;
+  /** The texts below use stand-in names, as sent. */
+  hide_names: boolean;
   chat: { instructions: string; data: string; tools: string[] };
   automation: { instructions: string; data: string };
   insights: { instructions: string; data: string };
