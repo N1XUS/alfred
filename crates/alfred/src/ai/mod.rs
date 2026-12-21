@@ -707,7 +707,10 @@ impl Assistant {
         };
         let reply = match &r {
             Some(r) => r.reply.clone(),
-            None => crate::intents::not_understood(text, self.intent_language(caller).as_deref()).to_owned(),
+            None => {
+                let lang = self.intent_language(caller);
+                crate::intents::not_found(text, lang.as_deref()).unwrap_or_else(|| crate::intents::not_understood(text, lang.as_deref()).to_owned())
+            }
         };
         let traces: Vec<ToolTrace> = r
             .iter()

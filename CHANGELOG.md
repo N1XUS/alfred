@@ -4,6 +4,7 @@ Newest first. Versions follow [semantic versioning](https://semver.org); before 
 
 ## Unreleased
 
+- **Offline commands:** when a command names something the hub does not have ("turn on the lights" before any light is added), Alfred now says it could not find it instead of "didn't understand", and the AI hint points to Settings → Assistant
 - **Backups, updates and plugins ask for your password:** downloading, uploading or restoring a backup, changing where backups go, installing a hub update or a plugin, and allowing unsigned builds ask for your password if you have not entered it in the last few minutes, at home too; not from a phone's sign-in. A NAS password is used only for the server it was saved for: point backups elsewhere and enter it again
 - **Restores are stricter:** a backup can no longer bring a staged hub update or change which builds the hub trusts; very large archives are refused
 - **Command-line sensors and switches:** only the owner sets them up or changes them, with their password; the assistant and AI apps cannot. The assistant changes only the backup schedule, never where backups go
