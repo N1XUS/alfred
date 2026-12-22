@@ -1,10 +1,10 @@
 //! House model + floor plan: `GET/PUT/DELETE /api/house`,
-//! `POST /api/house/preview`, `POST /api/house/import` (images / PDFs go
+//! `POST /api/house/preview`, `POST /api/house/import`, `POST /api/house/undo` (images / PDFs go
 //! through the configured vision AI). Edits: `house.*` services.
 
 use super::{Admin, ApiError, ApiResult, AppState, CurrentUser};
 use crate::core::Context;
-use crate::house::{self, import, vision, HousePlan};
+use crate::house::{self, import, replace, vision, HousePlan};
 use axum::extract::{DefaultBodyLimit, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
@@ -17,6 +17,7 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/house", get(get_house).put(put_house).delete(delete_house))
         .route("/api/house/preview", post(preview))
+        .route("/api/house/undo", post(undo_replace))
         .route("/api/house/drafts/{id}", get(get_draft))
         .route("/api/house/import", post(import_plan).layer(DefaultBodyLimit::max(25 * 1024 * 1024)))
 }
@@ -43,8 +44,17 @@ fn bad(e: anyhow::Error) -> ApiError {
     ApiError(StatusCode::BAD_REQUEST, format!("{e:#}"))
 }
 
+/// Save a whole plan in place of the stored one: devices keep their spot by room name, and the old plan can be
+/// put back with `POST /api/house/undo` until the next change. Adds `carried` ({kept, unplaced}) to the snapshot.
 async fn put_house(State(s): State<AppState>, Admin(u): Admin, Json(b): Json<PutBody>) -> ApiResult<Json<Value>> {
-    house::save(&s.hub, b.plan, b.create_areas, Context::user(u.id)).map_err(bad)?;
+    let (_, _, carry) = replace::replace(&s.hub, b.plan, b.create_areas, Context::user(u.id)).map_err(bad)?;
+    let mut out = house::snapshot(&s.hub);
+    out["carried"] = json!(carry);
+    Ok(Json(out))
+}
+
+async fn undo_replace(State(s): State<AppState>, Admin(u): Admin) -> ApiResult<Json<Value>> {
+    replace::undo(&s.hub, Context::user(u.id)).map_err(|e| ApiError(StatusCode::CONFLICT, format!("{e:#}")))?;
     Ok(Json(house::snapshot(&s.hub)))
 }
 

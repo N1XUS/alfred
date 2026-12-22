@@ -25,6 +25,7 @@ import { CheckCard } from "../components/home/CheckCard.tsx";
 import { check, refreshCheck } from "../lib/allClear.ts";
 import { brief, refreshBrief } from "../lib/brief.ts";
 import { InterviewCard } from "../components/home/Interview.tsx";
+import { HouseEditMenu } from "../components/house/HouseEdit.tsx";
 import { NextStepCard } from "../components/home/NextStep.tsx";
 import { journey, refreshJourney } from "../lib/journey.ts";
 import { cardStep } from "../lib/journeySteps.ts";
@@ -253,7 +254,7 @@ export function Home() {
 }
 
 /** Top start corner: the home's other views (Dashboard, Heating, Media, Calendar, Map; crumbs lead back here) and,
- * for admins, the one "Add device" entry. */
+ * for admins, "Edit house" (once there is a plan) and the one "Add device" entry. */
 function HomeTools() {
   const views = computed(() => homeViews(isAdmin(), !!energyHasContent()));
   return (
@@ -274,6 +275,7 @@ function HomeTools() {
           </Dropdown.Menu>
         </Dropdown.Popover>
       </Dropdown>
+      <HouseEditMenu glass />
       <Show when={isAdmin()}>
         <Tip label={t("shell.add_device.title")}>
           <Button id="home-add-device" isIconOnly size="sm" variant="secondary" class="glass-chip home-tool rounded-full" aria-label={t("shell.add_device.title")} onPress={() => openAddDevice()}>

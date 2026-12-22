@@ -17,6 +17,7 @@ pub mod import;
 pub mod layout;
 pub mod model;
 pub mod render;
+pub mod replace;
 pub mod vision;
 mod xml;
 
@@ -111,9 +112,9 @@ pub fn snapshot_for(hub: &Hub, visible: impl Fn(&str) -> bool) -> Value {
             p.placements.retain(|x| visible(&x.entity_id));
             let issues = derive::normalize(&mut p);
             let d = derive::derive(&p);
-            json!({ "plan": p, "derived": d, "issues": issues })
+            json!({ "plan": p, "derived": d, "issues": issues, "can_undo": replace::can_undo(hub) })
         }
-        None => json!({ "plan": null, "derived": null, "issues": [] }),
+        None => json!({ "plan": null, "derived": null, "issues": [], "can_undo": replace::can_undo(hub) }),
     }
 }
 
@@ -196,11 +197,14 @@ pub fn save(hub: &Hub, mut plan: HousePlan, create_areas: bool, ctx: Context) ->
     }
     resolve_areas(hub, &mut plan, create_areas);
     hub.storage.set(K_PLAN, &plan)?;
+    // a replaced plan can be put back only until the next change
+    let _ = hub.storage.delete(replace::K_PREV);
     hub.bus.fire(Event::new(EVENT_HOUSE_UPDATED, json!({ "floors": plan.floors.len(), "rooms": plan.rooms().count() }), ctx));
     Ok((plan, issues))
 }
 
 pub fn clear(hub: &Hub, ctx: Context) -> Result<bool> {
+    let _ = hub.storage.delete(replace::K_PREV);
     let had = hub.storage.delete(K_PLAN)?;
     if had {
         hub.bus.fire(Event::new(EVENT_HOUSE_UPDATED, json!({ "floors": 0, "rooms": 0 }), ctx));
@@ -559,6 +563,16 @@ pub fn register_services(hub: &Arc<Hub>) {
     );
     reg("clear", "Clear house plan", "Delete the stored floor plan.", json!({}), |h, _, ctx| Ok(json!({ "removed": clear(h, ctx)? })));
     reg(
+        "undo_replace",
+        "Undo plan replacement",
+        "Put back the plan that the last whole-plan replacement (an import or a saved draft) overwrote. Only possible until the plan is changed again.",
+        json!({}),
+        |h, _, ctx| {
+            let p = replace::undo(h, ctx)?;
+            Ok(json!({ "ok": true, "floors": p.floors.len(), "rooms": p.rooms().count() }))
+        },
+    );
+    reg(
         "set_north",
         "Set north",
         "Set the compass bearing plan-up points to (0 = up is north, 90 = up is east).",
@@ -725,16 +739,21 @@ pub fn draft_from_import(hub: &Hub, imp: import::Imported) -> Result<Value> {
 pub fn preview_or_apply(hub: &Hub, imp: import::Imported, apply: bool, ctx: Context) -> Result<Value> {
     let mut plan = imp.plan;
     if apply {
-        let (p, issues) = save(hub, plan, true, ctx)?;
+        let (p, issues, carry) = replace::replace(hub, plan, true, ctx)?;
         let d = derive::derive(&p);
         return Ok(
-            json!({ "plan": p, "derived": d, "issues": issues, "saved": true, "notes": imp.notes, "i18n": imp.notes_i18n.as_ref().map(|n| json!({ "notes": n })) }),
+            json!({ "plan": p, "derived": d, "issues": issues, "saved": true, "carried": carry, "notes": imp.notes, "i18n": imp.notes_i18n.as_ref().map(|n| json!({ "notes": n })) }),
         );
     }
     let issues = derive::normalize(&mut plan);
+    // Replacing a stored plan: show where its devices end up (the preview plan carries them, so saving it keeps them).
+    let carried = load(hub).map(|mut old| {
+        let _ = derive::normalize(&mut old);
+        replace::carry_placements(&old, &mut plan)
+    });
     let areas = resolve_areas(hub, &mut plan, false);
     let d = derive::derive(&plan);
     Ok(
-        json!({ "plan": plan, "derived": d, "issues": issues, "areas": areas, "needs_scale": imp.needs_scale, "notes": imp.notes, "i18n": imp.notes_i18n.as_ref().map(|n| json!({ "notes": n })), "saved": false }),
+        json!({ "plan": plan, "derived": d, "issues": issues, "areas": areas, "needs_scale": imp.needs_scale, "notes": imp.notes, "i18n": imp.notes_i18n.as_ref().map(|n| json!({ "notes": n })), "saved": false, "replaces": carried }),
     )
 }

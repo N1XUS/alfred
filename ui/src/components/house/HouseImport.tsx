@@ -8,6 +8,7 @@ import { FileTrigger } from "@rivetjs/cdk/file-trigger";
 import { Icon } from "@rivetjs/kit/icon";
 import { computed, signal } from "@rivetjs/reactivity";
 import { clientEffect, For, Show } from "@rivetjs/runtime/dom";
+import { Alert } from "@rivetjs/ui/alert";
 import { Button } from "@rivetjs/ui/button";
 import { Chip } from "@rivetjs/ui/chip";
 import { NumberField } from "@rivetjs/ui/number-field";
@@ -16,9 +17,9 @@ import { Spinner } from "@rivetjs/ui/spinner";
 import { toast } from "@rivetjs/ui/toast";
 import { ArrowRight, Check, CircleAlert, FileUp, House, MessageSquareText, Radar, Ruler, TriangleAlert, X } from "lucide";
 import { errorMessage } from "../../api/client.ts";
-import { importHouse, previewHouse, saveHouse, type HousePreview, type ImportFormat } from "../../api/house.ts";
+import { importHouse, previewHouse, saveHouse, undoHouseReplace, type HousePreview, type ImportFormat } from "../../api/house.ts";
 import { discoveredCount, refreshDiscovered } from "../../api/discovery.ts";
-import { attempt, config, isAdmin, user } from "../../api/store.ts";
+import { attempt, config, entityName, isAdmin, user } from "../../api/store.ts";
 import { startDraft } from "../home/Composer.tsx";
 import { navigate } from "../../router.ts";
 import { FIELD_CLASS } from "../common.tsx";
@@ -59,12 +60,19 @@ function readFile(file: File, asDataUrl: boolean): Promise<string> {
   });
 }
 
+/** Put back the plan the last replacement overwrote (toast action, "Edit house" menu). */
+export async function undoReplace(): Promise<void> {
+  if (await attempt(() => undoHouseReplace(), t("home.edit.undo_failed"))) toast.success(t("home.edit.undone"));
+}
+
 /** First-run home (no plan, maybe no devices yet): a welcome and three ways to start. */
 export function FirstRun() {
   return <HousePrompt variant="welcome" />;
 }
 
-export function HousePrompt(props: { variant?: "card" | "welcome" }) {
+/** `replace`: inside the "Upload a new floor plan" dialog of an existing house (HouseEdit.tsx): a plain drop area,
+ * and the preview says what happens to the stored plan and its devices; `onDone` runs after the save. */
+export function HousePrompt(props: { variant?: "card" | "welcome" | "replace"; onDone?: () => void }) {
   const busy = signal(false);
   const error = signal("");
   const preview = signal<HousePreview | null>(null);
@@ -125,9 +133,25 @@ export function HousePrompt(props: { variant?: "card" | "welcome" }) {
     if (!p) return;
     await attempt(
       async () => {
-        await saveHouse(p.plan);
-        toast.success(t("home.import.saved"), { description: t("home.import.saved_desc", { floors: p.plan.floors.length, rooms: p.derived?.rooms.length ?? 0 }) });
+        const carried = await saveHouse(p.plan);
+        const desc = t("home.import.saved_desc", { floors: p.plan.floors.length, rooms: p.derived?.rooms.length ?? 0 });
+        if (p.replaces) {
+          const key: string = toast.success(t("home.edit.replaced"), {
+            description: carried.unplaced.length ? `${desc}. ${t("home.edit.replaced_unplaced", { n: carried.unplaced.length })}` : desc,
+            timeout: 12_000,
+            actionProps: {
+              children: t("home.edit.undo"),
+              onPress: () => {
+                toast.close(key);
+                void undoReplace();
+              },
+            },
+          });
+        } else {
+          toast.success(t("home.import.saved"), { description: desc });
+        }
         preview.set(null);
+        props.onDone?.();
       },
       t("home.import.save_failed"),
       undefined,
@@ -194,6 +218,28 @@ export function HousePrompt(props: { variant?: "card" | "welcome" }) {
           </div>
           {errorLine()}
         </section>
+      ) : props.variant === "replace" ? (
+        <Show when={!preview()}>
+          <DropZone
+            class="flex flex-col items-center gap-3 rounded-2xl border border-dashed border-separator p-6 text-center transition-colors data-[drop-target]:border-accent data-[drop-target]:bg-accent-soft/40"
+            isDisabled={busy()}
+            onDrop={(e) => void onDrop(e)}
+            aria-label={t("home.import.drop_hint")}
+          >
+            <span class="flex size-11 items-center justify-center rounded-2xl bg-accent/10 text-accent">
+              <Icon icon={FileUp} size={22} />
+            </span>
+            <p class="max-w-sm text-sm text-muted">{t("home.edit.upload_text")}</p>
+            <FileTrigger acceptedFileTypes={ACCEPT} onSelect={(files) => void onFile(files?.[0] ?? undefined)}>
+              <Button size="sm" isPending={busy()}>
+                {busy() ? null : <Icon icon={FileUp} size={16} />}
+                {busy() ? t("home.import.reading") : t("home.import.upload_plan")}
+              </Button>
+            </FileTrigger>
+            <p class="text-xs text-muted">{t("home.import.drop_hint")}</p>
+            {errorLine()}
+          </DropZone>
+        </Show>
       ) : (
       <DropZone
         class="relative overflow-hidden rounded-3xl border border-separator bg-surface p-5 shadow-sm transition-colors data-[drop-target]:border-accent data-[drop-target]:bg-accent-soft/40 sm:p-6"
@@ -273,6 +319,18 @@ export function HousePrompt(props: { variant?: "card" | "welcome" }) {
                 </Button>
               </div>
             )}
+            {p.replaces && (
+              <Alert status="warning">
+                <Alert.Indicator />
+                <Alert.Content>
+                  <Alert.Title>{t("home.edit.replace_title")}</Alert.Title>
+                  <Alert.Description>
+                    {t("home.edit.replace_kept", { n: p.replaces.kept.length })}
+                    {p.replaces.unplaced.length > 0 && ` ${t("home.edit.replace_unplaced", { names: p.replaces.unplaced.map((e) => entityName(e)).join(", ") })}`}
+                  </Alert.Description>
+                </Alert.Content>
+              </Alert>
+            )}
             {p.notes && <p class="text-sm text-muted">{hubDeep(p, "notes")}</p>}
             {p.issues.length > 0 && (
               <ul class="flex flex-col gap-1 text-sm">
@@ -310,7 +368,7 @@ export function HousePrompt(props: { variant?: "card" | "welcome" }) {
               </Button>
               <Button size="sm" isDisabled={saving() || !isAdmin() || errors().length > 0 || (!!p.needs_scale && !(length() > 0))} onPress={() => void confirm()}>
                 {saving() ? <Spinner size="sm" /> : <Icon icon={Check} size={16} />}
-                {t("home.import.confirm")}
+                {p.replaces ? t("home.edit.replace_confirm") : t("home.import.confirm")}
               </Button>
             </div>
           </div>

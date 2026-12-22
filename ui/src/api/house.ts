@@ -2,6 +2,7 @@
 // Plan coordinates are metres; x grows to the right, y grows DOWN (like images / SVG). `north_deg` is
 // the compass bearing that plan-up (−y) points to (0 = up is north, 90 = up is east).
 // REST: GET /api/house → HouseResponse; PUT /api/house {plan, create_areas?} (admin); DELETE /api/house (admin);
+// POST /api/house/undo (admin): put back the plan a PUT / import replaced, until the next change;
 // POST /api/house/preview {plan, scale?} → HousePreview (validate only, nothing saved);
 // POST /api/house/import {format, data, media_type?, known_length_m?, hint?} → HousePreview (draft, nothing saved).
 // Edits go through services: POST /api/services/house/<service> (place_device, move_device, update_room, ...).
@@ -245,6 +246,13 @@ export interface HouseResponse {
   plan: HousePlan | null;
   derived: DerivedHouse | null;
   issues: Issue[];
+  /** The plan was replaced as a whole and the old one can be put back (until the next change). */
+  can_undo?: boolean;
+}
+/** Devices of the replaced plan: entity ids that kept a spot (room with the same name) / that are off the plan now. */
+export interface Carried {
+  kept: string[];
+  unplaced: string[];
 }
 export interface HousePreview extends HouseResponse {
   plan: HousePlan;
@@ -255,6 +263,8 @@ export interface HousePreview extends HouseResponse {
   notes: string;
   /** `notes` as a hub text (render with `hubDeep`) */
   i18n?: Record<string, unknown> | null;
+  /** Set when a plan is stored already: saving replaces it, and this is where its devices go. */
+  replaces?: Carried | null;
 }
 export type ImportFormat = "image" | "pdf" | "roomplan" | "svg" | "ha_svg" | "magicplan" | "json";
 
@@ -276,6 +286,13 @@ export function importHouse(body: { format: ImportFormat; data: string; media_ty
 export function previewHouse(plan: HousePlan, scale?: number): Promise<HousePreview> {
   return request<HousePreview>("house/preview", { method: "POST", body: { plan, scale } });
 }
-export async function saveHouse(plan: HousePlan, createAreas = true): Promise<void> {
-  house.set(await request<HouseResponse>("house", { method: "PUT", body: { plan, create_areas: createAreas } }));
+/** Save a whole plan in place of the stored one (devices carried over by room name; undo with `undoHouseReplace`). */
+export async function saveHouse(plan: HousePlan, createAreas = true): Promise<Carried> {
+  const r = await request<HouseResponse & { carried: Carried }>("house", { method: "PUT", body: { plan, create_areas: createAreas } });
+  house.set(r);
+  return r.carried;
+}
+/** Put back the plan the last replacement overwrote. */
+export async function undoHouseReplace(): Promise<void> {
+  house.set(await request<HouseResponse>("house/undo", { method: "POST" }));
 }
