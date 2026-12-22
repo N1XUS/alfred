@@ -26,5 +26,6 @@
   "search": "Пошук",
   "search_placeholder": "Шукати пісні, виконавців, альбоми, плейлисти…",
   "search_results": "Результати для «{query}»",
-  "search_empty": "Нічого не знайдено для «{query}»."
+  "search_empty": "Нічого не знайдено для «{query}».",
+  "layout": "Вигляд"
 }

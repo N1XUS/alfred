@@ -5,7 +5,7 @@ import { Icon } from "@rivetjs/kit/icon";
 import { House, Send } from "lucide";
 import { api } from "../api/client.ts";
 import { t } from "../lib/i18n.ts";
-import { Loaded, Panel, SectionTitle, useLoad, type Load } from "./common.tsx";
+import { Loaded, Panel, useLoad, type Load, More } from "./common.tsx";
 import type { AiPreview } from "../api/types.ts";
 import { Snippet } from "./Snippet.tsx";
 
@@ -13,8 +13,7 @@ export const useAiPreview = (): Load<AiPreview> => useLoad(() => api.aiPreview()
 
 export function AiSharePanel(props: { of: Load<AiPreview> }) {
   return (
-    <Panel>
-      <SectionTitle title={t("admin.ai.sent.title")} />
+    <Panel title={t("admin.ai.sent.title")}>
       <Loaded of={props.of} keepData>
         {(v) => (
           <div class="flex flex-col gap-5 text-sm">
@@ -52,9 +51,8 @@ export function AiSharePanel(props: { of: Load<AiPreview> }) {
 
 function Sent(props: { label: string; text: string; open?: boolean }) {
   return (
-    <details class="mt-2" open={props.open}>
-      <summary class="cursor-pointer rounded-sm text-xs font-medium outline-none focus-visible:ring-2 focus-visible:ring-focus">{props.label}</summary>
-      <Snippet class="mt-1.5" code={() => props.text} label={props.label} maxHeight="16rem" wrap />
-    </details>
+    <More class="mt-2" summary={props.label} triggerClass="text-foreground" defaultExpanded={props.open}>
+      <Snippet code={() => props.text} label={props.label} maxHeight="16rem" wrap />
+    </More>
   );
 }

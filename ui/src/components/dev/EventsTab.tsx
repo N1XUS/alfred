@@ -210,12 +210,8 @@ function Fire() {
     }
   };
   return (
-    <Panel>
+    <Panel title={t("developer.events.fire_title")} icon={Send}>
       <div class="flex flex-col gap-4">
-        <h3 class="flex items-center gap-2 text-sm font-semibold">
-          <Icon icon={Send} size={16} />
-          {t("developer.events.fire_title")}
-        </h3>
         <div class="flex flex-col gap-1">
           <Label for="dev-fire-type" class="text-sm">
             {t("developer.events.type")}

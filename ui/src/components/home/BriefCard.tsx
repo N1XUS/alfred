@@ -6,6 +6,8 @@ import { Icon } from "@rivetjs/kit/icon";
 import { signal } from "@rivetjs/reactivity";
 import { clientEffect, For, Show } from "@rivetjs/runtime/dom";
 import { Button } from "@rivetjs/ui/button";
+import { Separator } from "@rivetjs/ui/separator";
+import { Spinner } from "@rivetjs/ui/spinner";
 import { toast } from "@rivetjs/ui/toast";
 import { BellRing, Car, Droplets, Flame, Hand, MessageCircle, Plug, Sparkles, Sprout, Undo2, Workflow } from "lucide";
 import { Switch } from "@rivetjs/ui/switch";
@@ -139,7 +141,8 @@ function EveningRow(props: { e: BriefEvening }) {
       sending,
     );
   return (
-    <section class="mt-1 flex flex-col gap-3 border-t border-separator/60 pt-3" aria-label={t("home.evening.title")}>
+    <section class="mt-1 flex flex-col gap-3" aria-label={t("home.evening.title")}>
+      <Separator />
       <div class="flex items-center gap-2.5">
         <Icon icon={BellRing} size={16} class="shrink-0 text-muted" />
         <Switch size="sm" isSelected={() => props.e.settings.enabled} onChange={(on: boolean) => void save({ enabled: on })} label={t("home.evening.title")} />
@@ -182,7 +185,13 @@ export function BriefCard(props: { onClose: () => void }) {
       }} onClose={props.onClose}>
       {() => {
         const b = brief();
-        if (!b) return <p class="py-3 text-sm text-muted">{t("common.status.loading")}</p>;
+        if (!b)
+          return (
+            <p class="flex items-center gap-2 py-3 text-sm text-muted">
+              <Spinner size="sm" />
+              {t("common.status.loading")}
+            </p>
+          );
         return (
           <div class="flex flex-col gap-2">
             <Show when={b.attention.length > 0}>

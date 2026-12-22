@@ -7,13 +7,13 @@ import { Button } from "@rivetjs/ui/button";
 import { Markdown } from "@rivetjs/ui/markdown";
 import { Segment } from "@rivetjs/ui/segment";
 import { Skeleton } from "@rivetjs/ui/skeleton";
-import { Braces, Pencil, Shapes, SlidersHorizontal, Workflow } from "lucide";
+import { Braces, LayoutGrid, Pencil, Shapes, SlidersHorizontal, Workflow } from "lucide";
 import { api } from "../api/client.ts";
 import { areaById, areas, attempt, config, displayName, isAdmin, domainOf, entityAreaId, entityName, registryById } from "../api/store.ts";
 import type { Content } from "@rivetjs/runtime/jsx-runtime";
 import type { Dashboard, DashboardCard, DashboardSection, DashboardView } from "../api/types.ts";
 import { entity, entityIds, entitiesLoaded } from "../api/ws.ts";
-import { Empty, lazyOptions, Loading } from "../components/common.tsx";
+import { Empty, lazyOptions, Loading, Panel } from "../components/common.tsx";
 import { chunkLoaded } from "../lib/chunks.ts";
 import { EntityTile } from "../components/EntityTile.tsx";
 import { HistoryChart } from "../components/HistoryChart.tsx";
@@ -420,7 +420,7 @@ function PanelView(props: { cards: DashboardCard[] }) {
   return first ? (
     <SingleCard card={first} />
   ) : (
-    <p class="rounded-2xl border border-dashed border-separator py-10 text-center text-sm text-muted">{t("dashboards.editor.no_cards")}</p>
+    <Empty icon={LayoutGrid} title={t("dashboards.editor.no_cards")} />
   );
 }
 
@@ -558,10 +558,10 @@ function CardBody(props: { card: DashboardCard }) {
   }
   if (c.type === "markdown") {
     return (
-      <div class="col-span-full rounded-2xl border border-separator bg-surface p-4">
+      <Panel class="col-span-full sm:p-4">
         {c.title && <h3 class="mb-2 font-semibold">{c.title}</h3>}
         <Markdown content={c.content ?? ""} />
-      </div>
+      </Panel>
     );
   }
   if (c.type !== "area" && c.type !== "tile" && c.type !== "entities") {
@@ -586,7 +586,7 @@ function CardBody(props: { card: DashboardCard }) {
 
 function SensorGraphCard(props: { card: DashboardCard }) {
   return (
-    <div class="col-span-full flex flex-col gap-4 rounded-2xl border border-separator bg-surface p-4">
+    <Panel class="col-span-full flex flex-col gap-4 sm:p-4">
       {props.card.title && <h3 class="font-semibold">{props.card.title}</h3>}
       {(props.card.entities ?? []).map((id) => (
         <div>
@@ -594,7 +594,7 @@ function SensorGraphCard(props: { card: DashboardCard }) {
           <HistoryChart entityId={id} hours={24} unit={entity(id)()?.attributes.unit_of_measurement} height={140} />
         </div>
       ))}
-    </div>
+    </Panel>
   );
 }
 

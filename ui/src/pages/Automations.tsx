@@ -8,7 +8,7 @@ import { Chip } from "@rivetjs/ui/chip";
 import { Dropdown } from "@rivetjs/ui/dropdown";
 import { SearchField } from "@rivetjs/ui/search-field";
 import { Switch } from "@rivetjs/ui/switch";
-import { EllipsisVertical, LayoutTemplate, Play, Plus, Sparkles, Workflow } from "lucide";
+import { EllipsisVertical, LayoutTemplate, Play, Plus, SearchX, Sparkles, Workflow } from "lucide";
 import { api } from "../api/client.ts";
 import { attempt, isAdmin } from "../api/store.ts";
 import type { Automation } from "../api/types.ts";
@@ -94,7 +94,7 @@ export function Automations(_props: Record<string, never> = {}) {
                 {(a) => <AutomationRow automation={a()} onChanged={replace} onDeleted={(id) => list.update((l) => (l ?? []).filter((x) => x.id !== id))} />}
               </For>
             </ul>
-            {!filtered().length && <p class="py-6 text-center text-sm text-muted">{t("automations.list.no_match", { query: query() })}</p>}
+            {!filtered().length && <Empty size="sm" icon={SearchX} title={t("automations.list.no_match", { query: query() })} />}
           </div>
         )}
       </Loaded>

@@ -17,7 +17,7 @@ import { allStates, applyStates } from "../../api/ws.ts";
 import { buildCallBody, coerceFormData, emptyTarget, formValues, serviceOptions, serviceSchema, splitService, targetDomains, type TargetPick } from "../../lib/devServices.ts";
 import { stateDomains } from "../../lib/devStates.ts";
 import { formatData, parseData } from "../../lib/devYaml.ts";
-import { Loaded, Panel, useLoad } from "../common.tsx";
+import { Empty, Loaded, Panel, useLoad } from "../common.tsx";
 import { EntityField } from "../EntityField.tsx";
 import { SchemaForm, validateSchema } from "../SchemaForm.tsx";
 import { SuggestInput } from "../SuggestInput.tsx";
@@ -260,7 +260,7 @@ function ActionsView(props: { services: ServiceDesc[] }) {
       <div class="min-w-0">
         {() => {
           const r = result();
-          if (!r) return <p class="rounded-2xl border border-dashed border-separator p-6 text-center text-sm text-muted">{t("developer.actions.empty_result")}</p>;
+          if (!r) return <Empty size="sm" icon={Play} title={t("developer.actions.empty_result")} />;
           return (
             <div class="flex flex-col gap-3">
               <div class="flex flex-wrap items-center justify-between gap-2">

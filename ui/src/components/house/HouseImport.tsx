@@ -9,6 +9,7 @@ import { Icon } from "@rivetjs/kit/icon";
 import { computed, signal } from "@rivetjs/reactivity";
 import { clientEffect, For, Show } from "@rivetjs/runtime/dom";
 import { Button } from "@rivetjs/ui/button";
+import { Chip } from "@rivetjs/ui/chip";
 import { NumberField } from "@rivetjs/ui/number-field";
 import { Segment } from "@rivetjs/ui/segment";
 import { Spinner } from "@rivetjs/ui/spinner";
@@ -288,12 +289,16 @@ export function HousePrompt(props: { variant?: "card" | "welcome" }) {
             {Object.keys(p.areas).length > 0 && (
               <div class="flex flex-wrap gap-1.5">
                 {Object.entries(p.areas).map(([roomId, a]) => (
-                  <span class="inline-flex items-center gap-1 rounded-full border border-separator bg-surface-secondary/60 px-2.5 py-1 text-xs">
+                  <Chip>
                     <span class="text-muted">{p.derived?.rooms.find((r) => r.id === roomId)?.name ?? roomId}</span>
                     <Icon icon={ArrowRight} size={11} class="text-muted rtl:-scale-x-100" />
                     <span class="font-medium text-foreground">{a.name}</span>
-                    {a.created && <span class="rounded-full bg-accent/15 px-1.5 text-[10px] font-semibold text-accent">{t("home.import.new")}</span>}
-                  </span>
+                    {a.created && (
+                      <Chip size="sm" variant="soft" color="accent">
+                        {t("home.import.new")}
+                      </Chip>
+                    )}
+                  </Chip>
                 ))}
               </div>
             )}

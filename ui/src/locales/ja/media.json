@@ -26,5 +26,6 @@
   "search": "検索",
   "search_placeholder": "曲、アーティスト、アルバム、プレイリストを検索…",
   "search_results": "「{query}」の検索結果",
-  "search_empty": "「{query}」に一致するものは見つかりませんでした。"
+  "search_empty": "「{query}」に一致するものは見つかりませんでした。",
+  "layout": "レイアウト"
 }

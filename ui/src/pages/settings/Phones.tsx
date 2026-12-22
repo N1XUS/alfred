@@ -286,17 +286,16 @@ export function AddPhone(props: { onClosed: () => void; bare?: boolean }) {
   );
   if (props.bare) return dialog;
   return (
-    <Panel>
-      <div class="flex flex-wrap items-start justify-between gap-3">
-        <div class="min-w-[14rem] flex-1">
-          <h2 class="mb-1 font-semibold">{t("settings.phones.app_title")}</h2>
-          <p class="text-sm text-muted">{t("settings.phones.app_hint")}</p>
-        </div>
+    <Panel
+      title={t("settings.phones.app_title")}
+      description={t("settings.phones.app_hint")}
+      actions={
         <Button variant="primary" isPending={busy()} onPress={start}>
           <Icon icon={Plus} size={16} />
           {t("settings.phones.add")}
         </Button>
-      </div>
+      }
+    >
       {dialog}
     </Panel>
   );
@@ -393,9 +392,7 @@ function Privacy() {
     { value: "only_me", label: t("settings.phones.vis_only_me") },
   ];
   return (
-    <Panel>
-      <h2 class="mb-1 font-semibold">{t("settings.phones.privacy_title")}</h2>
-      <p class="mb-3 text-sm text-muted">{t("settings.phones.privacy_hint")}</p>
+    <Panel title={t("settings.phones.privacy_title")} description={t("settings.phones.privacy_hint")}>
       <Pick
         aria-label={t("settings.phones.privacy_title")}
         items={items}
@@ -448,9 +445,7 @@ function PhoneSettingsPanel() {
     if (s) fill(s);
   };
   return (
-    <Panel>
-      <h2 class="mb-1 font-semibold">{t("settings.phones.settings_title")}</h2>
-      <p class="mb-3 text-sm text-muted">{t("settings.phones.settings_hint")}</p>
+    <Panel title={t("settings.phones.settings_title")} description={t("settings.phones.settings_hint")}>
       <div class="grid gap-3 sm:grid-cols-2">
         <div class="sm:col-span-2">
           <TextField variant={FIELD} label={t("settings.phones.home_ssids")} description={t("settings.phones.home_ssids_hint")} value={ssids} autoComplete="off" />

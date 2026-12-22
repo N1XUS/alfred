@@ -4,7 +4,10 @@ import { Icon } from "@rivetjs/kit/icon";
 import { computed } from "@rivetjs/reactivity";
 import { Button } from "@rivetjs/ui/button";
 import { Switch } from "@rivetjs/ui/switch";
+import { ToggleButton } from "@rivetjs/ui/toggle-button";
+import { ToggleButtonGroup } from "@rivetjs/ui/toggle-button-group";
 import { RotateCcw, RotateCw } from "lucide";
+import { CHIP_ROW, CHIP_SOLID, SAME_LIST, firstKey } from "../../components/toggleClasses.ts";
 import { callService, isUnavailable } from "../../api/store.ts";
 import { entity } from "../../api/ws.ts";
 import { FanSpeedSlider } from "../../components/controls.tsx";
@@ -19,26 +22,32 @@ function call(entityId: string, service: string, data: Record<string, unknown> =
 
 export function FanControls(props: { entityId: string; compact?: boolean }) {
   const st = entity(props.entityId);
-  const presets = computed(() => fanPresets(st()));
+  const presets = computed(() => fanPresets(st()), SAME_LIST);
   const disabled = () => isUnavailable(st());
   return (
     <div class="flex flex-col gap-3">
       {fanHasSpeed(st()) && <FanSpeedSlider state={st} showOutput={!props.compact} />}
       {presets().length > 0 && (
-        <div role="group" aria-label={t("dashboards.widget.fan.preset_group")} class="flex flex-wrap gap-1.5">
+        <ToggleButtonGroup
+          aria-label={t("dashboards.widget.fan.preset_group")}
+          selectionMode="single"
+          disallowEmptySelection
+          isDetached
+          size="sm"
+          selectedKey={String(st()?.attributes.preset_mode ?? "")}
+          isDisabled={disabled()}
+          class={CHIP_ROW}
+          onSelectionChange={(keys) => {
+            const p = firstKey(keys);
+            if (p !== undefined && p !== st()?.attributes.preset_mode) call(props.entityId, "set_preset_mode", { preset_mode: p });
+          }}
+        >
           {presets().map((p) => (
-            <Button
-              size="sm"
-              class={props.compact ? "h-7 px-2.5 text-xs" : undefined}
-              variant={st()?.attributes.preset_mode === p ? "primary" : "tertiary"}
-              aria-pressed={st()?.attributes.preset_mode === p ? "true" : "false"}
-              isDisabled={disabled()}
-              onPress={() => call(props.entityId, "set_preset_mode", { preset_mode: p })}
-            >
+            <ToggleButton id={p} class={props.compact ? `${CHIP_SOLID} h-7 px-2.5 text-xs` : CHIP_SOLID}>
               {modeWord(p)}
-            </Button>
+            </ToggleButton>
           ))}
-        </div>
+        </ToggleButtonGroup>
       )}
       {(fanHasOscillate(st()) || fanHasDirection(st())) && (
         <div class="flex flex-wrap items-center justify-between gap-3">

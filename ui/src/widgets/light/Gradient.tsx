@@ -8,7 +8,10 @@ import { Icon } from "@rivetjs/kit/icon";
 import { computed, signal, untrack } from "@rivetjs/reactivity";
 import { clientEffect } from "@rivetjs/runtime/dom";
 import { Button } from "@rivetjs/ui/button";
+import { ToggleButton } from "@rivetjs/ui/toggle-button";
+import { ToggleButtonGroup } from "@rivetjs/ui/toggle-button-group";
 import { ChevronLeft, ChevronRight, Plus, Sparkles, Trash2 } from "lucide";
+import { CHIP_ROW, CHIP_SOLID, SAME_LIST, firstKey } from "../../components/toggleClasses.ts";
 import { callService, isUnavailable } from "../../api/store.ts";
 import { entity } from "../../api/ws.ts";
 import { Pick } from "../../components/Pick.tsx";
@@ -100,30 +103,41 @@ function GradientEditor(props: { entityId: string }) {
         class="h-7 w-full rounded-full border border-black/10 shadow-inner dark:border-white/15"
         style={{ background: gradientCss(stops(), mode()) }}
       />
-      <div dir="ltr" role="group" aria-label={t("dashboards.widget.light.gradient_stops")} class="flex flex-wrap items-center gap-2">
-        {() =>
-          stops().map((c, i) => (
-            <button
-              type="button"
-              class={[
-                "size-9 rounded-full border border-black/10 shadow-xs outline-none transition-transform duration-150 hover:scale-110 focus-visible:ring-2 focus-visible:ring-focus active:scale-95 dark:border-white/15",
-                selected() === i && "ring-2 ring-foreground ring-offset-2 ring-offset-surface",
-              ]}
-              style={{ "background-color": rgbCss(c) }}
-              aria-label={t("dashboards.widget.light.gradient_stop", { n: count(i + 1), total: count(stops().length), color: rgbHex(c) })}
-              aria-pressed={selected() === i ? "true" : "false"}
-              disabled={off()}
-              onClick={() => selected.set(i)}
-              onKeyDown={(e: KeyboardEvent) => {
-                // Alt + arrows move the stop along the strip (strip order, like the preview).
-                if (!e.altKey || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
-                e.preventDefault();
-                const by = e.key === "ArrowLeft" ? -1 : 1;
-                edit(moveStop(stops(), i, by), i + by);
-              }}
-            />
-          ))
-        }
+      <div dir="ltr" class="flex flex-wrap items-center gap-2">
+        {/* The stop being edited (local cursor, not entity state): arrows move focus between stops, Alt + arrows move the stop. */}
+        <ToggleButtonGroup
+          aria-label={t("dashboards.widget.light.gradient_stops")}
+          selectionMode="single"
+          disallowEmptySelection
+          isDetached
+          selectedKey={String(selected())}
+          isDisabled={off()}
+          class="flex flex-wrap justify-start gap-2"
+          onSelectionChange={(keys) => {
+            const k = firstKey(keys);
+            if (k !== undefined) selected.set(Number(k));
+          }}
+        >
+          {() =>
+            stops().map((c, i) => (
+              <ToggleButton
+                id={String(i)}
+                class="size-9 rounded-full border border-black/10 p-0 shadow-xs outline-none transition-transform duration-150 hover:scale-110 focus-visible:ring-2 focus-visible:ring-focus active:scale-95 data-[selected=true]:ring-2 data-[selected=true]:ring-foreground data-[selected=true]:ring-offset-2 data-[selected=true]:ring-offset-surface dark:border-white/15"
+                style={{ "background-color": rgbCss(c) }}
+                aria-label={t("dashboards.widget.light.gradient_stop", { n: count(i + 1), total: count(stops().length), color: rgbHex(c) })}
+                onKeyDown={(e: KeyboardEvent) => {
+                  // Alt + arrows move the stop along the strip (strip order, like the preview); keep them from the group's
+                  // arrow-key focus handling.
+                  if (!e.altKey || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
+                  e.preventDefault();
+                  e.stopPropagation();
+                  const by = e.key === "ArrowLeft" ? -1 : 1;
+                  edit(moveStop(stops(), i, by), i + by);
+                }}
+              />
+            ))
+          }
+        </ToggleButtonGroup>
         <Button
           isIconOnly
           size="sm"
@@ -210,24 +224,32 @@ function GradientEditor(props: { entityId: string }) {
 function MulticolorScenes(props: { entityId: string }) {
   const st = entity(props.entityId);
   const current = computed(() => String(st()?.attributes.effect ?? ""));
+  const scenes = computed(() => multicolorEffects(st()), SAME_LIST);
   return (
     <div class="flex flex-col gap-2">
       <span class={SECTION_TITLE}>{t("dashboards.widget.light.multicolor")}</span>
       <p class="text-xs text-muted">{t("dashboards.widget.light.multicolor_hint")}</p>
-      <div role="group" aria-label={t("dashboards.widget.light.multicolor")} class="flex flex-wrap gap-1.5">
-        {multicolorEffects(st()).map((fx) => (
-          <Button
-            size="sm"
-            variant={current() === fx ? "primary" : "tertiary"}
-            aria-pressed={current() === fx ? "true" : "false"}
-            isDisabled={isUnavailable(st())}
-            onPress={() => void callService("light", "turn_on", { entity_id: props.entityId, effect: fx })}
-          >
+      <ToggleButtonGroup
+        aria-label={t("dashboards.widget.light.multicolor")}
+        selectionMode="single"
+        disallowEmptySelection
+        isDetached
+        size="sm"
+        selectedKey={current()}
+        isDisabled={isUnavailable(st())}
+        class={CHIP_ROW}
+        onSelectionChange={(keys) => {
+          const fx = firstKey(keys);
+          if (fx !== undefined && fx !== current()) void callService("light", "turn_on", { entity_id: props.entityId, effect: fx });
+        }}
+      >
+        {scenes().map((fx) => (
+          <ToggleButton id={fx} class={CHIP_SOLID}>
             {current() === fx && <Icon icon={Sparkles} size={12} />}
             {fx}
-          </Button>
+          </ToggleButton>
         ))}
-      </div>
+      </ToggleButtonGroup>
     </div>
   );
 }

@@ -327,7 +327,7 @@ function RegistriesModal(props: { open: ReturnType<typeof signal<boolean>>; regi
               ))}
             </ul>
           ) : (
-            <p class="rounded-xl bg-surface-secondary px-3 py-4 text-center text-sm text-muted">{t("devices.store.no_registries")}</p>
+            <Empty size="sm" icon={Library} title={t("devices.store.no_registries")} />
           )
         }
         <form

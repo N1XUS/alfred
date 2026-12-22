@@ -11,7 +11,7 @@ import { CircleCheck, CircleX, Cpu, Plus, Radar, RefreshCw, Sparkles, Wand2 } fr
 import { api, errorMessage } from "../../api/client.ts";
 import { attempt } from "../../api/store.ts";
 import { voiceApi, type BenchReport, type Pipeline, type PresetId, type Recommendation, type VoiceDiscovered, type VoicePreset } from "../../api/voice.ts";
-import { LoadError, Loading, Panel, SectionTitle } from "../../components/common.tsx";
+import { LoadError, Loading, Panel } from "../../components/common.tsx";
 import { bytes } from "../../lib/format.ts";
 import { hubText, t } from "../../lib/i18n.ts";
 import { playTts } from "../../lib/voice.ts";
@@ -104,17 +104,16 @@ export function SetupWizard(props: { onChanged: () => Promise<void> }) {
   };
 
   return (
-    <Panel>
-      <SectionTitle
-        title={t("voice.advanced.remote_title")}
-        icon={Wand2}
-        actions={
-          <Button size="sm" variant="ghost" onPress={() => void load()}>
-            <Icon icon={RefreshCw} size={14} />
-            {t("voice.wizard.refresh")}
-          </Button>
-        }
-      />
+    <Panel
+      title={t("voice.advanced.remote_title")}
+      icon={Wand2}
+      actions={
+        <Button size="sm" variant="ghost" onPress={() => void load()}>
+          <Icon icon={RefreshCw} size={14} />
+          {t("voice.wizard.refresh")}
+        </Button>
+      }
+    >
       {() =>
         error() ? (
           <LoadError message={error()} onRetry={() => void load()} />

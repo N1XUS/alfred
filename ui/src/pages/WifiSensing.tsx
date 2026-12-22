@@ -10,7 +10,7 @@ import { Activity, Wifi } from "lucide";
 import { errorMessage } from "../api/client.ts";
 import { toast } from "@rivetjs/ui/toast";
 import { calibrateNode, listNodes, type CsiNode, type NodesResponse } from "../api/wifisensing.ts";
-import { Empty, LoadError, Loading, PageHeader, SectionTitle, StatusChip, type StatusMap } from "../components/common.tsx";
+import { Empty, LoadError, Loading, PageHeader, Panel, SectionTitle, StatusChip, type StatusMap } from "../components/common.tsx";
 import { confirm } from "../components/confirm.tsx";
 import { formatNumber, now, relativeTime } from "../lib/format.ts";
 import { t } from "../lib/i18n.ts";
@@ -104,7 +104,7 @@ function NodeCard(props: { node: () => CsiNode; onChanged: () => void }) {
     );
   };
   return (
-    <div class="flex flex-col gap-3 rounded-2xl border border-separator bg-surface p-4 shadow-xs">
+    <Panel class="flex flex-col gap-3 sm:p-4">
       <div class="flex items-start gap-3">
         <div class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent-soft-foreground">
           <Icon icon={n().status === "motion" ? Activity : Wifi} size={20} />
@@ -146,6 +146,6 @@ function NodeCard(props: { node: () => CsiNode; onChanged: () => void }) {
           </Button>
         </div>
       )}
-    </div>
+    </Panel>
   );
 }

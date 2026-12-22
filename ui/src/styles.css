@@ -1089,20 +1089,6 @@ html {
   gap: 0.5rem;
   margin-inline: -0.5rem -0.25rem;
 }
-.home-interview__progress {
-  flex: 1;
-  height: 4px;
-  border-radius: 999px;
-  background: color-mix(in oklab, var(--foreground) 8%, transparent);
-  overflow: hidden;
-}
-.home-interview__progress > span {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: var(--accent);
-  transition: width 400ms cubic-bezier(0.2, 0, 0, 1);
-}
 .home-interview__avatar {
   display: grid;
   place-items: center;
@@ -1133,11 +1119,6 @@ html {
   .home-interview__chips,
   .home-interview__list {
     padding-inline-start: 0;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .home-interview__progress > span {
-    transition: none;
   }
 }
 .home-interview-welcome {

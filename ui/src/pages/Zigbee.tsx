@@ -444,10 +444,10 @@ function BridgeCard(props: { bridge: () => Z2mBridge | null; remaining: number; 
           {() =>
             props.remaining > 0 ? (
               <>
-                <span class="flex items-center gap-2 rounded-full bg-accent-soft px-3 py-1 text-sm font-medium text-accent-soft-foreground">
+                <Chip size="lg" variant="soft" color="accent">
                   <Icon icon={Radio} size={14} />
                   {t("devices.zigbee.pairing")} · <span class="font-mono tabular-nums" dir="ltr">{mmss(props.remaining)}</span>
-                </span>
+                </Chip>
                 <Button variant="secondary" size="sm" isPending={props.busy} onPress={() => props.onStop()}>
                   <Icon icon={Square} size={14} />
                   {t("devices.plugin.stop")}

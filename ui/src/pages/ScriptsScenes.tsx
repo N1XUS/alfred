@@ -14,7 +14,7 @@ import { api, errorMessage } from "../api/client.ts";
 import { attempt, callService, isAdmin } from "../api/store.ts";
 import type { Dict, Scene, Script } from "../api/types.ts";
 import { entity } from "../api/ws.ts";
-import { Empty, LoadError, Loading, PageHeader, SectionTitle, FIELD } from "../components/common.tsx";
+import { Empty, LoadError, Loading, PageHeader, Panel, SectionTitle, FIELD } from "../components/common.tsx";
 import { cleanStep, Field, JsonField, StepDatalists, StepList } from "../components/StepEditor.tsx";
 import { confirm } from "../components/confirm.tsx";
 import { relativeTime } from "../lib/format.ts";
@@ -275,7 +275,7 @@ function CardShell(props: {
   runLabel: string;
 }) {
   return (
-    <div class="flex flex-col gap-3 rounded-2xl border border-separator bg-surface p-4 shadow-xs">
+    <Panel class="flex flex-col gap-3 sm:p-4">
       <div class="flex items-start gap-3">
         <div
           class={[
@@ -319,7 +319,7 @@ function CardShell(props: {
           </Tip>
         )}
       </div>
-    </div>
+    </Panel>
   );
 }
 

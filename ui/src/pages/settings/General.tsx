@@ -83,8 +83,7 @@ export function GeneralSection() {
   return (
     <div class={SETTINGS_GRID}>
       <div class="flex flex-col gap-5">
-      <Panel>
-        <h2 class="mb-4 font-semibold">{t("settings.general.home")}</h2>
+      <Panel title={t("settings.general.home")}>
         {!isAdmin() && <AdminOnly />}
         <div class="grid gap-4 sm:grid-cols-2">
           <div class="sm:col-span-2">
@@ -145,8 +144,7 @@ export function GeneralSection() {
           }
         </div>
       </Panel>
-        <Panel>
-          <h2 class="mb-3 font-semibold">{t("settings.account.title")}</h2>
+        <Panel title={t("settings.account.title")}>
           <div class="flex items-center gap-3">
             <Avatar size="md">
               <Avatar.Fallback>

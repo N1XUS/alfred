@@ -16,7 +16,7 @@ import { BookOpen, Globe, RotateCw, Save } from "lucide";
 import { api, errorMessage } from "../../api/client.ts";
 import { attempt, isAdmin, isOwner } from "../../api/store.ts";
 import type { CloudflareStatus } from "../../api/types.ts";
-import { FIELD, LoadError, Loading, Panel } from "../../components/common.tsx";
+import { FIELD, LoadError, Loading, Panel, More } from "../../components/common.tsx";
 import { poll } from "../../components/live.tsx";
 import { relativeTime } from "../../lib/format.ts";
 import { t } from "../../lib/i18n.ts";
@@ -156,21 +156,25 @@ export function CloudflareTunnel() {
   const st = computed(() => CF_STATUS[status()?.status ?? "stopped"] ?? CF_STATUS.stopped);
 
   return (
-    <Panel class="min-w-0">
-      <div class="mb-1 flex items-center justify-between gap-2">
-        <h2 class="font-semibold">{t("admin.remote.cf.title")}</h2>
-        {() =>
-          status() && (
-            <Chip size="sm" variant="soft" color={st().color}>
-              <Status color={st().color} size="sm" pulse={status()?.status === "connecting"} />
-              {status()?.status === "connected"
-                ? t("admin.remote.cf.status.connected_n", { n: status()?.connections ?? 0 })
-                : t(st().key)}
-            </Chip>
-          )
-        }
-      </div>
-      <p class="mb-4 text-sm text-muted">{t("admin.remote.cf.intro")}</p>
+    <Panel
+      class="min-w-0"
+      title={t("admin.remote.cf.title")}
+      description={t("admin.remote.cf.intro")}
+      actions={
+        <>
+          {() =>
+            status() && (
+              <Chip size="sm" variant="soft" color={st().color}>
+                <Status color={st().color} size="sm" pulse={status()?.status === "connecting"} />
+                {status()?.status === "connected"
+                  ? t("admin.remote.cf.status.connected_n", { n: status()?.connections ?? 0 })
+                  : t(st().key)}
+              </Chip>
+            )
+          }
+        </>
+      }
+    >
       {() =>
         error() && !status() ? (
           <LoadError message={error()} onRetry={() => load(true)} />
@@ -298,10 +302,9 @@ export function CloudflareTunnel() {
                 )}
               </div>
               {isAdmin() && (status()?.logs?.length ?? 0) > 0 && (
-                <details>
-                  <summary class="cursor-pointer text-sm text-muted">{t("admin.remote.cf.logs")}</summary>
-                  <Snippet class="mt-2" code={() => (status()?.logs ?? []).join("\n")} language="log" label={t("admin.remote.cf.logs")} maxHeight="14rem" wrap />
-                </details>
+                <More summary={t("admin.remote.cf.logs")} triggerClass="text-sm font-normal" bodyClass="pt-2">
+                  <Snippet code={() => (status()?.logs ?? []).join("\n")} language="log" label={t("admin.remote.cf.logs")} maxHeight="14rem" wrap />
+                </More>
               )}
               <p class="text-xs text-muted">{t("admin.remote.cf.privacy")}</p>
               <a class="inline-flex items-center gap-1 text-sm text-accent hover:underline" href={DOCS_URL} target="_blank" rel="noopener noreferrer">

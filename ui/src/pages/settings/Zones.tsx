@@ -16,7 +16,7 @@ import { api, errorMessage } from "../../api/client.ts";
 import { attempt, config } from "../../api/store.ts";
 import type { Geocoding, MapTiles, ZoneCfg } from "../../api/types.ts";
 import { allStates } from "../../api/ws.ts";
-import { FIELD, FormDialog, Loaded, useLoad } from "../../components/common.tsx";
+import { FIELD, FormDialog, Loaded, Panel, useLoad } from "../../components/common.tsx";
 import { confirm } from "../../components/confirm.tsx";
 import { PlaceFinder, type FoundPlace } from "../../components/map/PlaceFinder.tsx";
 import { distanceLabel, MapView, type CircleChange, type MapCircle, type MapMarker } from "../../components/map/MapView.tsx";
@@ -344,8 +344,8 @@ export function ZonesSection(props: { compact?: boolean } = {}) {
 
       {!props.compact && (
         <>
-          <section id="settings-street-map" class="flex flex-col gap-3 rounded-2xl border border-separator bg-surface p-4 shadow-xs">
-            <h3 class="font-semibold">{t("map.tiles.title")}</h3>
+          <Panel id="settings-street-map" title={t("map.tiles.title")}>
+           <div class="flex flex-col gap-3">
             <Switch isSelected={tilesOn} label={t("map.tiles.show")} />
             <Alert status={tilesOn() ? "warning" : "default"}>
               <Alert.Content>
@@ -363,10 +363,11 @@ export function ZonesSection(props: { compact?: boolean } = {}) {
             {t("map.tiles.save")}
           </Button>
         </div>
-      </section>
+           </div>
+      </Panel>
 
-      <section id="settings-address-search" class="flex flex-col gap-3 rounded-2xl border border-separator bg-surface p-4 shadow-xs">
-        <h3 class="font-semibold">{t("map.geocode.title")}</h3>
+      <Panel id="settings-address-search" title={t("map.geocode.title")}>
+       <div class="flex flex-col gap-3">
         <Switch isSelected={geoOn} label={t("map.geocode.enable")} />
         <Alert status={geoOn() ? "warning" : "default"}>
           <Alert.Content>
@@ -385,7 +386,8 @@ export function ZonesSection(props: { compact?: boolean } = {}) {
             {t("map.geocode.save")}
           </Button>
         </div>
-      </section>
+       </div>
+      </Panel>
         </>
       )}
 

@@ -26,5 +26,6 @@
   "search": "Buscar",
   "search_placeholder": "Buscar canciones, artistas, álbumes, listas…",
   "search_results": "Resultados de «{query}»",
-  "search_empty": "No se encontró nada para «{query}»."
+  "search_empty": "No se encontró nada para «{query}».",
+  "layout": "Diseño"
 }

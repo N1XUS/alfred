@@ -12,6 +12,7 @@ import { Icon } from "@rivetjs/kit/icon";
 import { computed, untrack } from "@rivetjs/reactivity";
 import { clientEffect, Portal, Show } from "@rivetjs/runtime/dom";
 import { Button } from "@rivetjs/ui/button";
+import { Chip } from "@rivetjs/ui/chip";
 import { Check, ShieldAlert, X } from "lucide";
 import type { McpConfirmation } from "../api/mcp.ts";
 import { connection } from "../api/ws.ts";
@@ -84,9 +85,9 @@ function Card(props: { c: McpConfirmation }) {
       </div>
       <div class="flex items-center gap-2 px-3.5 pb-3.5">
         {more() > 0 && (
-          <span class="rounded-full bg-default/60 px-2 py-0.5 text-xs font-medium text-muted" aria-label={t("shell.approvals.more_waiting", { n: more() })}>
+          <Chip size="sm" aria-label={t("shell.approvals.more_waiting", { n: more() })}>
             {t("shell.approvals.more", { n: more() })}
-          </span>
+          </Chip>
         )}
         <div class="flex-1" />
         <Button size="sm" variant="tertiary" isDisabled={isSettling(props.c.id)} onPress={() => void decideConfirmation(props.c, false)}>

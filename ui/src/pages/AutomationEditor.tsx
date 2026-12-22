@@ -7,18 +7,19 @@ import { Alert } from "@rivetjs/ui/alert";
 import { Button } from "@rivetjs/ui/button";
 import { Chip } from "@rivetjs/ui/chip";
 import { Pick } from "../components/Pick.tsx";
+import { Status } from "@rivetjs/ui/status";
 import { Switch } from "@rivetjs/ui/switch";
 import { Tabs } from "@rivetjs/ui/tabs";
 import { TextArea } from "@rivetjs/ui/textarea";
 import { TextField } from "@rivetjs/ui/textfield";
 import { toast } from "@rivetjs/ui/toast";
-import { ArrowLeft, LayoutTemplate, Play, Save, Sparkles, Trash2, Unplug, X } from "lucide";
+import { ArrowLeft, History, LayoutTemplate, Play, Save, Sparkles, Trash2, Unplug, X } from "lucide";
 import { api, errorMessage } from "../api/client.ts";
 import { attempt, isAdmin } from "../api/store.ts";
 import { TraceTimeline } from "../components/TraceTimeline.tsx";
 import type { Automation, Trace } from "../api/types.ts";
 import { BlueprintForm, cleanInputs, validateInputs } from "../components/BlueprintForm.tsx";
-import { LoadError, Loading, Panel, SectionTitle, FIELD, Loaded, useLoad } from "../components/common.tsx";
+import { Empty, LoadError, Loading, Panel, SectionTitle, FIELD, Loaded, useLoad, More } from "../components/common.tsx";
 import { CollapsibleSection } from "../components/CollapsibleSection.tsx";
 import { confirm } from "../components/confirm.tsx";
 import { StepDatalists, StepList } from "../components/StepEditor.tsx";
@@ -233,23 +234,24 @@ export function AutomationEditor(props: { id: string | null }) {
   };
 
   const BlueprintInputs = () => (
-    <Panel>
-      <div class="mb-4 flex flex-wrap items-start justify-between gap-3">
-        <div class="min-w-0">
-          <p class="flex items-center gap-2 text-sm font-semibold">
-            <Icon icon={LayoutTemplate} size={16} class="text-accent" />
-            {blueprint()?.name ?? t("automations.list.blueprint")}
-          </p>
-          <p class="font-mono text-xs text-muted">{bpPath()}</p>
-          {blueprint()?.description && <p class="mt-1 whitespace-pre-line text-sm text-muted">{blueprint()!.description}</p>}
-        </div>
-        {isAdmin() && (
+    <Panel
+      title={blueprint()?.name ?? t("automations.list.blueprint")}
+      icon={LayoutTemplate}
+      description={
+        <>
+          <span class="block font-mono text-xs">{bpPath()}</span>
+          {blueprint()?.description && <span class="mt-1 block whitespace-pre-line">{blueprint()!.description}</span>}
+        </>
+      }
+      actions={
+        isAdmin() && (
           <Button size="sm" variant="secondary" onPress={takeControl}>
             <Icon icon={Unplug} size={14} />
             {t("automations.smart.take_control")}
           </Button>
-        )}
-      </div>
+        )
+      }
+    >
       {() =>
         bpError() ? (
           <LoadError message={bpError()} onRetry={() => void loadBlueprint(bpPath()!)} />
@@ -618,7 +620,7 @@ function Traces(props: { id: string }) {
   const traces = useLoad(() => api.traces(props.id), { clear: true });
   return (
     <div>
-      <Loaded of={traces} label={t("automations.editor.loading_traces")} empty={() => <p class="py-10 text-center text-sm text-muted">{t("automations.editor.no_traces")}</p>}>
+      <Loaded of={traces} label={t("automations.editor.loading_traces")} empty={() => <Empty icon={History} title={t("automations.editor.no_traces")} />}>
         {(list) => (
           <div class="flex flex-col gap-3">
             <div class="flex justify-end">
@@ -652,7 +654,7 @@ function TraceCard(props: { trace: Trace; initiallyOpen: boolean }) {
         aria-expanded={open()}
         onClick={() => open.update((v) => !v)}
       >
-        <span class={["size-2.5 shrink-0 rounded-full", props.trace.error ? "bg-danger" : props.trace.finished ? "bg-success" : "bg-warning"]} />
+        <Status color={props.trace.error ? "danger" : props.trace.finished ? "success" : "warning"} aria-hidden="true" />
         <span class="min-w-0 flex-1">
           <span class="block text-sm font-medium">{dateTime(props.trace.started)}</span>
           <span class="block truncate text-xs text-muted">
@@ -665,10 +667,9 @@ function TraceCard(props: { trace: Trace; initiallyOpen: boolean }) {
       </button>
       {open() && (
         <div class="border-t border-separator px-4 py-3">
-          <details class="mb-3">
-            <summary class="cursor-pointer text-xs font-medium text-muted">{t("automations.editor.trigger")}</summary>
-            <Snippet class="mt-1" code={JSON.stringify(props.trace.trigger, null, 2)} language="json" label={t("automations.editor.trigger")} maxHeight="16rem" />
-          </details>
+          <More class="mb-3" summary={t("automations.editor.trigger")} bodyClass="pt-1">
+            <Snippet code={JSON.stringify(props.trace.trigger, null, 2)} language="json" label={t("automations.editor.trigger")} maxHeight="16rem" />
+          </More>
           <TraceTimeline trace={props.trace} />
         </div>
       )}

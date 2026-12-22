@@ -54,9 +54,7 @@ export function HttpsPanel() {
   });
 
   return (
-    <Panel>
-      <h2 class="mb-1 font-semibold">{t("admin.https.title")}</h2>
-      <p class="mb-3 text-sm text-muted">{t("admin.https.intro")}</p>
+    <Panel title={t("admin.https.title")} description={t("admin.https.intro")}>
       {() =>
         !status() ? null : !status()!.enabled ? (
           <p class="text-sm text-muted">{t("admin.https.off")}</p>

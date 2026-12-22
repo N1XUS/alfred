@@ -10,7 +10,7 @@ import { AudioLines, Mic, Plus } from "lucide";
 import { errorMessage } from "../api/client.ts";
 import { isAdmin } from "../api/store.ts";
 import { voiceApi, type Pipeline, type Providers } from "../api/voice.ts";
-import { Empty, LoadError, Loading, Panel, SectionTitle } from "../components/common.tsx";
+import { Empty, LoadError, Loading, Panel } from "../components/common.tsx";
 import { CollapsibleSection } from "../components/CollapsibleSection.tsx";
 import { CommandsCard } from "./voice/CommandsCard.tsx";
 import { SetupWizard } from "./voice/SetupWizard.tsx";
@@ -50,20 +50,23 @@ export function VoiceSection() {
   };
 
   const pipelinesPanel = () => (
-    <Panel>
-      <SectionTitle
-        title={t("voice.pipelines.title")}
-        icon={AudioLines}
-        count={pipelines()?.length}
-        actions={
-          isAdmin() ? (
-            <Button size="sm" variant="secondary" isDisabled={!providers()} onPress={() => openEditor(null)}>
-              <Icon icon={Plus} size={14} />
-              {t("voice.pipelines.new")}
-            </Button>
-          ) : undefined
-        }
-      />
+    <Panel
+      title={
+        <>
+          {t("voice.pipelines.title")}
+          {pipelines() != null && <span class="font-normal text-muted">· {pipelines()!.length}</span>}
+        </>
+      }
+      icon={AudioLines}
+      actions={
+        isAdmin() ? (
+          <Button size="sm" variant="secondary" isDisabled={!providers()} onPress={() => openEditor(null)}>
+            <Icon icon={Plus} size={14} />
+            {t("voice.pipelines.new")}
+          </Button>
+        ) : undefined
+      }
+    >
       {() =>
         loadError() ? (
           <LoadError message={loadError()} onRetry={() => void reload()} />

@@ -46,9 +46,7 @@ export function MyLanguage() {
     await syncLocale(me);
   };
   return (
-    <Panel>
-      <h2 class="mb-1 font-semibold">{t("settings.language.title")}</h2>
-      <p class="mb-3 text-sm text-muted">{t("settings.language.mine_hint", { name: hubName() })}</p>
+    <Panel title={t("settings.language.title")} description={t("settings.language.mine_hint", { name: hubName() })}>
       <Pick label={t("settings.language.label")} items={items()} value={choice} isDisabled={saving()} onChange={(v) => void save(v)} />
     </Panel>
   );
@@ -72,9 +70,7 @@ export function HubLanguages() {
     await refreshLocales();
   };
   return (
-    <Panel>
-      <h2 class="mb-1 font-semibold">{t("settings.language.hub_title")}</h2>
-      <p class="mb-3 text-sm text-muted">{t("settings.language.hub_hint")}</p>
+    <Panel title={t("settings.language.hub_title")} description={t("settings.language.hub_hint")}>
       <div class="flex flex-col gap-4">
         <Pick
           label={t("settings.language.hub_default")}

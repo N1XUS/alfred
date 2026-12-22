@@ -7,9 +7,12 @@ import { computed, signal, untrack } from "@rivetjs/reactivity";
 import { clientEffect, For, Show } from "@rivetjs/runtime/dom";
 import { Button } from "@rivetjs/ui/button";
 import { CheckboxGroup } from "@rivetjs/ui/checkbox-group";
+import { ProgressBar } from "@rivetjs/ui/progress-bar";
 import { TextArea } from "@rivetjs/ui/textarea";
 import { TextField } from "@rivetjs/ui/textfield";
 import { toast } from "@rivetjs/ui/toast";
+import { ToggleButton } from "@rivetjs/ui/toggle-button";
+import { ToggleButtonGroup } from "@rivetjs/ui/toggle-button-group";
 import { Check, ChevronLeft, House, Radar, Sparkles } from "lucide";
 import { api } from "../../api/client.ts";
 import { discovered, discoveryApi, refreshDiscovered, type Discovered } from "../../api/discovery.ts";
@@ -30,6 +33,7 @@ import {
   type InterviewView,
 } from "../../api/interview.ts";
 import { FIELD } from "../common.tsx";
+import { CHIP_SOLID } from "../toggleClasses.ts";
 import { attempt } from "../../api/store.ts";
 import { hubText, t } from "../../lib/i18n.ts";
 
@@ -65,9 +69,11 @@ export function InterviewCard() {
           >
             <Icon icon={ChevronLeft} size={16} class="rtl:-scale-x-100" />
           </Button>
-          <div class="home-interview__progress" role="progressbar" aria-label={t("home.interview.progress")} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress() * 100)}>
-            <span style={{ width: `${Math.max(4, progress() * 100)}%` }} />
-          </div>
+          <ProgressBar size="sm" class="flex-1" aria-label={t("home.interview.progress")} value={Math.round(progress() * 100)}>
+            <ProgressBar.Track class="rounded-full">
+              <ProgressBar.Fill class="rounded-full" />
+            </ProgressBar.Track>
+          </ProgressBar>
           <Button size="sm" variant="ghost" class="rounded-full text-muted" isDisabled={busy() !== ""} onPress={() => run("skip", () => skipInterview(true))}>
             {t("home.interview.skip")}
           </Button>
@@ -236,7 +242,6 @@ function RoomsStep(props: { v: InterviewView }) {
   const all = signal((props.v.choices ?? []).map((c) => c.id));
   const picked = signal((props.v.choices ?? []).filter((c) => c.selected).map((c) => c.id));
   const text = signal("");
-  const toggle = (id: string) => picked.update((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
   const empty = computed(() => !picked().length && !text().trim());
   const submit = () => {
     if (empty()) return;
@@ -251,22 +256,24 @@ function RoomsStep(props: { v: InterviewView }) {
       }}
     >
       <Question v={props.v} />
-      <div class="home-interview__chips" role="group" aria-label={t("home.interview.rooms_label")}>
+      <ToggleButtonGroup
+        aria-label={t("home.interview.rooms_label")}
+        selectionMode="multiple"
+        isDetached
+        size="sm"
+        selectedKeys={picked()}
+        isDisabled={busy() !== ""}
+        class="home-interview__chips justify-start"
+        onSelectionChange={(keys) => picked.set(all().filter((id) => keys.has(id)))}
+      >
         <For each={all} by={(id) => id}>
           {(id) => (
-            <Button
-              size="sm"
-              variant={picked().includes(id()) ? "primary" : "secondary"}
-              class="rounded-full"
-              aria-pressed={picked().includes(id())}
-              isDisabled={busy() !== ""}
-              onPress={() => toggle(id())}
-            >
+            <ToggleButton id={id()} class={`${CHIP_SOLID} rounded-full`}>
               {id()}
-            </Button>
+            </ToggleButton>
           )}
         </For>
-      </div>
+      </ToggleButtonGroup>
       <div class="flex items-end gap-2">
         <TextField class="flex-1" variant={FIELD} aria-label={t("home.interview.other_rooms")} value={text} placeholder={props.v.placeholder ? hubText(props.v, "placeholder") : t("home.interview.other_rooms_placeholder")} autoComplete="off" />
         <Button type="submit" variant="primary" class="rounded-full" isDisabled={empty() || busy() !== ""} isPending={busy() === "answer"}>

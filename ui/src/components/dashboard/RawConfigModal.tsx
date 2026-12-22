@@ -16,6 +16,7 @@ import type { Dashboard } from "../../api/types.ts";
 import { t } from "../../lib/i18n.ts";
 import { lineRange, yamlLineOf } from "../../lib/rawConfig.ts";
 import { CodeEditor, type EditorHandle } from "../code/CodeEditor.tsx";
+import { Loading } from "../common.tsx";
 import { confirm } from "../confirm.tsx";
 
 const AREA_ID = "dashboard-raw-config";
@@ -118,7 +119,7 @@ export function RawConfigModal(props: { dashboard: Dashboard; onClose: () => voi
                 class="h-[24rem]"
               />
             ) : (
-              <p class="py-10 text-center text-sm text-muted">{t("dashboards.raw.loading")}</p>
+              <Loading label={t("dashboards.raw.loading")} />
             )
           }
           {() => {

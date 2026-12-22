@@ -190,18 +190,13 @@ export function MyAppearance() {
     );
   const current = computed(() => themesInfo()?.themes.find((th) => th.id === appearance().theme));
   return (
-    <Panel>
-      <h2 class="mb-1 flex items-center gap-2 font-semibold">
-        <Icon icon={Palette} size={16} class="text-muted" />
-        {t("settings.appearance.title")}
-      </h2>
-      <p class="mb-4 text-sm text-muted">
-        {isGuest()
-          ? t("settings.appearance.guest_hint")
-          : deviceOnly()
-            ? t("settings.appearance.device_hint")
-            : t("settings.appearance.account_hint")}
-      </p>
+    <Panel
+      title={t("settings.appearance.title")}
+      icon={Palette}
+      description={
+        isGuest() ? t("settings.appearance.guest_hint") : deviceOnly() ? t("settings.appearance.device_hint") : t("settings.appearance.account_hint")
+      }
+    >
       <fieldset class="flex flex-col gap-5" disabled={isGuest()}>
         <div class="flex flex-col gap-2">
           <Pick
@@ -296,9 +291,7 @@ export function HubThemes() {
       : []),
   ]);
   return (
-    <Panel>
-      <h2 class="mb-1 font-semibold">{t("settings.appearance.hub_title")}</h2>
-      <p class="mb-4 text-sm text-muted">{t("settings.appearance.hub_hint")}</p>
+    <Panel title={t("settings.appearance.hub_title")} description={t("settings.appearance.hub_hint")}>
       <div class="grid gap-4 sm:grid-cols-2">
         <Pick
           label={t("settings.appearance.theme")}

@@ -10,7 +10,9 @@ import { Icon } from "@rivetjs/kit/icon";
 import type { Content } from "@rivetjs/runtime/jsx-runtime";
 import { Alert } from "@rivetjs/ui/alert";
 import { Button } from "@rivetjs/ui/button";
+import { Card } from "@rivetjs/ui/card";
 import { Chip } from "@rivetjs/ui/chip";
+import { Disclosure } from "@rivetjs/ui/disclosure";
 import { EmptyState } from "@rivetjs/ui/empty-state";
 import { Modal, type ModalContentProps } from "@rivetjs/ui/modal";
 import { Spinner } from "@rivetjs/ui/spinner";
@@ -73,35 +75,129 @@ export function Loading(props: { label?: string }) {
 export function LoadError(props: { message: string; onRetry?: () => void }) {
   return (
     // A solid card, not bare text: this often sits over busy backgrounds (the 3D house, maps).
-    <EmptyState class="mx-auto my-8 flex max-w-md flex-col items-center gap-3 rounded-2xl border border-separator bg-surface/95 px-6 py-8 shadow-sm backdrop-blur">
-      <Icon icon={CircleAlert} size={28} class="text-danger" />
-      <p class="text-center text-sm text-foreground [overflow-wrap:anywhere]">{props.message}</p>
+    <EmptyState class="mx-auto my-8 max-w-md rounded-2xl border border-separator bg-surface/95 px-6 py-8 shadow-sm backdrop-blur">
+      <EmptyState.Header>
+        <EmptyState.Media variant="icon" class="mb-0 bg-danger/10 text-danger">
+          <Icon icon={CircleAlert} size={24} />
+        </EmptyState.Media>
+        <EmptyState.Description class="text-foreground [overflow-wrap:anywhere]">{props.message}</EmptyState.Description>
+      </EmptyState.Header>
       {props.onRetry && (
-        <Button size="sm" variant="secondary" onPress={() => props.onRetry?.()}>
-          <Icon icon={RefreshCw} size={14} />
-          {t("common.action.retry")}
-        </Button>
+        <EmptyState.Content>
+          <Button size="sm" variant="secondary" onPress={() => props.onRetry?.()}>
+            <Icon icon={RefreshCw} size={14} />
+            {t("common.action.retry")}
+          </Button>
+        </EmptyState.Content>
       )}
     </EmptyState>
   );
 }
 
-export function Empty(props: { icon: IconData; title: string; description?: string; action?: Content }) {
+/** An empty list / nothing-yet state: icon, title, optional description and action, in a dashed outline. */
+export function Empty(props: {
+  icon: IconData;
+  title: string;
+  description?: Content;
+  action?: Content;
+  /** `sm` for an empty list inside a panel; `md` (default) for a whole page / section. */
+  size?: "sm" | "md";
+  class?: string;
+}) {
   return (
-    <EmptyState class="flex flex-col items-center gap-2 rounded-2xl border border-dashed border-separator py-12 text-center">
-      <div class="mb-1 flex size-12 items-center justify-center rounded-full bg-surface-secondary text-muted">
-        <Icon icon={props.icon} size={22} />
-      </div>
-      <p class="font-medium text-foreground">{props.title}</p>
-      {props.description && <p class="max-w-sm text-sm text-muted">{props.description}</p>}
-      {props.action && <div class="mt-2">{props.action}</div>}
+    <EmptyState variant="outline" size={props.size ?? "md"} class={["border-separator", props.class].filter(Boolean).join(" ")}>
+      <EmptyState.Header>
+        <EmptyState.Media variant="icon" class="bg-surface-secondary text-muted">
+          <Icon icon={props.icon} size={props.size === "sm" ? 18 : 22} />
+        </EmptyState.Media>
+        <EmptyState.Title>{props.title}</EmptyState.Title>
+        {props.description && <EmptyState.Description>{props.description}</EmptyState.Description>}
+      </EmptyState.Header>
+      {props.action && <EmptyState.Content>{props.action}</EmptyState.Content>}
     </EmptyState>
   );
 }
 
-/** A rounded surface panel. */
-export function Panel(props: { children?: Content; class?: string }) {
-  return <section class={["rounded-2xl border border-separator bg-surface p-4 shadow-xs sm:p-5", props.class]}>{props.children}</section>;
+/** Classes of a Panel surface, for the rare element that must be one but cannot be a `Panel` (an `<a>`, a `<li>`). */
+export const PANEL_CLASS = "rounded-2xl border border-separator bg-surface p-4 shadow-xs sm:p-5";
+
+/**
+ * A rounded surface panel: a ui `Card` with the app's panel border and padding. `title` (+ `icon`, `description`,
+ * `actions`) renders the panel header; actions sit at the end and wrap under the title on narrow widths. Children keep
+ * normal block flow unless `class` sets its own display (`flex …`, `grid …`).
+ */
+export function Panel(props: {
+  children?: Content;
+  class?: string;
+  title?: Content;
+  description?: Content;
+  actions?: Content;
+  icon?: IconData;
+  id?: string;
+}) {
+  const own = props.class ?? "";
+  const display = /(^|\s)(flex|grid|inline-flex|hidden)(\s|$)/.test(own) ? "" : "block";
+  return (
+    <Card
+      id={props.id}
+      render={(p) => <section {...p} />}
+      class={[display, "[--r-card:var(--radius-2xl)] border border-separator p-4 shadow-xs sm:p-5", own].filter(Boolean).join(" ")}
+    >
+      {/* Each slot's getter is read once per change: JSX in a prop builds new nodes on every read. */}
+      {() => {
+        const title = props.title;
+        if (title === undefined) return null;
+        // Header-only panel (no children after it): no bottom gap.
+        return untrack(() => (
+        <div class="mb-3 flex flex-wrap items-start justify-between gap-x-3 gap-y-2 last:mb-0">
+          <Card.Header class="min-w-0 flex-1 basis-56 self-center has-[>p]:self-start">
+            <Card.Title render={(p) => <h2 {...p} />} class="flex items-center gap-2 text-base font-semibold leading-6">
+              {props.icon && <Icon icon={props.icon} size={18} class="shrink-0 text-muted" />}
+              {title}
+            </Card.Title>
+            {() => {
+              const d = props.description;
+              return d ? <Card.Description>{d}</Card.Description> : null;
+            }}
+          </Card.Header>
+          {() => {
+            const a = props.actions;
+            return a ? <div class="flex shrink-0 flex-wrap items-center gap-2">{a}</div> : null;
+          }}
+        </div>
+        ));
+      }}
+      {props.children}
+    </Card>
+  );
+}
+
+/**
+ * A small "show more" disclosure (the kit `Disclosure`, in place of a native `<details>`): a quiet text trigger with a
+ * chevron, the content below it. `summary` may hold extra inline content (a status dot, a date); `triggerClass` styles
+ * the trigger row (text size / colour).
+ */
+export function More(props: { summary: Content; children?: Content; class?: string; triggerClass?: string; bodyClass?: string; defaultExpanded?: boolean }) {
+  return (
+    <Disclosure class={props.class} defaultExpanded={props.defaultExpanded}>
+      <Disclosure.Heading>
+        <Button
+          slot="trigger"
+          variant="ghost"
+          size="sm"
+          class={["-mx-1.5 h-auto min-h-0 w-fit max-w-[calc(100%+0.75rem)] justify-start gap-1.5 px-1.5 py-0.5 text-start text-xs font-medium text-muted", props.triggerClass]
+            .filter(Boolean)
+            .join(" ")}
+        >
+          {props.summary}
+          <Disclosure.Indicator class="ms-0 size-3.5" />
+        </Button>
+      </Disclosure.Heading>
+      <Disclosure.Content>
+        <Disclosure.Body class={props.bodyClass ?? "pt-1.5"}>{props.children}</Disclosure.Body>
+      </Disclosure.Content>
+    </Disclosure>
+  );
 }
 
 /**

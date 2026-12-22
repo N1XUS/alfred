@@ -9,6 +9,7 @@ import { Alert } from "@rivetjs/ui/alert";
 import { Button } from "@rivetjs/ui/button";
 import { Chip } from "@rivetjs/ui/chip";
 import { Modal } from "@rivetjs/ui/modal";
+import { Separator } from "@rivetjs/ui/separator";
 import { Switch } from "@rivetjs/ui/switch";
 import { TextField } from "@rivetjs/ui/textfield";
 import { toast } from "@rivetjs/ui/toast";
@@ -36,7 +37,7 @@ import {
   relativeTime,
 } from "../lib/format.ts";
 import { t } from "../lib/i18n.ts";
-import { FIELD, Panel, Loaded, useLoad } from "./common.tsx";
+import { Empty, FIELD, Panel, Loaded, useLoad } from "./common.tsx";
 import { confirm } from "./confirm.tsx";
 import { NumInput } from "./DateTimeInputs.tsx";
 import { Pick } from "./Pick.tsx";
@@ -266,15 +267,8 @@ export function BackupsPanel() {
   };
 
   return (
-    <Panel>
+    <Panel title={t("admin.backups.title")} description={t("admin.backups.intro")} actions={<>{statusChip}</>}>
       <div class="flex flex-col gap-4">
-        <div class="flex items-start justify-between gap-3">
-          <div>
-            <h2 class="font-semibold">{t("admin.backups.title")}</h2>
-            <p class="text-sm text-muted">{t("admin.backups.intro")}</p>
-          </div>
-          {statusChip}
-        </div>
         <Loaded of={loader}>
           {() => (
             <>
@@ -458,7 +452,8 @@ export function BackupsPanel() {
                   }}
                 </span>
               </div>
-              <div class="flex flex-col gap-2 border-t border-separator pt-4">
+              <div class="flex flex-col gap-2">
+                <Separator class="mb-2" />
                 <div class="flex flex-wrap items-center justify-between gap-2">
                   <h3 class="text-sm font-medium">
                     {t("admin.backups.on_hub")}
@@ -491,9 +486,7 @@ export function BackupsPanel() {
                 </div>
                 {() =>
                   !data()!.backups.length ? (
-                    <p class="py-4 text-center text-sm text-muted">
-                      {t("admin.backups.empty")}
-                    </p>
+                    <Empty size="sm" icon={DatabaseBackup} title={t("admin.backups.empty")} />
                   ) : (
                     <ul class="flex flex-col divide-y divide-separator/70">
                       <For each={data()!.backups} by={(b) => b.name}>

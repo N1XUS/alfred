@@ -86,7 +86,7 @@ export function Blueprints(_props: Record<string, never> = {}) {
           </For>
         </ul>
       ) : (
-        <p class="rounded-2xl border border-dashed border-separator py-6 text-center text-sm text-muted">{t("automations.bp.none_yet")}</p>
+        <Empty size="sm" icon={LayoutTemplate} title={t("automations.bp.none_yet")} />
       )}
     </section>
   );

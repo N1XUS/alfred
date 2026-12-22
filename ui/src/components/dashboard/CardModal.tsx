@@ -7,13 +7,16 @@ import { computed, signal, untrack, type Signal } from "@rivetjs/reactivity";
 import { Alert } from "@rivetjs/ui/alert";
 import { Button } from "@rivetjs/ui/button";
 import { Modal } from "@rivetjs/ui/modal";
+import { Spinner } from "@rivetjs/ui/spinner";
 import { Switch } from "@rivetjs/ui/switch";
 import { Tabs } from "@rivetjs/ui/tabs";
 import { TextArea } from "@rivetjs/ui/textarea";
 import { TextField } from "@rivetjs/ui/textfield";
 import { toast } from "@rivetjs/ui/toast";
+import { ToggleButton } from "@rivetjs/ui/toggle-button";
+import { ToggleButtonGroup } from "@rivetjs/ui/toggle-button-group";
 import { clientEffect, For } from "@rivetjs/runtime/dom";
-import { ArrowDown, ArrowUp, Eye, Pencil, Plus, Puzzle, ShieldAlert, Sparkles, Trash2 } from "lucide";
+import { ArrowDown, ArrowUp, Eye, LayoutGrid, Pencil, Plus, Puzzle, ShieldAlert, Sparkles, Trash2 } from "lucide";
 import { areas, entityName } from "../../api/store.ts";
 import type { DashboardCard, DashboardCardType, StatPeriod, State } from "../../api/types.ts";
 import { entity, entityIds } from "../../api/ws.ts";
@@ -26,8 +29,9 @@ import { ensureResources, registeredCards, resourceLoad, stubConfig } from "../.
 import { getWidget } from "../../widgets/registry.ts";
 import type { WidgetChoice } from "../../widgets/types.ts";
 import { WidgetPicker } from "../../widgets/WidgetPicker.tsx";
-import { FIELD } from "../common.tsx";
+import { Empty, FIELD } from "../common.tsx";
 import { EntityField } from "../EntityField.tsx";
+import { firstKey } from "../toggleClasses.ts";
 import { createJsonMode, JsonPane } from "../JsonPane.tsx";
 import { Pick } from "../Pick.tsx";
 import { SuggestInput } from "../SuggestInput.tsx";
@@ -503,7 +507,13 @@ function CustomCardForm(props: { tag: Signal<string>; card: Signal<DashboardCard
     <div class="flex flex-col gap-4">
       {() => {
         const load = resourceLoad();
-        if (load.status === "loading" || load.status === "idle") return <p class="text-sm text-muted">{t("dashboards.card_modal.custom_loading")}</p>;
+        if (load.status === "loading" || load.status === "idle")
+          return (
+            <p class="flex items-center gap-2 text-sm text-muted">
+              <Spinner size="sm" />
+              {t("dashboards.card_modal.custom_loading")}
+            </p>
+          );
         if (load.status === "skipped")
           return (
             <p class="text-sm text-muted">
@@ -521,28 +531,34 @@ function CustomCardForm(props: { tag: Signal<string>; card: Signal<DashboardCard
         return (
           <div class="flex flex-col gap-1">
             <span class="text-sm font-medium">{t("dashboards.card_modal.custom_registered")}</span>
-            <ul class="flex flex-col gap-1" role="list">
+            {/* Selection follows the tag field (it can also be typed): a typed tag that is no registered card selects none. */}
+            <ToggleButtonGroup
+              aria-label={t("dashboards.card_modal.custom_registered")}
+              selectionMode="single"
+              disallowEmptySelection
+              isDetached
+              orientation="vertical"
+              selectedKey={props.tag()}
+              class="flex w-full flex-col items-stretch gap-1"
+              onSelectionChange={(keys) => {
+                const k = firstKey(keys);
+                if (k !== undefined && k !== props.tag()) void choose(k);
+              }}
+            >
               {cards.map((c) => (
-                <li>
-                  <button
-                    type="button"
-                    aria-pressed={props.tag() === c.type}
-                    class={[
-                      "flex w-full items-start gap-3 rounded-xl border px-3 py-2 text-start outline-none hover:bg-surface-secondary focus-visible:ring-2 focus-visible:ring-focus",
-                      props.tag() === c.type ? "border-accent bg-accent-soft" : "border-separator",
-                    ]}
-                    onClick={() => void choose(c.type)}
-                  >
-                    <Icon icon={Puzzle} size={16} class="mt-0.5 shrink-0 text-muted" />
-                    <span class="min-w-0">
-                      <span class="block text-sm font-medium">{c.name ?? c.type}</span>
-                      {c.description && <span class="block text-xs text-muted">{c.description}</span>}
-                      <span class="block font-mono text-xs text-muted">{`custom:${c.type}`}</span>
-                    </span>
-                  </button>
-                </li>
+                <ToggleButton
+                  id={c.type}
+                  class="h-auto w-full items-start justify-start gap-3 whitespace-normal rounded-xl border border-separator bg-transparent px-3 py-2 text-start font-normal hover:bg-surface-secondary data-[selected=true]:border-accent data-[selected=true]:bg-accent-soft data-[selected=true]:text-foreground md:h-auto"
+                >
+                  <Icon icon={Puzzle} size={16} class="mt-0.5 shrink-0 text-muted" />
+                  <span class="min-w-0">
+                    <span class="block text-sm font-medium">{c.name ?? c.type}</span>
+                    {c.description && <span class="block text-xs text-muted">{c.description}</span>}
+                    <span class="block font-mono text-xs text-muted">{`custom:${c.type}`}</span>
+                  </span>
+                </ToggleButton>
               ))}
-            </ul>
+            </ToggleButtonGroup>
           </div>
         );
       }}
@@ -621,7 +637,7 @@ function StackForm(props: { kind: string; card: Signal<DashboardCard>; depth: nu
       ) : null}
       <div class="flex flex-col gap-2">
         <span class="text-sm font-medium">{t("dashboards.card_modal.stack_cards")}</span>
-        {() => (!rows().length ? <p class="rounded-xl border border-dashed border-separator py-4 text-center text-sm text-muted">{t("dashboards.card_modal.no_cards")}</p> : null)}
+        {() => (!rows().length ? <Empty size="sm" icon={LayoutGrid} title={t("dashboards.card_modal.no_cards")} /> : null)}
         <ul class="flex flex-col gap-1.5" role="list">
           <For each={rows()} by={(r) => r.key}>
             {(r) => (

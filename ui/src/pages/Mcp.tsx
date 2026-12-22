@@ -91,7 +91,7 @@ function UrlRow(props: { icon: typeof House; label: string; url: string | null; 
 
 function EndpointPanel(props: { info: McpInfo }) {
   return (
-    <section class="relative overflow-hidden rounded-2xl border border-separator bg-surface p-4 shadow-xs sm:p-5">
+    <Panel class="relative overflow-hidden">
       <div class="pointer-events-none absolute -end-20 -top-24 size-64 rounded-full bg-accent/15 blur-3xl" aria-hidden="true" />
       <div class="relative">
         <div class="mb-2 flex flex-wrap items-center gap-2">
@@ -113,7 +113,7 @@ function EndpointPanel(props: { info: McpInfo }) {
           <UrlRow icon={Globe} label={t("admin.mcp.endpoint_remote")} url={props.info.endpoint_remote} hint={t("admin.mcp.remote_off")} />
         </div>
       </div>
-    </section>
+    </Panel>
   );
 }
 
@@ -133,12 +133,10 @@ function ConnectPanel(props: { info: McpInfo }) {
   );
 
   return (
-    <Panel>
-      <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
-        <div class="flex items-center gap-2">
-          <Icon icon={Bot} size={18} class="text-muted" />
-          <h2 class="font-semibold">{t("admin.mcp.connect_title")}</h2>
-        </div>
+    <Panel
+      title={t("admin.mcp.connect_title")}
+      icon={Bot}
+      actions={
         <Segment aria-label={t("admin.mcp.client")} size="sm" selectedKey={client}>
           {/* i18n-ignore: product names */}
           <Segment.Item id="code">Claude Code</Segment.Item>
@@ -147,7 +145,8 @@ function ConnectPanel(props: { info: McpInfo }) {
           {/* i18n-ignore */}
           <Segment.Item id="web">claude.ai</Segment.Item>
         </Segment>
-      </div>
+      }
+    >
       {() => {
         const c = client();
         return untrack(() =>
@@ -233,17 +232,16 @@ function TokensPanel() {
       .join(" · ");
 
   return (
-    <Panel>
-      <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
-        <div class="min-w-0">
-          <h2 class="font-semibold">{t("admin.mcp.tokens_title")}</h2>
-          <p class="text-sm text-muted">{t("admin.mcp.tokens_intro")}</p>
-        </div>
+    <Panel
+      title={t("admin.mcp.tokens_title")}
+      description={t("admin.mcp.tokens_intro")}
+      actions={
         <Button variant="primary" size="sm" onPress={() => open.set(true)}>
           <Icon icon={Plus} size={16} />
           {t("admin.mcp.new_token")}
         </Button>
-      </div>
+      }
+    >
       <Loaded of={loader} empty={() => <p class="py-2 text-sm text-muted">{t("admin.mcp.tokens_empty")}</p>}>
         {(tokens) => (
           <ul class="-mx-1 divide-y divide-separator">
@@ -455,18 +453,17 @@ function AuditPanel() {
   const items = computed(() => rows() ?? []);
 
   return (
-    <Panel>
-      <div class="mb-3 flex items-center justify-between gap-3">
-        <div>
-          <h2 class="font-semibold">{t("admin.mcp.audit.title")}</h2>
-          <p class="text-sm text-muted">{t("admin.mcp.audit.intro")}</p>
-        </div>
+    <Panel
+      title={t("admin.mcp.audit.title")}
+      description={t("admin.mcp.audit.intro")}
+      actions={
         <Tip label={t("admin.mcp.audit.refresh")}>
           <Button isIconOnly size="sm" variant="ghost" aria-label={t("admin.mcp.audit.refresh")} isPending={busy()} onPress={load}>
             <Icon icon={RefreshCw} size={14} />
           </Button>
         </Tip>
-      </div>
+      }
+    >
       <Loaded of={loader} empty={() => <p class="py-2 text-sm text-muted">{t("admin.mcp.audit.empty")}</p>}>
         {() => (
           <Table>

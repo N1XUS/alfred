@@ -14,7 +14,7 @@ import { Copy, KeyRound, MailPlus, Trash2 } from "lucide";
 import { api } from "../../api/client.ts";
 import { attempt, isOwner, ROLE_LABEL } from "../../api/store.ts";
 import type { Invite, Role } from "../../api/types.ts";
-import { FIELD, FormDialog, Loaded, Panel, SectionTitle, SecretReveal, useLoad } from "../../components/common.tsx";
+import { FIELD, FormDialog, Loaded, Panel, SecretReveal, useLoad } from "../../components/common.tsx";
 import { confirm } from "../../components/confirm.tsx";
 import { Pick } from "../../components/Pick.tsx";
 import { Tip } from "../../components/Tip.tsx";
@@ -72,8 +72,16 @@ export function InvitesSection(props: { open: Signal<boolean>; onPasswordInstead
   return (
     <>
       {(list()?.length ?? 0) > 0 && (
-        <Panel class="mt-6">
-          <SectionTitle title={t("admin.invites.title")} icon={MailPlus} count={list()?.length} />
+        <Panel
+          class="mt-6"
+          title={
+            <>
+              {t("admin.invites.title")}
+              <span class="font-normal text-muted">· {list()?.length ?? 0}</span>
+            </>
+          }
+          icon={MailPlus}
+        >
           <Loaded of={loader}>
             {(invites) => (
               <ul class="divide-y divide-separator overflow-hidden rounded-2xl border border-separator">

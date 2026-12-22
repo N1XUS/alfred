@@ -124,13 +124,11 @@ export function UpdatePanel() {
   };
 
   return (
-    <Panel>
-      <div class="flex flex-col gap-3">
-        <div class="flex items-start justify-between gap-3">
-          <div>
-            <h2 class="font-semibold">{t("admin.update.title")}</h2>
-            <p class="text-sm text-muted">{t("admin.update.intro", { version: status()?.version ?? "…" })}</p>
-          </div>
+    <Panel
+      title={t("admin.update.title")}
+      description={t("admin.update.intro", { version: status()?.version ?? "…" })}
+      actions={
+        <>
           {() => {
             const l = status()?.last;
             return l ? (
@@ -139,7 +137,10 @@ export function UpdatePanel() {
               </Chip>
             ) : null;
           }}
-        </div>
+        </>
+      }
+    >
+      <div class="flex flex-col gap-3">
         {() => {
           const s = status();
           if (!s) return null;

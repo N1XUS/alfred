@@ -3,6 +3,8 @@
 // the event in progress marked. Adding and changing events goes through the assistant.
 import { computed, signal } from "@rivetjs/reactivity";
 import { clientEffect, For } from "@rivetjs/runtime/dom";
+import { Spinner } from "@rivetjs/ui/spinner";
+import { Status } from "@rivetjs/ui/status";
 import { api } from "../../api/client.ts";
 import { entity } from "../../api/ws.ts";
 import { dayLabel, houseDay, houseTimeZone, timeOnly } from "../../lib/format.ts";
@@ -61,7 +63,10 @@ export function Agenda(props: { entityId: string; preview?: boolean; maxHeight?:
     <div class={["min-h-0 flex-1 overflow-y-auto", props.maxHeight]}>
       {() =>
         events() === null ? (
-          <p class="py-2 text-xs text-muted">{t("common.status.loading")}</p>
+          <p class="flex items-center gap-2 py-2 text-xs text-muted">
+            <Spinner size="sm" />
+            {t("common.status.loading")}
+          </p>
         ) : !groups().length ? (
           <p class="py-2 text-xs text-muted">{props.start || props.end ? t("chat.cards.agenda_empty") : t("dashboards.widget.calendar.empty", { days: 7 })}</p>
         ) : null
@@ -74,7 +79,7 @@ export function Agenda(props: { entityId: string; preview?: boolean; maxHeight?:
               {g().items.map((ev) => (
                 <li class="flex items-baseline gap-2.5">
                   <span class="w-12 shrink-0 text-xs tabular-nums text-muted">{isDate(ev.start) ? t("dashboards.widget.calendar.all_day") : timeOnly(ev.start)}</span>
-                  <span class={["mt-1 size-1.5 shrink-0 self-start rounded-full", live(ev) ? "bg-accent" : "bg-separator"]} aria-hidden="true" />
+                  <Status size="sm" color={live(ev) ? "accent" : "default"} class="mt-1 self-start" aria-hidden="true" />
                   <span class="min-w-0 flex-1">
                     <span class={["block truncate text-sm", live(ev) ? "font-medium text-foreground" : "text-foreground"]}>{ev.summary}</span>
                     {ev.location && <span class="block truncate text-xs text-muted">{ev.location}</span>}

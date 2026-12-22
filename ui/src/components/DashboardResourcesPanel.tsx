@@ -17,7 +17,7 @@ import type { DashboardResource, DashboardResources } from "../api/types.ts";
 import { resourceLoad } from "../lib/customCards.ts";
 import { bytes } from "../lib/format.ts";
 import { t } from "../lib/i18n.ts";
-import { Loaded, Panel, useLoad } from "./common.tsx";
+import { Empty, Loaded, Panel, useLoad } from "./common.tsx";
 import { confirm } from "./confirm.tsx";
 
 const MAX_DEFAULT = 1024 * 1024;
@@ -99,19 +99,18 @@ export function DashboardResourcesPanel() {
   };
 
   return (
-    <Panel>
-      <div class="mb-1 flex flex-wrap items-center justify-between gap-2">
-        <h2 class="font-semibold">{t("admin.resources.title")}</h2>
-        <div class="flex gap-2">
-          <FileTrigger acceptedFileTypes={JS_TYPES} onSelect={(files) => void upload(files?.[0], null)}>
-            <Button size="sm" variant="secondary" isPending={busy() === "add"}>
-              <Icon icon={Upload} size={14} />
-              {t("admin.resources.upload")}
-            </Button>
-          </FileTrigger>
-        </div>
-      </div>
-      <p class="mb-4 text-sm text-muted">{t("admin.resources.intro")}</p>
+    <Panel
+      title={t("admin.resources.title")}
+      description={t("admin.resources.intro")}
+      actions={
+        <FileTrigger acceptedFileTypes={JS_TYPES} onSelect={(files) => void upload(files?.[0], null)}>
+          <Button size="sm" variant="secondary" isPending={busy() === "add"}>
+            <Icon icon={Upload} size={14} />
+            {t("admin.resources.upload")}
+          </Button>
+        </FileTrigger>
+      }
+    >
       <Loaded of={loader} label={t("admin.resources.title")} isEmpty={() => false}>
         {(v) => (
           <div class="flex flex-col gap-4">
@@ -130,7 +129,7 @@ export function DashboardResourcesPanel() {
             />
             <p class="-mt-2 text-xs text-muted">{t("admin.resources.safe_hint")}</p>
             {v().resources.length === 0 ? (
-              <p class="py-4 text-center text-sm text-muted">{t("admin.resources.empty")}</p>
+              <Empty size="sm" icon={FileCode} title={t("admin.resources.empty")} />
             ) : (
               <ul class="flex flex-col divide-y divide-separator rounded-xl border border-separator">
                 {v().resources.map((r) => (

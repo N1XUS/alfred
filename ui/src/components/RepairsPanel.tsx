@@ -80,10 +80,10 @@ export function RepairsPanel() {
   });
   const showIgnored = () => attempt(async () => repairs.set(await api.unignoreRepairs()), t("shell.repairs.show_ignored_failed"));
   return (
-    <Panel>
-      <div class="mb-1 flex items-center justify-between gap-2">
-        <h2 class="font-semibold">{t("shell.repairs.title")}</h2>
-        <div class="flex items-center gap-1">
+    <Panel
+      title={t("shell.repairs.title")}
+      actions={
+        <>
           {() => {
             const n = repairs()?.issues.length ?? 0;
             return n ? (
@@ -97,8 +97,9 @@ export function RepairsPanel() {
               <Icon icon={RefreshCw} size={14} />
             </Button>
           </Tip>
-        </div>
-      </div>
+        </>
+      }
+    >
       {() => {
         const r = repairs();
         if (!r) return <Loading />;

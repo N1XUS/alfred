@@ -7,6 +7,7 @@ import { clientEffect, For, Show } from "@rivetjs/runtime/dom";
 import { Button } from "@rivetjs/ui/button";
 import { Disclosure } from "@rivetjs/ui/disclosure";
 import { Switch } from "@rivetjs/ui/switch";
+import { Separator } from "@rivetjs/ui/separator";
 import { toast } from "@rivetjs/ui/toast";
 import { BellRing, CircleCheck, CircleHelp, DoorOpen, EyeOff, Lightbulb, LockOpen, Play, Plug, RotateCcw, ShieldOff, Warehouse } from "lucide";
 import { attempt, entityName } from "../../api/store.ts";
@@ -97,7 +98,8 @@ function SettingsRows(props: { s: () => CheckSettings }) {
   const s = props.s;
   const toggleKind = (k: string, on: boolean) => void save({ auto_fix: on ? [...s().auto_fix, k] : s().auto_fix.filter((x) => x !== k) });
   return (
-    <section class="mt-1 flex flex-col gap-2.5 border-t border-separator/60 pt-3" aria-label={t("home.check.auto_title")}>
+    <section class="mt-1 flex flex-col gap-2.5" aria-label={t("home.check.auto_title")}>
+      <Separator class="mb-0.5" />
       <p class="flex items-center gap-2.5 text-sm text-foreground">
         <Icon icon={BellRing} size={16} class="shrink-0 text-muted" />
         {t("home.check.auto_title")}
