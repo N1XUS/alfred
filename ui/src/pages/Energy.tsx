@@ -14,7 +14,7 @@ import { ChevronLeft, ChevronRight, Droplet, Flame, PlugZap, Settings2, SolarPan
 import { api, errorMessage } from "../api/client.ts";
 import { attempt, entityName, isAdmin } from "../api/store.ts";
 import { ENERGY_KEYS, type EnergyConfig, type EnergyKey, type EnergyPeriod, type EnergySummary, type StatMeta } from "../api/types.ts";
-import { Empty, LoadError, PageHeader, Panel, SectionTitle, FIELD, FormDialog } from "../components/common.tsx";
+import { Empty, LoadError, PageHeader, Panel, FIELD, FormDialog } from "../components/common.tsx";
 import { CollapsibleSection } from "../components/CollapsibleSection.tsx";
 import { periodLabel, statisticsMeta } from "../components/StatisticsChart.tsx";
 import { addDays, housePeriod, localDate, type HousePeriod } from "../lib/calendar.ts";
@@ -288,8 +288,7 @@ export function Energy() {
                       )}
                     </div>
 
-                    <Panel>
-                      <SectionTitle title={t("energy.chart.title")} icon={Zap} />
+                    <Panel title={t("energy.chart.title")} icon={Zap}>
                       {chart().length ? (
                         <BarChart
                           data={chart()}
@@ -307,8 +306,15 @@ export function Energy() {
                     </Panel>
 
                     {devices().length > 0 && (
-                      <Panel>
-                        <SectionTitle title={t("energy.devices.title")} icon={PlugZap} count={devices().length} />
+                      <Panel
+                        title={
+                          <>
+                            {t("energy.devices.title")}
+                            <span class="font-normal text-muted">· {devices().length}</span>
+                          </>
+                        }
+                        icon={PlugZap}
+                      >
                         <ul class="flex flex-col gap-3">
                           <For each={devices()} by={(d) => d.id}>
                             {(d) => (

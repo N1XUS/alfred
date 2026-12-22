@@ -7,6 +7,7 @@ import { clientEffect, ref } from "@rivetjs/runtime/dom";
 import { Button } from "@rivetjs/ui/button";
 import { Pick } from "../../components/Pick.tsx";
 import { Spinner } from "@rivetjs/ui/spinner";
+import { Status } from "@rivetjs/ui/status";
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, RefreshCw, Volume2, VolumeX, ZoomIn, ZoomOut } from "lucide";
 import { cameraLive, hasPtz, pictureUrl, ptzPresets, streamTypes, type StreamType } from "../../api/camera.ts";
 import { callService, entityName } from "../../api/store.ts";
@@ -68,9 +69,7 @@ export function CameraLive(props: {
         <>
           <div class="absolute start-2 top-2 flex items-center gap-1.5">
             <span class={PILL} data-camera-mode={status().mode ?? ""} title={status().error}>
-              <span
-                class={["size-1.5 rounded-full", status().phase === "playing" ? "bg-success" : status().phase === "retrying" ? "bg-danger" : "bg-warning"]}
-              />
+              <Status size="sm" color={status().phase === "playing" ? "success" : status().phase === "retrying" ? "danger" : "warning"} aria-hidden="true" />
               {props.label ? `${props.label} · ` : ""}
               {status().mode === "snapshot" ? t("dashboards.widget.camera.snapshot") : status().mode ? MODE_LABEL[status().mode!] : t("dashboards.widget.camera.connecting")}
             </span>

@@ -9,6 +9,7 @@ import { clientEffect, For, Show } from "@rivetjs/runtime/dom";
 import { Button } from "@rivetjs/ui/button";
 import { BarChart } from "@rivetjs/ui/chart";
 import { Segment } from "@rivetjs/ui/segment";
+import { Separator } from "@rivetjs/ui/separator";
 import { toast } from "@rivetjs/ui/toast";
 import { Car, Droplets, Flame, Lightbulb, Moon, PiggyBank, Plug, Sparkles, Sprout, ThermometerSun, Wind, X } from "lucide";
 import { api } from "../../api/client.ts";
@@ -19,7 +20,7 @@ import { formatCalendarDate, formatNumber, money } from "../../lib/format.ts";
 import { hubText, t } from "../../lib/i18n.ts";
 import type { IconData } from "../../lib/icons.ts";
 import { navigate } from "../../router.ts";
-import { Panel, SectionTitle } from "../common.tsx";
+import { Loading, Panel } from "../common.tsx";
 import { Tip } from "../Tip.tsx";
 
 
@@ -120,19 +121,18 @@ export function Savings() {
 
   return (
     <Show when={!failed()}>
-      <Panel>
-        <SectionTitle
-          title={t("energy.savings.title")}
-          icon={PiggyBank}
-          actions={
-            <Segment aria-label={t("energy.savings.period")} size="sm" selectedKey={picked}>
-              <Segment.Item id="week">{t("energy.range.week")}</Segment.Item>
-              <Segment.Item id="month">{t("energy.savings.days_30")}</Segment.Item>
-              <Segment.Item id="year">{t("energy.range.year")}</Segment.Item>
-            </Segment>
-          }
-        />
-        <Show when={report()} fallback={<p class="py-6 text-center text-sm text-muted">{t("energy.savings.loading")}</p>}>
+      <Panel
+        title={t("energy.savings.title")}
+        icon={PiggyBank}
+        actions={
+          <Segment aria-label={t("energy.savings.period")} size="sm" selectedKey={picked}>
+            <Segment.Item id="week">{t("energy.range.week")}</Segment.Item>
+            <Segment.Item id="month">{t("energy.savings.days_30")}</Segment.Item>
+            <Segment.Item id="year">{t("energy.range.year")}</Segment.Item>
+          </Segment>
+        }
+      >
+        <Show when={report()} fallback={<Loading label={t("energy.savings.loading")} />}>
           <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
             <span class="text-3xl font-semibold tabular-nums tracking-tight">{money(report()!.money, report()!.unit)}</span>
             <span class="text-sm text-muted">
@@ -179,7 +179,8 @@ export function Savings() {
           </Show>
 
           <Show when={report()!.waste?.count > 0}>
-            <div class="mt-5 border-t border-separator/60 pt-4">
+            <div class="mt-5">
+              <Separator class="mb-4" />
               <div class="flex flex-wrap items-baseline justify-between gap-2">
                 <h3 class="text-sm font-medium">{t("energy.savings.wasted", { period: period() })}</h3>
                 <span class="text-sm tabular-nums text-danger">
@@ -217,7 +218,8 @@ export function Savings() {
           </Show>
 
           <Show when={report()!.tips.length > 0 || isAdmin()}>
-            <div class="mt-5 border-t border-separator/60 pt-4">
+            <div class="mt-5">
+              <Separator class="mb-4" />
               <div class="mb-1 flex flex-wrap items-center justify-between gap-2">
                 <h3 class="flex items-center gap-2 text-sm font-medium">
                   <Icon icon={Lightbulb} size={16} class="text-warning" />

@@ -26,5 +26,6 @@
   "search": "Căutare",
   "search_placeholder": "Căutați melodii, artiști, albume, playlisturi…",
   "search_results": "Rezultate pentru „{query}”",
-  "search_empty": "Nu s-a găsit nimic pentru „{query}”."
+  "search_empty": "Nu s-a găsit nimic pentru „{query}”.",
+  "layout": "Aspect"
 }

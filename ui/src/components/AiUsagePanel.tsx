@@ -4,7 +4,7 @@ import { ProgressBar } from "@rivetjs/ui/progress-bar";
 import { api } from "../api/client.ts";
 import { formatCalendarDate, money } from "../lib/format.ts";
 import { t } from "../lib/i18n.ts";
-import { Loaded, Panel, SectionTitle, useLoad, type Load } from "./common.tsx";
+import { Loaded, Panel, useLoad, type Load, More } from "./common.tsx";
 import type { AiUsage } from "../api/types.ts";
 
 export const useAiUsage = (): Load<AiUsage> => useLoad(() => api.aiUsage());
@@ -19,8 +19,7 @@ const monthName = (m: string): string => {
 
 export function AiUsagePanel(props: { of: Load<AiUsage> }) {
   return (
-    <Panel>
-      <SectionTitle title={t("admin.ai.usage.title")} />
+    <Panel title={t("admin.ai.usage.title")}>
       <Loaded of={props.of} keepData>
         {(v) => (
           <div class="flex flex-col gap-4 text-sm">
@@ -62,9 +61,8 @@ export function AiUsagePanel(props: { of: Load<AiUsage> }) {
             )}
             {v().unpriced > 0 && <p class="text-xs text-muted">{t("admin.ai.usage.unpriced", { n: v().unpriced })}</p>}
             {v().earlier.length > 0 && (
-              <details>
-                <summary class="cursor-pointer rounded-sm text-xs font-medium outline-none focus-visible:ring-2 focus-visible:ring-focus">{t("admin.ai.usage.earlier")}</summary>
-                <ul class="mt-1.5 flex flex-col gap-1">
+              <More summary={t("admin.ai.usage.earlier")} triggerClass="text-foreground">
+                <ul class="flex flex-col gap-1">
                   {v().earlier.map((e) => (
                     <li class="flex justify-between gap-3">
                       <span>{monthName(e.month)}</span>
@@ -72,7 +70,7 @@ export function AiUsagePanel(props: { of: Load<AiUsage> }) {
                     </li>
                   ))}
                 </ul>
-              </details>
+              </More>
             )}
             <p class="text-xs text-muted">{t("admin.ai.usage.note")}</p>
           </div>

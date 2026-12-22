@@ -26,5 +26,6 @@
   "search": "חיפוש",
   "search_placeholder": "חיפוש שירים, אמנים, אלבומים, פלייליסטים…",
   "search_results": "תוצאות עבור „{query}”",
-  "search_empty": "לא נמצא דבר עבור „{query}”."
+  "search_empty": "לא נמצא דבר עבור „{query}”.",
+  "layout": "פריסה"
 }

@@ -4,10 +4,12 @@
 import { Icon } from "@rivetjs/kit/icon";
 import { computed, signal } from "@rivetjs/reactivity";
 import { clientEffect } from "@rivetjs/runtime/dom";
-import { Button } from "@rivetjs/ui/button";
 import { Segment } from "@rivetjs/ui/segment";
 import { Slider } from "@rivetjs/ui/slider";
+import { ToggleButton } from "@rivetjs/ui/toggle-button";
+import { ToggleButtonGroup } from "@rivetjs/ui/toggle-button-group";
 import { Sparkles } from "lucide";
+import { CHIP_ROW, CHIP_SOLID, SAME_LIST, firstKey } from "../../components/toggleClasses.ts";
 import { callService, entityName, isUnavailable } from "../../api/store.ts";
 import type { State } from "../../api/types.ts";
 import { entity } from "../../api/ws.ts";
@@ -68,24 +70,30 @@ function KelvinSlider(props: { entityId: string }) {
 
 function EffectPicker(props: { entityId: string; compact?: boolean }) {
   const st = entity(props.entityId);
-  const effects = computed(() => lightEffects(st()));
+  const effects = computed(() => lightEffects(st()), SAME_LIST);
   const current = computed(() => String(st()?.attributes.effect ?? ""));
   return (
-    <div role="group" aria-label={t("dashboards.widget.light.effects")} class="flex flex-wrap gap-1.5">
+    <ToggleButtonGroup
+      aria-label={t("dashboards.widget.light.effects")}
+      selectionMode="single"
+      disallowEmptySelection
+      isDetached
+      size="sm"
+      selectedKey={current()}
+      isDisabled={isUnavailable(st())}
+      class={CHIP_ROW}
+      onSelectionChange={(keys) => {
+        const fx = firstKey(keys);
+        if (fx !== undefined && fx !== current()) turnOn(st(), { effect: fx });
+      }}
+    >
       {effects().map((fx) => (
-        <Button
-          size="sm"
-          variant={current() === fx ? "primary" : "tertiary"}
-          aria-pressed={current() === fx ? "true" : "false"}
-          class={props.compact ? "h-7 px-2.5 text-xs" : undefined}
-          isDisabled={isUnavailable(st())}
-          onPress={() => turnOn(st(), { effect: fx })}
-        >
+        <ToggleButton id={fx} class={props.compact ? `${CHIP_SOLID} h-7 px-2.5 text-xs` : CHIP_SOLID}>
           {current() === fx && <Icon icon={Sparkles} size={12} />}
           {cap(fx.replace(/_/g, " "))}
-        </Button>
+        </ToggleButton>
       ))}
-    </div>
+    </ToggleButtonGroup>
   );
 }
 
@@ -98,24 +106,38 @@ function FavoriteSwatches(props: { entityId: string; favorites: RGB[]; size?: "s
     const f = rgbToHs(c);
     return Math.abs(f[0] - cur[0]) <= 3 && Math.abs(f[1] - cur[1]) <= 3;
   };
+  // Key = the favourite's index; selected = the first favourite matching the light's colour (follows the entity state).
+  const currentKey = computed(() => {
+    const i = props.favorites.findIndex((c) => isCurrent(c));
+    return i < 0 ? null : String(i);
+  });
   return (
-    <div role="group" aria-label={t("dashboards.widget.light.favorites")} class="flex flex-wrap gap-2">
-      {props.favorites.map((c) => (
-        <button
-          type="button"
+    <ToggleButtonGroup
+      aria-label={t("dashboards.widget.light.favorites")}
+      selectionMode="single"
+      disallowEmptySelection
+      isDetached
+      selectedKey={currentKey()}
+      isDisabled={isUnavailable(st())}
+      class="flex flex-wrap justify-start gap-2"
+      onSelectionChange={(keys) => {
+        const k = firstKey(keys);
+        const c = k === undefined ? undefined : props.favorites[Number(k)];
+        if (c && k !== currentKey()) sendColor(st(), rgbToHs(c));
+      }}
+    >
+      {props.favorites.map((c, i) => (
+        <ToggleButton
+          id={String(i)}
           class={[
-            "rounded-full border border-black/10 shadow-xs outline-none transition-transform duration-150 hover:scale-110 focus-visible:ring-2 focus-visible:ring-focus active:scale-95 dark:border-white/15",
+            "rounded-full border border-black/10 p-0 shadow-xs outline-none transition-transform duration-150 hover:scale-110 focus-visible:ring-2 focus-visible:ring-focus active:scale-95 data-[selected=true]:ring-2 data-[selected=true]:ring-foreground data-[selected=true]:ring-offset-2 data-[selected=true]:ring-offset-surface dark:border-white/15",
             props.size === "sm" ? "size-7" : "size-9",
-            isCurrent(c) && "ring-2 ring-foreground ring-offset-2 ring-offset-surface",
-          ]}
+          ].join(" ")}
           style={{ "background-color": rgbCss(c) }}
           aria-label={t("dashboards.widget.light.set_color", { color: rgbHex(c) })}
-          aria-pressed={isCurrent(c) ? "true" : "false"}
-          disabled={isUnavailable(st())}
-          onClick={() => sendColor(st(), rgbToHs(c))}
         />
       ))}
-    </div>
+    </ToggleButtonGroup>
   );
 }
 
@@ -161,6 +183,8 @@ export function LightPanel(props: { entityId: string }) {
   const st = entity(props.entityId);
   const hasColor = computed(() => lightHasColor(st()));
   const hasTemp = computed(() => lightHasColorTemp(st()));
+  // A boolean, so a state update does not re-create the effect row (and drop focus from the effect just picked).
+  const hasEffects = computed(() => lightEffects(st()).length > 0);
   const mode = signal<string | number | null>(String(st()?.attributes.color_mode ?? "") === "color_temp" || !lightHasColor(st()) ? "white" : "color");
   const favorites = favoritesFrom(undefined);
   return (
@@ -190,7 +214,7 @@ export function LightPanel(props: { entityId: string }) {
       {() => (hasTemp() && (mode() === "white" || !hasColor()) ? <KelvinSlider entityId={props.entityId} /> : null)}
       <GradientSection entityId={props.entityId} />
       {() =>
-        lightEffects(st()).length ? (
+        hasEffects() ? (
           <div class="flex flex-col gap-2">
             <span class="text-xs font-semibold uppercase tracking-wide text-muted">{t("dashboards.widget.light.effects")}</span>
             <EffectPicker entityId={props.entityId} />

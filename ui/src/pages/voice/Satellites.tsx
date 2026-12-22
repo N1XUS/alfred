@@ -8,7 +8,7 @@ import { Chip } from "@rivetjs/ui/chip";
 import { Speaker } from "lucide";
 import { api } from "../../api/client.ts";
 import { areaById, areas, attempt, entityAreaId, entityName, registry, upsertRegistry } from "../../api/store.ts";
-import { Empty, Panel, SectionTitle } from "../../components/common.tsx";
+import { Empty, Panel } from "../../components/common.tsx";
 import { Pick } from "../../components/Pick.tsx";
 import { locale, t } from "../../lib/i18n.ts";
 
@@ -28,9 +28,16 @@ export function SatellitesPanel() {
   };
   const missing = computed(() => sats().filter((e) => !entityAreaId(e.entity_id)).length);
   return (
-    <Panel>
-      <SectionTitle title={t("voice.sat.title")} icon={Speaker} count={sats().length} />
-      <p class="mb-3 text-sm text-muted">{t("voice.sat.hint")}</p>
+    <Panel
+      title={
+        <>
+          {t("voice.sat.title")}
+          <span class="font-normal text-muted">· {sats().length}</span>
+        </>
+      }
+      icon={Speaker}
+      description={t("voice.sat.hint")}
+    >
       {missing() > 0 && (
         <Alert status="warning" role="status" class="mb-3">
           <Alert.Indicator />

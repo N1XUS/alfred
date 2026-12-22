@@ -26,5 +26,6 @@
   "search": "搜尋",
   "search_placeholder": "搜尋歌曲、藝人、專輯、播放清單…",
   "search_results": "「{query}」的搜尋結果",
-  "search_empty": "找不到與「{query}」相關的內容。"
+  "search_empty": "找不到與「{query}」相關的內容。",
+  "layout": "版面配置"
 }

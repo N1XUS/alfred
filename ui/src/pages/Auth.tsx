@@ -10,6 +10,7 @@ import { Button } from "@rivetjs/ui/button";
 import { Card } from "@rivetjs/ui/card";
 import { Spinner } from "@rivetjs/ui/spinner";
 import { TextField } from "@rivetjs/ui/textfield";
+import { Separator } from "@rivetjs/ui/separator";
 import { toast } from "@rivetjs/ui/toast";
 import { ArchiveRestore, ArrowLeft, ArrowRight, CloudOff, DoorOpen, Home, KeyRound, Languages, LogIn, MapPin, RefreshCw, ShieldCheck, Sparkles, Upload } from "lucide";
 import { api, errorCode, errorMessage, errorStatus, token } from "../api/client.ts";
@@ -444,7 +445,8 @@ export function Onboarding() {
               <div class="flex flex-col gap-4">
                 <p class="text-sm text-muted">{t("auth.onboarding.secure_intro")}</p>
                 <SecureTrust target={secureUrl} />
-                <div class="flex flex-col items-center gap-1 border-t border-separator pt-3">
+                <div class="flex flex-col items-center gap-1">
+                  <Separator class="mb-2" />
                   <Button variant="secondary" class="w-full" onPress={() => go(returnTo())}>
                     {t("auth.onboarding.secure_skip")}
                     <Icon icon={ArrowRight} size={16} class="rtl:-scale-x-100" />

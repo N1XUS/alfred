@@ -8,6 +8,7 @@ import { computed, signal, untrack } from "@rivetjs/reactivity";
 import { clientEffect, For } from "@rivetjs/runtime/dom";
 import { Button } from "@rivetjs/ui/button";
 import { SearchField } from "@rivetjs/ui/search-field";
+import { Segment } from "@rivetjs/ui/segment";
 import { Pick } from "./Pick.tsx";
 import { Spinner } from "@rivetjs/ui/spinner";
 import { toast } from "@rivetjs/ui/toast";
@@ -43,7 +44,7 @@ import { callService, entityName } from "../api/store.ts";
 import { entity, entityIds } from "../api/ws.ts";
 import type { IconData } from "../lib/icons.ts";
 import { t } from "../lib/i18n.ts";
-import { Empty, FIELD, FIELD_CLASS, LoadError } from "./common.tsx";
+import { Empty, FIELD, FIELD_CLASS, LoadError, Loading } from "./common.tsx";
 import { Tip } from "./Tip.tsx";
 
 const CLASS_ICON: Record<string, IconData> = {
@@ -222,30 +223,20 @@ export function MediaBrowser(props: { target?: string; class?: string }) {
           <Pick variant={FIELD} label={t("media.browse")} aria-label={t("media.browse")} items={libraryItems()} value={library} />
         </div>
         <div class="flex items-center gap-1">
-          <Tip label={t("media.grid_view")}>
-            <Button
-              isIconOnly
-              size="sm"
-              variant={asList() ? "ghost" : "secondary"}
-              aria-label={t("media.grid_view")}
-              aria-pressed={asList() ? "false" : "true"}
-              onPress={() => view.set("grid")}
-            >
+          {/* Grid / list: the selection shows the effective layout ("auto" picks one from the folder's media class). */}
+          <Segment
+            aria-label={t("media.layout")}
+            size="sm"
+            selectedKey={asList() ? "list" : "grid"}
+            onSelectionChange={(k) => view.set(k === "list" ? "list" : "grid")}
+          >
+            <Segment.Item id="grid" aria-label={t("media.grid_view")}>
               <Icon icon={LayoutGrid} size={16} />
-            </Button>
-          </Tip>
-          <Tip label={t("media.list_view")}>
-            <Button
-              isIconOnly
-              size="sm"
-              variant={asList() ? "secondary" : "ghost"}
-              aria-label={t("media.list_view")}
-              aria-pressed={asList() ? "true" : "false"}
-              onPress={() => view.set("list")}
-            >
+            </Segment.Item>
+            <Segment.Item id="list" aria-label={t("media.list_view")}>
               <Icon icon={List} size={16} />
-            </Button>
-          </Tip>
+            </Segment.Item>
+          </Segment>
           <Tip label={t("media.reload")}>
             <Button isIconOnly size="sm" variant="ghost" aria-label={t("media.reload")} isDisabled={loading()} onPress={reload}>
               <Icon icon={RefreshCw} size={16} />
@@ -313,10 +304,7 @@ export function MediaBrowser(props: { target?: string; class?: string }) {
         {error() ? (
           <LoadError message={error()} onRetry={reload} />
         ) : !current() && loading() ? (
-          <div class="flex items-center justify-center gap-3 py-16 text-sm text-muted">
-            <Spinner size="md" />
-            <span>{t("media.loading")}</span>
-          </div>
+          <Loading label={t("media.loading")} />
         ) : current() && !children().length && !loading() ? (
           isSearch(current()) ? (
             <Empty icon={FolderOpen} title={t("media.empty_title")} description={t("media.search_empty", { query: current()?.media_content_id ?? "" })} />

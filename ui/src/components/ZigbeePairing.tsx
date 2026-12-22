@@ -9,12 +9,13 @@ import { Button } from "@rivetjs/ui/button";
 import { Chip } from "@rivetjs/ui/chip";
 import { Modal } from "@rivetjs/ui/modal";
 import { Spinner } from "@rivetjs/ui/spinner";
-import { CircleCheck, CircleX, Radio, TimerOff } from "lucide";
+import { CircleCheck, CircleX, Radar, Radio, TimerOff } from "lucide";
 import { attempt } from "../api/store.ts";
 import { connection } from "../api/ws.ts";
 import { PERMIT_JOIN_MAX, refreshZigbee, zigbeeApi, type Z2mLiveEvent } from "../api/zigbee.ts";
 import { mmss } from "../lib/format.ts";
 import { t } from "../lib/i18n.ts";
+import { Empty } from "./common.tsx";
 import { onHubEvent } from "./live.tsx";
 
 type JoinStatus = "joined" | "interviewing" | "successful" | "failed";
@@ -126,9 +127,7 @@ export function ZigbeePairingDialog(props: { open: Signal<boolean>; remaining: (
           <p class="mb-2 text-sm font-semibold text-foreground">{t("devices.zigbee.pair.new_devices")}</p>
           {() =>
             joined().length === 0 ? (
-              <p class="rounded-xl border border-dashed border-separator px-4 py-6 text-center text-sm text-muted">
-                {t("devices.zigbee.pair.waiting")}
-              </p>
+              <Empty size="sm" icon={Radar} title={t("devices.zigbee.pair.waiting")} />
             ) : null
           }
           <ul class="flex flex-col gap-2">

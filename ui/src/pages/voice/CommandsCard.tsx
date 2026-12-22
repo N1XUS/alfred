@@ -8,6 +8,7 @@ import { Alert } from "@rivetjs/ui/alert";
 import { Button } from "@rivetjs/ui/button";
 import { Chip } from "@rivetjs/ui/chip";
 import { ProgressBar } from "@rivetjs/ui/progress-bar";
+import { Separator } from "@rivetjs/ui/separator";
 import { TextField } from "@rivetjs/ui/textfield";
 import { toast } from "@rivetjs/ui/toast";
 import { Download, Mic, MicVocal, Power, ShieldCheck, Square, Trash2 } from "lucide";
@@ -15,7 +16,7 @@ import { api, errorMessage } from "../../api/client.ts";
 import { attempt, registry, upsertRegistry } from "../../api/store.ts";
 import { voiceApi, type SpeechEngine, type Unheard } from "../../api/voice.ts";
 import { confirm } from "../../components/confirm.tsx";
-import { FIELD, LoadError, Loading, Panel, SectionTitle } from "../../components/common.tsx";
+import { FIELD, LoadError, Loading, Panel } from "../../components/common.tsx";
 import { Pick } from "../../components/Pick.tsx";
 import { bytes, count } from "../../lib/format.ts";
 import { hubText, locale, localeInfo, t } from "../../lib/i18n.ts";
@@ -99,18 +100,17 @@ export function CommandsCard(props: { onChanged: () => Promise<void> }) {
       : t("voice.cmd.size_none", { memory: bytes((chosen()?.memory_mb ?? 0) * 1024 * 1024) });
 
   return (
-    <Panel>
-      <SectionTitle
-        title={t("voice.cmd.title")}
-        icon={MicVocal}
-        actions={
-          ready() ? (
-            <Chip size="sm" variant="soft" color="success">
-              {t("voice.cmd.on")}
-            </Chip>
-          ) : undefined
-        }
-      />
+    <Panel
+      title={t("voice.cmd.title")}
+      icon={MicVocal}
+      actions={
+        ready() ? (
+          <Chip size="sm" variant="soft" color="success">
+            {t("voice.cmd.on")}
+          </Chip>
+        ) : undefined
+      }
+    >
       {() =>
         loadError() ? (
           <LoadError message={loadError()} onRetry={() => void poll()} />
@@ -184,7 +184,8 @@ export function CommandsCard(props: { onChanged: () => Promise<void> }) {
             </p>
 
             {ready() && !working() && (
-              <div class="flex flex-col gap-3 border-t border-separator pt-4">
+              <div class="flex flex-col gap-3">
+                <Separator class="mb-1" />
                 {languagePick()}
                 {language() !== st()!.language && (
                   <div class="flex flex-wrap items-center gap-3">
@@ -325,7 +326,11 @@ function Ready(props: { st: SpeechEngine; onAlias: () => Promise<void> }) {
           <p class="mb-1.5 text-sm font-medium">{t("voice.cmd.examples")}</p>
           <ul class="flex flex-wrap gap-1.5">
             <For each={props.st.examples} by={(e) => e}>
-              {(e) => <li class="rounded-full bg-surface-secondary px-3 py-1 text-sm">{quoted(e())}</li>}
+              {(e) => (
+                <li>
+                  <Chip size="lg">{quoted(e())}</Chip>
+                </li>
+              )}
             </For>
           </ul>
         </div>

@@ -13,6 +13,9 @@ import { Label } from "@rivetjs/ui/label";
 import { Pick } from "./Pick.tsx";
 import { Switch } from "@rivetjs/ui/switch";
 import { TextArea } from "@rivetjs/ui/textarea";
+import { ToggleButton } from "@rivetjs/ui/toggle-button";
+import { ToggleButtonGroup } from "@rivetjs/ui/toggle-button-group";
+import { CHIP_ROW, CHIP_SOLID } from "./toggleClasses.ts";
 import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide";
 import { api, errorMessage } from "../api/client.ts";
 import type { Condition, Dict, ServiceDesc, Trigger } from "../api/types.ts";
@@ -1139,20 +1142,22 @@ function Weekdays(props: { value: string[]; onChange: (v: string[]) => void }) {
   return (
     <div>
       <p class="mb-1 text-xs font-medium">{t("automations.step.days")}</p>
-      <div class="flex flex-wrap gap-1.5">
+      {/* Controlled by the step's value; a change reports the days in week order. */}
+      <ToggleButtonGroup
+        aria-label={t("automations.step.days")}
+        selectionMode="multiple"
+        isDetached
+        size="sm"
+        selectedKeys={props.value}
+        class={CHIP_ROW}
+        onSelectionChange={(keys) => props.onChange(DAYS.filter((d) => keys.has(d)))}
+      >
         {DAYS.map((d, i) => (
-          <Button
-            size="sm"
-            variant={props.value.includes(d) ? "primary" : "secondary"}
-            aria-pressed={props.value.includes(d)}
-            onPress={() =>
-              props.onChange(props.value.includes(d) ? props.value.filter((x) => x !== d) : DAYS.filter((x) => x === d || props.value.includes(x)))
-            }
-          >
+          <ToggleButton id={d} class={CHIP_SOLID} aria-label={weekday(dayDate(i), "long")}>
             {weekday(dayDate(i), "short")}
-          </Button>
+          </ToggleButton>
         ))}
-      </div>
+      </ToggleButtonGroup>
     </div>
   );
 }

@@ -10,13 +10,13 @@ import { Button } from "@rivetjs/ui/button";
 import { CodeBlock } from "@rivetjs/ui/code-block";
 import { DescriptionList } from "@rivetjs/ui/description-list";
 import { Tabs } from "@rivetjs/ui/tabs";
-import { Copy, FileJson, Power, RefreshCw } from "lucide";
+import { Copy, FileJson, FileText, Power, RefreshCw } from "lucide";
 import { api } from "../../api/client.ts";
 import { downloadHubDiagnostics } from "../../api/flows.ts";
 import { attempt, isAdmin, isOwner } from "../../api/store.ts";
 import { ResetPanel } from "../../components/ResetPanel.tsx";
 import type { SafeMode } from "../../api/types.ts";
-import { Loading, Panel, Loaded, useLoad } from "../../components/common.tsx";
+import { Empty, Loading, Panel, Loaded, useLoad, More } from "../../components/common.tsx";
 import { confirm } from "../../components/confirm.tsx";
 import { HttpsPanel } from "../../components/HttpsPanel.tsx";
 import { TerminalPanel } from "../../components/TerminalPanel.tsx";
@@ -71,10 +71,9 @@ function SafeModePanel(props: {
           <p>{hubText(m, "reason")}</p>
           <p class="mt-1">{t("admin.system.safe_mode.body")}</p>
           {m.crash && (
-            <details class="mt-2">
-              <summary class="cursor-pointer">{t("admin.system.safe_mode.crash_note")}</summary>
-              <Snippet class="mt-2" code={m.crash} label={t("admin.system.safe_mode.crash_note")} maxHeight="16rem" wrap copy />
-            </details>
+            <More class="mt-2" summary={t("admin.system.safe_mode.crash_note")} triggerClass="text-sm font-normal text-inherit" bodyClass="pt-2">
+              <Snippet code={m.crash} label={t("admin.system.safe_mode.crash_note")} maxHeight="16rem" wrap copy />
+            </More>
           )}
           {m.forced ? (
             <p class="mt-1">
@@ -248,15 +247,16 @@ export function SystemSection() {
               ) : null;
             }}
             {isAdmin() && <div id="settings-repairs" class="scroll-mt-4"><RepairsPanel /></div>}
-            <Panel>
-              <div class="mb-3 flex items-center justify-between gap-2">
-                <h2 class="font-semibold">{t("admin.system.info.title")}</h2>
+            <Panel
+              title={t("admin.system.info.title")}
+              actions={
                 <Tip label={t("admin.system.refresh")}>
                   <Button isIconOnly size="sm" variant="ghost" aria-label={t("admin.system.refresh")} onPress={load}>
                     <Icon icon={RefreshCw} size={14} />
                   </Button>
                 </Tip>
-              </div>
+              }
+            >
               <Loaded of={loader}>
                 {() => (
                   <DescriptionList class="text-sm">
@@ -271,9 +271,7 @@ export function SystemSection() {
               </Loaded>
             </Panel>
             {isAdmin() && (
-              <Panel>
-                <h2 class="mb-1 font-semibold">{t("admin.system.maintenance.title")}</h2>
-                <p class="mb-3 text-sm text-muted">{t("admin.system.maintenance.intro")}</p>
+              <Panel title={t("admin.system.maintenance.title")} description={t("admin.system.maintenance.intro")}>
                 <div class="flex flex-wrap gap-2">
                   <Button variant="secondary" isPending={diagnosing()} onPress={diagnostics}>
                     <Icon icon={FileJson} size={16} />
@@ -288,10 +286,10 @@ export function SystemSection() {
               </Panel>
             )}
             <div id="settings-logs" class="scroll-mt-4">
-              <Panel>
-                <div class="mb-3 flex items-center justify-between gap-2">
-                  <h2 class="font-semibold">{t("admin.system.logs.title")}</h2>
-                  <div class="flex items-center gap-1">
+              <Panel
+                title={t("admin.system.logs.title")}
+                actions={
+                  <>
                     <Tip label={t("admin.system.logs.copy")}>
                       <Button
                         isIconOnly
@@ -309,13 +307,14 @@ export function SystemSection() {
                         <Icon icon={RefreshCw} size={14} />
                       </Button>
                     </Tip>
-                  </div>
-                </div>
+                  </>
+                }
+              >
                 {() =>
                   logs() === null ? (
                     <Loading />
                   ) : !logs()!.length ? (
-                    <p class="py-6 text-center text-sm text-muted">{t("admin.system.logs.empty")}</p>
+                    <Empty size="sm" icon={FileText} title={t("admin.system.logs.empty")} />
                   ) : (
                     <CodeBlock dir="ltr" style={{ "--code-block-max-height": "24rem" }}>
                       <CodeBlock.Code language="log" code={logText()} />

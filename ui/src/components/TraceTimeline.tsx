@@ -3,10 +3,13 @@
 // (delays, wait_for_trigger) made visible, what it did in plain words and the variables it changed.
 import { signal } from "@rivetjs/reactivity";
 import { clientEffect } from "@rivetjs/runtime/dom";
+import { Spinner } from "@rivetjs/ui/spinner";
+import { Status } from "@rivetjs/ui/status";
 import { api } from "../api/client.ts";
 import type { Dict, Trace, TraceStep } from "../api/types.ts";
 import { dateTime } from "../lib/format.ts";
 import { t } from "../lib/i18n.ts";
+import { More } from "./common.tsx";
 import { Snippet } from "./Snippet.tsx";
 
 const fmtMs = (ms: number) =>
@@ -91,7 +94,7 @@ export function TraceTimeline(props: { trace: Trace }) {
               )}
               <li class="flex items-start gap-3 py-1">
                 <span class="w-14 shrink-0 pt-0.5 text-end font-mono text-[11px] tabular-nums text-muted">{Number.isNaN(at) ? "" : `+${fmtMs(at - t0)}`}</span>
-                <span class={["mt-1.5 size-2.5 shrink-0 rounded-full", s.error ? "bg-danger" : "bg-accent"]} aria-hidden="true" />
+                <Status color={s.error ? "danger" : "accent"} class="mt-1.5" aria-hidden="true" />
                 <div class="min-w-0 flex-1">
                   <p class="text-xs">
                     <span class="font-medium">{stepLabel(s.path)}</span>
@@ -99,10 +102,9 @@ export function TraceTimeline(props: { trace: Trace }) {
                   </p>
                   {s.changed && <Vars vars={s.changed} label={t("automations.trace.changed_variables")} />}
                   {!s.error && s.result !== null && typeof s.result === "object" && !PLAIN.some((k) => k in (s.result as Dict)) && (
-                    <details class="mt-0.5">
-                      <summary class="cursor-pointer text-[11px] text-muted">{t("automations.trace.details")}</summary>
-                      <Snippet class="mt-1" code={JSON.stringify(s.result, null, 2)} language="json" label={t("automations.trace.details")} maxHeight="16rem" />
-                    </details>
+                    <More class="mt-0.5" summary={t("automations.trace.details")} triggerClass="text-[11px] font-normal" bodyClass="pt-1">
+                      <Snippet code={JSON.stringify(s.result, null, 2)} language="json" label={t("automations.trace.details")} maxHeight="16rem" />
+                    </More>
                   )}
                 </div>
               </li>
@@ -128,23 +130,29 @@ export function RecentRuns(props: { traceKey: string }) {
     <>
       {() =>
         traces() === null ? (
-          <p class="text-xs text-muted">{t("common.status.loading")}</p>
+          <p class="flex items-center gap-2 text-xs text-muted">
+            <Spinner size="sm" />
+            {t("common.status.loading")}
+          </p>
         ) : !traces()!.length ? (
           <p class="text-xs text-muted">{t("automations.trace.no_runs")}</p>
         ) : (
           <ul class="flex flex-col gap-2">
             {traces()!.map((tr) => (
               <li class="rounded-xl border border-separator px-3 py-2">
-                <details>
-                  <summary class="flex cursor-pointer items-center gap-2 text-xs">
-                    <span class={["size-2 shrink-0 rounded-full", tr.error ? "bg-danger" : tr.finished ? "bg-success" : "bg-warning"]} aria-hidden="true" />
-                    <span class="font-medium">{dateTime(tr.started)}</span>
-                    <span class="truncate text-muted">{tr.error ? t("automations.trace.failed", { error: tr.error }) : (tr.outcome ?? "")}</span>
-                  </summary>
-                  <div class="mt-2">
-                    <TraceTimeline trace={tr} />
-                  </div>
-                </details>
+                <More
+                  summary={
+                    <>
+                      <Status color={tr.error ? "danger" : tr.finished ? "success" : "warning"} aria-hidden="true" />
+                      <span class="font-medium text-foreground">{dateTime(tr.started)}</span>
+                      <span class="min-w-0 truncate font-normal">{tr.error ? t("automations.trace.failed", { error: tr.error }) : (tr.outcome ?? "")}</span>
+                    </>
+                  }
+                  triggerClass="gap-2"
+                  bodyClass="pt-2"
+                >
+                  <TraceTimeline trace={tr} />
+                </More>
               </li>
             ))}
           </ul>

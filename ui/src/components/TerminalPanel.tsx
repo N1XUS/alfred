@@ -18,7 +18,7 @@ import { hubText, t, tOr } from "../lib/i18n.ts";
 import { recoverFromChunkError } from "../lib/chunks.ts";
 import type { TerminalKey } from "../lib/terminalKeys.ts";
 import { resolvedTheme } from "../lib/theme.ts";
-import { FIELD, FormDialog, Loaded, Panel, useLoad } from "./common.tsx";
+import { FIELD, FormDialog, Loaded, Panel, useLoad, More } from "./common.tsx";
 import { OtpField } from "./OtpField.tsx";
 import type { TerminalExit, TerminalHandle } from "./terminal/xterm.ts";
 
@@ -217,9 +217,7 @@ export function TerminalPanel() {
   );
 
   return (
-    <Panel>
-      <h2 class="mb-1 font-semibold">{t("admin.terminal.title")}</h2>
-      <p class="mb-3 text-sm text-muted">{t("admin.terminal.intro")}</p>
+    <Panel title={t("admin.terminal.title")} description={t("admin.terminal.intro")}>
       <Loaded of={status} keepData>
         {(s) => (
           <div class="flex flex-col gap-3">
@@ -279,10 +277,9 @@ export function TerminalPanel() {
               </div>
             )}
             {!ticket() && !s().blocked && s().enabled && (
-              <details class="text-sm text-muted">
-                <summary class="cursor-pointer">{t("admin.terminal.about")}</summary>
-                <div class="mt-2">{facts(s())}</div>
-              </details>
+              <More summary={t("admin.terminal.about")} triggerClass="text-sm font-normal" bodyClass="pt-2 text-sm text-muted">
+                {facts(s())}
+              </More>
             )}
           </div>
         )}

@@ -10,7 +10,7 @@ import { BookOpen, RefreshCw } from "lucide";
 import { errorMessage } from "../../api/client.ts";
 import { attempt } from "../../api/store.ts";
 import { voiceApi, type GrammarInfo } from "../../api/voice.ts";
-import { Loading, Panel, SectionTitle } from "../../components/common.tsx";
+import { Loading, Panel } from "../../components/common.tsx";
 import { count, dateTime } from "../../lib/format.ts";
 import { t } from "../../lib/i18n.ts";
 import { Snippet } from "../../components/Snippet.tsx";
@@ -46,18 +46,17 @@ export function GrammarPanel() {
   };
 
   return (
-    <Panel>
-      <SectionTitle
-        title={t("voice.grammar.title")}
-        icon={BookOpen}
-        actions={
-          <Button size="sm" variant="secondary" isPending={busy()} onPress={() => void regenerate()}>
-            <Icon icon={RefreshCw} size={14} />
-            {t("voice.grammar.regenerate")}
-          </Button>
-        }
-      />
-      <p class="mb-3 text-xs text-muted">{t("voice.grammar.hint")}</p>
+    <Panel
+      title={t("voice.grammar.title")}
+      icon={BookOpen}
+      description={t("voice.grammar.hint")}
+      actions={
+        <Button size="sm" variant="secondary" isPending={busy()} onPress={() => void regenerate()}>
+          <Icon icon={RefreshCw} size={14} />
+          {t("voice.grammar.regenerate")}
+        </Button>
+      }
+    >
       {() =>
         error() ? (
           <Alert status="warning">

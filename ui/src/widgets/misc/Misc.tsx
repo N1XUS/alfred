@@ -2,9 +2,11 @@
 // Small alternative widgets: lock.button, select.buttons, number.stepper, number.input.
 import { Icon } from "@rivetjs/kit/icon";
 import { computed } from "@rivetjs/reactivity";
-import { Button } from "@rivetjs/ui/button";
 import { NumberField } from "@rivetjs/ui/number-field";
+import { ToggleButton } from "@rivetjs/ui/toggle-button";
+import { ToggleButtonGroup } from "@rivetjs/ui/toggle-button-group";
 import { Lock, LockOpen } from "lucide";
+import { CHIP_ROW, CHIP_SOLID, SAME_LIST, firstKey } from "../../components/toggleClasses.ts";
 import { callService, domainOf, isUnavailable } from "../../api/store.ts";
 import { entity } from "../../api/ws.ts";
 import { formatNumber, formatState } from "../../lib/format.ts";
@@ -49,29 +51,34 @@ export function LockButtonWidget(props: WidgetProps) {
 
 export function SelectButtons(props: WidgetProps) {
   const st = entity(props.entityId);
-  const options = computed(() => list(st()?.attributes.options));
+  const options = computed(() => list(st()?.attributes.options), SAME_LIST);
   return (
     <WidgetFrame entityId={props.entityId} size={props.size} widget="select.buttons">
       <WidgetHeader entityId={props.entityId} />
-      <div role="group" aria-label={t("dashboards.widget.select.options")} class="mt-auto flex flex-wrap gap-1.5">
+      <ToggleButtonGroup
+        aria-label={t("dashboards.widget.select.options")}
+        selectionMode="single"
+        disallowEmptySelection
+        isDetached
+        size="sm"
+        selectedKey={st()?.state ?? null}
+        isDisabled={isUnavailable(st())}
+        class={`${CHIP_ROW} mt-auto`}
+        onSelectionChange={(keys) => {
+          const o = firstKey(keys);
+          if (o !== undefined && o !== st()?.state)
+            void callService(domainOf(props.entityId), "select_option", {
+              entity_id: props.entityId,
+              option: o,
+            });
+        }}
+      >
         {options().map((o) => (
-          <Button
-            size="sm"
-            variant={st()?.state === o ? "primary" : "tertiary"}
-            aria-pressed={st()?.state === o ? "true" : "false"}
-            isDisabled={isUnavailable(st())}
-            onPress={() =>
-              st()?.state !== o &&
-              void callService(domainOf(props.entityId), "select_option", {
-                entity_id: props.entityId,
-                option: o,
-              })
-            }
-          >
+          <ToggleButton id={o} class={CHIP_SOLID}>
             {o}
-          </Button>
+          </ToggleButton>
         ))}
-      </div>
+      </ToggleButtonGroup>
     </WidgetFrame>
   );
 }

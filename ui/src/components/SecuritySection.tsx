@@ -11,11 +11,11 @@ import { Modal } from "@rivetjs/ui/modal";
 import { QRCode } from "@rivetjs/ui/qr-code";
 import { Switch } from "@rivetjs/ui/switch";
 import { TextField } from "@rivetjs/ui/textfield";
-import { Copy, Download, House, KeyRound, Plus, RefreshCw, ShieldCheck, ShieldOff, Unlock, X } from "lucide";
+import { Copy, Download, House, KeyRound, Plus, RefreshCw, ScrollText, ShieldCheck, ShieldOff, Unlock, X } from "lucide";
 import { api, errorMessage } from "../api/client.ts";
 import { attempt, entityName, isAdmin, user } from "../api/store.ts";
 import type { AccessEntry, BlockedLogin, HistoryWindows, SecuritySettings } from "../api/types.ts";
-import { FIELD, Panel, Loaded, useLoad, FormDialog } from "./common.tsx";
+import { Empty, FIELD, Panel, Loaded, useLoad, FormDialog, More } from "./common.tsx";
 import { OtpField } from "./OtpField.tsx";
 import { Pick } from "./Pick.tsx";
 import { dateTime, relativeTime } from "../lib/format.ts";
@@ -63,9 +63,7 @@ function SecuritySettingsPanel() {
     if (cur) void save({ history_hours: { ...cur.history_hours, [role]: v === "" ? null : Number(v) } });
   };
   return (
-    <Panel>
-      <h2 class="mb-1 font-semibold">{t("admin.security.protection.title")}</h2>
-      <p class="mb-4 text-sm text-muted">{t("admin.security.protection.intro")}</p>
+    <Panel title={t("admin.security.protection.title")} description={t("admin.security.protection.intro")}>
       <Loaded of={loader}>
         {() => (
           <div class="flex flex-col gap-5">
@@ -192,16 +190,15 @@ function AccessLogPanel() {
   const userItems = () => [{ value: "", label: t("admin.security.log.everyone") }, ...(people.data() ?? []).map((u) => ({ value: u.id, label: u.name || u.username }))];
   const kindItems = () => [{ value: "", label: t("admin.security.log.everything") }, ...kinds().map((k) => ({ value: k, label: kindLabel(k) }))];
   return (
-    <Panel>
-      <div class="mb-3 flex items-start justify-between gap-3">
-        <div>
-          <h2 class="mb-1 font-semibold">{t("admin.security.log.title")}</h2>
-          <p class="text-sm text-muted">{t("admin.security.log.intro")}</p>
-        </div>
+    <Panel
+      title={t("admin.security.log.title")}
+      description={t("admin.security.log.intro")}
+      actions={
         <Button isIconOnly size="sm" variant="ghost" aria-label={t("admin.security.refresh")} isDisabled={loading()} onPress={() => void load()}>
           <Icon icon={RefreshCw} size={14} />
         </Button>
-      </div>
+      }
+    >
       <div class="mb-3 grid gap-2 sm:grid-cols-3">
         <Pick aria-label={t("admin.security.log.person")} items={userItems()} value={who} />
         <Pick aria-label={t("admin.security.log.what")} items={kindItems()} value={kind} />
@@ -209,7 +206,11 @@ function AccessLogPanel() {
       </div>
       {error() && <p class="py-2 text-sm text-danger">{error()}</p>}
       {rows().length === 0 && !loading() && !error() ? (
-        <p class="py-4 text-center text-sm text-muted">{who() || kind() || outcome() ? t("admin.security.log.empty_filtered") : t("admin.security.log.empty")}</p>
+        <Empty
+          size="sm"
+          icon={ScrollText}
+          title={who() || kind() || outcome() ? t("admin.security.log.empty_filtered") : t("admin.security.log.empty")}
+        />
       ) : (
         <ul class="divide-y divide-separator">
           <For each={rows()} by={(e) => e.id}>
@@ -380,10 +381,9 @@ function TwoFactorPanel() {
           <div class="rounded-2xl bg-white p-3">
             <QRCode value={() => uri()} size={200} aria-label={t("admin.security.mfa.qr_label")} />
           </div>
-          <details class="w-full text-center text-xs text-muted">
-            <summary class="cursor-pointer">{t("admin.security.mfa.cant_scan")}</summary>
-            <p class="mt-2 break-all font-mono text-sm text-foreground select-all" dir="ltr">{secret().replace(/(.{4})/g, "$1 ").trim()}</p>
-          </details>
+          <More class="flex w-full flex-col items-center" summary={t("admin.security.mfa.cant_scan")} triggerClass="mx-0 font-normal">
+            <p class="break-all text-center font-mono text-sm text-foreground select-all" dir="ltr">{secret().replace(/(.{4})/g, "$1 ").trim()}</p>
+          </More>
           <OtpField label={t("admin.security.mfa.code_label")} value={code} isDisabled={busy()} onComplete={() => void finishSetup()} />
           <button type="submit" class="hidden" />
         </form>
@@ -487,9 +487,7 @@ function TrustedNetworksPanel() {
   };
 
   return (
-    <Panel>
-      <h2 class="mb-1 font-semibold">{t("admin.security.networks.title")}</h2>
-      <p class="mb-3 text-sm text-muted">{t("admin.security.networks.intro")}</p>
+    <Panel title={t("admin.security.networks.title")} description={t("admin.security.networks.intro")}>
       <Loaded of={loader}>
         {() => (
           <div class="flex flex-col gap-3">
@@ -580,17 +578,16 @@ function FailedLoginsPanel() {
   };
 
   return (
-    <Panel>
-      <div class="mb-3 flex items-start justify-between gap-3">
-        <div>
-          <h2 class="mb-1 font-semibold">{t("admin.security.failed.title")}</h2>
-          <p class="text-sm text-muted">{t("admin.security.failed.intro")}</p>
-        </div>
+    <Panel
+      title={t("admin.security.failed.title")}
+      description={t("admin.security.failed.intro")}
+      actions={
         <Button isIconOnly size="sm" variant="ghost" aria-label={t("admin.security.refresh")} onPress={load}>
           <Icon icon={RefreshCw} size={14} />
         </Button>
-      </div>
-      <Loaded of={loader} empty={() => <p class="py-4 text-center text-sm text-muted">{t("admin.security.failed.empty")}</p>}>
+      }
+    >
+      <Loaded of={loader} empty={() => <Empty size="sm" icon={ShieldCheck} title={t("admin.security.failed.empty")} />}>
         {(list) => (
           <ul class="divide-y divide-separator">
             <For each={list()} by={(b) => b.key}>

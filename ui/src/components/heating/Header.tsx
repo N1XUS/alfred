@@ -4,6 +4,7 @@
 // dashboard card reuse it.
 import { Icon } from "@rivetjs/kit/icon";
 import { computed } from "@rivetjs/reactivity";
+import { Skeleton } from "@rivetjs/ui/skeleton";
 import { Cylinder, Flame, PiggyBank, Repeat, Sparkles, Zap } from "lucide";
 import { fmtPower, heating, heatingError, type SourceStatus } from "../../api/heating.ts";
 import { HEAT, ModeChip, Pill, QuickChips, Sparkline, TariffChip } from "./parts.tsx";
@@ -40,9 +41,13 @@ export function HeatingHeader(props: { class?: string; compact?: boolean }) {
   return (
     <>
       {!s() ? (
-        <div class={["h-24 animate-pulse rounded-3xl border border-separator bg-surface/60", props.class]} aria-busy="true">
-          {heatingError() && <p class="p-4 text-sm text-danger">{heatingError()}</p>}
-        </div>
+        heatingError() ? (
+          <div class={["h-24 rounded-3xl border border-separator bg-surface/60", props.class]}>
+            <p class="p-4 text-sm text-danger">{heatingError()}</p>
+          </div>
+        ) : (
+          <Skeleton class={["h-24 rounded-3xl", props.class].filter(Boolean).join(" ")} aria-busy="true" />
+        )
       ) : !s()!.configured ? (
         <NotConfigured class={props.class} />
       ) : (

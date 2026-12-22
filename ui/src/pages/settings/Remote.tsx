@@ -137,9 +137,9 @@ export function RemoteSection() {
         ) : (
           untrack(() => (
             <div class={SETTINGS_GRID}>
-              <Panel>
-                <div class="mb-4 flex items-center justify-between gap-2">
-                  <h2 class="font-semibold">{t("admin.remote.relay.title")}</h2>
+              <Panel
+                title={t("admin.remote.relay.title")}
+                actions={
                   <Chip size="sm" variant="soft" color={st().color}>
                     <Status
                       color={st().color}
@@ -148,7 +148,8 @@ export function RemoteSection() {
                     />
                     {t(st().key)}
                   </Chip>
-                </div>
+                }
+              >
                 <div class="flex flex-col gap-4">
                   <Switch isSelected={enabled} label={t("admin.remote.relay.enable")} />
                   <TextField
@@ -245,9 +246,10 @@ export function RemoteSection() {
                 </div>
               </Panel>
               <CloudflareTunnel />
-              <Panel>
-                <div class="mb-1 flex flex-wrap items-center justify-between gap-2">
-                  <h2 class="font-semibold">{t("admin.remote.browser.title")}</h2>
+              <Panel
+                title={t("admin.remote.browser.title")}
+                description={t("admin.remote.browser.intro")}
+                actions={
                   <Chip
                     size="sm"
                     variant="soft"
@@ -259,10 +261,8 @@ export function RemoteSection() {
                       ? t("admin.remote.pair.via_relay")
                       : t("admin.remote.pair.via_lan")}
                   </Chip>
-                </div>
-                <p class="mb-2 text-sm text-muted">
-                  {t("admin.remote.browser.intro")}
-                </p>
+                }
+              >
                 <div class="mb-4">
                   <Button variant="ghost" size="sm" onPress={() => navigate("/settings/phones")}>
                     {t("admin.remote.browser.app_link")}

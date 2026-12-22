@@ -25,16 +25,17 @@ export function FirmwarePanel() {
   );
   const offered = computed(() => rows().filter((r) => r.state === "on").length);
   return (
-    <Panel>
-      <div class="mb-1 flex items-center justify-between gap-2">
-        <h2 class="font-semibold">{t("admin.firmware.title")}</h2>
-        {offered() > 0 && (
+    <Panel
+      title={t("admin.firmware.title")}
+      description={t("admin.firmware.intro")}
+      actions={
+        offered() > 0 && (
           <Chip size="sm" variant="soft" color="accent">
             {t("admin.firmware.available", { count: offered() })}
           </Chip>
-        )}
-      </div>
-      <p class="mb-3 text-sm text-muted">{t("admin.firmware.intro")}</p>
+        )
+      }
+    >
       {rows().length === 0 ? (
         <p class="text-sm text-muted">{t("admin.firmware.none")}</p>
       ) : (

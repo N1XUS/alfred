@@ -22,6 +22,7 @@ import { hubDeep } from "../lib/hubDeep.ts";
 import { entityIcon, namedIcon, type IconData } from "../lib/icons.ts";
 import { href } from "../router.ts";
 import { kpiFigures, kpiGranularity, kpiWindows, trendOf, type KpiFigures } from "./dashboard/kpi.ts";
+import { Panel } from "./common.tsx";
 import { openEntity } from "./entityDialog.ts";
 import { LiveMap } from "./map/LiveMap.tsx";
 import { StatisticsChart, defaultRange } from "./StatisticsChart.tsx";
@@ -49,7 +50,7 @@ export function EnergyCard(props: { card: DashboardCard }) {
       .catch((err) => error.set(errorMessage(err)));
   });
   return (
-    <div class="col-span-full rounded-2xl border border-separator bg-surface p-4 shadow-xs">
+    <Panel class="col-span-full sm:p-4">
       <div class="mb-3 flex items-center justify-between gap-2">
         <h3 class="flex items-center gap-2 font-semibold">
           <Icon icon={Zap} size={16} class="text-warning" />
@@ -89,7 +90,7 @@ export function EnergyCard(props: { card: DashboardCard }) {
           </div>
         )
       }
-    </div>
+    </Panel>
   );
 }
 
@@ -100,7 +101,7 @@ export function StatisticsCard(props: { card: DashboardCard }) {
     range.set(defaultRange(period()));
   });
   return (
-    <div class="col-span-full flex flex-col gap-4 rounded-2xl border border-separator bg-surface p-4 shadow-xs">
+    <Panel class="col-span-full flex flex-col gap-4 sm:p-4">
       {props.card.title && <h3 class="font-semibold">{props.card.title}</h3>}
       {(props.card.entities ?? []).map((id) => (
         <div>
@@ -121,7 +122,7 @@ export function StatisticsCard(props: { card: DashboardCard }) {
           }
         </div>
       ))}
-    </div>
+    </Panel>
   );
 }
 
@@ -184,7 +185,7 @@ export function ActivityCard(props: { card: DashboardCard }) {
     return out.sort((a, b) => Date.parse(b.when) - Date.parse(a.when)).slice(0, limit());
   });
   return (
-    <div class="col-span-full rounded-2xl border border-separator bg-surface p-4 shadow-xs">
+    <Panel class="col-span-full sm:p-4">
       <div class="mb-2 flex items-center justify-between gap-2">
         <h3 class="flex items-center gap-2 font-semibold">
           <Icon icon={History} size={16} class="text-muted" />
@@ -247,7 +248,7 @@ export function ActivityCard(props: { card: DashboardCard }) {
           )}
         </For>
       </ul>
-    </div>
+    </Panel>
   );
 }
 
@@ -333,7 +334,7 @@ export function KpiCard(props: { card: DashboardCard }) {
 /** Home, zones and people / trackers on the self-contained map (street tiles only when an admin turned them on). */
 export function MapCard(props: { card: DashboardCard }) {
   return (
-    <div class="col-span-full rounded-2xl border border-separator bg-surface p-4 shadow-xs">
+    <Panel class="col-span-full sm:p-4">
       <div class="mb-3 flex items-center justify-between gap-2">
         <h3 class="flex items-center gap-2 font-semibold">
           <Icon icon={MapIcon} size={16} class="text-accent" />
@@ -345,6 +346,6 @@ export function MapCard(props: { card: DashboardCard }) {
         </a>
       </div>
       <LiveMap entities={props.card.entities} zones={props.card.zones !== false} class="h-72" label={props.card.title || t("map.aria")} />
-    </div>
+    </Panel>
   );
 }

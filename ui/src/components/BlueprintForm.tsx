@@ -5,7 +5,6 @@
 import { NumInput, TimeInput } from "./DateTimeInputs.tsx";
 import { Icon } from "@rivetjs/kit/icon";
 import { computed, signal, untrack, type Signal } from "@rivetjs/reactivity";
-import { Button } from "@rivetjs/ui/button";
 import { Chip } from "@rivetjs/ui/chip";
 import { Input } from "@rivetjs/ui/input";
 import { Label } from "@rivetjs/ui/label";
@@ -13,12 +12,15 @@ import { Pick } from "./Pick.tsx";
 import { SuggestInput } from "./SuggestInput.tsx";
 import { Slider } from "@rivetjs/ui/slider";
 import { Switch } from "@rivetjs/ui/switch";
+import { ToggleButton } from "@rivetjs/ui/toggle-button";
+import { ToggleButtonGroup } from "@rivetjs/ui/toggle-button-group";
 import { TextArea } from "@rivetjs/ui/textarea";
 import { ChevronDown, ChevronRight, X } from "lucide";
 import { areas, devices } from "../api/store.ts";
 import type { Blueprint, BlueprintInput, Dict, Selector } from "../api/types.ts";
 import { entity, entityIds } from "../api/ws.ts";
 import { FIELD } from "./common.tsx";
+import { CHIP_ROW, CHIP_SOLID } from "./toggleClasses.ts";
 import { JsonField, StepList, TemplateField, type StepKind } from "./StepEditor.tsx";
 import { parseDuration } from "../lib/format.ts";
 import { t } from "../lib/i18n.ts";
@@ -188,7 +190,7 @@ export function SelectorControl(props: {
         />
       );
     case "select":
-      return <SelectControl id={props.id} opts={o} multiple={multiple} value={props.value} onChange={props.onChange} placeholder={props.placeholder} />;
+      return <SelectControl id={props.id} opts={o} multiple={multiple} value={props.value} onChange={props.onChange} placeholder={props.placeholder} label={props.label} />;
     case "time":
       return <TimeInput id={props.id} seconds value={() => String(props.value() ?? "")} onChange={(s) => props.onChange(s)} />;
     case "duration":
@@ -376,7 +378,7 @@ function NumberControl(props: { id: string; opts: Opts; value: () => unknown; on
   );
 }
 
-function SelectControl(props: { id: string; opts: Opts; multiple: boolean; value: () => unknown; onChange: (v: unknown) => void; placeholder: string }) {
+function SelectControl(props: { id: string; opts: Opts; multiple: boolean; value: () => unknown; onChange: (v: unknown) => void; placeholder: string; label?: string }) {
   const raw = (Array.isArray(props.opts.options) ? props.opts.options : []) as unknown[];
   const items = raw.map((x) =>
     x && typeof x === "object"
@@ -386,18 +388,26 @@ function SelectControl(props: { id: string; opts: Opts; multiple: boolean; value
   if (props.multiple) {
     const chosen = () => asList(props.value());
     return (
-      <div class="flex flex-wrap gap-1.5">
+      <ToggleButtonGroup
+        id={props.id}
+        aria-label={props.label ?? t("automations.bpf.option")}
+        selectionMode="multiple"
+        isDetached
+        size="sm"
+        selectedKeys={chosen()}
+        class={CHIP_ROW}
+        onSelectionChange={(keys) => {
+          // Keep the order already chosen, newly picked options last (as before).
+          const kept = chosen().filter((x) => keys.has(x));
+          props.onChange([...kept, ...items.map((it) => it.value).filter((v) => keys.has(v) && !kept.includes(v))]);
+        }}
+      >
         {items.map((it) => (
-          <Button
-            size="sm"
-            variant={chosen().includes(it.value) ? "primary" : "secondary"}
-            aria-pressed={chosen().includes(it.value)}
-            onPress={() => props.onChange(chosen().includes(it.value) ? chosen().filter((x) => x !== it.value) : [...chosen(), it.value])}
-          >
+          <ToggleButton id={it.value} class={CHIP_SOLID}>
             {it.label}
-          </Button>
+          </ToggleButton>
         ))}
-      </div>
+      </ToggleButtonGroup>
     );
   }
   if (props.opts.custom_value) {

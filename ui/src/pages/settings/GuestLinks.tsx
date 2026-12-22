@@ -15,7 +15,7 @@ import { Copy, Link2, Plus, Trash2 } from "lucide";
 import { api } from "../../api/client.ts";
 import { attempt } from "../../api/store.ts";
 import type { GuestLink, Scope } from "../../api/types.ts";
-import { Empty, FIELD, FormDialog, Loaded, Panel, SectionTitle, SecretReveal, useLoad } from "../../components/common.tsx";
+import { Empty, FIELD, FormDialog, Loaded, Panel, SecretReveal, useLoad } from "../../components/common.tsx";
 import { confirm } from "../../components/confirm.tsx";
 import { Pick } from "../../components/Pick.tsx";
 import { Tip } from "../../components/Tip.tsx";
@@ -100,18 +100,21 @@ export function GuestLinksSection(props: { onChanged?: () => void }) {
   };
 
   return (
-    <Panel>
-      <SectionTitle
-        title={t("admin.links.title")}
-        icon={Link2}
-        count={list()?.length}
-        actions={
-          <Button size="sm" variant="secondary" onPress={() => open.set(true)}>
-            <Icon icon={Plus} size={14} />
-            {t("admin.links.new")}
-          </Button>
-        }
-      />
+    <Panel
+      title={
+        <>
+          {t("admin.links.title")}
+          {list() != null && <span class="font-normal text-muted">· {list()!.length}</span>}
+        </>
+      }
+      icon={Link2}
+      actions={
+        <Button size="sm" variant="secondary" onPress={() => open.set(true)}>
+          <Icon icon={Plus} size={14} />
+          {t("admin.links.new")}
+        </Button>
+      }
+    >
       <Loaded
         of={loader}
         empty={() => <Empty icon={Link2} title={t("admin.links.empty")} description={t("admin.links.empty_hint")} />}

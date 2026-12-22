@@ -1,8 +1,11 @@
 // i18n: strict
-// Mode / preset / fan / swing choices for climate entities: a wrapping row of toggle buttons (aria-pressed).
+// Mode / preset / fan / swing choices for climate entities: a wrapping row of single-selection toggle buttons.
+// The selected key follows the entity state (controlled); picking another one calls the service.
 import { Icon } from "@rivetjs/kit/icon";
 import { computed } from "@rivetjs/reactivity";
-import { Button } from "@rivetjs/ui/button";
+import { ToggleButton } from "@rivetjs/ui/toggle-button";
+import { ToggleButtonGroup } from "@rivetjs/ui/toggle-button-group";
+import { CHIP_ROW, CHIP_SOLID, SAME_LIST, firstKey } from "../../components/toggleClasses.ts";
 import { ArrowLeftRight, Briefcase, CalendarClock, Droplets, Fan, Flame, House, Leaf, Moon, Plane, Power, Snowflake, Sparkles, Zap } from "lucide";
 import { callService, isUnavailable } from "../../api/store.ts";
 import { entity } from "../../api/ws.ts";
@@ -42,21 +45,27 @@ function ChoiceRow(props: {
   onPick: (v: string) => void;
 }) {
   return (
-    <div role="group" aria-label={props.label} class={["flex flex-wrap gap-1.5", props.compact && "justify-center"]}>
+    <ToggleButtonGroup
+      aria-label={props.label}
+      selectionMode="single"
+      disallowEmptySelection
+      isDetached
+      size="sm"
+      selectedKey={props.current ?? null}
+      isDisabled={props.disabled}
+      class={[CHIP_ROW, props.compact && "justify-center"].filter(Boolean).join(" ")}
+      onSelectionChange={(keys) => {
+        const m = firstKey(keys);
+        if (m !== undefined && m !== props.current) props.onPick(m);
+      }}
+    >
       {props.items.map((m) => (
-        <Button
-          size="sm"
-          variant={props.current === m ? "primary" : "tertiary"}
-          aria-pressed={props.current === m ? "true" : "false"}
-          isDisabled={props.disabled}
-          class={props.compact ? "h-7 px-2.5 text-xs" : undefined}
-          onPress={() => props.current !== m && props.onPick(m)}
-        >
+        <ToggleButton id={m} class={props.compact ? `${CHIP_SOLID} h-7 px-2.5 text-xs` : CHIP_SOLID}>
           {props.icons !== false && MODE_ICONS[m] && <Icon icon={MODE_ICONS[m]} size={props.compact ? 12 : 14} />}
           {modeLabel(m)}
-        </Button>
+        </ToggleButton>
       ))}
-    </div>
+    </ToggleButtonGroup>
   );
 }
 
@@ -66,7 +75,7 @@ function call(entityId: string, service: string, data: Record<string, unknown>) 
 
 export function HvacModeButtons(props: { entityId: string; compact?: boolean }) {
   const st = entity(props.entityId);
-  const modes = computed(() => climateHvacModes(st()));
+  const modes = computed(() => climateHvacModes(st()), SAME_LIST);
   return (
     <>
       {() =>
@@ -87,7 +96,7 @@ export function HvacModeButtons(props: { entityId: string; compact?: boolean }) 
 
 export function PresetButtons(props: { entityId: string; compact?: boolean }) {
   const st = entity(props.entityId);
-  const presets = computed(() => climatePresets(st()));
+  const presets = computed(() => climatePresets(st()), SAME_LIST);
   return (
     <>
       {() =>
@@ -108,7 +117,7 @@ export function PresetButtons(props: { entityId: string; compact?: boolean }) {
 
 export function FanModeButtons(props: { entityId: string }) {
   const st = entity(props.entityId);
-  const modes = computed(() => climateFanModes(st()));
+  const modes = computed(() => climateFanModes(st()), SAME_LIST);
   return (
     <>
       {() =>
@@ -129,7 +138,7 @@ export function FanModeButtons(props: { entityId: string }) {
 
 export function SwingModeButtons(props: { entityId: string }) {
   const st = entity(props.entityId);
-  const modes = computed(() => climateSwingModes(st()));
+  const modes = computed(() => climateSwingModes(st()), SAME_LIST);
   return (
     <>
       {() =>

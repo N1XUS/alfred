@@ -5,11 +5,11 @@ import { Icon } from "@rivetjs/kit/icon";
 import { computed, type Signal } from "@rivetjs/reactivity";
 import { For } from "@rivetjs/runtime/dom";
 import { SearchField } from "@rivetjs/ui/search-field";
-import { ChevronRight } from "lucide";
+import { ChevronRight, SearchX } from "lucide";
 import type { Integration } from "../api/types.ts";
 import { integrationIcon } from "../lib/domainIcon.ts";
 import { t } from "../lib/i18n.ts";
-import { FIELD_CLASS } from "./common.tsx";
+import { Empty, FIELD_CLASS } from "./common.tsx";
 
 /** Integrations matching `q`, best first (all of them, by name, for an empty query). */
 export function rankIntegrations(list: Integration[], query: string, limit = Infinity): Integration[] {
@@ -48,7 +48,7 @@ export function IntegrationPicker(props: {
       </SearchField>
       {() =>
         !available().length ? (
-          <p class="py-6 text-center text-sm text-muted">{t("devices.integrations.no_match_q", { q: props.query() })}</p>
+          <Empty size="sm" icon={SearchX} title={t("devices.integrations.no_match_q", { q: props.query() })} />
         ) : (
           <ul class="-mx-2 flex flex-col">
             <For each={available()} by={(i) => i.domain}>

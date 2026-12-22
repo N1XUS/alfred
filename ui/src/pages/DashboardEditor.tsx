@@ -10,11 +10,11 @@ import { Chip } from "@rivetjs/ui/chip";
 import { Modal } from "@rivetjs/ui/modal";
 import { TextField } from "@rivetjs/ui/textfield";
 import { toast } from "@rivetjs/ui/toast";
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Eye, Pencil, Plus, Save, Trash2 } from "lucide";
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Eye, LayoutGrid, Pencil, Plus, Save, Trash2 } from "lucide";
 import { api } from "../api/client.ts";
 import { attempt, isAdmin } from "../api/store.ts";
 import type { Dashboard, DashboardCard, DashboardSection, DashboardView, ViewType } from "../api/types.ts";
-import { FIELD, Panel } from "../components/common.tsx";
+import { Empty, FIELD, Panel } from "../components/common.tsx";
 import { CardModal, cardSummary, cardTypeLabel, visibilityText } from "../components/dashboard/CardModal.tsx";
 import { EntityField } from "../components/EntityField.tsx";
 import { Tip } from "../components/Tip.tsx";
@@ -257,9 +257,7 @@ export function DashboardEditor(props: { dashboard: Dashboard; onSaved: (d: Dash
     <div class="flex flex-col gap-2">
       {() =>
         !cardsAt(section()).length ? (
-          <p class="rounded-2xl border border-dashed border-separator py-6 text-center text-sm text-muted">
-            {section() < 0 ? t("dashboards.editor.no_cards") : t("dashboards.editor.section_empty")}
-          </p>
+          <Empty size="sm" icon={LayoutGrid} title={section() < 0 ? t("dashboards.editor.no_cards") : t("dashboards.editor.section_empty")} />
         ) : null
       }
       <For each={rowsAt(section())} by={(r) => r.key}>

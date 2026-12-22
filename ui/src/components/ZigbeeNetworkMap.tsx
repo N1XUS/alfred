@@ -11,7 +11,7 @@ import { Network, RefreshCw } from "lucide";
 import { errorMessage } from "../api/client.ts";
 import { linkEnds, zigbeeApi, type Z2mNetworkMap } from "../api/zigbee.ts";
 import { t } from "../lib/i18n.ts";
-import { Empty, LoadError } from "./common.tsx";
+import { Empty, LoadError, Loading } from "./common.tsx";
 
 /** Z2M node type ("Coordinator" / "Router" / "EndDevice") in words. */
 export function zigbeeTypeLabel(type: string | null | undefined): string {
@@ -171,10 +171,7 @@ export function ZigbeeNetworkMap() {
         if (err) return <LoadError message={err} onRetry={() => void load()} />;
         if (!l)
           return loading() ? (
-            <div class="flex items-center justify-center gap-3 py-16 text-sm text-muted">
-              <Spinner size="md" />
-              <span>{t("devices.zigbee.map.loading")}</span>
-            </div>
+            <Loading label={t("devices.zigbee.map.loading")} />
           ) : (
             <Empty icon={Network} title={t("devices.zigbee.map.none")} description={t("devices.zigbee.map.none_hint")} />
           );

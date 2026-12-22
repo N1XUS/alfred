@@ -3,10 +3,12 @@
 // Everyone sees today's plan; admins turn it on and edit the times and days.
 import { Icon } from "@rivetjs/kit/icon";
 import { signal } from "@rivetjs/reactivity";
-import { For, Show } from "@rivetjs/runtime/dom";
-import { Button } from "@rivetjs/ui/button";
+import { Show } from "@rivetjs/runtime/dom";
 import { Switch } from "@rivetjs/ui/switch";
+import { Separator } from "@rivetjs/ui/separator";
 import { toast } from "@rivetjs/ui/toast";
+import { ToggleButton } from "@rivetjs/ui/toggle-button";
+import { ToggleButtonGroup } from "@rivetjs/ui/toggle-button-group";
 import { CloudRain } from "lucide";
 import { getSmartMowing, removeSmartMowing, setSmartMowing, type SmartMower, type SmartMowerView } from "../api/smartMow.ts";
 import { attempt, isAdmin } from "../api/store.ts";
@@ -15,6 +17,7 @@ import { t } from "../lib/i18n.ts";
 import { hubDeep } from "../lib/hubDeep.ts";
 import { TimeInput } from "./DateTimeInputs.tsx";
 import { Pick } from "./Pick.tsx";
+import { CHIP_SOLID } from "./toggleClasses.ts";
 import { poll } from "./live.tsx";
 
 const HOURS = [1, 1.5, 2, 3, 4, 5, 6, 8];
@@ -72,14 +75,13 @@ export function SmartMowing(props: { entityId: string }) {
       await load();
     }, t("automations.mow.off_failed"));
   const m = () => view()?.mower;
-  const toggleDay = (d: number) => {
-    const days = m()?.days ?? [];
-    const next = days.includes(d) ? days.filter((x) => x !== d) : [...days, d];
+  const setDays = (next: number[]) => {
     if (next.length) void save({ days: next });
   };
   return (
     <Show when={loaded() && (view() || isAdmin())}>
-      <section class="flex flex-col gap-3 border-t border-separator/60 pt-4">
+      <section class="flex flex-col gap-3">
+        <Separator class="mb-1" />
         <div class="flex items-center gap-2.5">
           <Icon icon={CloudRain} size={16} class="shrink-0 text-muted" />
           <span class="flex-1 font-medium">{t("automations.mow.title")}</span>
@@ -101,22 +103,24 @@ export function SmartMowing(props: { entityId: string }) {
               <TimeInput class="w-[5.5rem]" aria-label={t("automations.mow.done_by")} value={() => m()?.until ?? "19:00"} onChange={(v) => v && isAdmin() && void save({ until: v })} />
               <Pick class="w-24" aria-label={t("automations.mow.duration")} items={HOURS.map((h) => ({ value: String(h), label: t("automations.mow.hours", { n: h }) }))} value={String(m()?.hours ?? 3)} isDisabled={!isAdmin()} onChange={(h) => void save({ hours: Number(h) })} />
             </div>
-            <div class="flex flex-wrap gap-1" role="group" aria-label={t("automations.mow.days")}>
-              <For each={DAYS} by={(d) => d}>
-                {(d) => (
-                  <Button
-                    size="sm"
-                    variant={m()?.days.includes(d()) ? "primary" : "secondary"}
-                    aria-pressed={m()?.days.includes(d()) ?? false}
-                    aria-label={weekday(dayDate(d()), "long")}
-                    isDisabled={!isAdmin()}
-                    onPress={() => toggleDay(d())}
-                  >
-                    {weekday(dayDate(d()), "short")}
-                  </Button>
-                )}
-              </For>
-            </div>
+            {/* Controlled by the saved plan (reloaded after each save); at least one day stays on. */}
+            <ToggleButtonGroup
+              aria-label={t("automations.mow.days")}
+              selectionMode="multiple"
+              disallowEmptySelection
+              isDetached
+              size="sm"
+              selectedKeys={m()?.days ?? []}
+              isDisabled={!isAdmin()}
+              class="flex flex-wrap justify-start gap-1"
+              onSelectionChange={(keys) => setDays(DAYS.filter((d) => keys.has(d)))}
+            >
+              {DAYS.map((d) => (
+                <ToggleButton id={d} class={CHIP_SOLID} aria-label={weekday(dayDate(d), "long")}>
+                  {weekday(dayDate(d), "short")}
+                </ToggleButton>
+              ))}
+            </ToggleButtonGroup>
           </Show>
           <Show when={isAdmin()}>
             <div class="flex items-center gap-2.5 text-sm">

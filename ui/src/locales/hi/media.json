@@ -26,5 +26,6 @@
   "search": "खोजें",
   "search_placeholder": "गाने, कलाकार, एल्बम, प्लेलिस्ट खोजें…",
   "search_results": "“{query}” के परिणाम",
-  "search_empty": "“{query}” के लिए कुछ नहीं मिला।"
+  "search_empty": "“{query}” के लिए कुछ नहीं मिला।",
+  "layout": "लेआउट"
 }

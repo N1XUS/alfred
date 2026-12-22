@@ -27,7 +27,7 @@ import {
   type BtScanner,
   type BtScannerState,
 } from "../api/bluetooth.ts";
-import { Empty, FIELD_CLASS, LoadError, Loading, PageHeader, SectionTitle, StatusChip, type Tone } from "../components/common.tsx";
+import { Empty, FIELD_CLASS, LoadError, Loading, PageHeader, Panel, SectionTitle, StatusChip, type Tone } from "../components/common.tsx";
 import { Snippet } from "../components/Snippet.tsx";
 import { createDiscoveryFlow, DiscoveryFlowDialog } from "../components/DiscoveryFlow.tsx";
 import { count, dateTime, formatNumber, now, relativeTime, timeOnly } from "../lib/format.ts";
@@ -330,7 +330,7 @@ function BluetoothPage() {
 function ScannerCard(props: { scanner: () => BtScanner }) {
   const s = () => props.scanner();
   return (
-    <div class="flex flex-col gap-3 rounded-2xl border border-separator bg-surface p-4 shadow-xs">
+    <Panel class="flex flex-col gap-3 sm:p-4">
       <div class="flex items-start gap-3">
         <div class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent-soft-foreground">
           <Icon icon={s().kind === "local" ? Usb : Router} size={20} />
@@ -396,7 +396,7 @@ function ScannerCard(props: { scanner: () => BtScanner }) {
           ))}
         </div>
       )}
-    </div>
+    </Panel>
   );
 }
 

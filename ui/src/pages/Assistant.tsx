@@ -13,6 +13,7 @@ import { Spinner } from "@rivetjs/ui/spinner";
 import { Bot, History, Plus, Sparkles, WifiOff } from "lucide";
 import { ChatComposer } from "../components/ChatComposer.tsx";
 import { ChatThread } from "../components/ChatThread.tsx";
+import { Panel } from "../components/common.tsx";
 import { Tip } from "../components/Tip.tsx";
 import {
   activeId,
@@ -120,7 +121,7 @@ export function Assistant(_props: { conversationId: string | null }) {
         <ConversationList />
       </aside>
 
-      <section class="flex min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border border-separator bg-surface shadow-xs">
+      <Panel class="flex min-w-0 flex-1 flex-col gap-0 overflow-hidden p-0 sm:p-0">
         <header class="flex items-center gap-2 border-b border-separator px-4 py-2.5">
           <Icon icon={Sparkles} size={18} class="text-accent" />
           <span class="flex-1 truncate text-sm font-medium">{chatTitle()}</span>
@@ -202,7 +203,7 @@ export function Assistant(_props: { conversationId: string | null }) {
             )}
           </p>
         </div>
-      </section>
+      </Panel>
 
       <Drawer.Content isOpen={listOpen} placement={dirOf(locale()) === "rtl" ? "right" : "left"}>
         <Drawer.Header>

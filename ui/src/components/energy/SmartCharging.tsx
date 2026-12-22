@@ -13,7 +13,7 @@ import { attempt, entityName, isAdmin } from "../../api/store.ts";
 import { allStates } from "../../api/ws.ts";
 import { formatNumber, stateWord } from "../../lib/format.ts";
 import { t } from "../../lib/i18n.ts";
-import { Panel, SectionTitle } from "../common.tsx";
+import { Panel } from "../common.tsx";
 import { TimeInput } from "../DateTimeInputs.tsx";
 import { Pick } from "../Pick.tsx";
 
@@ -69,9 +69,7 @@ export function SmartCharging() {
   };
   return (
     <Show when={(views()?.length ?? 0) > 0 || (isAdmin() && candidates(views() ?? []).length > 0)}>
-      <Panel>
-        <SectionTitle title={t("energy.charging.title")} icon={Car} count={views()?.length || undefined} />
-        <p class="mb-3 text-sm text-muted">{t("energy.charging.intro")}</p>
+      <Panel title={t("energy.charging.title")} icon={Car} description={t("energy.charging.intro")}>
         <ul class="flex flex-col divide-y divide-separator/60">
           <For each={views() ?? []} by={(v) => v.charger.switch}>
             {(v) => <ChargerRow v={v()} onSave={save} onRemove={remove} />}

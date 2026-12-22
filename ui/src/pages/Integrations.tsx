@@ -14,7 +14,6 @@ import { Tabs } from "@rivetjs/ui/tabs";
 import { TextField } from "@rivetjs/ui/textfield";
 import { toast } from "@rivetjs/ui/toast";
 import {
-  ChevronRight,
   Download,
   LogIn,
   Ellipsis,
@@ -43,7 +42,7 @@ import { navigate, route } from "../router.ts";
 import { api, errorMessage } from "../api/client.ts";
 import { attempt, isAdmin, isOwner } from "../api/store.ts";
 import type { ConfigEntry, Dict, Integration, Plugin, PluginLogLine, PluginScope } from "../api/types.ts";
-import { Empty, lazyOptions, LoadError, Loading, PageHeader, FIELD_CLASS, FIELD, Loaded, useLoad, FormDialog, StatusChip, toneOf, type StatusMap } from "../components/common.tsx";
+import { Empty, lazyOptions, LoadError, Loading, PageHeader, Panel, FIELD_CLASS, FIELD, Loaded, useLoad, FormDialog, StatusChip, toneOf, type StatusMap } from "../components/common.tsx";
 import { chunkLoaded } from "../lib/chunks.ts";
 import { confirm } from "../components/confirm.tsx";
 import { cleanValues, SchemaForm, schemaDefaults, validateSchema } from "../components/SchemaForm.tsx";
@@ -787,7 +786,7 @@ function InstalledPlugins(props: { onBrowse: () => void }) {
             logs() === null ? (
               <Loading />
             ) : !logs()!.length ? (
-              <p class="py-6 text-center text-sm text-muted">{t("devices.plugin.no_logs")}</p>
+              <Empty size="sm" icon={FileText} title={t("devices.plugin.no_logs")} />
             ) : (
               <Snippet
                 code={() => (logs() ?? []).map((l) => [timeOnly(l.time), l.level.toUpperCase().padEnd(5), l.message].join(" ")).join("\n")}
@@ -874,7 +873,7 @@ function PluginCard(props: { plugin: Plugin; onChanged: (p: Plugin) => void; onR
   const disabled = computed(() => props.plugin.status === "disabled");
 
   return (
-    <div class="flex flex-col gap-3 rounded-2xl border border-separator bg-surface p-4 shadow-xs">
+    <Panel class="flex flex-col gap-3 sm:p-4">
       <div class="flex items-start gap-3">
         <div class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-default text-muted">
           <Icon icon={Plug} size={20} />
@@ -974,6 +973,6 @@ function PluginCard(props: { plugin: Plugin; onChanged: (p: Plugin) => void; onR
           </Tip>
         )}
       </div>
-    </div>
+    </Panel>
   );
 }

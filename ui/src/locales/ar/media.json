@@ -26,5 +26,6 @@
   "search": "بحث",
   "search_placeholder": "ابحث عن أغانٍ وفنانين وألبومات وقوائم تشغيل…",
   "search_results": "نتائج «{query}»",
-  "search_empty": "لم يُعثر على شيء لـ«{query}»."
+  "search_empty": "لم يُعثر على شيء لـ«{query}».",
+  "layout": "التخطيط"
 }

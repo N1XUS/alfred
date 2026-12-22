@@ -77,12 +77,10 @@ export function TokensSection() {
     <div class="flex flex-col gap-5">
       <MyLanguage />
       <MyAppearance />
-      <Panel>
-        <div class="flex flex-wrap items-start justify-between gap-3">
-          <div class="min-w-[14rem] flex-1">
-            <h2 class="mb-1 font-semibold">{t("settings.tokens.sessions")}</h2>
-            <p class="text-sm text-muted">{t("settings.tokens.sessions_hint")}</p>
-          </div>
+      <Panel
+        title={t("settings.tokens.sessions")}
+        description={t("settings.tokens.sessions_hint")}
+        actions={
           <Button
             variant="danger-soft"
             isPending={revokingAll()}
@@ -91,11 +89,9 @@ export function TokensSection() {
             <Icon icon={LogOut} size={16} class="rtl:-scale-x-100" />
             {t("settings.tokens.sign_out_others")}
           </Button>
-        </div>
-      </Panel>
-      <Panel>
-        <h2 class="mb-1 font-semibold">{t("settings.tokens.long_lived")}</h2>
-        <p class="mb-3 text-sm text-muted">{t("settings.tokens.long_lived_hint")}</p>
+        }
+      />
+      <Panel title={t("settings.tokens.long_lived")} description={t("settings.tokens.long_lived_hint")}>
         <form
           class="flex flex-col gap-2 sm:flex-row sm:items-end"
           onSubmit={(e) => {

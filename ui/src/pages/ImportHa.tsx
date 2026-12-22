@@ -12,10 +12,10 @@ import { Disclosure } from "@rivetjs/ui/disclosure";
 import { TextArea } from "@rivetjs/ui/textarea";
 import { TextField } from "@rivetjs/ui/textfield";
 import { toast } from "@rivetjs/ui/toast";
-import { Eye, FileUp, FolderUp, Import } from "lucide";
+import { Eye, FileUp, FolderUp, Import, PackageOpen } from "lucide";
 import { api } from "../api/client.ts";
 import type { HaImportResult, HaImportSection } from "../api/types.ts";
-import { Panel, SectionTitle, FIELD } from "../components/common.tsx";
+import { Empty, Panel, FIELD } from "../components/common.tsx";
 import { Snippet } from "../components/Snippet.tsx";
 import { hubText, t } from "../lib/i18n.ts";
 import { href } from "../router.ts";
@@ -202,9 +202,7 @@ export function ImportSection() {
 
   return (
     <div class="flex flex-col gap-5">
-      <Panel>
-        <SectionTitle title={t("admin.import.title")} icon={Import} />
-        <p class="mb-4 text-sm text-muted">{t("admin.import.intro")}</p>
+      <Panel title={t("admin.import.title")} icon={Import} description={t("admin.import.intro")}>
         {/* Three columns from xl; each column is a subgrid of the same three rows (header, text, example), so the
             text areas line up even when one label wraps in a long translation. */}
         <div class="grid gap-x-4 gap-y-5 xl:grid-cols-3">
@@ -315,27 +313,26 @@ export function ImportSection() {
         if (!r) return null;
         const c = counts();
         return (
-          <Panel>
-            <SectionTitle
-              title={applied() ? t("admin.import.result_title") : t("admin.import.preview")}
-              actions={
-                <div class="flex flex-wrap gap-1.5">
-                  <Chip size="sm" variant="soft" color="success">
-                    {applied() ? t("admin.import.count.imported", { n: c.ok }) : t("admin.import.count.ready", { n: c.ok })}
+          <Panel
+            title={applied() ? t("admin.import.result_title") : t("admin.import.preview")}
+            actions={
+              <div class="flex flex-wrap gap-1.5">
+                <Chip size="sm" variant="soft" color="success">
+                  {applied() ? t("admin.import.count.imported", { n: c.ok }) : t("admin.import.count.ready", { n: c.ok })}
+                </Chip>
+                {c.skipped > 0 && (
+                  <Chip size="sm" variant="soft" color="warning">
+                    {t("admin.import.count.skipped", { n: c.skipped })}
                   </Chip>
-                  {c.skipped > 0 && (
-                    <Chip size="sm" variant="soft" color="warning">
-                      {t("admin.import.count.skipped", { n: c.skipped })}
-                    </Chip>
-                  )}
-                  {c.errors > 0 && (
-                    <Chip size="sm" variant="soft" color="danger">
-                      {t("admin.import.count.errors", { n: c.errors })}
-                    </Chip>
-                  )}
-                </div>
-              }
-            />
+                )}
+                {c.errors > 0 && (
+                  <Chip size="sm" variant="soft" color="danger">
+                    {t("admin.import.count.errors", { n: c.errors })}
+                  </Chip>
+                )}
+              </div>
+            }
+          >
             {r.warnings?.length ? (
               <Alert status="warning" class="mb-3">
                 <Alert.Indicator />
@@ -352,7 +349,7 @@ export function ImportSection() {
               </Alert>
             ) : null}
             {rows().length === 0 ? (
-              <p class="py-6 text-center text-sm text-muted">{t("admin.import.nothing")}</p>
+              <Empty size="sm" icon={PackageOpen} title={t("admin.import.nothing")} />
             ) : (
               <div class="overflow-x-auto">
                 <table class="w-full text-start text-sm">
