@@ -1,5 +1,5 @@
 // i18n: strict
-// Settings › System › Dashboard resources (admins): JavaScript modules that define custom dashboard cards
+// Settings › System › Dashboard resources (owner): JavaScript modules that define custom dashboard cards
 // (docs/custom-cards.md). Upload / replace / turn on / off / delete, the hub-wide "load custom cards" switch, and what
 // loaded in this window. Adding or turning on code asks first: it runs with the full access of whoever views it.
 import { Icon } from "@rivetjs/kit/icon";

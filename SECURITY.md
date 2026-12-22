@@ -21,10 +21,10 @@ In scope: the hub, web interface, relay, installer and updates, phone app, plugi
 Known limits, documented rather than hidden:
 
 - Whoever controls the machine controls the hub.
-- A plugin runs as the hub's user on the hub. Install only ones you trust. [What plugins may do](docs/plugins.md)
+- A plugin runs as the hub's user on the hub. Install only ones you trust. [What plugins may do](docs/plugins.md#trust)
 - The operator of a relay can read the traffic that passes through it. [Remote access](docs/remote.md)
 
-How it is meant to work: [security model](docs/security.md).
+How it is meant to work: [threat model](docs/security.md#threat-model) (what Alfred defends against and what it assumes), [who may do what](docs/security.md#who-may-do-what), [security model](docs/security.md).
 
 ## Release key
 

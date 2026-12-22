@@ -1,4 +1,4 @@
-//! Dashboard resources: admin-only upload / change / delete, serving headers, size limit, plugin card modules,
+//! Dashboard resources: owner-only upload / change / delete, serving headers, size limit, plugin card modules,
 //! and `custom:` cards in dashboards.
 
 use super::*;
@@ -18,13 +18,16 @@ async fn fetch(t: &T, uri: &str, if_none_match: Option<&str>) -> (StatusCode, ax
 }
 
 #[tokio::test]
-async fn upload_serve_disable_delete_admin_only() {
+async fn upload_serve_disable_delete_owner_only() {
     let t = setup();
     let body = json!({ "name": "My card", "content": MODULE });
     let (st, _) = call(&t, "POST", "/api/dashboard_resources", Some(&t.user), Some(body.clone()), None).await;
     assert_eq!(st, StatusCode::FORBIDDEN, "members can't add code");
     let (st, _) = call(&t, "POST", "/api/dashboard_resources", None, Some(body.clone()), None).await;
     assert_eq!(st, StatusCode::UNAUTHORIZED);
+    let (st, _) = call(&t, "POST", "/api/dashboard_resources", Some(&t.admin), Some(body.clone()), None).await;
+    assert_eq!(st, StatusCode::FORBIDDEN, "admins can't add code: it runs in the owner's session too");
+    make_owner(&t);
     let (st, v) = call(&t, "POST", "/api/dashboard_resources", Some(&t.admin), Some(body), None).await;
     assert_eq!(st, StatusCode::OK, "{v}");
     let id = v["added"].as_str().unwrap().to_owned();
@@ -78,7 +81,7 @@ async fn upload_serve_disable_delete_admin_only() {
     assert_ne!(url, url2);
     assert_eq!(fetch(&t, &url2, None).await.2, "export {};");
 
-    // The hub-wide switch is admin-only.
+    // The hub-wide switch is owner-only.
     let (st, _) = call(&t, "PUT", "/api/dashboard_resources/settings", Some(&t.user), Some(json!({ "disabled": true })), None).await;
     assert_eq!(st, StatusCode::FORBIDDEN);
     let (st, v) = call(&t, "PUT", "/api/dashboard_resources/settings", Some(&t.admin), Some(json!({ "disabled": true })), None).await;
@@ -87,7 +90,7 @@ async fn upload_serve_disable_delete_admin_only() {
     let (_, v) = call(&t, "GET", "/api/dashboard_resources", Some(&t.user), None, None).await;
     assert_eq!(v["disabled"], json!(true));
 
-    // Delete: members can't; the admin's removes the file. Each change is in the access log.
+    // Delete: members can't; the owner's removes the file. Each change is in the access log.
     let (st, _) = call(&t, "DELETE", &format!("/api/dashboard_resources/{id}"), Some(&t.user), None, None).await;
     assert_eq!(st, StatusCode::FORBIDDEN);
     let (st, v) = call(&t, "DELETE", &format!("/api/dashboard_resources/{id}"), Some(&t.admin), None, None).await;
@@ -104,6 +107,7 @@ async fn upload_serve_disable_delete_admin_only() {
 #[tokio::test]
 async fn size_limit_and_bad_input() {
     let t = setup();
+    make_owner(&t);
     let big = "a".repeat(1024 * 1024 + 1);
     let (st, _) = call(&t, "POST", "/api/dashboard_resources", Some(&t.admin), Some(json!({ "name": "Big", "content": big })), None).await;
     assert_eq!(st, StatusCode::PAYLOAD_TOO_LARGE);
@@ -119,6 +123,7 @@ async fn size_limit_and_bad_input() {
 #[tokio::test]
 async fn plugin_card_modules_are_off_until_enabled() {
     let t = setup();
+    make_owner(&t);
     let pdir = t.state.plugins.dir().join("weather");
     std::fs::create_dir_all(pdir.join("cards/lib")).unwrap();
     std::fs::write(pdir.join("plugin.toml"), "id = \"weather\"\nname = \"Weather\"\ncommand = [\"true\"]\ncards = [\"cards/weather-card.js\"]\n").unwrap();
@@ -165,6 +170,7 @@ async fn plugin_card_modules_are_off_until_enabled() {
 #[tokio::test]
 async fn dashboards_accept_custom_cards() {
     let t = setup();
+    make_owner(&t);
     let ok = json!({ "title": "Home", "views": [{ "title": "Home", "cards": [{ "type": "custom:my-card", "entity": "light.x", "anything": [1, 2] }] }] });
     let (st, v) = call(&t, "PUT", "/api/dashboards/home", Some(&t.admin), Some(ok), None).await;
     assert_eq!(st, StatusCode::OK, "{v}");
@@ -178,6 +184,7 @@ async fn dashboards_accept_custom_cards() {
 #[tokio::test]
 async fn dashboard_raw_config_round_trip() {
     let t = setup();
+    make_owner(&t);
     let d = json!({ "title": "Home", "icon": null, "views": [{ "title": "A", "type": "sections", "sections": [{ "cards": [{ "type": "heading", "title": "Hi" }] }] }] });
     let (st, _) = call(&t, "PUT", "/api/dashboards/home", Some(&t.admin), Some(d), None).await;
     assert_eq!(st, StatusCode::OK);

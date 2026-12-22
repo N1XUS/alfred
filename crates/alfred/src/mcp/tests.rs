@@ -1141,6 +1141,11 @@ async fn agent_made_credentials_need_a_person_and_stay_within_the_caller() {
     let id = hold(&tool(&t, &tok, "create_token", json!({ "name": "ok", "scope": "read" })).await);
     let r = send(&t, "POST", &format!("/api/mcp/confirmations/{id}/approve"), Some(&t.admin), &[], None).await.json();
     assert_eq!(r["ok"], true, "{r}");
+    // A grant that may act without confirmation still waits for a person.
+    let free = scoped(&t, "admin", "admin", true, &[]);
+    hold(&tool(&t, &free, "create_token", json!({ "name": "held", "scope": "read" })).await);
+    hold(&tool(&t, &free, "create_user", json!({ "username": "held", "password": "password123" })).await);
+    assert!(t.state.auth.users().iter().all(|u| u.username != "held"));
     // An admin's agent cannot revoke the owner's token.
     let mut o = t.state.auth.create_user("olga", "password123", "Olga", true).unwrap();
     o.role = crate::auth::Role::Owner;

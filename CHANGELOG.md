@@ -4,6 +4,9 @@ Newest first. Versions follow [semantic versioning](https://semver.org); before 
 
 ## Unreleased
 
+- **Custom dashboard cards are owner-only:** uploading, turning on and deleting card modules (Settings › System › Dashboard resources) is now for the owner only, because a module runs in every viewer's browser session. Cards already added keep working
+- **Assistant and AI apps:** creating an access token or a user always waits for a person's approval, also for access that may otherwise act without confirmation
+- **Security documentation:** describes who may do what (owner, admins, members, restricted users, guests, the assistant, plugins) and what Alfred defends against and assumes (docs/security.md); plugins are described as fully trusted code
 - **Release builds you can check:** each release now includes a list of every library and package inside it (`alfred-sbom.spdx.json`), and GitHub keeps a signed record of which build made each `alfred` program, checkable with `gh attestation verify` (see docs/security.md)
 - **Dependencies:** updated `serde_json` (fixes for malformed or deeply nested JSON) and `serde`; dependency updates now come weekly for the web app, website and Docker images too
 - **Build hardening:** the build pipeline uses fixed versions of every tool and base image, runs with the least access it needs, and checks each change for known vulnerable dependencies, leaked secrets and unsafe workflow settings

@@ -2,7 +2,7 @@
 // sign-in; feed every mounted card the shared `hass` object (throttled); list the cards modules registered in
 // `window.customCards` for the card picker.
 //
-// Nothing loads when the hub is in safe mode, when an admin turned custom cards off, or when the page was opened with
+// Nothing loads when the hub is in safe mode, when the owner turned custom cards off, or when the page was opened with
 // `?safe=1` (so a broken card can't lock the UI). Modules come only from URLs the hub serves itself.
 import { computed, effect, signal } from "@rivetjs/reactivity";
 import { api, errorMessage } from "../api/client.ts";
