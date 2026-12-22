@@ -1,5 +1,5 @@
 // Dev-only mock of the `house` domain (house model + floor plan) for mock/server.mjs:
-// GET / PUT / DELETE api/house, POST api/house/preview, POST api/house/import, POST api/house/undo, POST api/services/house/{place_device,move_device}.
+// GET / PUT / DELETE api/house, POST api/house/preview, POST api/house/import, POST api/house/undo, POST api/services/house/{place_device,move_device,set_plan}.
 // Data: mock/house-demo.json ({ plan, derived, issues }, generated from the Rust demo plan). When `derived` is missing
 // (or after an edit) a small derive() here recomputes it, so the mock never depends on the exact demo contents.
 // Entity ids of the demo are remapped through ENTITY_MAP onto entities of the mock; ids still unknown are added
@@ -387,6 +387,15 @@ function scalePlan(plan, k) {
 }
 
 function houseService(svc, b) {
+  if (svc === "set_plan") {
+    // the hand editor (PlanEditor.tsx) saves the whole plan; the hub validates it (the mock trusts it)
+    if (!b.plan?.floors) throw Object.assign(new Error("plan is required"), { status: 400 });
+    current = withDerived(b.plan);
+    ensureAreas(current.plan);
+    ensureEntities(current);
+    previous = null;
+    return;
+  }
   if (!current?.plan) throw Object.assign(new Error("No house plan yet"), { status: 400 });
   const plan = current.plan;
   const id = String(b.entity_id ?? "");
