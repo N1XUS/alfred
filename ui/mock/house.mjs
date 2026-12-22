@@ -337,6 +337,16 @@ function ensureAreas(plan) {
     for (const r of f.rooms) if (r.area_id && !ctx.areas.some((a) => a.id === r.area_id)) ctx.areas.push({ id: r.area_id, name: r.name, icon: null, floor: String(f.level + 1) });
 }
 
+/** Rooms without an area get the one with their name, else a new one (like resolve_areas in the hub). */
+function nameAreas(plan) {
+  for (const f of plan.floors)
+    for (const r of f.rooms) {
+      if (r.area_id) continue;
+      const known = ctx?.areas?.find((a) => a.name.toLowerCase() === r.name.toLowerCase());
+      r.area_id = known?.id ?? r.name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "_");
+    }
+}
+
 function loadDemo() {
   try {
     const raw = JSON.parse(readFileSync(new URL("./house-demo.json", import.meta.url), "utf8"));
@@ -390,6 +400,7 @@ function houseService(svc, b) {
   if (svc === "set_plan") {
     // the hand editor (PlanEditor.tsx) saves the whole plan; the hub validates it (the mock trusts it)
     if (!b.plan?.floors) throw Object.assign(new Error("plan is required"), { status: 400 });
+    nameAreas(b.plan);
     current = withDerived(b.plan);
     ensureAreas(current.plan);
     ensureEntities(current);

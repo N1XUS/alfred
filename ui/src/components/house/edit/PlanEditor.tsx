@@ -33,11 +33,14 @@ import {
   centroid,
   contains,
   edgeNormal,
+  adoptAreas,
+  dist,
   freeSpot,
   insertCorner,
   mergePolygons,
   moveEdge,
   neighbours,
+  pinchView,
   problem,
   segDist,
   snapDelta,
@@ -48,12 +51,17 @@ import {
   tidy,
   type PolygonProblem,
   type Pt,
+  type View,
 } from "./geometry.ts";
 
 const GRID = 0.1;
 /** Snap distance and handle sizes, in screen pixels. */
 const SNAP_PX = 10;
 const HANDLE_PX = 7;
+/** Reach of a handle under a finger, screen pixels (never more than a third of its wall, so the room stays draggable). */
+const TOUCH_PX = 18;
+/** Two taps on a handle within this time are a double tap (ms). */
+const DOUBLE_TAP_MS = 350;
 /** Undo entries kept. */
 const HISTORY = 50;
 /** Keyboard moves of the same thing within this time are one undo step (ms). */
@@ -61,7 +69,13 @@ const COALESCE_MS = 1500;
 
 const clone = (p: HousePlan): HousePlan => structuredClone(p);
 const newId = (prefix: string) => `${prefix}_${Math.random().toString(36).slice(2, 8)}`;
-const fmtArea = (m2: number) => `${m2.toFixed(1)} m²`;
+/** Isolated left to right, or Hebrew and Arabic would show "m² 6.8". */
+const fmtArea = (m2: number) => `\u2066${m2.toFixed(1)} m²\u2069`;
+
+// Saves outlive the dialog (closing it right after a change still saves), so the queue is shared: a dialog opened
+// again meanwhile starts from the plan still on its way, not from the older one the hub has.
+let inflight: Promise<void> = Promise.resolve();
+let unsaved: HousePlan | null = null;
 
 /** The editor dialog; `open` is two-way. */
 export function PlanEditor(props: { open: Signal<boolean> }) {
@@ -78,8 +92,8 @@ type Drag =
   | { kind: "corner"; room: string; i: number; start: Pt; orig: Pt[]; moved: boolean }
   | { kind: "edge"; room: string; i: number; start: Pt; orig: Pt[]; moved: boolean }
   | { kind: "room"; room: string; start: Pt; orig: Pt[]; moved: boolean }
-  | { kind: "pan"; start: Pt; view: View; mpp: number; moved: boolean };
-type View = [number, number, number, number];
+  | { kind: "pan"; start: Pt; view: View; mpp: number; moved: boolean }
+  | { kind: "pinch"; view: View; from: [Pt, Pt]; moved: boolean };
 interface Live {
   room: string;
   poly: Pt[];
@@ -90,7 +104,7 @@ interface Live {
 }
 
 function Editor(props: { onClose: () => void }) {
-  const draft = signal<HousePlan>(clone(untrack(house)!.plan!));
+  const draft = signal<HousePlan>(clone(unsaved ?? untrack(house)!.plan!));
   const past = signal<HousePlan[]>([]);
   const future = signal<HousePlan[]>([]);
   let lastKey = "";
@@ -185,27 +199,72 @@ function Editor(props: { onClose: () => void }) {
 
   // ---------------------------------------------------------------- saving + history
   let timer: ReturnType<typeof setTimeout> | undefined;
-  let inflight: Promise<void> = Promise.resolve();
   const save = () => {
     clearTimeout(timer);
     saving.set("saving");
+    unsaved = draft();
     timer = setTimeout(() => {
-      const plan = draft();
-      inflight = inflight.then(async () => {
-        try {
-          await api.callService("house", "set_plan", { plan, create_areas: true });
-          saved = plan;
-          if (draft() === plan) saving.set("saved");
-          await loadHouse();
-        } catch (e) {
-          saving.set("error");
-          toast.danger(t("home.planedit.save_failed"), { description: errorMessage(e), timeout: 9000 });
-          // back to what the hub has
-          draft.set(saved);
-          past.update((p) => p.slice(0, -1));
-        }
-      });
+      inflight = inflight.then(store);
     }, 450);
+  };
+  const store = async () => {
+    const plan = draft();
+    if (plan === saved) {
+      // undone back to what the hub has, or a refused save already put it back
+      if (unsaved === plan) unsaved = null;
+      if (saving() === "saving") saving.set("saved");
+      return;
+    }
+    try {
+      await api.callService("house", "set_plan", { plan, create_areas: true });
+    } catch (e) {
+      clearTimeout(timer);
+      saving.set("error");
+      toast.danger(t("home.planedit.save_failed"), { description: errorMessage(e), timeout: 9000 });
+      // back to what the hub has, and to its place in the history
+      const p = past().lastIndexOf(saved);
+      if (p >= 0) past.set(past().slice(0, p));
+      const f = future().indexOf(saved);
+      if (f >= 0) future.set(future().slice(f + 1));
+      draft.set(saved);
+      unsaved = null;
+      return;
+    }
+    const before = saved;
+    saved = plan;
+    if (unsaved === plan) unsaved = null;
+    if (draft() === plan) saving.set("saved");
+    await loadHouse();
+    const hub = house()?.plan;
+    if (!hub) return;
+    renameAreas(before, plan, hub);
+    // The hub gave new rooms their areas: keep the ids everywhere, or the next save of a renamed room would look
+    // like a room without an area and get a second one.
+    const seen = new Map<HousePlan, HousePlan>();
+    const adopt = (p: HousePlan) => {
+      const next = seen.get(p) ?? adoptAreas(p, hub);
+      seen.set(p, next);
+      return next;
+    };
+    const wasUnsaved = unsaved;
+    saved = adopt(saved);
+    past.update((l) => l.map(adopt));
+    future.update((l) => l.map(adopt));
+    draft.set(adopt(draft()));
+    if (wasUnsaved) unsaved = adopt(wasUnsaved);
+  };
+  /** A renamed room's area follows (also on undo / redo) while it still has the room's old name. */
+  const renameAreas = (before: HousePlan, after: HousePlan, hub: HousePlan) => {
+    const old = new Map(before.floors.flatMap((f) => f.rooms).map((r) => [r.id, r.name]));
+    const ids = new Map(hub.floors.flatMap((f) => f.rooms).map((r) => [r.id, r.area_id]));
+    for (const r of after.floors.flatMap((f) => f.rooms)) {
+      const was = old.get(r.id);
+      const id = ids.get(r.id);
+      if (!id || was === undefined || was === r.name) continue;
+      // not in the list yet: just made by the hub, under the old name
+      const a = areas().find((x) => x.id === id);
+      if (!a || a.name === was) void api.updateArea(id, { name: r.name }).catch(() => {});
+    }
   };
   const commit = (next: HousePlan, key = "") => {
     const now = Date.now();
@@ -309,14 +368,37 @@ function Editor(props: { onClose: () => void }) {
 
   // ---------------------------------------------------------------- pointer
   let drag: Drag | null = null;
+  /** Fingers (or the mouse) that are down, in screen pixels. */
+  const down = new Map<number, Pt>();
+  let lastTap = { id: "", at: 0 };
   const begin = (e: PointerEvent, d: Drag) => {
     e.stopPropagation();
     (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
-    drag = d;
+    if (e.isPrimary) down.clear();
+    down.set(e.pointerId, [e.clientX, e.clientY]);
+    if (down.size === 1) drag = d;
+    else {
+      // a second finger: whatever the first one was dragging goes back, the two zoom and pan
+      live.set(null);
+      const [a, b] = [...down.values()];
+      drag = down.size === 2 ? { kind: "pinch", view: shown(), from: [a, b], moved: true } : null;
+    }
+  };
+  const grab = (e: PointerEvent, kind: "corner" | "edge", i: number) => {
+    const r = selRoom();
+    if (r) begin(e, { kind, room: r.id, i, start: toPlan(e), orig: r.polygon, moved: false });
   };
   const onMove = (e: PointerEvent) => {
+    if (!down.has(e.pointerId)) return;
+    down.set(e.pointerId, [e.clientX, e.clientY]);
     const d = drag;
     if (!d) return;
+    if (d.kind === "pinch") {
+      const box = svg()?.getBoundingClientRect();
+      const [a, b] = [...down.values()];
+      if (box) view.set(pinchView(d.view, [box.left, box.top, box.width, box.height], d.from, [a, b]));
+      return;
+    }
     const at = toPlan(e);
     if (d.kind === "pan") {
       // the view moves under the pointer: measure against the view the drag started with
@@ -346,17 +428,34 @@ function Editor(props: { onClose: () => void }) {
       live.set({ room: d.room, poly, problem: problem(poly, o), delta });
     }
   };
-  const onUp = () => {
+  const onUp = (e: PointerEvent) => {
+    if (!down.delete(e.pointerId)) return;
     const d = drag;
     drag = null;
     const l = live();
     live.set(null);
-    if (!d) return;
+    // the system took the touch away (a gesture, a call): leave the room as it was
+    if (!d || d.kind === "pinch" || e.type === "pointercancel") return;
     if (d.kind === "pan") {
       if (!d.moved) sel.set(null);
       return;
     }
-    if (d.moved && l) reshape(l);
+    if (d.moved) {
+      if (l) reshape(l);
+      return;
+    }
+    if (d.kind !== "room") tap(d);
+  };
+  /** Double click / double tap on a handle (browsers don't all send dblclick for touch). */
+  const tap = (d: { kind: "corner" | "edge"; room: string; i: number }) => {
+    const id = `${d.kind}:${d.room}:${d.i}`;
+    const now = Date.now();
+    const twice = lastTap.id === id && now - lastTap.at < DOUBLE_TAP_MS;
+    lastTap = twice ? { id: "", at: 0 } : { id, at: now };
+    const r = selRoom();
+    if (!twice || !r) return;
+    if (d.kind === "corner") removeCorner(r, d.i);
+    else addCorner(r, d.i);
   };
 
   // ---------------------------------------------------------------- room actions
@@ -432,9 +531,6 @@ function Editor(props: { onClose: () => void }) {
       const r = f.rooms.find((x) => x.id === room.id);
       if (r) r.name = v;
     });
-    // the room's area follows while it still has the room's old name
-    const a = room.area_id ? areas().find((x) => x.id === room.area_id) : undefined;
-    if (a && a.name === room.name) void api.updateArea(a.id, { name: v }).catch(() => {});
   };
   const setCeiling = (room: Room, v: number | null) =>
     edit((_, f) => {
@@ -527,11 +623,13 @@ function Editor(props: { onClose: () => void }) {
     const r = selRoom();
     if (!r) return { corners: [], edges: [] };
     const poly = polyOf(r);
+    const wall = poly.map((p, i) => dist(p, poly[(i + 1) % poly.length]));
+    const reach = (m: number) => Math.min(TOUCH_PX * mpp(), m / 3);
     return {
-      corners: poly.map((p, i) => ({ id: `${r.id}:c${i}`, i, p })),
+      corners: poly.map((p, i) => ({ id: `${r.id}:c${i}`, i, p, hit: reach(Math.min(wall[i], wall[(i + wall.length - 1) % wall.length])) })),
       edges: poly.map((p, i) => {
         const q = poly[(i + 1) % poly.length];
-        return { id: `${r.id}:e${i}`, i, p: [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2] as Pt, vertical: Math.abs(p[0] - q[0]) < Math.abs(p[1] - q[1]) };
+        return { id: `${r.id}:e${i}`, i, p: [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2] as Pt, vertical: Math.abs(p[0] - q[0]) < Math.abs(p[1] - q[1]), hit: reach(wall[i]) };
       }),
     };
   });
@@ -627,6 +725,9 @@ function Editor(props: { onClose: () => void }) {
               )}
             </For>
             <For each={handles().edges} by={(h) => h.id}>
+              {(h) => <circle cx={h().p[0]} cy={h().p[1]} r={h().hit} class="hidden fill-transparent pointer-coarse:block" aria-hidden="true" onPointerDown={(e: PointerEvent) => grab(e, "edge", h().i)} />}
+            </For>
+            <For each={handles().edges} by={(h) => h.id}>
               {(h) => (
                 <rect
                   x={h().p[0] - (h().vertical ? 2.5 : 6) * mpp()}
@@ -639,14 +740,7 @@ function Editor(props: { onClose: () => void }) {
                   tabIndex={0}
                   role="button"
                   aria-label={t("home.planedit.wall_handle", { n: h().i + 1, room: selRoom()?.name ?? "" })}
-                  onPointerDown={(e: PointerEvent) => {
-                    const r = selRoom();
-                    if (r) begin(e, { kind: "edge", room: r.id, i: h().i, start: toPlan(e), orig: r.polygon, moved: false });
-                  }}
-                  onDblClick={() => {
-                    const r = selRoom();
-                    if (r) addCorner(r, h().i);
-                  }}
+                  onPointerDown={(e: PointerEvent) => grab(e, "edge", h().i)}
                   onKeyDown={(e: KeyboardEvent) => {
                     const r = selRoom();
                     if (!r) return;
@@ -665,6 +759,9 @@ function Editor(props: { onClose: () => void }) {
               )}
             </For>
             <For each={handles().corners} by={(h) => h.id}>
+              {(h) => <circle cx={h().p[0]} cy={h().p[1]} r={h().hit} class="hidden fill-transparent pointer-coarse:block" aria-hidden="true" onPointerDown={(e: PointerEvent) => grab(e, "corner", h().i)} />}
+            </For>
+            <For each={handles().corners} by={(h) => h.id}>
               {(h) => (
                 <circle
                   cx={h().p[0]}
@@ -675,14 +772,7 @@ function Editor(props: { onClose: () => void }) {
                   tabIndex={0}
                   role="button"
                   aria-label={t("home.planedit.corner_handle", { n: h().i + 1, room: selRoom()?.name ?? "" })}
-                  onPointerDown={(e: PointerEvent) => {
-                    const r = selRoom();
-                    if (r) begin(e, { kind: "corner", room: r.id, i: h().i, start: toPlan(e), orig: r.polygon, moved: false });
-                  }}
-                  onDblClick={() => {
-                    const r = selRoom();
-                    if (r) removeCorner(r, h().i);
-                  }}
+                  onPointerDown={(e: PointerEvent) => grab(e, "corner", h().i)}
                   onKeyDown={(e: KeyboardEvent) => {
                     const r = selRoom();
                     if (!r) return;
@@ -814,6 +904,11 @@ function RoomPanel(props: {
   onDelete: (r: Room) => void;
 }) {
   const name = signal(untrack(props.room)?.name ?? "");
+  // undo / redo change the name too; other changes to the room must not touch what is being typed
+  const current = computed(() => props.room()?.name ?? "");
+  clientEffect(() => {
+    name.set(current());
+  });
   const commitName = () => {
     const r = props.room();
     if (r) props.onRename(r, name());
@@ -898,9 +993,9 @@ function FloorPanel(props: {
   onAddRoom: () => void;
 }) {
   const name = signal(untrack(props.floor)?.name ?? "");
+  const current = computed(() => props.floor()?.name ?? "");
   clientEffect(() => {
-    const f = props.floor();
-    name.set(f?.name ?? "");
+    name.set(current());
   });
   const empty = computed(() => (props.floor()?.rooms.length ?? 0) === 0);
   return (

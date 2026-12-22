@@ -1,7 +1,11 @@
 // Geometry for the hand editor of the house plan (rooms as polygons in metres, x right, y down). Pure functions,
 // unit-tested in geometry.test.ts; the hub validates every saved plan again (house/derive.rs).
 
+import type { HousePlan } from "../../../api/house.ts";
+
 export type Pt = [number, number];
+/** What the canvas shows: x, y, width, height in metres. */
+export type View = [number, number, number, number];
 
 /** Points closer than this are the same point (1 mm). */
 const EPS = 1e-3;
@@ -424,4 +428,28 @@ export function freeSpot(rooms: Pt[][], w: number, d: number): Pt[] {
   if (!rooms.some((r) => r.length)) return rect(0, 0, w, d);
   const [, y0, x1] = bbox(rooms.flat());
   return rect(x1, y0, w, d).map(tidy);
+}
+
+// ---------------------------------------------------------------- view, saved plan
+
+/** Two fingers moved from `from` to `to` (screen pixels, `box` = the canvas's left, top, width, height): the view
+ * that keeps the spot between them under them, zoomed by how far they spread. */
+export function pinchView(view: View, box: View, from: [Pt, Pt], to: [Pt, Pt]): View {
+  const spread = Math.max(1, dist(from[0], from[1])) / Math.max(1, dist(to[0], to[1]));
+  const w = Math.min(200, Math.max(2, view[2] * spread));
+  const h = (view[3] * w) / view[2];
+  const at = (p: [Pt, Pt]): Pt => {
+    const m = mid(p[0], p[1]);
+    return [(m[0] - box[0]) / box[2], (m[1] - box[1]) / box[3]];
+  };
+  const a = at(from);
+  const b = at(to);
+  return [view[0] + a[0] * view[2] - b[0] * w, view[1] + a[1] * view[3] - b[1] * h, w, h];
+}
+
+/** The plan with the areas the hub gave to rooms that had none (same object when there is nothing to take). */
+export function adoptAreas(plan: HousePlan, hub: HousePlan): HousePlan {
+  const ids = new Map(hub.floors.flatMap((f) => f.rooms).map((r) => [r.id, r.area_id]));
+  if (!plan.floors.some((f) => f.rooms.some((r) => !r.area_id && ids.get(r.id)))) return plan;
+  return { ...plan, floors: plan.floors.map((f) => ({ ...f, rooms: f.rooms.map((r) => (r.area_id ? r : { ...r, area_id: ids.get(r.id) ?? null })) })) };
 }

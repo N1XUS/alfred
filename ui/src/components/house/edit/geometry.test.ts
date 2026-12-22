@@ -1,7 +1,9 @@
 // Unit tests for the house editor geometry (`npm test`).
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import type { HousePlan } from "../../../api/house.ts";
 import {
+  adoptAreas,
   area,
   clean,
   freeSpot,
@@ -10,6 +12,7 @@ import {
   moveEdge,
   neighbours,
   overlaps,
+  pinchView,
   problem,
   rect,
   selfIntersects,
@@ -180,5 +183,35 @@ describe("neighbours and new rooms", () => {
   it("puts a new room right of the others", () => {
     assert.deepEqual(freeSpot([], 3, 3), rect(0, 0, 3, 3));
     assert.deepEqual(freeSpot([rect(0, 1, 4, 3)], 3, 2), rect(4, 1, 3, 2));
+  });
+});
+
+describe("two-finger zoom", () => {
+  const box: [number, number, number, number] = [100, 50, 800, 400];
+  it("zooms in around the spot between the fingers", () => {
+    // fingers around the middle of a 16 × 8 m view spread to twice the distance
+    const v = pinchView([0, 0, 16, 8], box, [[450, 250], [550, 250]], [[400, 250], [600, 250]]);
+    assert.deepEqual(v, [4, 2, 8, 4]);
+  });
+
+  it("pans when the fingers move together", () => {
+    const v = pinchView([0, 0, 16, 8], box, [[450, 250], [550, 250]], [[500, 250], [600, 250]]);
+    assert.deepEqual(v, [-1, 0, 16, 8]);
+  });
+});
+
+describe("areas from the hub", () => {
+  const plan = (name: string, area_id: string | null) =>
+    ({ floors: [{ id: "f", rooms: [{ id: "r", name, area_id, polygon: rect(0, 0, 3, 3) }] }] }) as unknown as HousePlan;
+
+  it("fills a new room's area, even when it was renamed meanwhile", () => {
+    const got = adoptAreas(plan("Study", null), plan("Room 3", "room_3"));
+    assert.equal(got.floors[0].rooms[0].area_id, "room_3");
+    assert.equal(got.floors[0].rooms[0].name, "Study");
+  });
+
+  it("keeps the plan object when there is nothing to take", () => {
+    const p = plan("Study", "study");
+    assert.equal(adoptAreas(p, plan("Study", "other")), p);
   });
 });
