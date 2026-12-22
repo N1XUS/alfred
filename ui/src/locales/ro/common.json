@@ -107,6 +107,7 @@
   "toast.sign_in_again": "Vă rugăm să vă conectați din nou.",
   "toast.service_failed": "{service} a eșuat",
   "toast.copy_failed": "Copierea a eșuat: selectați textul și copiați-l manual",
+  "secret": "Valoare secretă",
   "admin_only.title": "Doar pentru administratori",
   "admin_only.body": "Rugați un administrator al acestei case dacă aveți nevoie de această pagină."
 }

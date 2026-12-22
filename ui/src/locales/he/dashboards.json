@@ -38,7 +38,6 @@
   "widget.settings.reset": "איפוס לרגיל",
   "widget.settings.admin_only": "רק מנהלים יכולים לשנות ווידג'טים של ברירת מחדל.",
   "widget.picker.widget": "ווידג'ט",
-  "widget.picker.option_label": "{label}: {description}",
   "widget.picker.size": "גודל",
   "widget.picker.size_label": "גודל הווידג'ט",
   "widget.picker.options": "אפשרויות",

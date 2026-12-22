@@ -38,7 +38,6 @@
   "widget.settings.reset": "Repor padrão",
   "widget.settings.admin_only": "Só os administradores podem alterar os widgets predefinidos.",
   "widget.picker.widget": "Widget",
-  "widget.picker.option_label": "{label}: {description}",
   "widget.picker.size": "Tamanho",
   "widget.picker.size_label": "Tamanho do widget",
   "widget.picker.options": "Opções",

@@ -215,7 +215,7 @@ function texts(items: HubText[] | undefined, english: string[]): string[] {
 
 function PresetCard(props: { preset: VoicePreset; running: PresetId | null; onChoose: () => void }) {
   return (
-    <div class={["flex flex-col gap-3 rounded-2xl border p-4", props.preset.recommended ? "border-accent/60 bg-accent-soft/30" : "border-separator"]}>
+    <div class={["flex flex-col gap-3 rounded-2xl border p-4", props.preset.recommended ? "border-accent" : "border-separator"]}>
       <div class="flex flex-wrap items-start justify-between gap-2">
         <p class="font-semibold">{hubText(props.preset, "title")}</p>
         {props.preset.recommended && (

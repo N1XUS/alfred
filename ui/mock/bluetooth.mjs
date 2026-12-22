@@ -1,5 +1,5 @@
 // Dev-only Bluetooth LE mock for mock/server.mjs: a local adapter (unsupported, like on macOS; MOCK_BT_LOCAL=scanning
-// to make it scan), two ESPHome Bluetooth proxies and ~8 devices with realistic advertisements; RSSI jitters on every
+// to make it scan; MOCK_BT_NONE=1 for no scanners at all), two ESPHome Bluetooth proxies and ~8 devices with realistic advertisements; RSSI jitters on every
 // request. `GET api/bluetooth`, `GET api/bluetooth/devices/{address}`. Also adds the BLE integrations (bthome,
 // xiaomi_ble, govee_ble, switchbot, ibeacon, bluetooth) and matching discovery inbox entries (source "bluetooth").
 //
@@ -21,6 +21,7 @@ let ctx = null; // { integrations, discoveries }
 const startedAt = Date.now();
 
 const LOCAL_SCANNING = process.env.MOCK_BT_LOCAL === "scanning";
+const NO_SCANNERS = process.env.MOCK_BT_NONE === "1";
 
 const scanners = [
   {
@@ -278,7 +279,7 @@ export async function bluetoothHttp({ seg, method, user, res }) {
       s.advertisements += Math.floor(Math.random() * 40) + s.devices * 3;
       s.last_seen = iso(Math.floor(Math.random() * 800));
     }
-    json(res, 200, { scanners, devices: views.map(([, v]) => v) });
+    json(res, 200, { scanners: NO_SCANNERS ? [] : scanners, devices: views.map(([, v]) => v) });
     return true;
   }
   if (seg[1] === "devices" && seg[2]) {

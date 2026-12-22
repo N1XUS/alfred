@@ -237,6 +237,7 @@
   "import.saved_desc": "{floors, plural, one {# मंज़िल} other {# मंज़िलें}}, {rooms, plural, one {# कमरा} other {# कमरे}}",
   "import.save_failed": "घर सहेजा नहीं जा सका",
   "import.upload": "फ़्लोर प्लान अपलोड करें",
+  "import.drop_hint": "या फ़्लोर प्लान फ़ाइल यहाँ छोड़ें",
   "import.welcome_named": "घर में स्वागत है, {name}",
   "import.lead": "Alfred तैयार है। इसे अपने घर के बारे में बताएँ, यह घर का खाका बनाएगा, हीटिंग सेट अप करेगा और आपके डिवाइस कनेक्ट करेगा।",
   "import.lead_named": "Alfred तैयार है। इसे {place} के बारे में बताएँ, यह घर का खाका बनाएगा, हीटिंग सेट अप करेगा और आपके डिवाइस कनेक्ट करेगा।",

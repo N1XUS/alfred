@@ -2,9 +2,9 @@
 // Settings › System › Dashboard resources (owner): JavaScript modules that define custom dashboard cards
 // (docs/custom-cards.md). Upload / replace / turn on / off / delete, the hub-wide "load custom cards" switch, and what
 // loaded in this window. Adding or turning on code asks first: it runs with the full access of whoever views it.
+import { FileTrigger } from "@rivetjs/cdk/file-trigger";
 import { Icon } from "@rivetjs/kit/icon";
 import { signal } from "@rivetjs/reactivity";
-import { ref } from "@rivetjs/runtime/dom";
 import { Alert } from "@rivetjs/ui/alert";
 import { Button } from "@rivetjs/ui/button";
 import { Chip } from "@rivetjs/ui/chip";
@@ -21,14 +21,12 @@ import { Loaded, Panel, useLoad } from "./common.tsx";
 import { confirm } from "./confirm.tsx";
 
 const MAX_DEFAULT = 1024 * 1024;
+const JS_TYPES = [".js", ".mjs", "text/javascript"];
 
 export function DashboardResourcesPanel() {
   const loader = useLoad(() => api.dashboardResources());
   const { data } = loader;
   const busy = signal("");
-  const file = ref<HTMLInputElement>();
-  /** Set while picking a file to replace an existing resource. */
-  let replacing: DashboardResource | null = null;
 
   const changed = (v: DashboardResources) => {
     data.set(v);
@@ -38,20 +36,11 @@ export function DashboardResourcesPanel() {
 
   const trustBody = () => t("admin.resources.trust_body");
 
-  const pick = (r: DashboardResource | null) => {
-    replacing = r;
-    const el = file();
-    if (!el) return;
-    el.value = "";
-    el.click();
-  };
-
-  const upload = async (f: File | undefined) => {
+  /** A picked module: new (`target` null) or the new content of `target`. */
+  const upload = async (f: File | undefined, target: DashboardResource | null) => {
     if (!f) return;
     const max = data()?.max_bytes ?? MAX_DEFAULT;
     if (f.size > max) return void toast.danger(t("admin.resources.too_large", { size: bytes(max) }));
-    const target = replacing;
-    replacing = null;
     const name = target?.name ?? f.name.replace(/\.(m?js)$/i, "");
     const ok = await confirm({
       title: target ? t("admin.resources.confirm_replace_title", { name }) : t("admin.resources.confirm_add_title", { name }),
@@ -114,11 +103,12 @@ export function DashboardResourcesPanel() {
       <div class="mb-1 flex flex-wrap items-center justify-between gap-2">
         <h2 class="font-semibold">{t("admin.resources.title")}</h2>
         <div class="flex gap-2">
-          <input ref={file} type="file" accept=".js,.mjs,text/javascript" class="hidden" onChange={(e) => void upload((e.currentTarget as HTMLInputElement).files?.[0])} />
-          <Button size="sm" variant="secondary" isPending={busy() === "add"} onPress={() => pick(null)}>
-            <Icon icon={Upload} size={14} />
-            {t("admin.resources.upload")}
-          </Button>
+          <FileTrigger acceptedFileTypes={JS_TYPES} onSelect={(files) => void upload(files?.[0], null)}>
+            <Button size="sm" variant="secondary" isPending={busy() === "add"}>
+              <Icon icon={Upload} size={14} />
+              {t("admin.resources.upload")}
+            </Button>
+          </FileTrigger>
         </div>
       </div>
       <p class="mb-4 text-sm text-muted">{t("admin.resources.intro")}</p>
@@ -170,9 +160,11 @@ export function DashboardResourcesPanel() {
                     <Switch isSelected={() => r.enabled} isDisabled={busy() === r.id} onChange={(on: boolean) => void toggle(r, on)} aria-label={t("admin.resources.enabled_aria", { name: r.name })} />
                     {r.source === "upload" && (
                       <>
-                        <Button size="sm" variant="ghost" isIconOnly aria-label={t("admin.resources.replace_aria", { name: r.name })} onPress={() => pick(r)}>
-                          <Icon icon={RefreshCw} size={14} />
-                        </Button>
+                        <FileTrigger acceptedFileTypes={JS_TYPES} onSelect={(files) => void upload(files?.[0], r)}>
+                          <Button size="sm" variant="ghost" isIconOnly aria-label={t("admin.resources.replace_aria", { name: r.name })}>
+                            <Icon icon={RefreshCw} size={14} />
+                          </Button>
+                        </FileTrigger>
                         <Button size="sm" variant="ghost" isIconOnly aria-label={t("admin.resources.delete_aria", { name: r.name })} onPress={() => void remove(r)}>
                           <Icon icon={Trash2} size={14} />
                         </Button>

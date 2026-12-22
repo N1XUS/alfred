@@ -237,6 +237,7 @@
   "import.saved_desc": "{floors, plural, other {# 层}}，{rooms, plural, other {# 个房间}}",
   "import.save_failed": "无法保存房屋",
   "import.upload": "上传平面图",
+  "import.drop_hint": "或将平面图文件拖放到这里",
   "import.welcome_named": "欢迎回家，{name}",
   "import.lead": "Alfred 已准备就绪。介绍一下你的家，它就会画出房子、设置供暖并连接你的设备。",
   "import.lead_named": "Alfred 已准备就绪。介绍一下{place}，它就会画出房子、设置供暖并连接你的设备。",

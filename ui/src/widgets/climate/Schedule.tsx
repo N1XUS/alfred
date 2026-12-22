@@ -2,6 +2,7 @@
 // Weekly thermostat schedule: per-day time blocks with a target temperature.
 // Reads the `schedule` attribute ({mon: [{from, to, temperature}], …}) and saves with `climate.set_schedule`.
 import { TimeInput } from "../../components/DateTimeInputs.tsx";
+import { RadioGroup } from "@rivetjs/cdk/radio-group";
 import { Icon } from "@rivetjs/kit/icon";
 import { computed, signal, untrack } from "@rivetjs/reactivity";
 import { clientEffect, For } from "@rivetjs/runtime/dom";
@@ -87,7 +88,9 @@ export function ScheduleEditor(props: { entityId: string }) {
   const remote = computed(() => readSchedule(st()));
   const draft = signal<Draft>(toDraft(untrack(remote)));
   const dirty = signal(false);
-  const day = signal<Day>("mon");
+  /** The day picker's value (a radio group holds `string | null`); `day` is the same as a `Day`. */
+  const selectedDay = signal<string | null>("mon");
+  const day = computed<Day>(() => (selectedDay() as Day | null) ?? "mon");
   const saving = signal(false);
   const hasAny = computed(() => DAYS.some((d) => remote()[d].length));
 
@@ -166,40 +169,43 @@ export function ScheduleEditor(props: { entityId: string }) {
           </Alert.Content>
         </Alert>
       )}
-      {/* week overview: one 24 h bar per day; also the day picker */}
-      <div role="radiogroup" aria-label={t("dashboards.widget.schedule.day_group")} class="flex flex-col gap-1.5">
-        {DAYS.map((d) => (
-          <button
-            type="button"
-            role="radio"
-            aria-checked={day() === d ? "true" : "false"}
-            class={[
-              "grid grid-cols-[2.5rem_1fr] items-center gap-2 rounded-lg px-1.5 py-1 text-start outline-none transition-colors focus-visible:ring-2 focus-visible:ring-focus",
-              day() === d ? "bg-accent-soft" : "hover:bg-surface-secondary",
-            ]}
-            onClick={() => day.set(d)}
-          >
-            <span class={["text-xs font-medium", day() === d ? "text-accent-soft-foreground" : "text-muted"]}>{dayShort(d)}</span>
-            <span dir="ltr" class="relative h-4 overflow-hidden rounded bg-surface-tertiary">
-              {draft()[d].map((b) => {
-                const f = minutes(b.from);
-                const e = minutes(b.to);
-                if (Number.isNaN(f) || Number.isNaN(e) || e <= f) return null;
-                return (
-                  <span
-                    class="absolute inset-y-0 rounded-sm"
-                    title={t("dashboards.widget.schedule.block_title", { from: b.from, to: b.to, temp: formatNumber(b.temperature) })}
-                    style={{
-                      left: `${(f / 1440) * 100}%`,
-                      width: `${((e - f) / 1440) * 100}%`,
-                      background: tempColor(b.temperature, limits().min, limits().max),
-                    }}
-                  />
-                );
-              })}
-            </span>
-          </button>
-        ))}
+      {/* week overview: one 24 h bar per day; also the day picker (native radios: arrow keys move the day) */}
+      <div class="flex flex-col gap-1.5">
+        <RadioGroup
+          aria-label={t("dashboards.widget.schedule.day_group")}
+          value={selectedDay}
+          items={DAYS.map((d) => ({ value: d, label: dayShort(d) }))}
+          class="flex flex-col gap-1.5"
+          itemClass="relative grid cursor-pointer grid-cols-[2.5rem_1fr] items-center gap-2 rounded-lg px-1.5 py-1 text-start transition-colors hover:bg-surface-secondary data-[selected=true]:bg-accent-soft has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-focus"
+          inputClass="sr-only"
+        >
+          {(item) => {
+            const d = item().value as Day;
+            return (
+              <>
+                <span class={["text-xs font-medium", day() === d ? "text-accent-soft-foreground" : "text-muted"]}>{dayShort(d)}</span>
+                <span dir="ltr" class="relative h-4 overflow-hidden rounded bg-surface-tertiary">
+                  {draft()[d].map((b) => {
+                    const f = minutes(b.from);
+                    const e = minutes(b.to);
+                    if (Number.isNaN(f) || Number.isNaN(e) || e <= f) return null;
+                    return (
+                      <span
+                        class="absolute inset-y-0 rounded-sm"
+                        title={t("dashboards.widget.schedule.block_title", { from: b.from, to: b.to, temp: formatNumber(b.temperature) })}
+                        style={{
+                          left: `${(f / 1440) * 100}%`,
+                          width: `${((e - f) / 1440) * 100}%`,
+                          background: tempColor(b.temperature, limits().min, limits().max),
+                        }}
+                      />
+                    );
+                  })}
+                </span>
+              </>
+            );
+          }}
+        </RadioGroup>
         <div class="grid grid-cols-[2.5rem_1fr] gap-2 px-1.5 text-[10px] text-muted" aria-hidden="true">
           <span />
           <span dir="ltr" class="flex justify-between">

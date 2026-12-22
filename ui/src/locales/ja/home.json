@@ -237,6 +237,7 @@
   "import.saved_desc": "{floors, plural, other {#フロア}}、{rooms, plural, other {#部屋}}",
   "import.save_failed": "家を保存できませんでした",
   "import.upload": "間取り図をアップロード",
+  "import.drop_hint": "または間取り図ファイルをここにドロップ",
   "import.welcome_named": "おかえりなさい、{name}さん",
   "import.lead": "Alfredの準備ができました。家について教えると、Alfredが家を描き、暖房を設定し、デバイスを接続します。",
   "import.lead_named": "Alfredの準備ができました。{place}について教えると、Alfredが家を描き、暖房を設定し、デバイスを接続します。",

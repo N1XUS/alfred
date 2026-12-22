@@ -28,9 +28,11 @@ import {
   type BtScannerState,
 } from "../api/bluetooth.ts";
 import { Empty, FIELD_CLASS, LoadError, Loading, PageHeader, SectionTitle, StatusChip, type Tone } from "../components/common.tsx";
+import { Snippet } from "../components/Snippet.tsx";
 import { createDiscoveryFlow, DiscoveryFlowDialog } from "../components/DiscoveryFlow.tsx";
 import { count, dateTime, formatNumber, now, relativeTime, timeOnly } from "../lib/format.ts";
 import { dirOf, hasKey, locale, t } from "../lib/i18n.ts";
+import { navigate } from "../router.ts";
 import type { IconData } from "../lib/icons.ts";
 import type { Content } from "@rivetjs/runtime/jsx-runtime";
 
@@ -232,7 +234,19 @@ function BluetoothPage() {
                     <Empty
                       icon={BluetoothIcon}
                       title={t("devices.bt.no_scanners")}
-                      description={t("devices.bt.no_scanners_hint")}
+                      description={t("devices.bt.no_scanners_body")}
+                      action={
+                        <div class="flex flex-wrap justify-center gap-2">
+                          <Button variant="primary" onPress={() => navigate("/integrations?add=esphome")}>
+                            <Icon icon={Router} size={16} />
+                            {t("devices.bt.add_proxy")}
+                          </Button>
+                          <Button variant="secondary" onPress={() => navigate("/integrations?add=bluetooth")}>
+                            <Icon icon={Usb} size={16} />
+                            {t("devices.bt.add_adapter")}
+                          </Button>
+                        </div>
+                      }
                     />
                   ))
                 : null
@@ -244,8 +258,9 @@ function BluetoothPage() {
             </div>
           </section>
 
-          {/* No scanner and nothing heard yet: the devices list would only repeat "no scanners". */}
-          <section aria-label={t("devices.bt.visible")} class={scanners().length === 0 && rows().length === 0 ? "hidden" : undefined}>
+          {/* No scanner: nothing can be heard, so no device list (old sightings would only confuse); the scanner
+              empty state above says how to add one. */}
+          <section aria-label={t("devices.bt.visible")} class={scanners().length === 0 ? "hidden" : undefined}>
             <SectionTitle title={t("devices.bt.visible")} icon={BluetoothIcon} count={rows().length} />
             <div class="mb-4 flex flex-wrap items-center gap-3">
               <SearchField class={`w-full sm:max-w-sm ${FIELD_CLASS.searchField}`} value={query} aria-label={t("devices.bt.search")}>
@@ -456,8 +471,12 @@ function DeviceTable(props: { rows: () => Row[]; onOpen: (address: string) => vo
   ));
 }
 
-function HexBlock(props: { hex: string | null | undefined }) {
-  return <code class="block whitespace-pre-wrap break-all rounded-lg bg-surface-secondary px-2.5 py-1.5 font-mono text-xs leading-relaxed text-foreground">{groupHex(props.hex) || t("devices.bt.empty_hex")}</code>;
+function HexBlock(props: { hex: string | null | undefined; label: string }) {
+  return groupHex(props.hex) ? (
+    <Snippet code={() => groupHex(props.hex)} label={props.label} wrap />
+  ) : (
+    <p class="text-xs text-muted">{t("devices.bt.empty_hex")}</p>
+  );
 }
 
 function DetailSection(props: { title: string; children?: Content }) {
@@ -482,7 +501,7 @@ function DataList(props: { entries: [string, string][]; label: (key: string) => 
                 <span class="font-mono text-foreground">{props.label(k)}</span>
                 <span class="text-xs text-muted">{t("devices.bt.bytes", { n: byteCount(hex) })}</span>
               </span>
-              <HexBlock hex={hex} />
+              <HexBlock hex={hex} label={props.label(k)} />
             </li>
           ))}
         </ul>
@@ -574,7 +593,7 @@ function DeviceDetail(props: { detail: () => BtDeviceDetail; onSetUp: (discovery
 
       {d().raw && (
         <DetailSection title={t("devices.bt.raw")}>
-          <HexBlock hex={d().raw} />
+          <HexBlock hex={d().raw} label={t("devices.bt.raw")} />
         </DetailSection>
       )}
 

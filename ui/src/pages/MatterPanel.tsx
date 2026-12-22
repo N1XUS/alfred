@@ -2,6 +2,7 @@
 // "Add Matter device" (paste the pairing code or read the QR from a photo), share (open commissioning window
 // with QR + manual code), re-interview, ping and remove.
 // i18n: strict
+import { FileTrigger } from "@rivetjs/cdk/file-trigger";
 import { Icon } from "@rivetjs/kit/icon";
 import { computed, signal, untrack } from "@rivetjs/reactivity";
 import { clientEffect, Match, Show, Switch } from "@rivetjs/runtime/dom";
@@ -392,9 +393,8 @@ function AddDialog(props: { open: ReturnType<typeof signal<boolean>>; entry: str
     useBle.set(false);
   });
 
-  async function onImage(input: HTMLInputElement): Promise<void> {
-    const file = input.files?.[0];
-    input.value = "";
+  async function onImage(files: FileList | null): Promise<void> {
+    const file = files?.[0];
     if (!file) return;
     await attempt(async () => {
       const v = await decodeQrImage(file);
@@ -432,11 +432,12 @@ function AddDialog(props: { open: ReturnType<typeof signal<boolean>>; entry: str
             <p class="text-sm text-muted">{t("devices.matter.add_hint")}</p>
             <div class="flex items-end gap-2">
               <TextField variant={FIELD} label={t("devices.matter.pairing_code")} value={code} placeholder={t("devices.matter.code_placeholder")} autoFocus class="min-w-0 flex-1" />
-              <label class="inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-2 text-sm font-medium text-accent hover:bg-surface-secondary focus-within:ring-2 focus-within:ring-focus">
-                <input type="file" accept="image/*" class="sr-only" onChange={(e) => void onImage(e.currentTarget)} />
-                <Icon icon={ImageUp} size={16} />
-                {t("devices.matter.qr_photo")}
-              </label>
+              <FileTrigger acceptedFileTypes={["image/*"]} onSelect={(files) => void onImage(files)}>
+                <Button variant="ghost" class="shrink-0">
+                  <Icon icon={ImageUp} size={16} />
+                  {t("devices.matter.qr_photo")}
+                </Button>
+              </FileTrigger>
             </div>
             <Toggle
               isSelected={useBle}

@@ -107,6 +107,7 @@
   "toast.sign_in_again": "請重新登入。",
   "toast.service_failed": "{service} 失敗",
   "toast.copy_failed": "複製失敗：請選取文字後手動複製",
+  "secret": "機密值",
   "admin_only.title": "僅限管理員",
   "admin_only.body": "如需使用此頁面，請聯絡這個住家的管理員。"
 }

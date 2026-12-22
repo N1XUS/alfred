@@ -1,8 +1,9 @@
 // i18n: strict
 // Sign-in, first-run setup (language → new home or restore from a backup) and the "hub unreachable" screen.
+import { FileTrigger } from "@rivetjs/cdk/file-trigger";
 import { Icon } from "@rivetjs/kit/icon";
 import { signal, untrack } from "@rivetjs/reactivity";
-import { clientEffect, ref } from "@rivetjs/runtime/dom";
+import { clientEffect } from "@rivetjs/runtime/dom";
 import type { Content } from "@rivetjs/runtime/jsx-runtime";
 import { Alert } from "@rivetjs/ui/alert";
 import { Button } from "@rivetjs/ui/button";
@@ -230,7 +231,6 @@ export function Onboarding() {
   const busy = signal(false);
   const setupCode = signal("");
   // Restore
-  const fileInput = ref<HTMLInputElement>();
   const backup = signal<{ name: string; size: number; encrypted: boolean } | null>(null);
   let backupFile: File | null = null;
   const backupPassword = signal("");
@@ -523,22 +523,15 @@ export function Onboarding() {
                 {codeField()}
                 <div class="flex flex-col gap-2">
                   <p class="text-sm font-medium">{t("auth.onboarding.restore_file")}</p>
-                  <input ref={fileInput} type="file" accept=".gz,.enc,application/gzip,application/octet-stream" class="hidden" onChange={(e) => void chooseFile((e.currentTarget as HTMLInputElement).files?.[0])} />
-                  <Button
-                    variant="secondary"
-                    class="w-full justify-start"
-                    isDisabled={busy()}
-                    onPress={() => {
-                      const el = fileInput();
-                      if (el) {
-                        el.value = "";
-                        el.click();
-                      }
-                    }}
+                  <FileTrigger
+                    acceptedFileTypes={[".gz", ".enc", "application/gzip", "application/octet-stream"]}
+                    onSelect={(files) => void chooseFile(files?.[0])}
                   >
-                    <Icon icon={Upload} size={16} />
-                    <span class="truncate">{backup() ? t("auth.onboarding.restore_selected", { name: backup()!.name, size: bytes(backup()!.size) }) : t("auth.onboarding.restore_choose")}</span>
-                  </Button>
+                    <Button variant="secondary" class="w-full justify-start" isDisabled={busy()}>
+                      <Icon icon={Upload} size={16} />
+                      <span class="truncate">{backup() ? t("auth.onboarding.restore_selected", { name: backup()!.name, size: bytes(backup()!.size) }) : t("auth.onboarding.restore_choose")}</span>
+                    </Button>
+                  </FileTrigger>
                   <p class="text-xs text-muted">{t("auth.onboarding.restore_file_hint")}</p>
                 </div>
                 {backup()?.encrypted && (

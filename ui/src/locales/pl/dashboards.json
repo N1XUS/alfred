@@ -38,7 +38,6 @@
   "widget.settings.reset": "Przywróć standardowy",
   "widget.settings.admin_only": "Tylko administratorzy mogą zmieniać domyślne widżety.",
   "widget.picker.widget": "Widżet",
-  "widget.picker.option_label": "{label}: {description}",
   "widget.picker.size": "Rozmiar",
   "widget.picker.size_label": "Rozmiar widżetu",
   "widget.picker.options": "Opcje",

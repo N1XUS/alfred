@@ -237,6 +237,7 @@
   "import.saved_desc": "{floors, plural, zero {# طابق} one {طابق واحد} two {طابقان} few {# طوابق} many {# طابقًا} other {# طابق}}، {rooms, plural, zero {# غرفة} one {غرفة واحدة} two {غرفتان} few {# غرف} many {# غرفةً} other {# غرفة}}",
   "import.save_failed": "تعذّر حفظ المنزل",
   "import.upload": "رفع مخطط طابق",
+  "import.drop_hint": "أو أفلت ملف المخطط هنا",
   "import.welcome_named": "مرحبًا بك في منزلك، {name}",
   "import.lead": "Alfred جاهز. أخبره عن منزلك وسيرسم المنزل ويُعدّ التدفئة ويربط أجهزتك.",
   "import.lead_named": "Alfred جاهز. أخبره عن {place} وسيرسم المنزل ويُعدّ التدفئة ويربط أجهزتك.",

@@ -237,6 +237,7 @@
   "import.saved_desc": "{floors, plural, one {# floor} other {# floors}}, {rooms, plural, one {# room} other {# rooms}}",
   "import.save_failed": "Could not save the house",
   "import.upload": "Upload a floor plan",
+  "import.drop_hint": "Or drop a floor plan file here",
   "import.welcome_named": "Welcome home, {name}",
   "import.lead": "Alfred is ready. Tell it about your home and it will draw the house, set up the heating and connect your devices.",
   "import.lead_named": "Alfred is ready. Tell it about {place} and it will draw the house, set up the heating and connect your devices.",

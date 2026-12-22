@@ -4,6 +4,7 @@ Newest first. Versions follow [semantic versioning](https://semver.org); before 
 
 ## Unreleased
 
+- **Clearer screens for beginners:** Integrations says plainly that it lists what is installed on this hub, with Add integration right next to it; Bluetooth explains that a scanner is needed (with buttons to add one) instead of showing an empty device list; Home Assistant import shows short hints with examples you can open, and file pickers accept drops (floor plans) and let you pick the same file again; code, logs and secrets show in copyable blocks, and the widget and schedule-day pickers work with arrow keys
 - **Settings › System is tidier:** the page is split into tabs (Overview, Backups, Updates & devices, Advanced) in one wide column, so backup and other forms no longer squeeze into half the width; links from repairs open the right tab, and folding sections (backups off-site copy, energy settings, automation recovery, voice advanced) no longer clip long summaries
 - **Custom dashboard cards are owner-only:** uploading, turning on and deleting card modules (Settings › System › Dashboard resources) is now for the owner only, because a module runs in every viewer's browser session. Cards already added keep working
 - **Assistant and AI apps:** creating an access token or a user always waits for a person's approval, also for access that may otherwise act without confirmation

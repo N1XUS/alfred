@@ -237,6 +237,7 @@
   "import.saved_desc": "{floors, plural, one {קומה אחת} two {# קומות} other {# קומות}}, {rooms, plural, one {חדר אחד} two {# חדרים} other {# חדרים}}",
   "import.save_failed": "לא ניתן לשמור את הבית",
   "import.upload": "העלאת תוכנית קומה",
+  "import.drop_hint": "או גררו לכאן קובץ תוכנית קומה",
   "import.welcome_named": "ברוכים הבאים הביתה, {name}",
   "import.lead": "Alfred מוכן. ספרו לו על הבית והוא ישרטט אותו, יגדיר את החימום ויחבר את המכשירים.",
   "import.lead_named": "Alfred מוכן. ספרו לו על {place} והוא ישרטט את הבית, יגדיר את החימום ויחבר את המכשירים.",

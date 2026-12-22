@@ -237,6 +237,7 @@
   "import.saved_desc": "{floors, plural, one {# etaj} few {# etaje} other {# de etaje}}, {rooms, plural, one {# cameră} few {# camere} other {# de camere}}",
   "import.save_failed": "Casa nu a putut fi salvată",
   "import.upload": "Încarcă un plan",
+  "import.drop_hint": "Sau trage aici un fișier cu planul",
   "import.welcome_named": "Bun venit acasă, {name}",
   "import.lead": "Alfred este pregătit. Povestiți-i despre casa dumneavoastră și va desena casa, va configura încălzirea și vă va conecta dispozitivele.",
   "import.lead_named": "Alfred este pregătit. Povestiți-i despre {place} și va desena casa, va configura încălzirea și vă va conecta dispozitivele.",

@@ -763,6 +763,14 @@ html {
   gap: 0.75rem;
   width: 100%;
 }
+.firstrun__drop {
+  display: grid;
+  border-radius: 1.25rem;
+}
+.firstrun__drop[data-drop-target] .firstrun__tile {
+  border-color: var(--accent);
+  background: color-mix(in oklab, var(--accent) 10%, var(--glass-bg));
+}
 .firstrun__tile {
   position: relative;
   display: flex;
@@ -787,8 +795,7 @@ html {
 .firstrun__tile:active {
   transform: scale(0.98);
 }
-.firstrun__tile:focus-visible,
-.firstrun__tile:focus-within:has(input:focus-visible) {
+.firstrun__tile:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }

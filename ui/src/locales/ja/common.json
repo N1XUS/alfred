@@ -107,6 +107,7 @@
   "toast.sign_in_again": "もう一度サインインしてください。",
   "toast.service_failed": "{service} に失敗しました",
   "toast.copy_failed": "コピーできませんでした。テキストを選択して手動でコピーしてください",
+  "secret": "シークレット値",
   "admin_only.title": "管理者のみ",
   "admin_only.body": "このページが必要な場合は、この家の管理者に依頼してください。"
 }

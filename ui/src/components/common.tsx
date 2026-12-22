@@ -21,6 +21,7 @@ import { errorMessage } from "../api/client.ts";
 import type { IconData } from "../lib/icons.ts";
 import { isChunkLoadError, recoverFromChunkError } from "../lib/chunks.ts";
 import { t } from "../lib/i18n.ts";
+import { Snippet } from "./Snippet.tsx";
 
 /** Two equal columns used by every Settings page, so panels line up from page to page. */
 export const SETTINGS_GRID = "grid items-start gap-5 lg:grid-cols-2 [&>*]:min-w-0";
@@ -262,7 +263,7 @@ export function SecretReveal(props: { value: string; note: Content }) {
           <Alert.Description>{props.note}</Alert.Description>
         </Alert.Content>
       </Alert>
-      <code class="block select-all break-all rounded-xl bg-surface-secondary p-3 font-mono text-xs">{props.value}</code>
+      <Snippet code={() => props.value} label={t("common.secret")} copy wrap />
     </>
   );
 }
