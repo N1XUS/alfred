@@ -107,6 +107,7 @@
   "toast.sign_in_again": "Please sign in again.",
   "toast.service_failed": "{service} failed",
   "toast.copy_failed": "Copy failed: select the text and copy it manually",
+  "secret": "Secret value",
   "admin_only.title": "Administrators only",
   "admin_only.body": "Ask an administrator of this home if you need this page."
 }

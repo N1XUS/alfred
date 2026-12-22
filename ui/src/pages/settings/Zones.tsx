@@ -262,14 +262,18 @@ export function ZonesSection(props: { compact?: boolean } = {}) {
               </Button>
             </div>
             {placing() && (
-              <p class="flex items-center gap-1.5 rounded-xl bg-surface-secondary px-3 py-2 text-sm text-foreground" role="status">
-                <Icon icon={MousePointerClick} size={15} class="text-accent" />
-                <span class="flex-1">{t("map.zones.place_hint")}</span>
+              <Alert status="default" role="status" class="items-center">
+                <Alert.Indicator>
+                  <Icon icon={MousePointerClick} size={16} />
+                </Alert.Indicator>
+                <Alert.Content class="flex-1">
+                  <Alert.Description>{t("map.zones.place_hint")}</Alert.Description>
+                </Alert.Content>
                 <Button size="sm" variant="ghost" onPress={() => place(untrack(origin))}>
                   <Icon icon={Search} size={14} />
                   {t("map.find.instead")}
                 </Button>
-              </p>
+              </Alert>
             )}
             <MapView
               origin={origin()}

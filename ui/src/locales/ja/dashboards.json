@@ -38,7 +38,6 @@
   "widget.settings.reset": "標準に戻す",
   "widget.settings.admin_only": "デフォルトのウィジェットを変更できるのは管理者のみです。",
   "widget.picker.widget": "ウィジェット",
-  "widget.picker.option_label": "{label}：{description}",
   "widget.picker.size": "サイズ",
   "widget.picker.size_label": "ウィジェットのサイズ",
   "widget.picker.options": "オプション",

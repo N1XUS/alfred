@@ -1,9 +1,10 @@
 // i18n: strict
 // Settings → System → Backups: schedule + retention, encryption, off-device copy (folder / WebDAV), the stored
 // archives (download, restore, delete), "Back up now" and uploading an archive from another device to restore it.
+import { FileTrigger } from "@rivetjs/cdk/file-trigger";
 import { Icon } from "@rivetjs/kit/icon";
 import { computed, signal } from "@rivetjs/reactivity";
-import { For, ref } from "@rivetjs/runtime/dom";
+import { For } from "@rivetjs/runtime/dom";
 import { Alert } from "@rivetjs/ui/alert";
 import { Button } from "@rivetjs/ui/button";
 import { Chip } from "@rivetjs/ui/chip";
@@ -69,7 +70,6 @@ export function BackupsPanel() {
   const restorePw = signal("");
   const restoreBusy = signal(false);
   const restoreError = signal("");
-  const file = ref<HTMLInputElement>();
 
   // Form state (seeded from the hub on load).
   const enabled = signal(false);
@@ -464,33 +464,20 @@ export function BackupsPanel() {
                     {t("admin.backups.on_hub")}
                   </h3>
                   <div class="flex gap-2">
-                    <input
-                      ref={file}
-                      type="file"
-                      accept=".gz,.enc"
-                      class="hidden"
-                      onChange={(e) =>
-                        void upload(
-                          (e.currentTarget as HTMLInputElement).files?.[0],
-                        )
-                      }
-                    />
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      class={isOwner() ? "" : "hidden"}
-                      isPending={busy() === "uploading"}
-                      onPress={() => {
-                        const el = file();
-                        if (el) {
-                          el.value = "";
-                          el.click();
-                        }
-                      }}
+                    <FileTrigger
+                      acceptedFileTypes={[".gz", ".enc"]}
+                      onSelect={(files) => void upload(files?.[0])}
                     >
-                      <Icon icon={Upload} size={14} />
-                      {t("admin.backups.upload")}
-                    </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        class={isOwner() ? "" : "hidden"}
+                        isPending={busy() === "uploading"}
+                      >
+                        <Icon icon={Upload} size={14} />
+                        {t("admin.backups.upload")}
+                      </Button>
+                    </FileTrigger>
                     <Button
                       size="sm"
                       variant="secondary"

@@ -1,32 +1,35 @@
 // i18n: strict
 // Settings → Import: bring automations / scripts / scenes over from Home Assistant YAML.
 // "Preview" is a dry run; "Import" writes. Each item gets a status row.
+import { FileTrigger } from "@rivetjs/cdk/file-trigger";
 import { Icon } from "@rivetjs/kit/icon";
 import { computed, signal } from "@rivetjs/reactivity";
 import { For } from "@rivetjs/runtime/dom";
 import { Alert } from "@rivetjs/ui/alert";
 import { Button } from "@rivetjs/ui/button";
 import { Chip } from "@rivetjs/ui/chip";
+import { Disclosure } from "@rivetjs/ui/disclosure";
 import { TextArea } from "@rivetjs/ui/textarea";
 import { TextField } from "@rivetjs/ui/textfield";
 import { toast } from "@rivetjs/ui/toast";
-import { Eye, FileUp, Import } from "lucide";
+import { Eye, FileUp, FolderUp, Import } from "lucide";
 import { api } from "../api/client.ts";
 import type { HaImportResult, HaImportSection } from "../api/types.ts";
 import { Panel, SectionTitle, FIELD } from "../components/common.tsx";
+import { Snippet } from "../components/Snippet.tsx";
 import { hubText, t } from "../lib/i18n.ts";
 import { href } from "../router.ts";
 import { attempt } from "../api/store.ts";
 
 type Kind = "automations" | "scripts" | "scenes";
 type RowKind = Kind | "blueprints";
-/** `labelKey` is a catalog key (translated at render); `file` and `placeholder` are Home Assistant YAML (not translated). */
-const KINDS: { id: Kind; labelKey: string; file: string; placeholder: string }[] = [
+/** `labelKey` is a catalog key (translated at render); `file` and `example` are Home Assistant YAML (not translated). */
+const KINDS: { id: Kind; labelKey: string; file: string; example: string }[] = [
   {
     id: "automations",
     labelKey: "admin.import.kind.automations",
     file: "automations.yaml",
-    placeholder: // i18n-ignore: YAML sample
+    example: // i18n-ignore: YAML sample
       "- id: '1700000000000'\n  alias: Porch light at sunset\n  trigger:\n    - platform: sun\n      event: sunset\n  action:\n    - service: light.turn_on\n      target:\n        entity_id: light.porch",
   },
   {
@@ -34,14 +37,14 @@ const KINDS: { id: Kind; labelKey: string; file: string; placeholder: string }[]
     labelKey: "admin.import.kind.scripts",
     file: "scripts.yaml",
     // i18n-ignore: YAML sample
-    placeholder: "good_night:\n  alias: Good night\n  sequence:\n    - service: light.turn_off\n      target:\n        area_id: living_room",
+    example: "good_night:\n  alias: Good night\n  sequence:\n    - service: light.turn_off\n      target:\n        area_id: living_room",
   },
   {
     id: "scenes",
     labelKey: "admin.import.kind.scenes",
     file: "scenes.yaml",
     // i18n-ignore: YAML sample
-    placeholder: "- id: movie_night\n  name: Movie night\n  entities:\n    light.living_ceiling:\n      state: 'on'\n      brightness: 40",
+    example: "- id: movie_night\n  name: Movie night\n  entities:\n    light.living_ceiling:\n      state: 'on'\n      brightness: 40",
   },
 ];
 
@@ -135,21 +138,21 @@ export function ImportSection() {
     if (!applied()) result.set(null);
   };
 
-  const loadFile = async (k: Kind, input: HTMLInputElement) => {
-    const f = input.files?.[0];
+  // FileTrigger clears its input before each pick, so picking the same file again still loads it.
+  const loadFile = async (k: Kind, files: FileList | null) => {
+    const f = files?.[0];
     if (!f) return;
     await attempt(async () => {
       setText(k, await f.text());
       applied.set(false);
       result.set(null);
     }, t("admin.import.read_failed"));
-    input.value = "";
   };
 
   /** Folder picker: keep `<domain>/<path>.yaml` below `blueprints/` (paths must match `use_blueprint.path`). */
-  const loadBlueprints = async (input: HTMLInputElement) => {
+  const loadBlueprints = async (files: FileList | null) => {
     const out: Record<string, string> = {};
-    for (const f of Array.from(input.files ?? [])) {
+    for (const f of Array.from(files ?? [])) {
       const rel = (f.webkitRelativePath || f.name).split("/");
       const i = rel.findIndex((p) => p === "automation" || p === "script");
       if (i < 0 || !/\.ya?ml$/.test(f.name)) continue;
@@ -163,7 +166,6 @@ export function ImportSection() {
     bpFiles.set(out);
     applied.set(false);
     result.set(null);
-    input.value = "";
   };
 
   const run = async (dryRun: boolean) => {
@@ -203,49 +205,66 @@ export function ImportSection() {
       <Panel>
         <SectionTitle title={t("admin.import.title")} icon={Import} />
         <p class="mb-4 text-sm text-muted">{t("admin.import.intro")}</p>
-        <div class="grid gap-4 xl:grid-cols-3">
+        {/* Three columns from xl; each column is a subgrid of the same three rows (header, text, example), so the
+            text areas line up even when one label wraps in a long translation. */}
+        <div class="grid gap-x-4 gap-y-5 xl:grid-cols-3">
           {KINDS.map((k) => (
-            <div class="flex min-w-0 flex-col gap-1.5">
-              <div class="flex items-center justify-between gap-2">
-                <span class="text-sm font-medium">
-                  {t(k.labelKey)}{" "}
-                  <span class="font-mono text-xs font-normal text-muted" dir="ltr">
+            <div class="row-span-3 grid min-w-0 grid-cols-1 grid-rows-subgrid gap-y-1.5">
+              <div class="flex items-start justify-between gap-2">
+                <div class="min-w-0">
+                  <p class="text-sm font-medium">{t(k.labelKey)}</p>
+                  <p class="font-mono text-xs text-muted" dir="ltr">
                     {k.file}
-                  </span>
-                </span>
-                <label class="inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg px-2 py-1 text-xs font-medium text-accent hover:bg-surface-secondary focus-within:ring-2 focus-within:ring-focus">
-                  <input type="file" accept=".yaml,.yml,text/yaml,application/x-yaml" class="sr-only" onChange={(e) => void loadFile(k.id, e.currentTarget)} />
-                  <Icon icon={FileUp} size={14} />
-                  {t("admin.import.load_file")}
-                </label>
+                  </p>
+                </div>
+                <FileTrigger acceptedFileTypes={[".yaml", ".yml", "text/yaml", "application/x-yaml"]} onSelect={(files) => void loadFile(k.id, files)}>
+                  <Button size="sm" variant="ghost" class="shrink-0" aria-label={t("admin.import.load_file_for", { kind: t(k.labelKey) })}>
+                    <Icon icon={FileUp} size={14} />
+                    {t("admin.import.load_file")}
+                  </Button>
+                </FileTrigger>
               </div>
               <TextArea
                 variant={FIELD}
                 aria-label={t("admin.import.yaml_label", { kind: t(k.labelKey) })}
-                class="min-h-[12rem] w-full font-mono text-xs"
+                class="min-h-[8rem] w-full font-mono text-xs"
                 dir="ltr"
-                placeholder={k.placeholder}
+                placeholder={t("admin.import.paste_placeholder")}
                 value={() => texts[k.id]()}
                 onInput={(e) => setText(k.id, e.currentTarget.value)}
               />
+              <Disclosure>
+                <Disclosure.Heading>
+                  <Button slot="trigger" size="sm" variant="ghost" class="-ms-2">
+                    {t("admin.import.show_example")}
+                    <Disclosure.Indicator />
+                  </Button>
+                </Disclosure.Heading>
+                <Disclosure.Content>
+                  <div class="pt-1">
+                    <Snippet code={k.example} language="yaml" label={t("admin.import.example_label", { file: k.file })} copy />
+                  </div>
+                </Disclosure.Content>
+              </Disclosure>
             </div>
           ))}
         </div>
         <div class="mt-4 grid gap-4 md:grid-cols-2">
           <div class="flex min-w-0 flex-col gap-1.5">
-            <span class="text-sm font-medium">
-              {t("admin.import.kind.blueprints")}{" "}
-              <span class="font-mono text-xs font-normal text-muted" dir="ltr">
+            <div>
+              <p class="text-sm font-medium">{t("admin.import.kind.blueprints")}</p>
+              <p class="font-mono text-xs text-muted" dir="ltr">
                 {/* i18n-ignore: folder name */}
                 blueprints/
-              </span>
-            </span>
+              </p>
+            </div>
             <div class="flex flex-wrap items-center gap-2">
-              <label class="inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-separator px-2.5 py-1.5 text-xs font-medium text-accent hover:bg-surface-secondary focus-within:ring-2 focus-within:ring-focus">
-                <input type="file" multiple {...{ webkitdirectory: "" }} class="sr-only" onChange={(e) => void loadBlueprints(e.currentTarget)} />
-                <Icon icon={FileUp} size={14} />
-                {t("admin.import.load_blueprints")}
-              </label>
+              <FileTrigger acceptDirectory allowsMultiple onSelect={(files) => void loadBlueprints(files)}>
+                <Button size="sm" variant="secondary">
+                  <Icon icon={FolderUp} size={14} />
+                  {t("admin.import.load_blueprints")}
+                </Button>
+              </FileTrigger>
               <span class="text-xs text-muted">
                 {Object.keys(bpFiles()).length
                   ? t("admin.import.blueprints_loaded", { n: Object.keys(bpFiles()).length })

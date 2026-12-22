@@ -38,7 +38,6 @@
   "widget.settings.reset": "Resetează la standard",
   "widget.settings.admin_only": "Doar administratorii pot modifica widgeturile implicite.",
   "widget.picker.widget": "Widget",
-  "widget.picker.option_label": "{label}: {description}",
   "widget.picker.size": "Dimensiune",
   "widget.picker.size_label": "Dimensiunea widgetului",
   "widget.picker.options": "Opțiuni",

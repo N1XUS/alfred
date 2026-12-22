@@ -29,6 +29,7 @@ import { guardLeave, navigate, route } from "../router.ts";
 import { Tip } from "../components/Tip.tsx";
 import { JsonPane, createJsonMode } from "../components/JsonPane.tsx";
 import { createAutomationDraft, EMPTY } from "./automationDraft.ts";
+import { Snippet } from "../components/Snippet.tsx";
 
 // ---------- editor ----------
 
@@ -352,7 +353,7 @@ export function AutomationEditor(props: { id: string | null }) {
       </div>
 
       {aiOpen() && isAdmin() && (
-        <Panel class="mb-5 border-accent/30 bg-accent-soft/30">
+        <Panel class="mb-5">
           <div class="flex items-start justify-between gap-2">
             <div class="mb-3 flex items-center gap-2 text-sm font-medium">
               <Icon icon={Sparkles} size={16} class="text-accent" />
@@ -666,7 +667,7 @@ function TraceCard(props: { trace: Trace; initiallyOpen: boolean }) {
         <div class="border-t border-separator px-4 py-3">
           <details class="mb-3">
             <summary class="cursor-pointer text-xs font-medium text-muted">{t("automations.editor.trigger")}</summary>
-            <pre class="mt-1 overflow-x-auto rounded-lg bg-surface-secondary p-2 font-mono text-xs">{JSON.stringify(props.trace.trigger, null, 2)}</pre>
+            <Snippet class="mt-1" code={JSON.stringify(props.trace.trigger, null, 2)} language="json" label={t("automations.editor.trigger")} maxHeight="16rem" />
           </details>
           <TraceTimeline trace={props.trace} />
         </div>

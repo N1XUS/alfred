@@ -107,6 +107,7 @@
   "toast.sign_in_again": "Inicie sessão novamente.",
   "toast.service_failed": "{service} falhou",
   "toast.copy_failed": "Falha ao copiar: selecione o texto e copie-o manualmente",
+  "secret": "Valor secreto",
   "admin_only.title": "Apenas administradores",
   "admin_only.body": "Peça a um administrador desta casa se precisar desta página."
 }

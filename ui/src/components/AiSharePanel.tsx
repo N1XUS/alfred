@@ -7,6 +7,7 @@ import { api } from "../api/client.ts";
 import { t } from "../lib/i18n.ts";
 import { Loaded, Panel, SectionTitle, useLoad, type Load } from "./common.tsx";
 import type { AiPreview } from "../api/types.ts";
+import { Snippet } from "./Snippet.tsx";
 
 export const useAiPreview = (): Load<AiPreview> => useLoad(() => api.aiPreview());
 
@@ -53,9 +54,7 @@ function Sent(props: { label: string; text: string; open?: boolean }) {
   return (
     <details class="mt-2" open={props.open}>
       <summary class="cursor-pointer rounded-sm text-xs font-medium outline-none focus-visible:ring-2 focus-visible:ring-focus">{props.label}</summary>
-      <pre class="mt-1.5 max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-xl bg-surface-secondary p-3 text-xs" dir="ltr" tabIndex={0}>
-        {props.text}
-      </pre>
+      <Snippet class="mt-1.5" code={() => props.text} label={props.label} maxHeight="16rem" wrap />
     </details>
   );
 }

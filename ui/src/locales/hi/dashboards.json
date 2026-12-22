@@ -38,7 +38,6 @@
   "widget.settings.reset": "मानक पर रीसेट करें",
   "widget.settings.admin_only": "केवल एडमिन डिफ़ॉल्ट विजेट बदल सकते हैं।",
   "widget.picker.widget": "विजेट",
-  "widget.picker.option_label": "{label}: {description}",
   "widget.picker.size": "आकार",
   "widget.picker.size_label": "विजेट का आकार",
   "widget.picker.options": "विकल्प",

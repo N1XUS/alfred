@@ -38,7 +38,6 @@
   "widget.settings.reset": "恢復為標準",
   "widget.settings.admin_only": "只有管理員可以變更預設小工具。",
   "widget.picker.widget": "小工具",
-  "widget.picker.option_label": "{label}：{description}",
   "widget.picker.size": "尺寸",
   "widget.picker.size_label": "小工具尺寸",
   "widget.picker.options": "選項",

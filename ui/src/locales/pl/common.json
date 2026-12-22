@@ -107,6 +107,7 @@
   "toast.sign_in_again": "Zaloguj się ponownie.",
   "toast.service_failed": "Błąd usługi {service}",
   "toast.copy_failed": "Nie udało się skopiować: zaznacz tekst i skopiuj go ręcznie",
+  "secret": "Wartość poufna",
   "admin_only.title": "Tylko dla administratorów",
   "admin_only.body": "Jeśli potrzebujesz tej strony, poproś administratora tego domu."
 }

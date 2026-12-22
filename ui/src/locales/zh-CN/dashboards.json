@@ -38,7 +38,6 @@
   "widget.settings.reset": "恢复为标准",
   "widget.settings.admin_only": "只有管理员可以更改默认小部件。",
   "widget.picker.widget": "小部件",
-  "widget.picker.option_label": "{label}：{description}",
   "widget.picker.size": "尺寸",
   "widget.picker.size_label": "小部件尺寸",
   "widget.picker.options": "选项",

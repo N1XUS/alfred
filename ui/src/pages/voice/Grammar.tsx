@@ -13,6 +13,7 @@ import { voiceApi, type GrammarInfo } from "../../api/voice.ts";
 import { Loading, Panel, SectionTitle } from "../../components/common.tsx";
 import { count, dateTime } from "../../lib/format.ts";
 import { t } from "../../lib/i18n.ts";
+import { Snippet } from "../../components/Snippet.tsx";
 
 export function GrammarPanel() {
   const info = signal<GrammarInfo | null>(null);
@@ -87,9 +88,7 @@ export function GrammarPanel() {
               </span>
             </div>
             {info()!.preview && (
-              <pre dir="ltr" class="max-h-64 overflow-auto rounded-xl bg-surface-secondary p-3 font-mono text-xs leading-relaxed">
-                {info()!.preview}
-              </pre>
+              <Snippet code={() => info()?.preview ?? ""} label={t("voice.grammar.title")} maxHeight="16rem" />
             )}
           </div>
         )

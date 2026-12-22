@@ -30,6 +30,7 @@ import { copy } from "../../lib/clipboard.ts";
 import { hubText, t } from "../../lib/i18n.ts";
 import { route } from "../../router.ts";
 import { tabFor, tabHash, type SystemTab } from "./systemTabs.ts";
+import { Snippet } from "../../components/Snippet.tsx";
 
 interface LogLine {
   time?: string;
@@ -72,9 +73,7 @@ function SafeModePanel(props: {
           {m.crash && (
             <details class="mt-2">
               <summary class="cursor-pointer">{t("admin.system.safe_mode.crash_note")}</summary>
-              <pre class="mt-2 max-h-64 overflow-auto whitespace-pre-wrap text-xs" dir="ltr">
-                {m.crash}
-              </pre>
+              <Snippet class="mt-2" code={m.crash} label={t("admin.system.safe_mode.crash_note")} maxHeight="16rem" wrap copy />
             </details>
           )}
           {m.forced ? (

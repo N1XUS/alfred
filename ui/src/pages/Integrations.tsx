@@ -58,6 +58,7 @@ import { SetupFlow } from "../components/SetupFlow.tsx";
 import { downloadDiagnostics, downloadEntryDiagnostics, flowsApi, type EntryFlowSource } from "../api/flows.ts";
 import { integrationIcon } from "../lib/domainIcon.ts";
 import { IntegrationPicker } from "../components/IntegrationPicker.tsx";
+import { Snippet } from "../components/Snippet.tsx";
 import { openAddDevice } from "../lib/addDevice.ts";
 import { webUrl } from "../lib/links.ts";
 
@@ -145,6 +146,12 @@ function IntegrationsView() {
   });
   const pickerOpen = signal(false);
   const pickQuery = signal("");
+  const openPicker = () => {
+    pickQuery.set("");
+    pickerOpen.set(true);
+  };
+  /** Installed entries, whatever the search. */
+  const total = computed(() => (list() ?? []).reduce((n, i) => n + i.entries.length, 0));
   // Step-by-step setup (Hue link button, SDK v2 plugins…) and entry flows (Reconnect / Reconfigure / Options).
   const flowOpen = signal(false);
   const flowFor = signal<{ integration: Integration; prefill?: Dict; entry?: ConfigEntry; source?: EntryFlowSource; key: number } | null>(null);
@@ -343,40 +350,63 @@ function IntegrationsView() {
   return (
     <div class="flex flex-col gap-6">
       <DiscoveredSection onConfigure={(d) => void configureDiscovered(d)} />
-      <div class="flex flex-wrap items-center gap-3">
-        <SearchField value={query} aria-label={t("devices.integrations.search")} class={`${FIELD_CLASS.searchField} min-w-0 flex-1 sm:max-w-sm`}>
+      <section aria-labelledby="integrations-installed-title" class="flex flex-col gap-3">
+        <div class="flex flex-wrap items-start justify-between gap-3">
+          <div class="min-w-0 flex-1 basis-64">
+            <h2 id="integrations-installed-title" class="font-semibold">
+              {t("devices.integrations.installed")}
+              {() => (list()?.length ? <span class="ms-1.5 font-normal text-muted">{total()}</span> : null)}
+            </h2>
+            <p class="text-sm text-muted">{t("devices.integrations.installed_hint")}</p>
+          </div>
+          {isAdmin() && (
+            <div class="flex flex-wrap gap-2">
+              <Button id="integrations-add-device" variant="secondary" onPress={() => openAddDevice()}>
+                {t("shell.add_device.title")}
+              </Button>
+              <Button id="integrations-add" variant="primary" onPress={openPicker}>
+                <Icon icon={Plus} size={16} />
+                {t("devices.integrations.add")}
+              </Button>
+            </div>
+          )}
+        </div>
+        {/* Hidden (not re-created) while there is nothing to search: re-creating it would drop focus mid-typing. */}
+        <SearchField
+          value={query}
+          aria-label={t("devices.integrations.search_installed")}
+          class={`${FIELD_CLASS.searchField} w-full sm:max-w-sm${total() === 0 ? " hidden" : ""}`}
+        >
           <SearchField.Group>
             <SearchField.SearchIcon />
             <SearchField.Input placeholder={t("devices.integrations.search_placeholder")} />
             <SearchField.ClearButton />
           </SearchField.Group>
         </SearchField>
-        {isAdmin() && (
-          <Button id="integrations-add-device" variant="primary" class="ms-auto" onPress={() => openAddDevice()}>
-            <Icon icon={Plus} size={16} />
-            {t("shell.add_device.title")}
-          </Button>
-        )}
-      </div>
-      {() =>
+        {() =>
         list() === null ? (
           <Loading label={t("devices.integrations.loading")} />
         ) : error() && !list()!.length ? (
           <LoadError message={error()} onRetry={load} />
         ) : !connected().length ? (
-          <Empty
-            icon={Puzzle}
-            title={query() ? t("devices.integrations.no_match") : t("devices.integrations.none")}
-            description={query() ? undefined : t("devices.integrations.none_hint")}
-          />
+          query() ? (
+            <Empty icon={Puzzle} title={t("devices.integrations.no_match")} />
+          ) : (
+            <Empty
+              icon={Puzzle}
+              title={t("devices.integrations.none")}
+              description={t("devices.integrations.none_hint")}
+              action={
+                isAdmin() ? (
+                  <Button variant="primary" onPress={openPicker}>
+                    <Icon icon={Plus} size={16} />
+                    {t("devices.integrations.add")}
+                  </Button>
+                ) : undefined
+              }
+            />
+          )
         ) : (
-          <section aria-labelledby="integrations-connected-title" class="flex flex-col gap-2">
-            <div>
-              <h2 id="integrations-connected-title" class="font-semibold">
-                {t("devices.integrations.connected")} <span class="font-normal text-muted">{connected().length}</span>
-              </h2>
-              <p class="text-sm text-muted">{t("devices.integrations.connected_hint")}</p>
-            </div>
             <ul class="divide-y divide-separator overflow-hidden rounded-2xl border border-separator bg-surface shadow-xs">
               <For each={connected()} by={(r) => r.entry.entry_id}>
                 {(r) => (
@@ -469,9 +499,9 @@ function IntegrationsView() {
                 )}
               </For>
             </ul>
-          </section>
         )
-      }
+        }
+      </section>
 
       <Modal.Content isOpen={pickerOpen} size="md" scroll="inside">
         <Modal.Header>
@@ -759,22 +789,13 @@ function InstalledPlugins(props: { onBrowse: () => void }) {
             ) : !logs()!.length ? (
               <p class="py-6 text-center text-sm text-muted">{t("devices.plugin.no_logs")}</p>
             ) : (
-              <div class="overflow-x-auto rounded-xl bg-surface-secondary p-3 font-mono text-xs leading-relaxed" dir="ltr">
-                {logs()!.map((l) => (
-                  <div class="flex gap-3 whitespace-pre">
-                    <span class="shrink-0 text-muted">{timeOnly(l.time)}</span>
-                    <span
-                      class={[
-                        "w-12 shrink-0 uppercase",
-                        /err|fatal|panic/i.test(l.level) ? "text-danger" : /warn/i.test(l.level) ? "text-warning" : "text-muted",
-                      ]}
-                    >
-                      {l.level}
-                    </span>
-                    <span class="whitespace-pre-wrap break-all">{l.message}</span>
-                  </div>
-                ))}
-              </div>
+              <Snippet
+                code={() => (logs() ?? []).map((l) => [timeOnly(l.time), l.level.toUpperCase().padEnd(5), l.message].join(" ")).join("\n")}
+                language="log"
+                label={t("devices.plugin.logs_title", { name: logsFor()?.name ?? t("devices.plugin.plugin") })}
+                maxHeight="28rem"
+                copy
+              />
             )
           }
         </Modal.Body>
@@ -888,7 +909,17 @@ function PluginCard(props: { plugin: Plugin; onChanged: (p: Plugin) => void; onR
         </div>
       </dl>
       <PluginScopeList scope={props.plugin.scope} />
-      {props.plugin.last_error && <p class="rounded-lg bg-danger-soft px-3 py-2 font-mono text-xs text-danger-soft-foreground">{props.plugin.last_error}</p>}
+      {props.plugin.last_error && (
+        <Alert status="danger">
+          <Alert.Indicator />
+          <Alert.Content>
+            <Alert.Title>{t("devices.plugin.last_error")}</Alert.Title>
+            <Alert.Description class="break-all font-mono text-xs" dir="ltr">
+              {props.plugin.last_error}
+            </Alert.Description>
+          </Alert.Content>
+        </Alert>
+      )}
       <div class="mt-auto flex flex-wrap items-center gap-1.5">
         {isAdmin() && (
           <>

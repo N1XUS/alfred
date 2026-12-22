@@ -38,7 +38,6 @@
   "widget.settings.reset": "Reset to standard",
   "widget.settings.admin_only": "Only administrators can change default widgets.",
   "widget.picker.widget": "Widget",
-  "widget.picker.option_label": "{label}: {description}",
   "widget.picker.size": "Size",
   "widget.picker.size_label": "Widget size",
   "widget.picker.options": "Options",

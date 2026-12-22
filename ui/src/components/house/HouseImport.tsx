@@ -2,6 +2,9 @@
 // "Show me your house" prompt for when no plan exists: upload a floor plan (image / PDF / RoomPlan JSON / SVG) →
 // POST /api/house/import → draft preview rendered with the same HouseScene → ask for one real length when the
 // importer could not find a scale → Confirm saves it (PUT /api/house). "Describe it" goes to the Assistant page.
+import { DropZone, isFileDropItem, type DropEvent } from "@rivetjs/cdk/drop-zone";
+import { Button as PlainButton } from "@rivetjs/cdk/button";
+import { FileTrigger } from "@rivetjs/cdk/file-trigger";
 import { Icon } from "@rivetjs/kit/icon";
 import { computed, signal } from "@rivetjs/reactivity";
 import { clientEffect, For, Show } from "@rivetjs/runtime/dom";
@@ -24,6 +27,9 @@ import { t } from "../../lib/i18n.ts";
 import { hubDeep } from "../../lib/hubDeep.ts";
 
 type Req = { format: ImportFormat; data: string; media_type?: string };
+
+/** Plan files the importer reads: images, PDF, RoomPlan / Alfred JSON, SVG, magicplan XML. */
+const ACCEPT = ["image/*", "application/pdf", ".pdf", ".json", ".svg", ".xml"];
 
 function formatOf(file: File, text: string | null): ImportFormat {
   const name = file.name.toLowerCase();
@@ -81,10 +87,9 @@ export function HousePrompt(props: { variant?: "card" | "welcome" }) {
     }
   };
 
-  const onFile = async (input: HTMLInputElement) => {
-    const file = input.files?.[0];
-    input.value = "";
-    if (!file) return;
+  // FileTrigger clears its input before each pick, so the same file can be picked again after an error.
+  const onFile = async (file: File | undefined) => {
+    if (!file || busy()) return;
     const binary = file.type.startsWith("image/") && !file.type.includes("svg") ? true : file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
     try {
       const raw = await readFile(file, binary);
@@ -131,12 +136,10 @@ export function HousePrompt(props: { variant?: "card" | "welcome" }) {
 
   const errors = computed(() => preview()?.issues.filter((i) => i.level === "error") ?? []);
 
-  const fileInput = (cls: string, body: () => unknown) => (
-    <label class={[cls, busy() ? "pointer-events-none opacity-70" : ""]}>
-      <input type="file" accept="image/*,application/pdf,.pdf,.json,.svg,.xml" class="sr-only" aria-label={t("home.import.upload")} onChange={(e) => void onFile(e.currentTarget)} />
-      {body() as never}
-    </label>
-  );
+  const onDrop = async (e: DropEvent) => {
+    const item = e.items.find(isFileDropItem);
+    if (item) await onFile(await item.getFile());
+  };
   const errorLine = () => (
     <Show when={!!error()}>
       <p class="relative mt-3 flex items-center gap-2 text-sm text-danger" role="alert">
@@ -170,13 +173,16 @@ export function HousePrompt(props: { variant?: "card" | "welcome" }) {
               <span class="firstrun__tile-title">{t("home.import.tell_title")}</span>
               <span class="firstrun__tile-text">{t("home.import.tell_text")}</span>
             </button>
-            {fileInput("firstrun__tile cursor-pointer", () => (
-              <>
-                <span class="firstrun__icon">{busy() ? <Spinner size="sm" /> : <Icon icon={FileUp} size={18} />}</span>
-                <span class="firstrun__tile-title">{busy() ? t("home.import.reading") : t("home.import.upload")}</span>
-                <span class="firstrun__tile-text">{t("home.import.upload_text")}</span>
-              </>
-            ))}
+            {/* Drop a plan on the tile, or press it to pick one. */}
+            <DropZone class="firstrun__drop" isDisabled={busy()} onDrop={(e) => void onDrop(e)} aria-label={t("home.import.drop_hint")}>
+              <FileTrigger acceptedFileTypes={ACCEPT} onSelect={(files) => void onFile(files?.[0] ?? undefined)}>
+                <PlainButton class="firstrun__tile cursor-pointer data-[disabled]:opacity-70" isDisabled={busy()}>
+                  <span class="firstrun__icon">{busy() ? <Spinner size="sm" /> : <Icon icon={FileUp} size={18} />}</span>
+                  <span class="firstrun__tile-title">{busy() ? t("home.import.reading") : t("home.import.upload")}</span>
+                  <span class="firstrun__tile-text">{t("home.import.upload_text")}</span>
+                </PlainButton>
+              </FileTrigger>
+            </DropZone>
             <button type="button" class="firstrun__tile" onClick={() => navigate("/integrations")}>
               <span class="firstrun__icon" data-tone={discoveredCount() > 0 ? "live" : undefined}>
                 <Icon icon={Radar} size={18} />
@@ -188,7 +194,12 @@ export function HousePrompt(props: { variant?: "card" | "welcome" }) {
           {errorLine()}
         </section>
       ) : (
-      <div class="relative overflow-hidden rounded-3xl border border-separator bg-surface p-5 shadow-sm sm:p-6">
+      <DropZone
+        class="relative overflow-hidden rounded-3xl border border-separator bg-surface p-5 shadow-sm transition-colors data-[drop-target]:border-accent data-[drop-target]:bg-accent-soft/40 sm:p-6"
+        isDisabled={busy()}
+        onDrop={(e) => void onDrop(e)}
+        aria-label={t("home.import.drop_hint")}
+      >
         <div class="pointer-events-none absolute -end-16 -top-20 size-64 rounded-full bg-[radial-gradient(closest-side,rgb(249_115_22/0.18),transparent)]" />
         <div class="pointer-events-none absolute -bottom-24 -start-10 size-64 rounded-full bg-[radial-gradient(closest-side,rgb(56_189_248/0.16),transparent)]" />
         <div class="relative flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -202,23 +213,21 @@ export function HousePrompt(props: { variant?: "card" | "welcome" }) {
             </div>
           </div>
           <div class="flex shrink-0 flex-wrap items-center gap-2">
-            {fileInput(
-              "inline-flex h-9 cursor-pointer items-center gap-2 rounded-full bg-accent px-4 text-sm font-medium text-accent-foreground shadow-sm transition-transform focus-within:ring-2 focus-within:ring-focus active:scale-[0.97]",
-              () => (
-                <>
-                  {busy() ? <Spinner size="sm" /> : <Icon icon={FileUp} size={16} />}
-                  {t("home.import.upload_plan")}
-                </>
-              ),
-            )}
+            <FileTrigger acceptedFileTypes={ACCEPT} onSelect={(files) => void onFile(files?.[0] ?? undefined)}>
+              <Button variant="primary" size="sm" class="rounded-full" isPending={busy()}>
+                {busy() ? null : <Icon icon={FileUp} size={16} />}
+                {t("home.import.upload_plan")}
+              </Button>
+            </FileTrigger>
             <Button variant="secondary" size="sm" class="rounded-full" onPress={() => navigate("/assistant")}>
               <Icon icon={MessageSquareText} size={16} />
               {t("home.import.describe")}
             </Button>
           </div>
         </div>
+        <p class="relative mt-3 text-xs text-muted">{t("home.import.drop_hint")}</p>
         {errorLine()}
-      </div>
+      </DropZone>
       )}
 
       {() => {

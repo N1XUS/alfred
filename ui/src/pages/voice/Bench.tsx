@@ -58,7 +58,7 @@ export function BenchReportView(props: { report: BenchReport }) {
         {props.report.note ? ` ${props.report.note}` : ""}
       </p>
       {props.report.chain && (
-        <div class="flex flex-wrap gap-x-5 gap-y-1 rounded-xl bg-accent-soft/40 px-3 py-2 text-sm">
+        <div class="flex flex-wrap gap-x-5 gap-y-1 rounded-xl border border-separator bg-surface px-3 py-2 text-sm">
           <span class="font-medium">{t("voice.bench.chain")}</span>
           <span>p50 {ms(props.report.chain.latency_ms_p50)}</span>
           <span>p95 {ms(props.report.chain.latency_ms_p95)}</span>

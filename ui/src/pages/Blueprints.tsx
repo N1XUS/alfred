@@ -25,6 +25,7 @@ import { t } from "../lib/i18n.ts";
 import { openExternal, webUrl } from "../lib/links.ts";
 import { navigate } from "../router.ts";
 import { Tip } from "../components/Tip.tsx";
+import { Snippet } from "../components/Snippet.tsx";
 
 export function Blueprints(_props: Record<string, never> = {}) {
   const loader = useLoad(() => api.blueprints());
@@ -128,7 +129,7 @@ export function Blueprints(_props: Record<string, never> = {}) {
           <p class="mb-2 font-mono text-xs text-muted">
             {yamlOf()?.domain}/{yamlOf()?.path}
           </p>
-          <pre class="overflow-x-auto rounded-lg bg-surface-secondary p-3 font-mono text-xs leading-relaxed">{yamlOf()?.yaml ?? ""}</pre>
+          <Snippet code={() => yamlOf()?.yaml ?? ""} language="yaml" label={yamlOf()?.name ?? t("automations.list.blueprint")} copy />
         </Modal.Body>
         <Modal.Footer>
           <Button slot="close" variant="secondary">

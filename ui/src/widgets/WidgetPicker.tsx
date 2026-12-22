@@ -1,6 +1,7 @@
 // i18n: strict
 // Live widget picker: every widget that fits the entity, rendered as a real (inert) preview; then size and options.
 // Used by the dashboard editor (`widget` cards) and the entity dialog (the entity's default widget).
+import { RadioGroup } from "@rivetjs/cdk/radio-group";
 import { Icon } from "@rivetjs/kit/icon";
 import { computed, signal, untrack } from "@rivetjs/reactivity";
 import { clientEffect } from "@rivetjs/runtime/dom";
@@ -35,6 +36,8 @@ export function WidgetPicker(props: { entityId: string; initial?: WidgetChoice |
     ...(init?.widget === untrack(def).id ? (init?.options ?? {}) : {}),
   });
 
+  /** The radio group's value; `widget` follows it through `pick`. */
+  const selected = signal<string | null>(untrack(widget));
   const pick = (w: WidgetDef) => {
     if (w.id === widget()) return;
     widget.set(w.id);
@@ -53,31 +56,37 @@ export function WidgetPicker(props: { entityId: string; initial?: WidgetChoice |
         <p class="mb-2 text-sm font-medium" id={`${props.idPrefix}-label`}>
           {t("dashboards.widget.picker.widget")}
         </p>
-        <div role="radiogroup" aria-labelledby={`${props.idPrefix}-label`} class="-mx-1 flex snap-x gap-3 overflow-x-auto px-1 pb-2">
-          {() =>
-            options().map((w) => (
-              <button
-                type="button"
-                role="radio"
-                aria-checked={w.id === widget() ? "true" : "false"}
-                aria-label={t("dashboards.widget.picker.option_label", { label: w.label, description: w.description })}
-                class={[
-                  "group/opt flex shrink-0 snap-start flex-col gap-2 rounded-2xl border-2 p-2 text-start outline-none transition-colors focus-visible:ring-2 focus-visible:ring-focus",
-                  w.id === widget() ? "border-accent bg-accent-soft/40" : "border-transparent bg-surface-secondary hover:border-separator",
-                ]}
-                onClick={() => pick(w)}
-              >
+        {/* Native radios (cdk RadioGroup): one tab stop, arrow keys move the choice; the tiles are their labels. Name = widget
+            label + "Preview" (the live preview is an image to assistive tech), description = the widget's description. */}
+        <RadioGroup
+          aria-labelledby={`${props.idPrefix}-label`}
+          orientation="horizontal"
+          value={selected}
+          onChange={(id) => {
+            const w = options().find((o) => o.id === id);
+            if (w) pick(w);
+          }}
+          items={options().map((w) => ({ value: w.id, label: w.label, description: w.description }))}
+          class="-mx-1 flex snap-x gap-3 overflow-x-auto px-1 pb-2"
+          itemClass="group/opt relative flex shrink-0 cursor-pointer snap-start flex-col gap-2 rounded-2xl border-2 border-transparent bg-surface-secondary p-2 text-start transition-colors hover:border-separator data-[selected=true]:border-accent data-[selected=true]:bg-accent-soft/40 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-focus"
+          inputClass="sr-only"
+          descriptionClass="sr-only"
+        >
+          {(item) => {
+            const w = options().find((o) => o.id === item().value)!;
+            return (
+              <>
                 <span class="flex items-center justify-between gap-2 px-1">
                   <span class="text-sm font-medium">{w.label}</span>
-                  {w.id === widget() && <Icon icon={Check} size={14} class="text-accent" />}
+                  {widget() === w.id && <Icon icon={Check} size={14} class="text-accent" />}
                 </span>
-                <div class={["pointer-events-none select-none", PREVIEW_W[w.defaultSize]]} inert>
+                <div class={["pointer-events-none select-none", PREVIEW_W[w.defaultSize]]} inert role="img" aria-label={t("dashboards.widget.picker.preview")}>
                   <EntityWidget entityId={props.entityId} widget={w.id} size={w.defaultSize} preview />
                 </div>
-              </button>
-            ))
-          }
-        </div>
+              </>
+            );
+          }}
+        </RadioGroup>
         <p class="text-xs text-muted">{def().description}</p>
       </div>
 

@@ -237,6 +237,7 @@
   "import.saved_desc": "{floors, plural, one {# piętro} few {# piętra} many {# pięter} other {# piętra}}, {rooms, plural, one {# pokój} few {# pokoje} many {# pokoi} other {# pokoju}}",
   "import.save_failed": "Nie udało się zapisać domu",
   "import.upload": "Prześlij plan piętra",
+  "import.drop_hint": "Lub upuść tutaj plik planu",
   "import.welcome_named": "Witaj w domu, {name}",
   "import.lead": "Alfred jest gotowy. Opowiedz mu o swoim domu, a narysuje go, skonfiguruje ogrzewanie i podłączy urządzenia.",
   "import.lead_named": "Alfred jest gotowy. Opowiedz mu o miejscu {place}, a narysuje dom, skonfiguruje ogrzewanie i podłączy urządzenia.",

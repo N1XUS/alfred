@@ -20,6 +20,7 @@ import { FIELD, LoadError, Loading, Panel } from "../../components/common.tsx";
 import { poll } from "../../components/live.tsx";
 import { relativeTime } from "../../lib/format.ts";
 import { t } from "../../lib/i18n.ts";
+import { Snippet } from "../../components/Snippet.tsx";
 
 const DOCS_URL = "https://github.com/N1XUS/alfred/blob/main/docs/cloudflare-tunnel.md"; // i18n-ignore
 
@@ -41,13 +42,6 @@ function releaseAsset(arch: string): string {
   return "cloudflared-linux-arm"; // i18n-ignore
 }
 
-function Code(props: { text: string }) {
-  return (
-    <pre class="max-w-full whitespace-pre-wrap break-all rounded-lg bg-default px-3 py-2 font-mono text-[11px] leading-relaxed" dir="ltr">
-      {props.text}
-    </pre>
-  );
-}
 
 function InstallHint(props: { arch: string }) {
   const apt = [
@@ -68,10 +62,8 @@ function InstallHint(props: { arch: string }) {
         <Alert.Description>
           <div class="flex min-w-0 flex-col gap-2">
             <p>{t("admin.remote.cf.install.intro")}</p>
-            <p class="font-medium">{t("admin.remote.cf.install.apt")}</p>
-            <Code text={apt} />
-            <p class="font-medium">{t("admin.remote.cf.install.release")}</p>
-            <Code text={release} />
+            <Snippet code={apt} language="bash" title={t("admin.remote.cf.install.apt")} label={t("admin.remote.cf.install.apt")} copy wrap />
+            <Snippet code={release} language="bash" title={t("admin.remote.cf.install.release")} label={t("admin.remote.cf.install.release")} copy wrap />
             <p>{t("admin.remote.cf.install.no_service")}</p>
           </div>
         </Alert.Description>
@@ -308,9 +300,7 @@ export function CloudflareTunnel() {
               {isAdmin() && (status()?.logs?.length ?? 0) > 0 && (
                 <details>
                   <summary class="cursor-pointer text-sm text-muted">{t("admin.remote.cf.logs")}</summary>
-                  <pre class="mt-2 max-h-56 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-default px-3 py-2 font-mono text-[11px]" dir="ltr">
-                    {(status()?.logs ?? []).join("\n")}
-                  </pre>
+                  <Snippet class="mt-2" code={() => (status()?.logs ?? []).join("\n")} language="log" label={t("admin.remote.cf.logs")} maxHeight="14rem" wrap />
                 </details>
               )}
               <p class="text-xs text-muted">{t("admin.remote.cf.privacy")}</p>

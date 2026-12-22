@@ -38,7 +38,6 @@
   "widget.settings.reset": "إعادة إلى القياسي",
   "widget.settings.admin_only": "يمكن للمسؤولين فقط تغيير الأدوات الافتراضية.",
   "widget.picker.widget": "الأداة",
-  "widget.picker.option_label": "{label}: {description}",
   "widget.picker.size": "الحجم",
   "widget.picker.size_label": "حجم الأداة",
   "widget.picker.options": "الخيارات",

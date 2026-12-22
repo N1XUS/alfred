@@ -107,6 +107,7 @@
   "toast.sign_in_again": "נא להתחבר שוב.",
   "toast.service_failed": "{service} נכשל",
   "toast.copy_failed": "ההעתקה נכשלה: סמנו את הטקסט והעתיקו אותו ידנית",
+  "secret": "ערך סודי",
   "admin_only.title": "למנהלים בלבד",
   "admin_only.body": "פנו למנהל של הבית הזה אם אתם צריכים את הדף הזה."
 }

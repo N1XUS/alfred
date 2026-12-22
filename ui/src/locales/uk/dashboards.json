@@ -38,7 +38,6 @@
   "widget.settings.reset": "Скинути до стандартного",
   "widget.settings.admin_only": "Лише адміністратори можуть змінювати типові віджети.",
   "widget.picker.widget": "Віджет",
-  "widget.picker.option_label": "{label}: {description}",
   "widget.picker.size": "Розмір",
   "widget.picker.size_label": "Розмір віджета",
   "widget.picker.options": "Параметри",

@@ -7,6 +7,7 @@ import { api } from "../api/client.ts";
 import type { Dict, Trace, TraceStep } from "../api/types.ts";
 import { dateTime } from "../lib/format.ts";
 import { t } from "../lib/i18n.ts";
+import { Snippet } from "./Snippet.tsx";
 
 const fmtMs = (ms: number) =>
   ms < 1000
@@ -100,7 +101,7 @@ export function TraceTimeline(props: { trace: Trace }) {
                   {!s.error && s.result !== null && typeof s.result === "object" && !PLAIN.some((k) => k in (s.result as Dict)) && (
                     <details class="mt-0.5">
                       <summary class="cursor-pointer text-[11px] text-muted">{t("automations.trace.details")}</summary>
-                      <pre class="mt-1 overflow-x-auto rounded-lg bg-surface-secondary p-2 font-mono text-[11px] text-muted">{JSON.stringify(s.result, null, 2)}</pre>
+                      <Snippet class="mt-1" code={JSON.stringify(s.result, null, 2)} language="json" label={t("automations.trace.details")} maxHeight="16rem" />
                     </details>
                   )}
                 </div>

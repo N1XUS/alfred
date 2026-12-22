@@ -3,9 +3,10 @@
 // against the release key before anything is staged); an uploaded release archive works too, with its `.sig`
 // (owner only; unsigned builds only with the owner's developer switch). The root update helper (set up once by
 // scripts/install.sh) installs it, restarts the hub and rolls back if it does not come up.
+import { FileTrigger } from "@rivetjs/cdk/file-trigger";
 import { Icon } from "@rivetjs/kit/icon";
 import { signal } from "@rivetjs/reactivity";
-import { clientEffect, ref } from "@rivetjs/runtime/dom";
+import { clientEffect } from "@rivetjs/runtime/dom";
 import { Alert } from "@rivetjs/ui/alert";
 import { Button } from "@rivetjs/ui/button";
 import { Chip } from "@rivetjs/ui/chip";
@@ -18,6 +19,7 @@ import { relativeTime } from "../lib/format.ts";
 import { hubText, t } from "../lib/i18n.ts";
 import { Panel } from "./common.tsx";
 import { attempt, isOwner } from "../api/store.ts";
+import { Snippet } from "./Snippet.tsx";
 
 type UpdateState = NonNullable<UpdateStatus["last"]>["state"];
 
@@ -36,7 +38,6 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export function UpdatePanel() {
   const status = signal<UpdateStatus | null>(null);
   const busy = signal<"" | "uploading" | "checking" | "downloading" | "restarting">("");
-  const input = ref<HTMLInputElement>();
 
   const load = async () => {
     try {
@@ -149,8 +150,7 @@ export function UpdatePanel() {
                   <Alert.Title>{t("admin.update.setup_title")}</Alert.Title>
                   <Alert.Description>
                     {t("admin.update.setup_body")}
-                    {/* i18n-ignore: shell command */}
-                    <code class="mt-1 block" dir="ltr">sudo ./scripts/install.sh ./alfred</code>
+                    <Snippet class="mt-2" code={"sudo ./scripts/install.sh ./alfred" /* i18n-ignore: shell command */} language="bash" label={t("admin.update.setup_command")} copy />
                   </Alert.Description>
                 </Alert.Content>
               </Alert>
@@ -200,23 +200,17 @@ export function UpdatePanel() {
         {() =>
           isOwner() ? (
             <div class="flex flex-col gap-2">
-              <input ref={input} type="file" multiple class="hidden" onChange={(e) => void pick((e.currentTarget as HTMLInputElement).files)} />
               <div class="flex flex-wrap items-center gap-3">
-                <Button
-                  variant="secondary"
-                  isDisabled={!status()?.helper_installed || (busy() !== "" && busy() !== "uploading")}
-                  isPending={busy() === "uploading"}
-                  onPress={() => {
-                    const el = input();
-                    if (el) {
-                      el.value = "";
-                      el.click();
-                    }
-                  }}
-                >
-                  <Icon icon={Upload} size={16} />
-                  {busy() === "uploading" ? t("admin.update.uploading") : t("admin.update.upload")}
-                </Button>
+                <FileTrigger allowsMultiple onSelect={(files) => void pick(files)}>
+                  <Button
+                    variant="secondary"
+                    isDisabled={!status()?.helper_installed || (busy() !== "" && busy() !== "uploading")}
+                    isPending={busy() === "uploading"}
+                  >
+                    <Icon icon={Upload} size={16} />
+                    {busy() === "uploading" ? t("admin.update.uploading") : t("admin.update.upload")}
+                  </Button>
+                </FileTrigger>
                 <span class="min-w-0 flex-1 text-xs text-muted">{t("admin.update.upload_hint")}</span>
               </div>
               <Switch

@@ -237,6 +237,7 @@
   "import.saved_desc": "{floors, plural, one {# planta} other {# plantas}}, {rooms, plural, one {# habitación} other {# habitaciones}}",
   "import.save_failed": "No se pudo guardar la casa",
   "import.upload": "Subir un plano",
+  "import.drop_hint": "O suelta aquí un archivo de plano",
   "import.welcome_named": "Te damos la bienvenida a casa, {name}",
   "import.lead": "Alfred está listo. Háblale de tu casa y dibujará la casa, configurará la calefacción y conectará tus dispositivos.",
   "import.lead_named": "Alfred está listo. Háblale de {place} y dibujará la casa, configurará la calefacción y conectará tus dispositivos.",

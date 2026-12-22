@@ -14,6 +14,7 @@ import { t } from "../lib/i18n.ts";
 import { guessPlatform, type Platform, TRUST_STEPS } from "../lib/secureSetup.ts";
 import { Panel } from "./common.tsx";
 import { Pick, type PickItem } from "./Pick.tsx";
+import { Snippet } from "./Snippet.tsx";
 
 /** Platform names (not translated). */
 const PLATFORMS: PickItem[] = [
@@ -90,9 +91,7 @@ export function HttpsPanel() {
               <Alert.Content>
                 <Alert.Description class="text-xs">
                   {t("admin.https.fingerprint_hint")}
-                  <code class="mt-1 block break-all font-mono text-[11px]" dir="ltr">
-                    {status()!.ca_fingerprint_sha256}
-                  </code>
+                  <Snippet class="mt-2" code={() => status()?.ca_fingerprint_sha256 ?? ""} label={t("admin.https.fingerprint")} copy wrap />
                 </Alert.Description>
               </Alert.Content>
             </Alert>

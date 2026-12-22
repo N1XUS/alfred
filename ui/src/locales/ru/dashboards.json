@@ -38,7 +38,6 @@
   "widget.settings.reset": "Сбросить на стандартный",
   "widget.settings.admin_only": "Менять виджеты по умолчанию могут только администраторы.",
   "widget.picker.widget": "Виджет",
-  "widget.picker.option_label": "{label}: {description}",
   "widget.picker.size": "Размер",
   "widget.picker.size_label": "Размер виджета",
   "widget.picker.options": "Параметры",
