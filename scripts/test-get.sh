@@ -42,6 +42,21 @@ sign() { # file -> file.sig, as `alfred release-sign --upload` makes it
   openssl pkeyutl -sign -inkey /tmp/test-release.pem -rawin -in /tmp/stmt | openssl base64 -A >"$1.sig"
 }
 for f in /srv/v*/alfred-linux-*.tar.gz; do sign "$f"; done
+# CI packages unsigned (no release.json); a real release has one, and the installer reads the
+# version and download size from it.
+for d in /srv/v*; do
+  [ -f "$d/release.json" ] && continue
+  {
+    printf '{\n  "version": "%s",\n  "assets": {' "${d##*/v}"
+    sep=""
+    for f in "$d"/alfred-linux-*.tar.gz; do
+      a="${f##*/alfred-linux-}"; a="${a%.tar.gz}"
+      printf '%s\n    "%s": {"file": "%s", "sha256": "%s", "size": %s}' "$sep" "$a" "${f##*/}" "$(sha256sum "$f" | cut -d' ' -f1)" "$(wc -c <"$f")"
+      sep=","
+    done
+    printf '\n  }\n}\n'
+  } >"$d/release.json"
+done
 node -e '
   const http = require("http"), fs = require("fs"), path = require("path");
   http.createServer((q, r) => {
