@@ -15,6 +15,7 @@ import { api, errorMessage } from "../api/client.ts";
 import { attempt, entityName, isAdmin } from "../api/store.ts";
 import { ENERGY_KEYS, type EnergyConfig, type EnergyKey, type EnergyPeriod, type EnergySummary, type StatMeta } from "../api/types.ts";
 import { Empty, LoadError, PageHeader, Panel, SectionTitle, FIELD, FormDialog } from "../components/common.tsx";
+import { CollapsibleSection } from "../components/CollapsibleSection.tsx";
 import { periodLabel, statisticsMeta } from "../components/StatisticsChart.tsx";
 import { addDays, housePeriod, localDate, type HousePeriod } from "../lib/calendar.ts";
 import { formatCalendarDate, formatNumber, houseTimeZone } from "../lib/format.ts";
@@ -22,7 +23,6 @@ import type { IconData } from "../lib/icons.ts";
 import { Tip } from "../components/Tip.tsx";
 import { Savings } from "../components/energy/Savings.tsx";
 import { buildTariff, fillDraft, TariffEditor, tariffDraft, tariffSummary } from "../components/energy/TariffEditor.tsx";
-import { Disclosure } from "@rivetjs/ui/disclosure";
 import type { Content } from "@rivetjs/runtime/jsx-runtime";
 import { getTariff, setTariff, unitFor } from "../api/tariff.ts";
 import { SmartCharging } from "../components/energy/SmartCharging.tsx";
@@ -448,20 +448,9 @@ function EnergyConfigModal(props: { open: ReturnType<typeof signal<boolean>>; co
 /** A collapsible section of the energy settings dialog. */
 function Section(props: { title: string; hint: string; open: ReturnType<typeof signal<boolean>>; children?: Content }) {
   return (
-    <Disclosure isExpanded={props.open} class="rounded-xl border border-separator/70 bg-surface px-4">
-      <Disclosure.Heading>
-        <Button slot="trigger" variant="ghost" class="-mx-2 w-[calc(100%+1rem)] justify-between font-normal">
-          <span class="flex flex-col items-start text-start">
-            <span class="font-medium">{props.title}</span>
-            <span class="text-xs text-muted">{props.hint}</span>
-          </span>
-          <Disclosure.Indicator />
-        </Button>
-      </Disclosure.Heading>
-      <Disclosure.Content>
-        <Disclosure.Body class="flex flex-col gap-4 pb-4 pt-1">{props.children}</Disclosure.Body>
-      </Disclosure.Content>
-    </Disclosure>
+    <CollapsibleSection title={props.title} hint={props.hint} isExpanded={props.open}>
+      {props.children}
+    </CollapsibleSection>
   );
 }
 

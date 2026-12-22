@@ -224,9 +224,12 @@ export function RemoteSection() {
                     </DescriptionList.Item>
                   </DescriptionList>
                   {status()?.last_error && (
-                    <p class="rounded-lg bg-danger-soft px-3 py-2 text-xs text-danger-soft-foreground">
-                      {status()!.last_error}
-                    </p>
+                    <Alert status="danger">
+                      <Alert.Indicator />
+                      <Alert.Content>
+                        <Alert.Description class="break-words text-xs">{status()!.last_error}</Alert.Description>
+                      </Alert.Content>
+                    </Alert>
                   )}
                   <div>
                     <Button

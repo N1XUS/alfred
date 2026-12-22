@@ -5,6 +5,7 @@ import { TimeInput } from "../../components/DateTimeInputs.tsx";
 import { Icon } from "@rivetjs/kit/icon";
 import { computed, signal, untrack } from "@rivetjs/reactivity";
 import { clientEffect, For } from "@rivetjs/runtime/dom";
+import { Alert } from "@rivetjs/ui/alert";
 import { Button } from "@rivetjs/ui/button";
 import { NumberField } from "@rivetjs/ui/number-field";
 import { CalendarClock, Copy, Plus, RotateCcw, Save, Trash2 } from "lucide";
@@ -156,10 +157,14 @@ export function ScheduleEditor(props: { entityId: string }) {
   return (
     <div class="flex flex-col gap-4">
       {!hasAny() && !dirty() && (
-        <p class="flex items-center gap-2 rounded-xl bg-surface-secondary px-3 py-2 text-sm text-muted">
-          <Icon icon={CalendarClock} size={16} />
-          {t("dashboards.widget.schedule.empty")}
-        </p>
+        <Alert status="default">
+          <Alert.Indicator>
+            <Icon icon={CalendarClock} size={16} />
+          </Alert.Indicator>
+          <Alert.Content>
+            <Alert.Description>{t("dashboards.widget.schedule.empty")}</Alert.Description>
+          </Alert.Content>
+        </Alert>
       )}
       {/* week overview: one 24 h bar per day; also the day picker */}
       <div role="radiogroup" aria-label={t("dashboards.widget.schedule.day_group")} class="flex flex-col gap-1.5">
@@ -271,11 +276,16 @@ export function ScheduleEditor(props: { entityId: string }) {
 
       {() =>
         errors().length ? (
-          <ul class="rounded-xl bg-danger-soft px-3 py-2 text-xs text-danger-soft-foreground" role="alert">
-            {errors().map((e) => (
-              <li>{e}</li>
-            ))}
-          </ul>
+          <Alert status="danger" role="alert">
+            <Alert.Indicator />
+            <Alert.Content>
+              <ul class="text-xs">
+                {errors().map((e) => (
+                  <li>{e}</li>
+                ))}
+              </ul>
+            </Alert.Content>
+          </Alert>
         ) : null
       }
       <div class="flex flex-wrap items-center gap-2">

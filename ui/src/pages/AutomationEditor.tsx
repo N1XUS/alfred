@@ -6,7 +6,6 @@ import { clientEffect, For } from "@rivetjs/runtime/dom";
 import { Alert } from "@rivetjs/ui/alert";
 import { Button } from "@rivetjs/ui/button";
 import { Chip } from "@rivetjs/ui/chip";
-import { Disclosure } from "@rivetjs/ui/disclosure";
 import { Pick } from "../components/Pick.tsx";
 import { Switch } from "@rivetjs/ui/switch";
 import { Tabs } from "@rivetjs/ui/tabs";
@@ -20,6 +19,7 @@ import { TraceTimeline } from "../components/TraceTimeline.tsx";
 import type { Automation, Trace } from "../api/types.ts";
 import { BlueprintForm, cleanInputs, validateInputs } from "../components/BlueprintForm.tsx";
 import { LoadError, Loading, Panel, SectionTitle, FIELD, Loaded, useLoad } from "../components/common.tsx";
+import { CollapsibleSection } from "../components/CollapsibleSection.tsx";
 import { confirm } from "../components/confirm.tsx";
 import { StepDatalists, StepList } from "../components/StepEditor.tsx";
 import { NumInput } from "../components/DateTimeInputs.tsx";
@@ -507,18 +507,12 @@ function RecoverySettings(props: { catchUpMin: NumSignal; resumeMin: NumSignal; 
       .filter(Boolean)
       .join(" · ") || t("automations.recovery.sum_off");
   return (
-    <Disclosure isExpanded={open} class="rounded-xl border border-separator/70 bg-surface px-4">
-      <Disclosure.Heading>
-        <Button slot="trigger" variant="ghost" class="-mx-2 w-[calc(100%+1rem)] justify-between font-normal">
-          <span class="flex flex-col items-start text-start">
-            <span class="font-medium">{t("automations.recovery.title")}</span>
-            <span class="text-xs text-muted">{t("automations.recovery.subtitle", { summary: summary() })}</span>
-          </span>
-          <Disclosure.Indicator />
-        </Button>
-      </Disclosure.Heading>
-      <Disclosure.Content>
-        <Disclosure.Body class="flex flex-col gap-5 pb-4 pt-1">
+    <CollapsibleSection
+      title={t("automations.recovery.title")}
+      hint={t("automations.recovery.subtitle", { summary: summary() })}
+      isExpanded={open}
+      bodyClass="flex flex-col gap-5"
+    >
           <div class="flex flex-col gap-2">
             <Switch isSelected={catchUp} label={t("automations.recovery.catch_up")} />
             <p class="text-xs text-muted">
@@ -603,9 +597,7 @@ function RecoverySettings(props: { catchUpMin: NumSignal; resumeMin: NumSignal; 
             }
           </div>
           <p class="text-xs text-muted">{t("automations.recovery.heating_note")}</p>
-        </Disclosure.Body>
-      </Disclosure.Content>
-    </Disclosure>
+    </CollapsibleSection>
   );
 }
 

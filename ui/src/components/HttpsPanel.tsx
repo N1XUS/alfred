@@ -6,14 +6,23 @@ import { signal } from "@rivetjs/reactivity";
 import { clientEffect } from "@rivetjs/runtime/dom";
 import { Alert } from "@rivetjs/ui/alert";
 import { Button } from "@rivetjs/ui/button";
-import { Segment } from "@rivetjs/ui/segment";
-import { CircleCheck, Download, ExternalLink, ShieldCheck } from "lucide";
+import { CircleCheck, Download, ExternalLink } from "lucide";
 import { api } from "../api/client.ts";
 import type { TlsStatus } from "../api/types.ts";
 import { formatCalendarDate } from "../lib/format.ts";
 import { t } from "../lib/i18n.ts";
 import { guessPlatform, type Platform, TRUST_STEPS } from "../lib/secureSetup.ts";
 import { Panel } from "./common.tsx";
+import { Pick, type PickItem } from "./Pick.tsx";
+
+/** Platform names (not translated). */
+const PLATFORMS: PickItem[] = [
+  { value: "ios", label: "iPhone / iPad" }, // i18n-ignore
+  { value: "mac", label: "Mac" }, // i18n-ignore
+  { value: "android", label: "Android" }, // i18n-ignore
+  { value: "windows", label: "Windows" }, // i18n-ignore
+  { value: "linux", label: "Linux" }, // i18n-ignore
+];
 
 /** A `YYYY-MM-DD` calendar date from the hub in the reader's language (the input itself when unparsable). */
 function day(s: string | undefined): string {
@@ -25,7 +34,7 @@ export function HttpsPanel() {
   const status = signal<TlsStatus | null>(null);
   const secure = signal(false);
   const here = signal("");
-  const platform = signal<string | number | null>("mac");
+  const platform = signal<string>("mac");
 
   clientEffect(() => {
     secure.set(location.protocol === "https:");
@@ -45,10 +54,7 @@ export function HttpsPanel() {
 
   return (
     <Panel>
-      <h2 class="mb-1 flex items-center gap-2 font-semibold">
-        <Icon icon={ShieldCheck} size={16} />
-        {t("admin.https.title")}
-      </h2>
+      <h2 class="mb-1 font-semibold">{t("admin.https.title")}</h2>
       <p class="mb-3 text-sm text-muted">{t("admin.https.intro")}</p>
       {() =>
         !status() ? null : !status()!.enabled ? (
@@ -78,18 +84,7 @@ export function HttpsPanel() {
               </Button>
               <span class="text-xs text-muted">{status()!.ca_name}</span>
             </div>
-            <Segment aria-label={t("admin.https.device")} size="sm" selectedKey={platform}>
-              {/* i18n-ignore: platform names */}
-              <Segment.Item id="ios">iPhone / iPad</Segment.Item>
-              {/* i18n-ignore */}
-              <Segment.Item id="mac">Mac</Segment.Item>
-              {/* i18n-ignore */}
-              <Segment.Item id="android">Android</Segment.Item>
-              {/* i18n-ignore */}
-              <Segment.Item id="windows">Windows</Segment.Item>
-              {/* i18n-ignore */}
-              <Segment.Item id="linux">Linux</Segment.Item>
-            </Segment>
+            <Pick label={t("admin.https.device")} items={PLATFORMS} value={platform} class="max-w-xs" />
             <ol class="list-decimal space-y-1 ps-5 text-sm">{() => TRUST_STEPS[platform() as Platform].map((key) => <li>{t(key)}</li>)}</ol>
             <Alert status="default">
               <Alert.Content>

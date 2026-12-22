@@ -8,6 +8,7 @@
 import { Icon } from "@rivetjs/kit/icon";
 import { computed, signal, untrack } from "@rivetjs/reactivity";
 import { clientEffect, For, Show } from "@rivetjs/runtime/dom";
+import { Alert } from "@rivetjs/ui/alert";
 import { Button } from "@rivetjs/ui/button";
 import { Modal } from "@rivetjs/ui/modal";
 import { Skeleton } from "@rivetjs/ui/skeleton";
@@ -110,7 +111,7 @@ function FoundSection() {
         discovered() === null ? (
           <Skeleton class="h-12 w-full rounded-xl" />
         ) : !found().length ? (
-          <p class="rounded-xl bg-default/60 px-3 py-2.5 text-sm text-muted">{scanning() ? t("shell.add_device.scanning") : t("shell.add_device.found_none")}</p>
+          <Alert status="default"><Alert.Indicator /><Alert.Content><Alert.Description>{scanning() ? t("shell.add_device.scanning") : t("shell.add_device.found_none")}</Alert.Description></Alert.Content></Alert>
         ) : (
           <>
           <ul class="-mx-2 flex flex-col">
@@ -206,7 +207,7 @@ function RadioSection(props: { integrations: () => Integration[] | null }) {
                 </ul>
               </>
             )}
-            {!ready().length && !notReady().length && <p class="rounded-xl bg-default/60 px-3 py-2.5 text-sm text-muted">{t("shell.add_device.no_radio")}</p>}
+            {!ready().length && !notReady().length && <Alert status="default"><Alert.Indicator /><Alert.Content><Alert.Description>{t("shell.add_device.no_radio")}</Alert.Description></Alert.Content></Alert>}
           </>
         )
       }

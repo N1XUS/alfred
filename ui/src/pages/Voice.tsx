@@ -6,12 +6,12 @@ import { Icon } from "@rivetjs/kit/icon";
 import { signal } from "@rivetjs/reactivity";
 import { clientEffect, For } from "@rivetjs/runtime/dom";
 import { Button } from "@rivetjs/ui/button";
-import { Disclosure } from "@rivetjs/ui/disclosure";
 import { AudioLines, Mic, Plus } from "lucide";
 import { errorMessage } from "../api/client.ts";
 import { isAdmin } from "../api/store.ts";
 import { voiceApi, type Pipeline, type Providers } from "../api/voice.ts";
 import { Empty, LoadError, Loading, Panel, SectionTitle } from "../components/common.tsx";
+import { CollapsibleSection } from "../components/CollapsibleSection.tsx";
 import { CommandsCard } from "./voice/CommandsCard.tsx";
 import { SetupWizard } from "./voice/SetupWizard.tsx";
 import { PipelineCard } from "./voice/PipelineCard.tsx";
@@ -96,24 +96,11 @@ export function VoiceSection() {
       {isAdmin() && <SatellitesPanel />}
 
       {isAdmin() ? (
-        <Disclosure class="rounded-2xl border border-separator/70 px-4">
-          <Disclosure.Heading>
-            <Button slot="trigger" variant="ghost" class="-mx-2 h-auto w-[calc(100%+1rem)] justify-between whitespace-normal py-3 font-normal">
-              <span class="flex flex-col items-start text-start">
-                <span class="font-medium">{t("voice.advanced.title")}</span>
-                <span class="text-xs text-muted">{t("voice.advanced.hint")}</span>
-              </span>
-              <Disclosure.Indicator />
-            </Button>
-          </Disclosure.Heading>
-          <Disclosure.Content>
-            <Disclosure.Body class="flex flex-col gap-6 pb-4 pt-1">
-              <SetupWizard onChanged={reload} />
-              {pipelinesPanel()}
-              <GrammarPanel />
-            </Disclosure.Body>
-          </Disclosure.Content>
-        </Disclosure>
+        <CollapsibleSection title={t("voice.advanced.title")} hint={t("voice.advanced.hint")} bodyClass="flex flex-col gap-6">
+          <SetupWizard onChanged={reload} />
+          {pipelinesPanel()}
+          <GrammarPanel />
+        </CollapsibleSection>
       ) : (
         pipelinesPanel()
       )}

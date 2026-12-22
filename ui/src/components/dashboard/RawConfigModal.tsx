@@ -6,10 +6,11 @@
 import { Icon } from "@rivetjs/kit/icon";
 import { signal } from "@rivetjs/reactivity";
 import { clientEffect } from "@rivetjs/runtime/dom";
+import { Alert } from "@rivetjs/ui/alert";
 import { Button } from "@rivetjs/ui/button";
 import { Modal } from "@rivetjs/ui/modal";
 import { toast } from "@rivetjs/ui/toast";
-import { CircleAlert, Save } from "lucide";
+import { Save } from "lucide";
 import { api, errorBody, errorMessage } from "../../api/client.ts";
 import type { Dashboard } from "../../api/types.ts";
 import { t } from "../../lib/i18n.ts";
@@ -124,20 +125,20 @@ export function RawConfigModal(props: { dashboard: Dashboard; onClose: () => voi
             const e = error();
             if (!e) return null;
             return (
-              <div id={`${AREA_ID}-error`} role="alert" class="flex items-start gap-2 rounded-xl border border-danger/40 bg-danger-soft px-3 py-2.5 text-sm text-danger-soft-foreground">
-                <Icon icon={CircleAlert} size={16} class="mt-0.5 shrink-0" />
-                <div class="min-w-0 flex-1">
-                  <p class="font-medium">{e.line ? t("dashboards.raw.error_line", { line: e.line }) : t("dashboards.raw.error")}</p>
-                  <p class="break-words font-mono text-xs" dir="auto">
+              <Alert id={`${AREA_ID}-error`} role="alert" status="danger">
+                <Alert.Indicator />
+                <Alert.Content class="flex-1">
+                  <Alert.Title>{e.line ? t("dashboards.raw.error_line", { line: e.line }) : t("dashboards.raw.error")}</Alert.Title>
+                  <Alert.Description class="break-words font-mono text-xs" dir="auto">
                     {e.message}
-                  </p>
-                </div>
+                  </Alert.Description>
+                </Alert.Content>
                 {e.line ? (
                   <Button size="sm" variant="ghost" class="shrink-0" onPress={() => goToLine(e.line!)}>
                     {t("dashboards.raw.go_to_line")}
                   </Button>
                 ) : null}
-              </div>
+              </Alert>
             );
           }}
         </div>

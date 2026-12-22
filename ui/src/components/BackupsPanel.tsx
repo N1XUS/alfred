@@ -7,7 +7,6 @@ import { For, ref } from "@rivetjs/runtime/dom";
 import { Alert } from "@rivetjs/ui/alert";
 import { Button } from "@rivetjs/ui/button";
 import { Chip } from "@rivetjs/ui/chip";
-import { Disclosure } from "@rivetjs/ui/disclosure";
 import { Modal } from "@rivetjs/ui/modal";
 import { Switch } from "@rivetjs/ui/switch";
 import { TextField } from "@rivetjs/ui/textfield";
@@ -20,6 +19,7 @@ import {
   Trash2,
   Upload,
 } from "lucide";
+import { CollapsibleSection } from "./CollapsibleSection.tsx";
 import { api, downloadBackup, errorMessage } from "../api/client.ts";
 import { restartDone, type RestartWatch } from "../lib/hubRestart.ts";
 import { attempt, isOwner } from "../api/store.ts";
@@ -305,7 +305,7 @@ export function BackupsPanel() {
                 <Switch isSelected={enabled} label={t("admin.backups.auto")} />
                 {() =>
                   enabled() && (
-                    <div class="grid gap-3 sm:grid-cols-2">
+                    <div class="@container"><div class="grid gap-3 @md:grid-cols-2">
                       <Pick
                         label={t("admin.backups.how_often")}
                         items={[
@@ -340,6 +340,7 @@ export function BackupsPanel() {
                         description={t("admin.backups.time_hint")}
                       />
                     </div>
+                    </div>
                   )
                 }
                 <div class="flex flex-col gap-1">
@@ -361,24 +362,7 @@ export function BackupsPanel() {
                   </div>
                 </div>
               </div>
-              <Disclosure class="rounded-xl border border-separator/70 bg-surface px-4">
-                <Disclosure.Heading>
-                  <Button
-                    slot="trigger"
-                    variant="ghost"
-                    class="-mx-2 w-[calc(100%+1rem)] justify-between font-normal"
-                  >
-                    <span class="flex flex-col items-start text-start">
-                      <span class="font-medium">
-                        {t("admin.backups.offsite")}
-                      </span>
-                      <span class="text-xs text-muted">{copySummary()}</span>
-                    </span>
-                    <Disclosure.Indicator />
-                  </Button>
-                </Disclosure.Heading>
-                <Disclosure.Content>
-                  <Disclosure.Body class="flex flex-col gap-4 pb-4 pt-1">
+              <CollapsibleSection title={t("admin.backups.offsite")} hint={copySummary()}>
                     <div class="flex flex-col gap-2">
                       <TextField
                         variant={FIELD}
@@ -410,10 +394,10 @@ export function BackupsPanel() {
                       placeholder="/mnt/nas/alfred"
                       description={t("admin.backups.copy_to_hint")}
                     />
-                    <div class="grid gap-3 sm:grid-cols-3">
+                    <div class="@container"><div class="grid gap-3 @md:grid-cols-3">
                       <TextField
                         variant={FIELD}
-                        class="sm:col-span-3"
+                        class="@md:col-span-3"
                         label={t("admin.backups.webdav_url")}
                         value={davUrl}
                         placeholder="https://nas.local/remote.php/dav/files/me/alfred/"
@@ -426,7 +410,7 @@ export function BackupsPanel() {
                       />
                       <TextField
                         variant={FIELD}
-                        class="sm:col-span-2"
+                        class="@md:col-span-2"
                         label={t("admin.backups.webdav_password")}
                         type="password"
                         autoComplete="new-password"
@@ -437,14 +421,12 @@ export function BackupsPanel() {
                             : ""
                         }
                       />
-                      <div class="flex flex-col gap-1 sm:col-span-3">
+                      <div class="flex flex-col gap-1 @md:col-span-3">
                         <Switch isSelected={davLocal} label={t("admin.backups.webdav_allow_local")} />
                         <p class="text-xs text-muted">{t("admin.backups.webdav_allow_local_hint")}</p>
                       </div>
-                    </div>
-                  </Disclosure.Body>
-                </Disclosure.Content>
-              </Disclosure>
+                    </div></div>
+              </CollapsibleSection>
               {() =>
                 !isOwner() && (
                   <p class="text-xs text-muted">

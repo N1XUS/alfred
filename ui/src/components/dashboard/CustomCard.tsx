@@ -5,6 +5,7 @@
 import { Icon } from "@rivetjs/kit/icon";
 import { signal } from "@rivetjs/reactivity";
 import { clientEffect, ref } from "@rivetjs/runtime/dom";
+import { Alert } from "@rivetjs/ui/alert";
 import { Skeleton } from "@rivetjs/ui/skeleton";
 import { Puzzle, TriangleAlert } from "lucide";
 import { isAdmin } from "../../api/store.ts";
@@ -76,13 +77,15 @@ export function CustomCard(props: { card: DashboardCard }) {
             </div>
           ) : null
         ) : phase() !== "ready" ? (
-          <div role="alert" class="flex items-start gap-3 rounded-2xl border border-danger/40 bg-danger-soft p-4 text-sm text-danger-soft-foreground">
-            <Icon icon={TriangleAlert} size={16} class="mt-0.5 shrink-0" />
-            <div class="min-w-0">
-              <p class="font-medium">{t("dashboards.custom.error_title")}</p>
-              <p class="break-words">{errorText(phase(), customTag(props.card.type) ?? typeName(), detail())}</p>
-            </div>
-          </div>
+          <Alert role="alert" status="danger">
+            <Alert.Indicator>
+              <Icon icon={TriangleAlert} size={16} />
+            </Alert.Indicator>
+            <Alert.Content>
+              <Alert.Title>{t("dashboards.custom.error_title")}</Alert.Title>
+              <Alert.Description class="break-words">{errorText(phase(), customTag(props.card.type) ?? typeName(), detail())}</Alert.Description>
+            </Alert.Content>
+          </Alert>
         ) : null
       }
       <div ref={host} class="custom-card-host" hidden={phase() !== "ready"} />
