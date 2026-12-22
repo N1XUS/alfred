@@ -758,3 +758,119 @@ fn rooms_on_different_floors_never_share_an_area() {
     assert_eq!(p.floors[0].rooms[1].area_id.as_deref(), Some(ground.as_str()));
     assert_eq!(h.registry.area(&upstairs).unwrap().name, "Bathroom first floor");
 }
+
+// ------------------------------------------------------------------ replacing the plan
+
+fn named(id: &str, name: &str, poly: Vec<[f64; 2]>) -> Room {
+    Room { id: id.into(), name: name.into(), polygon: poly, ..Default::default() }
+}
+
+fn place(entity: &str, floor: &str, x: f64, y: f64) -> Placement {
+    Placement { entity_id: entity.into(), floor_id: floor.into(), x, y, height_m: 1.5 }
+}
+
+#[test]
+fn carry_keeps_devices_by_room_name() {
+    use super::replace::carry_placements;
+    let mut old = two_rooms();
+    old.placements = vec![
+        place("sensor.living", "g", 1.0, 1.0),  // 1/5, 1/4 of the living room
+        place("sensor.kitchen", "g", 6.5, 2.0), // kitchen centre
+        place("sensor.outside", "g", 20.0, 20.0),
+    ];
+    // New plan: the living room is twice as big and elsewhere, "KITCHEN " matches case- and space-insensitively,
+    // and there is no room the third device stood in.
+    let mut new = HousePlan {
+        floors: vec![Floor {
+            id: "f0".into(),
+            name: "Ground".into(),
+            rooms: vec![named("a", "Living", rect(10.0, 0.0, 10.0, 8.0)), named("b", "KITCHEN ", rect(20.0, 0.0, 4.0, 8.0))],
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let c = carry_placements(&old, &mut new);
+    assert_eq!(c.kept, vec!["sensor.living", "sensor.kitchen"]);
+    assert_eq!(c.unplaced, vec!["sensor.outside"]);
+    let at = |e: &str| new.placements.iter().find(|p| p.entity_id == e).map(|p| (p.floor_id.clone(), p.x, p.y, p.height_m)).unwrap();
+    let (f, x, y, h) = at("sensor.living");
+    assert_eq!(f, "f0");
+    assert!((x - 12.0).abs() < 1e-9 && (y - 2.0).abs() < 1e-9, "same relative spot: {x},{y}");
+    assert_eq!(h, 1.5, "mounting height kept");
+    let (_, x, y, _) = at("sensor.kitchen");
+    assert!((x - 22.0).abs() < 1e-9 && (y - 4.0).abs() < 1e-9);
+}
+
+#[test]
+fn carry_prefers_same_level_and_keeps_new_placements() {
+    use super::replace::carry_placements;
+    let floor = |id: &str, level: i32| Floor {
+        id: id.into(),
+        name: id.into(),
+        level,
+        rooms: vec![named(id, "Bathroom", rect(0.0, 0.0, 3.0, 2.0))],
+        ..Default::default()
+    };
+    let mut old = HousePlan { floors: vec![floor("g", 0), floor("u", 1)], ..Default::default() };
+    old.placements = vec![place("sensor.up", "u", 1.5, 1.0), place("sensor.set", "g", 1.0, 1.0)];
+    let mut new = HousePlan { floors: vec![floor("ground", 0), floor("upstairs", 1)], ..Default::default() };
+    // the new plan already places this one: left where the new plan has it
+    new.placements = vec![place("sensor.set", "ground", 2.5, 0.5)];
+    let c = carry_placements(&old, &mut new);
+    assert_eq!(c.kept, vec!["sensor.up", "sensor.set"]);
+    assert!(c.unplaced.is_empty());
+    let up = new.placements.iter().find(|p| p.entity_id == "sensor.up").unwrap();
+    assert_eq!(up.floor_id, "upstairs", "upstairs bathroom, not the ground floor one");
+    let set = new.placements.iter().find(|p| p.entity_id == "sensor.set").unwrap();
+    assert_eq!((set.x, set.y), (2.5, 0.5));
+    assert_eq!(new.placements.len(), 2);
+}
+
+#[test]
+fn carry_falls_back_inside_odd_shapes() {
+    use super::replace::carry_placements;
+    let mut old = two_rooms();
+    // top-right corner of the living room
+    old.placements = vec![place("sensor.corner", "g", 4.8, 0.2)];
+    // L-shaped namesake: the top-right of its bounding box is outside the room
+    let l = vec![[0.0, 0.0], [2.0, 0.0], [2.0, 2.0], [4.0, 2.0], [4.0, 4.0], [0.0, 4.0]];
+    let mut new = HousePlan {
+        floors: vec![Floor { id: "g".into(), name: "G".into(), rooms: vec![named("x", "living", l.clone())], ..Default::default() }],
+        ..Default::default()
+    };
+    carry_placements(&old, &mut new);
+    let p = &new.placements[0];
+    assert!(geom::contains(&l, [p.x, p.y]), "moved inside the room: {},{}", p.x, p.y);
+}
+
+#[test]
+fn replace_keeps_the_old_plan_for_one_undo() {
+    use super::replace::{can_undo, replace, undo};
+    let (h, _d) = hub();
+    let mut first = two_rooms();
+    first.placements = vec![place("sensor.kitchen", "g", 6.5, 2.0)];
+    super::save(&h, first, true, Context::new()).unwrap();
+    assert!(!can_undo(&h), "a first save has nothing to undo");
+
+    let mut second = two_rooms();
+    second.floors[0].rooms[0].name = "Lounge".into();
+    second.floors[0].rooms[0].id = "lounge".into();
+    let (saved, _, carry) = replace(&h, second, true, Context::new()).unwrap();
+    assert_eq!(carry.kept, vec!["sensor.kitchen"]);
+    assert_eq!(saved.placements.len(), 1);
+    assert!(can_undo(&h));
+    assert_eq!(super::snapshot(&h)["can_undo"], json!(true));
+
+    let back = undo(&h, Context::new()).map(|_| ()).err();
+    assert!(back.is_none());
+    let now = super::load(&h).unwrap();
+    assert!(now.floors[0].rooms.iter().any(|r| r.name == "living"), "old plan back");
+    assert!(!can_undo(&h), "one undo only");
+    assert!(undo(&h, Context::new()).is_err());
+
+    // any later change ends the undo
+    replace(&h, two_rooms(), true, Context::new()).unwrap();
+    assert!(can_undo(&h));
+    super::edit::apply(&h, Context::new(), |p| super::edit::set_north(p, &json!({ "north_deg": 90 }))).unwrap();
+    assert!(!can_undo(&h));
+}

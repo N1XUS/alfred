@@ -19,6 +19,7 @@ import { HeatingTiles } from "../heating/Tiles.tsx";
 import { EntityField } from "../EntityField.tsx";
 import { HouseScene, heatSourceKw, type CompassPlace } from "./HouseScene.tsx";
 import { HousePrompt } from "./HouseImport.tsx";
+import { HouseEditMenu } from "./HouseEdit.tsx";
 import { tempColor, type ViewMode } from "./geom.ts";
 import { resolvedTheme } from "../../lib/theme.ts";
 import { roomLiveMap, zoneForArea, type RoomLive } from "./live.ts";
@@ -173,12 +174,13 @@ function HouseModel(props: { onDevice?: (entityId: string) => void; compass?: Co
       <div class="relative overflow-hidden rounded-3xl border border-separator bg-[radial-gradient(120%_80%_at_50%_0%,var(--color-surface),var(--color-surface-secondary))] p-2 shadow-sm sm:p-4">
         {/* Placing and moving devices edit the plan (house.* services): admins only. */}
         <Show when={isAdmin() && !placing()}>
-          <div class="absolute start-3 top-3 z-10 sm:start-5 sm:top-5">
+          <div class="absolute start-3 top-3 z-10 flex gap-2 sm:start-5 sm:top-5">
             <Tip label={t("home.house.place")}>
               <Button size="sm" variant="secondary" isIconOnly aria-label={t("home.house.place")} class="shadow-sm" onPress={() => placeOpen.set(true)}>
                 <Icon icon={MapPinPlus} size={16} />
               </Button>
             </Tip>
+            <HouseEditMenu />
           </div>
         </Show>
         <Show when={!!placing()}>

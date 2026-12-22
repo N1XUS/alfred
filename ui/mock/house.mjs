@@ -1,5 +1,5 @@
 // Dev-only mock of the `house` domain (house model + floor plan) for mock/server.mjs:
-// GET / PUT / DELETE api/house, POST api/house/preview, POST api/house/import, POST api/services/house/{place_device,move_device}.
+// GET / PUT / DELETE api/house, POST api/house/preview, POST api/house/import, POST api/house/undo, POST api/services/house/{place_device,move_device}.
 // Data: mock/house-demo.json ({ plan, derived, issues }, generated from the Rust demo plan). When `derived` is missing
 // (or after an edit) a small derive() here recomputes it, so the mock never depends on the exact demo contents.
 // Entity ids of the demo are remapped through ENTITY_MAP onto entities of the mock; ids still unknown are added
@@ -11,6 +11,8 @@ import { readFileSync } from "node:fs";
 
 let ctx = null; // { add, setState, states, areas }
 let current = null; // { plan, derived, issues } | null
+/** The plan the last PUT replaced (one undo, cleared by the next change). */
+let previous = null;
 
 // Rust demo entity ids → entities that already exist in the mock (heating mock / server.mjs). Several candidates per id:
 // the first one that exists wins (the heating mock's entity ids changed over time); none → the id is added as is.
@@ -407,6 +409,7 @@ function houseService(svc, b) {
   } else throw Object.assign(new Error(`house.${svc} is not supported by the mock`), { status: 400 });
   current = withDerived(plan);
   ensureEntities(current);
+  previous = null;
 }
 
 /** Handles api/house* and api/services/house/*; returns true when it answered. Call after authentication. */
@@ -414,17 +417,26 @@ export async function houseHttp({ seg, method, body, user, res }) {
   try {
     if (seg[0] === "house") {
       if (!seg[1]) {
-        if (method === "GET") return (sendJson(res, 200, current ?? empty()), true);
+        if (method === "GET") return (sendJson(res, 200, { ...(current ?? empty()), can_undo: !!previous }), true);
         if (!user?.is_admin) return (sendJson(res, 403, { error: "forbidden", message: "admin only" }), true);
         if (method === "PUT") {
           if (!body?.plan) return (sendJson(res, 400, { error: "invalid", message: "plan is required" }), true);
+          const old = current?.plan ? structuredClone(current.plan) : null;
+          // the hub carries devices over by room name; the mock keeps the ones the new plan doesn't place
+          const carried = { kept: [], unplaced: [] };
+          for (const p of old?.placements ?? []) {
+            if (body.plan.placements.some((q) => q.entity_id === p.entity_id)) carried.kept.push(p.entity_id);
+            else carried.unplaced.push(p.entity_id);
+          }
           current = withDerived(body.plan);
           ensureAreas(current.plan);
           ensureEntities(current);
-          return (sendJson(res, 200, current), true);
+          previous = old;
+          return (sendJson(res, 200, { ...current, can_undo: !!previous, carried }), true);
         }
         if (method === "DELETE") {
           current = null;
+          previous = null;
           return (sendJson(res, 200, empty()), true);
         }
       }
@@ -433,10 +445,22 @@ export async function houseHttp({ seg, method, body, user, res }) {
         const plan = body.scale ? scalePlan(body.plan, Number(body.scale)) : body.plan;
         return (sendJson(res, 200, previewOf(plan)), true);
       }
+      if (seg[1] === "undo" && method === "POST") {
+        if (!user?.is_admin) return (sendJson(res, 403, { error: "forbidden", message: "admin only" }), true);
+        if (!previous) return (sendJson(res, 409, { error: "conflict", message: "nothing to undo: the plan was not replaced since the last change" }), true);
+        current = withDerived(previous);
+        previous = null;
+        return (sendJson(res, 200, { ...current, can_undo: false }), true);
+      }
       if (seg[1] === "import" && method === "POST") {
         const demo = loadDemo();
         if (!demo) return (sendJson(res, 422, { error: "import_failed", message: "The mock has no demo plan to return" }), true);
         const p = previewOf(demo.plan);
+        if (current?.plan) {
+          const ids = new Set(demo.plan.placements.map((q) => q.entity_id));
+          const all = current.plan.placements.map((q) => q.entity_id);
+          p.replaces = { kept: all.filter((e) => ids.has(e)), unplaced: all.filter((e) => !ids.has(e)) };
+        }
         p.notes = `Mock import of a ${body?.format ?? "file"}: returning the demo house (${demo.plan.floors.length} floors, ${p.derived.rooms.length} rooms).`;
         return (sendJson(res, 200, p), true);
       }

@@ -75,7 +75,7 @@ Read API (`crate::house`): `facts(hub)`, `area_facts(hub, area_id)`, `entity_fac
 
 ## Services (`house.*`, all return response data, exposed to the assistant / MCP automatically)
 
-- `get`, `describe`, `validate {plan?}`, `set_plan {plan, create_areas}`, `clear`, `import {format, data, px_per_m?, apply?}`, `apply_draft {draft_id}` (save a chat draft; last 10 kept, `GET /api/house/drafts/{id}` previews one)
+- `get`, `describe`, `validate {plan?}`, `set_plan {plan, create_areas}`, `clear`, `import {format, data, px_per_m?, apply?}`, `apply_draft {draft_id}` (save a chat draft; last 10 kept, `GET /api/house/drafts/{id}` previews one), `undo_replace` (put back the plan a whole-plan replacement overwrote)
 - `set_north {north_deg}`, `set_floor {floor, name?, level?, height_m?}`
 - `update_room {room, polygon | size + relative_to + side + align | size + at, name?, kind?, ceiling_m?, area_id?, floor?}`, `remove {id}`
 - `add_door {at | between [a, b] | room + side, width_m, entity_id}`, `add_window {at | room + side + offset, width_m, height_m, sill_m, entity_id}`, `add_stairs`
@@ -99,10 +99,20 @@ Read API (`crate::house`): `facts(hub)`, `area_facts(hub, area_id)`, `entity_fac
 
 ## HTTP
 
-- `GET /api/house` → `{plan, derived, issues}` (plan null when none).
-- `PUT /api/house {plan, create_areas}` (admin), `DELETE /api/house` (admin).
-- `POST /api/house/preview {plan, scale?}` → `{plan, derived, issues, areas, needs_scale, notes}`; nothing saved.
+- `GET /api/house` → `{plan, derived, issues, can_undo}` (plan null when none).
+- `PUT /api/house {plan, create_areas}` (admin) → snapshot + `carried {kept, unplaced}`; replaces the stored plan (see Replacing the plan). `DELETE /api/house` (admin).
+- `POST /api/house/undo` (admin) → snapshot; puts back the replaced plan (409 when there is none).
+- `POST /api/house/preview {plan, scale?}` → `{plan, derived, issues, areas, needs_scale, notes, replaces}`; nothing saved.
 - `POST /api/house/import {format: image|pdf|roomplan|svg|ha_svg|magicplan|sketch|json, data (base64 for image/pdf, else text), media_type?, known_length_m?, px_per_m?, hint?}` → preview (25 MB limit).
+
+## Replacing the plan (`house/replace.rs`)
+
+- Whole-plan saves (`PUT /api/house`, `import {apply: true}`, `apply_draft`) replace the stored plan; `set_plan` and the edit services don't.
+- Devices carried over by room name (case/space-insensitive): same relative spot in the namesake room (bounding box; label point when that falls outside an odd shape), mounting height kept; same floor level preferred when several floors have the name. Devices the new plan places itself stay as the new plan has them.
+- Devices whose room has no namesake (or that stood outside every room) are left off the plan: `unplaced`.
+- Previews of a replacement carry the devices already and list them in `replaces {kept, unplaced}`.
+- Undo: the replaced plan is kept under `house/plan_prev` until the next save / clear (`can_undo`); `POST /api/house/undo` or `house.undo_replace` puts it back once.
+- UI: "Edit house" menu (Home corner tools, Heating house view; admins): Upload a new floor plan (import preview + replace warning + toast with Undo), Redo the house questions (`onboarding.restart`, keeps the plan), Undo the plan replacement.
 
 ## Demo
 
