@@ -8,6 +8,6 @@
     "report": "node report.js defs.json --summary out/summary.json > out/report.md"
   },
   "dependencies": {
-    "zigbee-herdsman-converters": "26.141.0"
+    "zigbee-herdsman-converters": "26.142.0"
   }
 }
