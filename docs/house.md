@@ -112,7 +112,17 @@ Read API (`crate::house`): `facts(hub)`, `area_facts(hub, area_id)`, `entity_fac
 - Devices whose room has no namesake (or that stood outside every room) are left off the plan: `unplaced`.
 - Previews of a replacement carry the devices already and list them in `replaces {kept, unplaced}`.
 - Undo: the replaced plan is kept under `house/plan_prev` until the next save / clear (`can_undo`); `POST /api/house/undo` or `house.undo_replace` puts it back once.
-- UI: "Edit house" menu (Home corner tools, Heating house view; admins): Upload a new floor plan (import preview + replace warning + toast with Undo), Redo the house questions (`onboarding.restart`, keeps the plan), Undo the plan replacement.
+- UI: "Edit house" menu (Home corner tools, Heating house view; admins): Edit rooms and floors (below), Upload a new floor plan (import preview + replace warning + toast with Undo), Redo the house questions (`onboarding.restart`, keeps the plan), Undo the plan replacement.
+
+## Editing by hand (`ui/src/components/house/edit/`)
+
+- `PlanEditor.tsx`: full-screen dialog from "Edit house" → "Edit rooms and floors" (admins). Top-down SVG of one floor; dashed ghost of the floor below; live 3D preview beside it on wide screens.
+- Every change saves at once through `house.set_plan` (debounced ~0.5 s, queued) → hub normalizes + validates (`save`); a refused save rolls the editor back and shows the reason. After a save the editor takes over the area ids the hub gave new rooms (else a rename would create a second area). Closing right after a change still saves; reopening meanwhile starts from the unsaved plan. Undo / Redo inside the editor (50 steps; keyboard moves of the same thing within 1.5 s are one step). A hand edit is a save, so it ends the replace-undo window.
+- Rooms: drag to move (doors / windows on its walls, emitters, equipment, device placements and the heat source inside come along); select → corner handles (drag; double-click / Delete removes, min 3) and wall handles (drag along the wall's normal; double-click / Enter adds a corner); rename (the linked area follows, also on undo / redo, when it still had the old name); ceiling height (1.8–8 m, empty = floor height); split in half (longer side, new room "Name 2", emitters follow their half); merge with a neighbour sharing ≥ 0.3 m of straight wall; delete (devices inside stay, outside any room).
+- Floors: add (above the top one, same height), rename, height (2–8 m), move up / down (swaps levels), delete only when empty (its placements go).
+- Snapping (`geometry.ts`, unit-tested in `geometry.test.ts`): 10 cm grid; corners snap to other rooms' corners, then onto their walls, then line up per axis, within ~10 px; room moves and wall moves snap the same way. Refused before saving: fewer than 3 corners, crossing walls, under 0.5 m², overlapping another room (status line says which).
+- Keyboard: Tab to a room or handle; arrows move 10 cm (Shift 50 cm); Ctrl/Cmd+Z, Shift+Ctrl/Cmd+Z or Ctrl+Y; Escape deselects, then closes. Touch: pointer events with capture; pan by dragging the background, two fingers zoom and pan (a drag in progress is dropped), wheel / buttons zoom; handles reach 18 px on coarse pointers; double tap = double click; a cancelled touch changes nothing. Fits a phone in landscape (compact header under 520 px height).
+- Not yet: doors / windows, radiators / boiler positions (separate issue).
 
 ## Demo
 
