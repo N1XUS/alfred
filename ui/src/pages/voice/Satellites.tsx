@@ -1,11 +1,11 @@
 // i18n: strict
 // Settings › Voice › Satellites: the room of each voice satellite (ESPHome / HA Voice PE). A satellite acts as a
 // restricted user scoped to its own room (docs/voice.md), so one without a room controls nothing.
-import { Icon } from "@rivetjs/kit/icon";
 import { computed } from "@rivetjs/reactivity";
 import { For } from "@rivetjs/runtime/dom";
+import { Alert } from "@rivetjs/ui/alert";
 import { Chip } from "@rivetjs/ui/chip";
-import { Speaker, TriangleAlert } from "lucide";
+import { Speaker } from "lucide";
 import { api } from "../../api/client.ts";
 import { areaById, areas, attempt, entityAreaId, entityName, registry, upsertRegistry } from "../../api/store.ts";
 import { Empty, Panel, SectionTitle } from "../../components/common.tsx";
@@ -32,10 +32,12 @@ export function SatellitesPanel() {
       <SectionTitle title={t("voice.sat.title")} icon={Speaker} count={sats().length} />
       <p class="mb-3 text-sm text-muted">{t("voice.sat.hint")}</p>
       {missing() > 0 && (
-        <p class="mb-3 flex items-center gap-2 rounded-xl bg-warning-soft px-3 py-2 text-sm text-warning-soft-foreground" role="status">
-          <Icon icon={TriangleAlert} size={16} />
-          {t("voice.sat.missing", { n: missing() })}
-        </p>
+        <Alert status="warning" role="status" class="mb-3">
+          <Alert.Indicator />
+          <Alert.Content>
+            <Alert.Description>{t("voice.sat.missing", { n: missing() })}</Alert.Description>
+          </Alert.Content>
+        </Alert>
       )}
       {sats().length === 0 ? (
         <Empty icon={Speaker} title={t("voice.sat.empty_title")} description={t("voice.sat.empty_body")} />

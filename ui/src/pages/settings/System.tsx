@@ -1,20 +1,22 @@
 // i18n: strict
-// Settings › System: hub info, logs, safe mode, repairs, updates, device firmware, HTTPS, backups and restart.
+// Settings › System, in tabs: Overview (safe mode, repairs, hub info, diagnostics / restart, logs), Backups, Updates &
+// devices (hub update, device firmware, HTTPS) and Advanced (owner: dashboard resources, terminal, factory reset).
 import { Icon } from "@rivetjs/kit/icon";
 import { Tip } from "../../components/Tip.tsx";
-import { computed, signal } from "@rivetjs/reactivity";
+import { computed, signal, untrack } from "@rivetjs/reactivity";
 import { clientEffect } from "@rivetjs/runtime/dom";
 import { Alert } from "@rivetjs/ui/alert";
 import { Button } from "@rivetjs/ui/button";
 import { CodeBlock } from "@rivetjs/ui/code-block";
 import { DescriptionList } from "@rivetjs/ui/description-list";
-import { Download, FileJson, Power, RefreshCw } from "lucide";
-import { api, downloadBackup } from "../../api/client.ts";
+import { Tabs } from "@rivetjs/ui/tabs";
+import { Copy, FileJson, Power, RefreshCw } from "lucide";
+import { api } from "../../api/client.ts";
 import { downloadHubDiagnostics } from "../../api/flows.ts";
 import { attempt, isAdmin, isOwner } from "../../api/store.ts";
 import { ResetPanel } from "../../components/ResetPanel.tsx";
 import type { SafeMode } from "../../api/types.ts";
-import { Loading, Panel, Loaded, SETTINGS_GRID, useLoad } from "../../components/common.tsx";
+import { Loading, Panel, Loaded, useLoad } from "../../components/common.tsx";
 import { confirm } from "../../components/confirm.tsx";
 import { HttpsPanel } from "../../components/HttpsPanel.tsx";
 import { TerminalPanel } from "../../components/TerminalPanel.tsx";
@@ -24,7 +26,10 @@ import { BackupsPanel } from "../../components/BackupsPanel.tsx";
 import { DashboardResourcesPanel } from "../../components/DashboardResourcesPanel.tsx";
 import { RepairsPanel } from "../../components/RepairsPanel.tsx";
 import { bytes, count, duration, timeOnly } from "../../lib/format.ts";
+import { copy } from "../../lib/clipboard.ts";
 import { hubText, t } from "../../lib/i18n.ts";
+import { route } from "../../router.ts";
+import { tabFor, tabHash, type SystemTab } from "./systemTabs.ts";
 
 interface LogLine {
   time?: string;
@@ -103,8 +108,22 @@ export function SystemSection() {
   const loader = useLoad(() => api.system());
   const { data: info, reload: load } = loader;
   const logs = signal<LogLine[] | null>(null);
-  const downloading = signal(false);
   const restarting = signal(false);
+
+  // The open tab: from `#/settings/system/<tab or panel>` (repair fixes, links, a reload), kept in the URL.
+  const tab = signal<string | number | null>(untrack(() => tabFor(route().segments[2], isOwner()) ?? "overview"));
+  clientEffect(() => {
+    const [a, b, c] = route().segments;
+    if (a !== "settings" || b !== "system") return;
+    const want = tabFor(c, untrack(isOwner));
+    if (want) untrack(() => tab.set(want));
+  });
+  clientEffect(() => {
+    const k = tab() as SystemTab;
+    const target = tabHash(k);
+    if (location.hash.startsWith("#/settings/system") && location.hash !== target)
+      history.replaceState(null, "", location.pathname + location.search + target);
+  });
 
   const loadLogs = async () => {
     logs.set(null);
@@ -117,14 +136,14 @@ export function SystemSection() {
   clientEffect(() => {
     void loadLogs();
   });
-
-  const backup = async () => {
-    await attempt(() => downloadBackup(),
-      t("admin.backups.create_failed"),
-      t("admin.system.backup_downloaded"),
-      downloading,
-    );
-  };
+  const logText = () =>
+    (logs() ?? [])
+      .map((l) =>
+        [l.time ? timeOnly(l.time) : "", l.level ? l.level.toUpperCase().padEnd(5) : "", l.message]
+          .filter(Boolean)
+          .join("  "),
+      )
+      .join("\n");
 
   const diagnosing = signal(false);
   const diagnostics = () =>
@@ -208,127 +227,133 @@ export function SystemSection() {
     ];
   });
 
+  // One column: every panel gets the section's full width (capped for reading), so forms inside have room.
+  const COLUMN = "flex flex-col gap-5 pt-5 [&>*]:min-w-0";
+
   return (
-    <div class={SETTINGS_GRID}>
-      <div class="flex flex-col gap-5">
-        {() => {
-          const sm = info()?.keepalive?.safe_mode;
-          return sm ? (
-            <SafeModePanel
-              mode={sm}
-              restarting={restarting()}
-              onStart={startNormally}
-            />
-          ) : null;
-        }}
-        {isAdmin() && <RepairsPanel />}
-        <Panel>
-          <div class="mb-3 flex items-center justify-between">
-            <h2 class="font-semibold">{t("admin.system.title")}</h2>
-            <Tip label={t("admin.system.refresh")}>
-              <Button
-                isIconOnly
-                size="sm"
-                variant="ghost"
-                aria-label={t("admin.system.refresh")}
-                onPress={load}
-              >
-                <Icon icon={RefreshCw} size={14} />
-              </Button>
-            </Tip>
-          </div>
-          <Loaded of={loader}>
-            {() => (
-              <DescriptionList class="text-sm">
-                {rows().map(([k, v]) => (
-                  <DescriptionList.Item>
-                    <DescriptionList.Term>{k}</DescriptionList.Term>
-                    <DescriptionList.Details class="tabular-nums">
-                      {v}
-                    </DescriptionList.Details>
-                  </DescriptionList.Item>
-                ))}
-              </DescriptionList>
-            )}
-          </Loaded>
-        </Panel>
-        <Panel>
-          <h2 class="mb-1 font-semibold">{t("admin.system.maintenance.title")}</h2>
-          <p class="mb-3 text-sm text-muted">
-            {t("admin.system.maintenance.intro")}
-          </p>
-          <div class="flex flex-wrap gap-2">
-            <Button
-              variant="secondary"
-              isPending={downloading()}
-              onPress={backup}
-            >
-              <Icon icon={Download} size={16} />
-              {t("admin.system.maintenance.download")}
-            </Button>
+    <Tabs class="w-full max-w-3xl" selectedKey={tab}>
+      <Tabs.List aria-label={t("settings.section.system")}>
+        <Tabs.Tab id="overview" class="whitespace-nowrap">{t("admin.system.tab.overview")}</Tabs.Tab>
+        <Tabs.Tab id="backups" class="whitespace-nowrap">{t("admin.system.tab.backups")}</Tabs.Tab>
+        <Tabs.Tab id="updates" class="whitespace-nowrap">{t("admin.system.tab.updates")}</Tabs.Tab>
+        {isOwner() && <Tabs.Tab id="advanced" class="whitespace-nowrap">{t("admin.system.tab.advanced")}</Tabs.Tab>}
+      </Tabs.List>
+
+      <Tabs.Panel id="overview" class={COLUMN}>
+        {() => (
+          <>
+            {() => {
+              const sm = info()?.keepalive?.safe_mode;
+              return sm ? (
+                <SafeModePanel mode={sm} restarting={restarting()} onStart={startNormally} />
+              ) : null;
+            }}
+            {isAdmin() && <div id="settings-repairs" class="scroll-mt-4"><RepairsPanel /></div>}
+            <Panel>
+              <div class="mb-3 flex items-center justify-between gap-2">
+                <h2 class="font-semibold">{t("admin.system.info.title")}</h2>
+                <Tip label={t("admin.system.refresh")}>
+                  <Button isIconOnly size="sm" variant="ghost" aria-label={t("admin.system.refresh")} onPress={load}>
+                    <Icon icon={RefreshCw} size={14} />
+                  </Button>
+                </Tip>
+              </div>
+              <Loaded of={loader}>
+                {() => (
+                  <DescriptionList class="text-sm">
+                    {rows().map(([k, v]) => (
+                      <DescriptionList.Item>
+                        <DescriptionList.Term>{k}</DescriptionList.Term>
+                        <DescriptionList.Details class="tabular-nums">{v}</DescriptionList.Details>
+                      </DescriptionList.Item>
+                    ))}
+                  </DescriptionList>
+                )}
+              </Loaded>
+            </Panel>
             {isAdmin() && (
-              <Button variant="secondary" isPending={diagnosing()} onPress={diagnostics}>
-                <Icon icon={FileJson} size={16} />
-                {t("admin.system.maintenance.diagnostics")}
-              </Button>
+              <Panel>
+                <h2 class="mb-1 font-semibold">{t("admin.system.maintenance.title")}</h2>
+                <p class="mb-3 text-sm text-muted">{t("admin.system.maintenance.intro")}</p>
+                <div class="flex flex-wrap gap-2">
+                  <Button variant="secondary" isPending={diagnosing()} onPress={diagnostics}>
+                    <Icon icon={FileJson} size={16} />
+                    {t("admin.system.maintenance.diagnostics")}
+                  </Button>
+                  <Button variant="danger-soft" isPending={restarting()} onPress={restart}>
+                    <Icon icon={Power} size={16} />
+                    {t("admin.system.maintenance.restart")}
+                  </Button>
+                </div>
+                <p class="mt-3 text-xs text-muted">{t("admin.system.maintenance.diagnostics_hint")}</p>
+              </Panel>
             )}
-            {isAdmin() && (
-              <Button
-                variant="danger-soft"
-                isPending={restarting()}
-                onPress={restart}
-              >
-                <Icon icon={Power} size={16} />
-                {t("admin.system.maintenance.restart")}
-              </Button>
-            )}
-          </div>
-          {isAdmin() && <p class="mt-3 text-xs text-muted">{t("admin.system.maintenance.diagnostics_hint")}</p>}
-        </Panel>
-        {isAdmin() && <div id="settings-backups" class="scroll-mt-4"><BackupsPanel /></div>}
-        <div id="settings-https" class="scroll-mt-4"><HttpsPanel /></div>
-        {isOwner() && <div id="settings-resources" class="scroll-mt-4"><DashboardResourcesPanel /></div>}
-        {isAdmin() && <div id="settings-update" class="scroll-mt-4"><UpdatePanel /></div>}
-        <div id="settings-firmware" class="scroll-mt-4"><FirmwarePanel /></div>
-        {isOwner() && <div id="settings-reset" class="scroll-mt-4"><ResetPanel /></div>}
-      </div>
-      <Panel>
-        <div class="mb-3 flex items-center justify-between">
-          <h2 class="font-semibold">{t("admin.system.logs.title")}</h2>
-          <Button size="sm" variant="ghost" onPress={loadLogs}>
-            <Icon icon={RefreshCw} size={14} />
-            {t("admin.system.refresh")}
-          </Button>
-        </div>
-        {() =>
-          logs() === null ? (
-            <Loading />
-          ) : !logs()!.length ? (
-            <p class="py-6 text-center text-sm text-muted">
-              {t("admin.system.logs.empty")}
-            </p>
-          ) : (
-            <CodeBlock dir="ltr">
-              <CodeBlock.Code
-                language="log"
-                code={logs()!
-                  .map((l) =>
-                    [
-                      l.time ? timeOnly(l.time) : "",
-                      l.level ? l.level.toUpperCase().padEnd(5) : "",
-                      l.message,
-                    ]
-                      .filter(Boolean)
-                      .join("  "),
+            <div id="settings-logs" class="scroll-mt-4">
+              <Panel>
+                <div class="mb-3 flex items-center justify-between gap-2">
+                  <h2 class="font-semibold">{t("admin.system.logs.title")}</h2>
+                  <div class="flex items-center gap-1">
+                    <Tip label={t("admin.system.logs.copy")}>
+                      <Button
+                        isIconOnly
+                        size="sm"
+                        variant="ghost"
+                        aria-label={t("admin.system.logs.copy")}
+                        isDisabled={!logs()?.length}
+                        onPress={() => void copy(logText())}
+                      >
+                        <Icon icon={Copy} size={14} />
+                      </Button>
+                    </Tip>
+                    <Tip label={t("admin.system.refresh")}>
+                      <Button isIconOnly size="sm" variant="ghost" aria-label={t("admin.system.refresh")} onPress={loadLogs}>
+                        <Icon icon={RefreshCw} size={14} />
+                      </Button>
+                    </Tip>
+                  </div>
+                </div>
+                {() =>
+                  logs() === null ? (
+                    <Loading />
+                  ) : !logs()!.length ? (
+                    <p class="py-6 text-center text-sm text-muted">{t("admin.system.logs.empty")}</p>
+                  ) : (
+                    <CodeBlock dir="ltr" style={{ "--code-block-max-height": "24rem" }}>
+                      <CodeBlock.Code language="log" code={logText()} />
+                    </CodeBlock>
                   )
-                  .join("\n")}
-              />
-            </CodeBlock>
-          )
-        }
-      </Panel>
-      {/* Full width: a terminal needs its 80 columns. */}
-      {isOwner() && <div id="settings-terminal" class="scroll-mt-4 lg:col-span-2"><TerminalPanel /></div>}
-    </div>
+                }
+              </Panel>
+            </div>
+          </>
+        )}
+      </Tabs.Panel>
+
+      <Tabs.Panel id="backups" class={COLUMN}>
+        {() => <div id="settings-backups" class="scroll-mt-4"><BackupsPanel /></div>}
+      </Tabs.Panel>
+
+      <Tabs.Panel id="updates" class={COLUMN}>
+        {() => (
+          <>
+            {isAdmin() && <div id="settings-update" class="scroll-mt-4"><UpdatePanel /></div>}
+            <div id="settings-firmware" class="scroll-mt-4"><FirmwarePanel /></div>
+            <div id="settings-https" class="scroll-mt-4"><HttpsPanel /></div>
+          </>
+        )}
+      </Tabs.Panel>
+
+      {isOwner() && (
+        <Tabs.Panel id="advanced" class={COLUMN}>
+          {() => (
+            <>
+              <div id="settings-resources" class="scroll-mt-4"><DashboardResourcesPanel /></div>
+              <div id="settings-terminal" class="scroll-mt-4"><TerminalPanel /></div>
+              <div id="settings-reset" class="scroll-mt-4"><ResetPanel /></div>
+            </>
+          )}
+        </Tabs.Panel>
+      )}
+    </Tabs>
   );
 }

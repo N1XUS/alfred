@@ -10,7 +10,7 @@ import { Button } from "@rivetjs/ui/button";
 import { Chip } from "@rivetjs/ui/chip";
 import { Switch } from "@rivetjs/ui/switch";
 import { toast } from "@rivetjs/ui/toast";
-import { FileCode, Puzzle, RefreshCw, Trash2, Upload } from "lucide";
+import { FileCode, RefreshCw, Trash2, Upload } from "lucide";
 import { api } from "../api/client.ts";
 import { attempt } from "../api/store.ts";
 import type { DashboardResource, DashboardResources } from "../api/types.ts";
@@ -112,10 +112,7 @@ export function DashboardResourcesPanel() {
   return (
     <Panel>
       <div class="mb-1 flex flex-wrap items-center justify-between gap-2">
-        <h2 class="flex items-center gap-2 font-semibold">
-          <Icon icon={Puzzle} size={16} class="text-muted" />
-          {t("admin.resources.title")}
-        </h2>
+        <h2 class="font-semibold">{t("admin.resources.title")}</h2>
         <div class="flex gap-2">
           <input ref={file} type="file" accept=".js,.mjs,text/javascript" class="hidden" onChange={(e) => void upload((e.currentTarget as HTMLInputElement).files?.[0])} />
           <Button size="sm" variant="secondary" isPending={busy() === "add"} onPress={() => pick(null)}>

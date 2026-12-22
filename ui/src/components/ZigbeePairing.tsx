@@ -97,25 +97,29 @@ export function ZigbeePairingDialog(props: { open: Signal<boolean>; remaining: (
       <Modal.Body class="flex flex-col gap-4">
         {() =>
           props.remaining() > 0 ? (
-            <div class="flex items-center gap-4 rounded-xl bg-accent-soft p-4 text-accent-soft-foreground">
-              <Spinner size="md" />
-              <div class="min-w-0 flex-1">
-                <p class="font-medium">{t("devices.zigbee.pair.open")}</p>
-                <p class="text-sm opacity-80">{t("devices.zigbee.pair.open_hint")}</p>
-              </div>
+            <Alert status="accent" class="items-center">
+              <Alert.Indicator>
+                <Spinner size="md" />
+              </Alert.Indicator>
+              <Alert.Content class="flex-1">
+                <Alert.Title>{t("devices.zigbee.pair.open")}</Alert.Title>
+                <Alert.Description>{t("devices.zigbee.pair.open_hint")}</Alert.Description>
+              </Alert.Content>
               <span class="font-mono text-2xl font-semibold tabular-nums" dir="ltr">{mmss(props.remaining())}</span>
-            </div>
+            </Alert>
           ) : (
-            <div class="flex items-center gap-4 rounded-xl bg-default p-4">
-              <Icon icon={TimerOff} size={22} class="text-muted" />
-              <div class="min-w-0 flex-1">
-                <p class="font-medium text-foreground">{t("devices.zigbee.pair.closed")}</p>
-                <p class="text-sm text-muted">{t("devices.zigbee.pair.closed_hint")}</p>
-              </div>
+            <Alert status="default" class="items-center">
+              <Alert.Indicator>
+                <Icon icon={TimerOff} size={16} />
+              </Alert.Indicator>
+              <Alert.Content class="flex-1">
+                <Alert.Title>{t("devices.zigbee.pair.closed")}</Alert.Title>
+                <Alert.Description>{t("devices.zigbee.pair.closed_hint")}</Alert.Description>
+              </Alert.Content>
               <Button size="sm" variant="secondary" onPress={() => void restart()}>
                 {t("devices.zigbee.pair.open_again")}
               </Button>
-            </div>
+            </Alert>
           )
         }
         <div>

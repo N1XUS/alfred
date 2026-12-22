@@ -3,6 +3,7 @@
 // the form does not show (visibility, per-row overrides, element styles) ride along. Used by CardModal.tsx.
 import { Icon } from "@rivetjs/kit/icon";
 import { untrack, type Signal } from "@rivetjs/reactivity";
+import { Alert } from "@rivetjs/ui/alert";
 import { Switch } from "@rivetjs/ui/switch";
 import { TextField } from "@rivetjs/ui/textfield";
 import { ShieldAlert } from "lucide";
@@ -165,10 +166,14 @@ export function HaCardForm(props: { kind: HaCardType; card: Card; oneEntity: Sig
         onChange={(v: string) => patch(card, { aspect_ratio: v.trim() || undefined })}
         description={t("dashboards.ha_card.aspect_ratio_hint")}
       />
-      <div class="flex items-start gap-2 rounded-xl bg-surface-secondary px-3 py-2.5 text-xs text-muted">
-        <Icon icon={ShieldAlert} size={14} class="mt-0.5 shrink-0" />
-        <p>{t("dashboards.ha_card.iframe_trust")}</p>
-      </div>
+      <Alert status="default">
+        <Alert.Indicator>
+          <Icon icon={ShieldAlert} size={16} />
+        </Alert.Indicator>
+        <Alert.Content>
+          <Alert.Description class="text-xs">{t("dashboards.ha_card.iframe_trust")}</Alert.Description>
+        </Alert.Content>
+      </Alert>
     </div>
   );
 }

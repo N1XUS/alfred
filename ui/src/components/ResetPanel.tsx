@@ -164,8 +164,8 @@ export function ResetPanel() {
   };
 
   return (
-    <Panel>
-      <h2 class="mb-1 font-semibold">{t("admin.reset.title")}</h2>
+    <Panel class="border-danger/50!">
+      <h2 class="mb-1 font-semibold text-danger">{t("admin.reset.title")}</h2>
       <p class="mb-3 text-sm text-muted">{t("admin.reset.intro")}</p>
       <Button variant="danger-soft" onPress={() => void openIt()}>
         <Icon icon={RotateCcw} size={16} />

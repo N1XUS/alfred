@@ -4,6 +4,7 @@ Newest first. Versions follow [semantic versioning](https://semver.org); before 
 
 ## Unreleased
 
+- **Settings › System is tidier:** the page is split into tabs (Overview, Backups, Updates & devices, Advanced) in one wide column, so backup and other forms no longer squeeze into half the width; links from repairs open the right tab, and folding sections (backups off-site copy, energy settings, automation recovery, voice advanced) no longer clip long summaries
 - **Custom dashboard cards are owner-only:** uploading, turning on and deleting card modules (Settings › System › Dashboard resources) is now for the owner only, because a module runs in every viewer's browser session. Cards already added keep working
 - **Assistant and AI apps:** creating an access token or a user always waits for a person's approval, also for access that may otherwise act without confirmation
 - **Security documentation:** describes who may do what (owner, admins, members, restricted users, guests, the assistant, plugins) and what Alfred defends against and assumes (docs/security.md); plugins are described as fully trusted code

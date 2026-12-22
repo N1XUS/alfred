@@ -4,6 +4,7 @@
 // "Change with Alfred" shortcut. Unknown card fields are kept.
 import { Icon } from "@rivetjs/kit/icon";
 import { computed, signal, untrack, type Signal } from "@rivetjs/reactivity";
+import { Alert } from "@rivetjs/ui/alert";
 import { Button } from "@rivetjs/ui/button";
 import { Modal } from "@rivetjs/ui/modal";
 import { Switch } from "@rivetjs/ui/switch";
@@ -547,10 +548,14 @@ function CustomCardForm(props: { tag: Signal<string>; card: Signal<DashboardCard
       }}
       <TextField variant={FIELD} label={t("dashboards.card_modal.custom_tag")} value={props.tag} />
       <p class="-mt-2 text-xs text-muted">{t("dashboards.card_modal.custom_options_hint")}</p>
-      <div class="flex items-start gap-2 rounded-xl bg-surface-secondary px-3 py-2.5 text-xs text-muted">
-        <Icon icon={ShieldAlert} size={14} class="mt-0.5 shrink-0" />
-        <p>{t("dashboards.card_modal.custom_trust")}</p>
-      </div>
+      <Alert status="default">
+        <Alert.Indicator>
+          <Icon icon={ShieldAlert} size={16} />
+        </Alert.Indicator>
+        <Alert.Content>
+          <Alert.Description class="text-xs">{t("dashboards.card_modal.custom_trust")}</Alert.Description>
+        </Alert.Content>
+      </Alert>
     </div>
   );
 }

@@ -263,9 +263,14 @@ export function CloudflareTunnel() {
                 </Alert>
               )}
               {status()?.last_error && (
-                <p class="break-words rounded-lg bg-danger-soft px-3 py-2 text-xs text-danger-soft-foreground" dir="ltr">
-                  {status()!.last_error}
-                </p>
+                <Alert status="danger">
+                  <Alert.Indicator />
+                  <Alert.Content>
+                    <Alert.Description class="break-words text-xs" dir="ltr">
+                      {status()!.last_error}
+                    </Alert.Description>
+                  </Alert.Content>
+                </Alert>
               )}
               {testResult() && (
                 <p

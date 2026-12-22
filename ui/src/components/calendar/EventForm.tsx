@@ -3,6 +3,7 @@
 // dates (editing them here would move the whole series), only its text changes.
 import { signal, type Signal } from "@rivetjs/reactivity";
 import { Show } from "@rivetjs/runtime/dom";
+import { Alert } from "@rivetjs/ui/alert";
 import { Input } from "@rivetjs/ui/input";
 import { Label } from "@rivetjs/ui/label";
 import { Switch } from "@rivetjs/ui/switch";
@@ -77,7 +78,14 @@ export function EventForm(props: {
         </div>
         <Show
           when={() => !(editing() && d().recurring)}
-          fallback={<p class="rounded-lg bg-default px-3 py-2 text-sm text-muted">{t("calendar.form.series_hint")}</p>}
+          fallback={
+            <Alert status="default">
+              <Alert.Indicator />
+              <Alert.Content>
+                <Alert.Description>{t("calendar.form.series_hint")}</Alert.Description>
+              </Alert.Content>
+            </Alert>
+          }
         >
           {() => (
             <div class="flex flex-col gap-3">
