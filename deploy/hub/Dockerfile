@@ -9,7 +9,7 @@ RUN npm run build
 
 # Speech helper for voice commands: needs glibc, the hub itself is a static musl binary.
 # Same compiler as rust-toolchain.toml (bump all three together).
-FROM rust:1.97-slim-bookworm@sha256:2775a09d208ff0d7c1f50490c45b62db929e87ba1dcbc3f2132ac71a704bcdd3 AS voice
+FROM rust:1.99-slim-bookworm@sha256:f2c004e3d2d8b547e8cf7ffbc29205385f4e71d23e53e4e383065db5e9f822cd AS voice
 WORKDIR /src
 COPY . .
 RUN cargo build -p alfred-voice --release \
@@ -17,7 +17,7 @@ RUN cargo build -p alfred-voice --release \
   && cp target/release/alfred-voice /helper/alfred-voice \
   && cp target/release/libalfred_atomic.so /helper/libatomic.so.1
 
-FROM rust:1.97-alpine@sha256:3c38f3f82c2f3d73da3b38e18d279393a04cb43ddded0e35088a8c3324d40900 AS build
+FROM rust:1.99-alpine@sha256:44819b27be4c97b0e4d7203bd2e02c4820f97700211b6a37fb4c246a2de59383 AS build
 RUN apk add --no-cache musl-dev
 WORKDIR /src
 COPY . .
