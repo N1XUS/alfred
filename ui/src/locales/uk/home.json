@@ -479,7 +479,11 @@
   "planedit.field.auto": "Автоматично",
   "planedit.field.source_kind": "Тип джерела тепла",
   "planedit.remove_thing": "Прибрати з плану",
-  "planedit.zone_tips": "Тягніть значок, щоб перемістити, а кути й краї — щоб змінити площу.",
+  "planedit.draw_where": "Протягніть, щоб намалювати ділянку: {name}, або просто торкніться",
+  "planedit.point_menu": "Точка контуру",
+  "planedit.add_point": "Додати точку тут",
+  "planedit.remove_point": "Прибрати цю точку",
+  "planedit.zone_tips": "Тягніть значок, щоб перемістити, кути й краї — щоб змінити форму. Клацніть контур правою кнопкою або утримуйте, щоб додати чи прибрати точку.",
   "planedit.thing_tips": "Перетягніть, щоб перемістити. Біля стіни воно прилипає до неї.",
   "planedit.thing_label": "{name}. Стрілки переміщують, Delete прибирає.",
   "planedit.problem.small_zone": "Замала площа (менше 0,2 м²)",
@@ -491,8 +495,8 @@
   "planedit.split": "Розділити",
   "planedit.split_done": "Кімнату розділено на дві. Перетягніть нову стіну, щоб підлаштувати її.",
   "planedit.split_failed": "Цю кімнату не можна розділити посередині. Спершу змініть її форму.",
-  "planedit.problem.corners": "Кімнаті потрібно щонайменше 3 кути",
+  "planedit.problem.corners": "Потрібно щонайменше 3 кути",
   "planedit.problem.small": "Замало для кімнати (менше 0,5 м²)",
-  "planedit.problem.crosses": "Стіни цієї кімнати перетнулися б",
+  "planedit.problem.crosses": "Контур перетнув би сам себе",
   "planedit.problem.overlap": "Це накладеться на іншу кімнату"
 }

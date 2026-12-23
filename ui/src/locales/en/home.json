@@ -479,7 +479,11 @@
   "planedit.field.auto": "Automatic",
   "planedit.field.source_kind": "Heat source type",
   "planedit.remove_thing": "Remove from the plan",
-  "planedit.zone_tips": "Drag the badge to move it, the corners and edges to change the area it covers.",
+  "planedit.draw_where": "Drag out the area for {name}, or just tap",
+  "planedit.point_menu": "Outline point",
+  "planedit.add_point": "Add a point here",
+  "planedit.remove_point": "Remove this point",
+  "planedit.zone_tips": "Drag the badge to move it, the corners and edges to reshape it. Right-click or long-press the outline to add or remove a point.",
   "planedit.thing_tips": "Drag it to move it. Near a wall it snaps to the wall.",
   "planedit.thing_label": "{name}. Arrow keys move it, Delete removes it.",
   "planedit.problem.small_zone": "Too small (under 0.2 m²)",
@@ -491,8 +495,8 @@
   "planedit.split": "Split",
   "planedit.split_done": "Room split in two. Drag the new wall to adjust it.",
   "planedit.split_failed": "This room can't be split down the middle. Reshape it first.",
-  "planedit.problem.corners": "A room needs at least 3 corners",
+  "planedit.problem.corners": "It needs at least 3 corners",
   "planedit.problem.small": "Too small for a room (under 0.5 m²)",
-  "planedit.problem.crosses": "The walls of this room would cross",
+  "planedit.problem.crosses": "The outline would cross itself",
   "planedit.problem.overlap": "This would overlap another room"
 }

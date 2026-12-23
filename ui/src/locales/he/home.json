@@ -479,7 +479,11 @@
   "planedit.field.auto": "אוטומטי",
   "planedit.field.source_kind": "סוג מקור החום",
   "planedit.remove_thing": "הסרה מהתוכנית",
-  "planedit.zone_tips": "גררו את הסמל כדי להזיז, ואת הפינות והקצוות כדי לשנות את השטח.",
+  "planedit.draw_where": "גררו כדי לצייר את האזור של {name}, או פשוט הקישו",
+  "planedit.point_menu": "נקודה בקו המתאר",
+  "planedit.add_point": "הוספת נקודה כאן",
+  "planedit.remove_point": "הסרת הנקודה הזו",
+  "planedit.zone_tips": "גררו את הסמל כדי להזיז, ואת הפינות והקצוות כדי לשנות את הצורה. לחיצה ימנית או ארוכה על קו המתאר מוסיפה או מסירה נקודה.",
   "planedit.thing_tips": "גררו כדי להזיז. ליד קיר הפריט נצמד אליו.",
   "planedit.thing_label": "{name}. מקשי החצים מזיזים, Delete מסיר.",
   "planedit.problem.small_zone": "קטן מדי (פחות מ־0.2 מ״ר)",
@@ -491,8 +495,8 @@
   "planedit.split": "פיצול",
   "planedit.split_done": "החדר פוצל לשניים. גררו את הקיר החדש כדי לכוונן אותו.",
   "planedit.split_failed": "אי אפשר לפצל את החדר הזה באמצע. שנו קודם את הצורה שלו.",
-  "planedit.problem.corners": "לחדר צריכות להיות לפחות 3 פינות",
+  "planedit.problem.corners": "נדרשות לפחות 3 פינות",
   "planedit.problem.small": "קטן מדי לחדר (פחות מ-0.5 מ״ר)",
-  "planedit.problem.crosses": "הקירות של החדר הזה היו נחתכים זה בזה",
+  "planedit.problem.crosses": "קו המתאר יחתוך את עצמו",
   "planedit.problem.overlap": "זה היה חופף לחדר אחר"
 }

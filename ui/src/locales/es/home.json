@@ -479,7 +479,11 @@
   "planedit.field.auto": "Automático",
   "planedit.field.source_kind": "Tipo de fuente de calor",
   "planedit.remove_thing": "Quitar del plano",
-  "planedit.zone_tips": "Arrastra el icono para moverlo, y las esquinas y los bordes para cambiar la superficie.",
+  "planedit.draw_where": "Arrastra para dibujar la zona de {name}, o simplemente toca",
+  "planedit.point_menu": "Punto del contorno",
+  "planedit.add_point": "Añadir un punto aquí",
+  "planedit.remove_point": "Quitar este punto",
+  "planedit.zone_tips": "Arrastra el icono para moverlo y las esquinas y los bordes para cambiar la forma. Haz clic derecho o mantén pulsado el contorno para añadir o quitar un punto.",
   "planedit.thing_tips": "Arrástralo para moverlo. Cerca de una pared se ajusta a ella.",
   "planedit.thing_label": "{name}. Las flechas lo mueven y Suprimir lo quita.",
   "planedit.problem.small_zone": "Demasiado pequeño (menos de 0,2 m²)",
@@ -491,8 +495,8 @@
   "planedit.split": "Dividir",
   "planedit.split_done": "Habitación dividida en dos. Arrastra la nueva pared para ajustarla.",
   "planedit.split_failed": "Esta habitación no se puede dividir por la mitad. Cambia primero su forma.",
-  "planedit.problem.corners": "Una habitación necesita al menos 3 esquinas",
+  "planedit.problem.corners": "Necesita al menos 3 esquinas",
   "planedit.problem.small": "Demasiado pequeña para ser una habitación (menos de 0,5 m²)",
-  "planedit.problem.crosses": "Las paredes de esta habitación se cruzarían",
+  "planedit.problem.crosses": "El contorno se cruzaría consigo mismo",
   "planedit.problem.overlap": "Se superpondría con otra habitación"
 }

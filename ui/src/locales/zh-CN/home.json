@@ -479,7 +479,11 @@
   "planedit.field.auto": "自动",
   "planedit.field.source_kind": "热源类型",
   "planedit.remove_thing": "从平面图移除",
-  "planedit.zone_tips": "拖动图标可移动，拖动角和边可改变覆盖面积。",
+  "planedit.draw_where": "拖动画出{name}的区域，或直接点按",
+  "planedit.point_menu": "轮廓点",
+  "planedit.add_point": "在此添加点",
+  "planedit.remove_point": "移除此点",
+  "planedit.zone_tips": "拖动图标可移动，拖动角和边可改变形状。右键点击或长按轮廓可添加或移除点。",
   "planedit.thing_tips": "拖动即可移动。靠近墙时会吸附到墙上。",
   "planedit.thing_label": "{name}。方向键可移动，Delete 键可移除。",
   "planedit.problem.small_zone": "太小（不足 0.2 m²）",
@@ -491,8 +495,8 @@
   "planedit.split": "拆分",
   "planedit.split_done": "房间已一分为二。拖动新墙来调整。",
   "planedit.split_failed": "此房间无法从中间拆分。请先调整它的形状。",
-  "planedit.problem.corners": "房间至少需要 3 个角",
+  "planedit.problem.corners": "至少需要 3 个角",
   "planedit.problem.small": "太小，不能作为房间（小于 0.5 m²）",
-  "planedit.problem.crosses": "此房间的墙会交叉",
+  "planedit.problem.crosses": "轮廓会与自身相交",
   "planedit.problem.overlap": "会与另一个房间重叠"
 }

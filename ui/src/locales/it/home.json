@@ -479,7 +479,11 @@
   "planedit.field.auto": "Automatico",
   "planedit.field.source_kind": "Tipo di fonte di calore",
   "planedit.remove_thing": "Togli dalla pianta",
-  "planedit.zone_tips": "Trascina l'icona per spostarlo, gli angoli e i bordi per cambiare la superficie.",
+  "planedit.draw_where": "Trascina per disegnare l'area di {name}, o tocca semplicemente",
+  "planedit.point_menu": "Punto del contorno",
+  "planedit.add_point": "Aggiungi un punto qui",
+  "planedit.remove_point": "Rimuovi questo punto",
+  "planedit.zone_tips": "Trascina l'icona per spostarla, gli angoli e i bordi per cambiare forma. Clic destro o pressione prolungata sul contorno per aggiungere o rimuovere un punto.",
   "planedit.thing_tips": "Trascinalo per spostarlo. Vicino a una parete si aggancia alla parete.",
   "planedit.thing_label": "{name}. Le frecce lo spostano, Canc lo toglie.",
   "planedit.problem.small_zone": "Troppo piccolo (meno di 0,2 m²)",
@@ -491,8 +495,8 @@
   "planedit.split": "Dividi",
   "planedit.split_done": "Stanza divisa in due. Trascina la nuova parete per regolarla.",
   "planedit.split_failed": "Questa stanza non si può dividere a metà. Cambiane prima la forma.",
-  "planedit.problem.corners": "Una stanza ha bisogno di almeno 3 angoli",
+  "planedit.problem.corners": "Servono almeno 3 angoli",
   "planedit.problem.small": "Troppo piccola per una stanza (meno di 0,5 m²)",
-  "planedit.problem.crosses": "Le pareti di questa stanza si incrocerebbero",
+  "planedit.problem.crosses": "Il contorno si incrocerebbe",
   "planedit.problem.overlap": "Si sovrapporrebbe a un'altra stanza"
 }

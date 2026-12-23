@@ -479,7 +479,11 @@
   "planedit.field.auto": "Automático",
   "planedit.field.source_kind": "Tipo de fonte de calor",
   "planedit.remove_thing": "Retirar da planta",
-  "planedit.zone_tips": "Arraste o ícone para mover, e os cantos e as margens para mudar a área.",
+  "planedit.draw_where": "Arraste para desenhar a área de {name}, ou toque simplesmente",
+  "planedit.point_menu": "Ponto do contorno",
+  "planedit.add_point": "Adicionar um ponto aqui",
+  "planedit.remove_point": "Remover este ponto",
+  "planedit.zone_tips": "Arraste o ícone para mover e os cantos e as bordas para mudar a forma. Clique com o botão direito ou mantenha premido o contorno para adicionar ou remover um ponto.",
   "planedit.thing_tips": "Arraste para mover. Perto de uma parede, encaixa nela.",
   "planedit.thing_label": "{name}. As setas movem e Delete retira.",
   "planedit.problem.small_zone": "Demasiado pequeno (menos de 0,2 m²)",
@@ -491,8 +495,8 @@
   "planedit.split": "Dividir",
   "planedit.split_done": "Divisão separada em duas. Arraste a nova parede para a ajustar.",
   "planedit.split_failed": "Não é possível dividir esta divisão ao meio. Altere primeiro a forma.",
-  "planedit.problem.corners": "Uma divisão precisa de pelo menos 3 cantos",
+  "planedit.problem.corners": "Precisa de pelo menos 3 cantos",
   "planedit.problem.small": "Demasiado pequena para uma divisão (menos de 0,5 m²)",
-  "planedit.problem.crosses": "As paredes desta divisão iriam cruzar-se",
+  "planedit.problem.crosses": "O contorno iria cruzar-se",
   "planedit.problem.overlap": "Iria sobrepor-se a outra divisão"
 }

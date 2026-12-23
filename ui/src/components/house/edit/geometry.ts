@@ -290,11 +290,87 @@ export function snapEdgeOffset(poly: Pt[], i: number, by: number, others: Pt[][]
   return o.grid > 0 ? Math.round(by / o.grid) * o.grid : by;
 }
 
-/** Insert a corner in the middle of wall i (to bend a straight wall). */
-export function insertCorner(poly: Pt[], i: number): Pt[] {
+/** Insert a corner in wall i: at `at`, else in its middle (to bend a straight wall). */
+export function insertCorner(poly: Pt[], i: number, at?: Pt): Pt[] {
   const out = poly.slice();
-  out.splice(i + 1, 0, tidy(mid(poly[i], poly[(i + 1) % poly.length])));
+  out.splice(i + 1, 0, tidy(at ?? mid(poly[i], poly[(i + 1) % poly.length])));
   return out;
+}
+
+/** What of an outline is at `p`: a corner within `tol`, else the nearest wall, with the spot on it for a new corner
+ * (whole grid steps from the wall's start, clear of its ends). `d` = distance from `p`. */
+export function outlineAt(poly: Pt[], p: Pt, tol: number, grid: number): { corner: number; d: number } | { wall: number; at: Pt; d: number } {
+  let corner = 0;
+  poly.forEach((q, i) => {
+    if (dist(p, q) < dist(p, poly[corner])) corner = i;
+  });
+  if (dist(p, poly[corner]) <= tol) return { corner, d: dist(p, poly[corner]) };
+  let best = { wall: 0, d: Infinity, t: 0 };
+  poly.forEach((q, i) => {
+    const s = segDist(p, q, poly[(i + 1) % poly.length]);
+    if (s.d < best.d) best = { wall: i, ...s };
+  });
+  const a = poly[best.wall];
+  const b = poly[(best.wall + 1) % poly.length];
+  const l = dist(a, b);
+  const along = grid > 0 && l > 2 * grid ? Math.min(l - grid, Math.max(grid, Math.round((best.t * l) / grid) * grid)) : l / 2;
+  return { wall: best.wall, at: tidy([a[0] + ((b[0] - a[0]) * along) / l, a[1] + ((b[1] - a[1]) * along) / l]), d: best.d };
+}
+
+/** Like moveEdge, but where wall i goes straight on into the next one (a corner added to a straight wall), the corner
+ * becomes a right-angled step instead of slanting the neighbour. Wall i keeps its number. */
+export function pushEdge(poly: Pt[], i: number, by: number): Pt[] {
+  if (Math.abs(by) < EPS) return poly;
+  const n = poly.length;
+  const j = (i + 1) % n;
+  const moved = moveEdge(poly, i, by);
+  const straight = (k: number) => {
+    const [u, v] = [sub(poly[k], poly[(k + n - 1) % n]), sub(poly[(k + 1) % n], poly[k])];
+    return dot(u, v) > 0 && Math.abs(cross(u, v)) < 0.01 * len(u) * len(v);
+  };
+  const seq = [moved[i], moved[j]];
+  if (straight(j)) seq.push(poly[j]);
+  for (let k = 2; k < n; k++) seq.push(poly[(i + k) % n]);
+  if (straight(i)) seq.push(poly[i]);
+  return seq.map((_, k) => seq[(k - i + seq.length) % seq.length]);
+}
+
+/** The part of `poly` inside the upright rectangle with opposite corners `a` and `b` (fewer than 3 points = nothing). */
+export function clipToRect(poly: Pt[], a: Pt, b: Pt): Pt[] {
+  let out = poly;
+  for (const k of [0, 1] as const)
+    for (const [limit, sign] of [
+      [Math.min(a[k], b[k]), 1],
+      [Math.max(a[k], b[k]), -1],
+    ]) {
+      const side = (p: Pt) => (p[k] - limit) * sign;
+      out = out.flatMap((p, i) => {
+        const q = out[(i + 1) % out.length];
+        const [sp, sq] = [side(p), side(q)];
+        const cut: Pt[] = (sp > 0 && sq < 0) || (sp < 0 && sq > 0) ? [add(p, [((q[0] - p[0]) * sp) / (sp - sq), ((q[1] - p[1]) * sp) / (sp - sq)])] : [];
+        return sp >= 0 ? [p, ...cut] : cut;
+      });
+    }
+  return clean(out);
+}
+
+/** A point well inside the outline: its centroid, or for a shape bent around it (an L), the middle of its widest part. */
+export function innerPoint(poly: Pt[]): Pt {
+  const c = centroid(poly);
+  if (poly.length < 3 || strictlyInside(poly, c)) return c;
+  const [, y0, , y1] = bbox(poly);
+  let best = { w: 0, p: c };
+  for (let s = 1; s < 12; s++) {
+    const y = y0 + ((y1 - y0) * s) / 12;
+    const xs = poly
+      .flatMap((a, i) => {
+        const b = poly[(i + 1) % poly.length];
+        return a[1] > y !== b[1] > y ? [a[0] + ((b[0] - a[0]) * (y - a[1])) / (b[1] - a[1])] : [];
+      })
+      .sort((u, v) => u - v);
+    for (let k = 0; k + 1 < xs.length; k += 2) if (xs[k + 1] - xs[k] > best.w) best = { w: xs[k + 1] - xs[k], p: [(xs[k] + xs[k + 1]) / 2, y] };
+  }
+  return best.p;
 }
 
 // ---------------------------------------------------------------- things in a room

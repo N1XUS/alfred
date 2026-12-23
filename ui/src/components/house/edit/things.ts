@@ -3,7 +3,7 @@
 // moving them. Pure functions, unit-tested in things.test.ts. Positions follow the hub (house/edit.rs, derive.rs).
 
 import type { Emitter, Equipment, EquipmentKind, Floor, HouseEmitterKind, HousePlan, Placement, Room } from "../../../api/house.ts";
-import { add, bbox, centroid, contains, dist, inset, rect, segDist, tidy, wallSpot, within, type Pt } from "./geometry.ts";
+import { add, bbox, centroid, clipToRect, contains, dist, innerPoint, inset, rect, segDist, tidy, wallSpot, within, zoneProblem, type Pt } from "./geometry.ts";
 
 export type HeatSource = NonNullable<HousePlan["heat_source"]>;
 export type ThingKind = HouseEmitterKind | EquipmentKind | "source" | "device";
@@ -52,6 +52,8 @@ export const cover = (room: Pt[]): Pt[] => inset(room, COVER_GAP);
 export const samePolygon = (a: Pt[], b: Pt[]) => a.length === b.length && a.every((p) => b.some((q) => dist(p, q) < 0.02));
 const onGrid = (p: Pt): Pt => tidy([Math.round(p[0] / GRID) * GRID, Math.round(p[1] / GRID) * GRID]);
 export const roomAt = (f: Floor, p: Pt): Room | null => f.rooms.find((r) => contains(r.polygon, p)) ?? null;
+/** The room an outline lies in (an L-shape's centre can be outside it), else the one under its centre. */
+export const roomOf = (f: Floor, poly: Pt[]): Room | null => f.rooms.find((r) => within(r.polygon, poly)) ?? roomAt(f, innerPoint(poly));
 const outdoor = (r: Room) => r.kind === "balcony" || r.kind === "terrace" || r.kind === "patio";
 const wallDist = (r: Room, p: Pt) => Math.min(...r.polygon.map((q, i) => segDist(p, q, r.polygon[(i + 1) % r.polygon.length]).d));
 /** The room at `p`, else the nearest one within `reach` of its walls. */
@@ -121,7 +123,7 @@ export function thingsOn(plan: HousePlan, floorId: string): Thing[] {
   for (const e of f.emitters) {
     const ref: ThingRef = { type: "emitter", id: e.id };
     const base = { ref, kind: e.kind, name: e.name, entity_id: e.entity_id };
-    const room = f.rooms.find((r) => r.id === e.room_id) ?? (e.at ? roomNear(f.rooms, e.at, 0.5) : e.polygon ? roomAt(f, centroid(e.polygon)) : null);
+    const room = f.rooms.find((r) => r.id === e.room_id) ?? (e.at ? roomNear(f.rooms, e.at, 0.5) : e.polygon ? roomOf(f, e.polygon) : null);
     if (isZone(e.kind)) {
       const polygon = e.polygon?.length ? e.polygon : room ? cover(room.polygon) : null;
       if (polygon) push({ ...base, room, at: centroid(polygon), angle: 0, width: 0, depth: 0, polygon });
@@ -176,17 +178,30 @@ export function recordOf(plan: HousePlan, ref: ThingRef): Emitter | Equipment | 
 /** Height a device starts at: lights hang from the ceiling, the rest is at hand height. */
 const startHeight = (f: Floor, entityId: string) => (entityId.startsWith("light.") ? Math.max(1.5, Math.round((f.height_m - 0.4) * 10) / 10) : 1.5);
 
-/** Put something new at `p` (changes `plan`). A device or heat source that is on the plan already moves there. */
-export function placeThing(plan: HousePlan, f: Floor, what: NewThing, p: Pt, id: string, sourceName: string): ThingRef | null {
+/** The outline drawn by dragging from `a` to `b`. A heated floor stops at the walls of the room the drag started in
+ * (null = no room there); solar panels are the plain rectangle. */
+export function sketchZone(f: Floor, kind: ThingKind, a: Pt, b: Pt): Pt[] | null {
+  const [p, q] = [onGrid(a), onGrid(b)];
+  const box = rect(Math.min(p[0], q[0]), Math.min(p[1], q[1]), Math.abs(q[0] - p[0]), Math.abs(q[1] - p[1])).map(tidy);
+  if (!inRoom(kind)) return box;
+  const room = roomAt(f, a) ?? roomAt(f, b);
+  if (!room) return null;
+  const cut = clipToRect(cover(room.polygon), p, q);
+  // two separate pieces (both legs of a U) can't be one outline: the rectangle shows what is wrong
+  return cut.length >= 3 && zoneProblem(cut, room.polygon) !== "crosses" ? cut : box;
+}
+
+/** Put something new at `p`, or with the drawn `outline` (changes `plan`). A device or heat source that is on the plan already moves there. */
+export function placeThing(plan: HousePlan, f: Floor, what: NewThing, p: Pt, id: string, sourceName: string, outline?: Pt[]): ThingRef | null {
   if (what.type === "emitter") {
     const e: Emitter = { id, kind: what.kind, name: null, room_id: null, at: null, length_m: null, polygon: null, circuit: null, entity_id: null, power_w: null, w_per_m2: null };
     if (isZone(what.kind)) {
-      const room = roomAt(f, p);
+      const room = outline ? roomOf(f, outline) : roomAt(f, p);
       if (!room) return null;
-      // the first one covers the room; another one starts as 1 m² where it was dropped
+      // drawn; or a tap: the first one covers the room; another one starts as 1 m² where it was dropped
       const first = !f.emitters.some((x) => x.kind === what.kind && x.room_id === room.id);
       const [x, y] = onGrid([p[0] - 0.5, p[1] - 0.5]);
-      e.polygon = first ? cover(room.polygon) : rect(x, y, 1, 1).map(tidy);
+      e.polygon = outline ? outline.map(tidy) : first ? cover(room.polygon) : rect(x, y, 1, 1).map(tidy);
       if (!within(room.polygon, e.polygon)) return null;
       e.room_id = room.id;
     } else {
@@ -203,7 +218,7 @@ export function placeThing(plan: HousePlan, f: Floor, what: NewThing, p: Pt, id:
     const q: Equipment = { id, kind: what.kind, at: p };
     if (what.kind === "solar_panels") {
       const [x, y] = onGrid([p[0] - 1.55, p[1] - 1.7]);
-      q.polygon = rect(x, y, 3.1, 3.4).map(tidy);
+      q.polygon = (outline ?? rect(x, y, 3.1, 3.4)).map(tidy);
       q.at = tidy(centroid(q.polygon));
       q.angle_deg = 0;
     } else {
@@ -239,7 +254,7 @@ export function moveThing(plan: HousePlan, f: Floor, ref: ThingRef, to: { at: Pt
     if (ref.type === "emitter") {
       const e = x as Emitter;
       e.polygon = polygon;
-      e.room_id = roomAt(f, at)?.id ?? e.room_id;
+      e.room_id = roomOf(f, polygon)?.id ?? e.room_id;
       delete e.assumed;
     } else {
       const q = x as Equipment;
@@ -286,7 +301,7 @@ export const shiftBy = (poly: Pt[], delta: Pt): Pt[] => poly.map((q) => tidy(add
 export function badgeAt(t: Thing, px: number): Pt {
   if (t.polygon) {
     const [x0, y0, x1, y1] = bbox(t.polygon);
-    const c = centroid(t.polygon);
+    const c = innerPoint(t.polygon);
     const low: Pt = [c[0], Math.min(c[1] + 34 * px, y1 - 14 * px)];
     return contains(t.polygon, low) && x1 - x0 > 0 && low[1] > y0 ? low : c;
   }

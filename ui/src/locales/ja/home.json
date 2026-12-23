@@ -479,7 +479,11 @@
   "planedit.field.auto": "自動",
   "planedit.field.source_kind": "熱源の種類",
   "planedit.remove_thing": "間取り図から外す",
-  "planedit.zone_tips": "アイコンをドラッグすると移動、角や辺をドラッグすると範囲を変更できます。",
+  "planedit.draw_where": "ドラッグして{name}の範囲を描くか、タップしてください",
+  "planedit.point_menu": "輪郭の点",
+  "planedit.add_point": "ここに点を追加",
+  "planedit.remove_point": "この点を削除",
+  "planedit.zone_tips": "バッジをドラッグで移動、角と辺をドラッグで形を変更。輪郭を右クリックまたは長押しすると点を追加・削除できます。",
   "planedit.thing_tips": "ドラッグで移動します。壁の近くでは壁に吸着します。",
   "planedit.thing_label": "{name}。矢印キーで移動、Delete キーで外します。",
   "planedit.problem.small_zone": "小さすぎます (0.2 m² 未満)",
@@ -491,8 +495,8 @@
   "planedit.split": "分割",
   "planedit.split_done": "部屋を2つに分割しました。新しい壁をドラッグして調整できます。",
   "planedit.split_failed": "この部屋は真ん中で分割できません。先に形を変えてください。",
-  "planedit.problem.corners": "部屋には 3 つ以上の角が必要です",
+  "planedit.problem.corners": "角が 3 つ以上必要です",
   "planedit.problem.small": "部屋としては小さすぎます（0.5 m² 未満）",
-  "planedit.problem.crosses": "この部屋の壁が交差してしまいます",
+  "planedit.problem.crosses": "輪郭が交差してしまいます",
   "planedit.problem.overlap": "別の部屋と重なってしまいます"
 }
