@@ -348,6 +348,7 @@ This page: threat model, who may do what, and how the hub enforces it. Design no
 - `.github/workflows/security.yml` (PRs, `main`, weekly; not required checks):
   - `cargo deny check advisories bans licenses sources` (`deny.toml`): RustSec advisories, permissive licenses only, crates.io only (no git / other registries). Ignored advisories listed in `deny.toml` with the reason each does not apply
   - `npm audit --omit=dev --audit-level=high` for `ui` and `site` (lockfile only)
+    - `overrides` in `ui/package.json` and `site/package.json`: `svgo` (from `@rivetjs/compiler`) gets `css-select` 7 / `css-what` 8.1, which pull in fixed `domutils` (GHSA-42h4-gpjh-8xhf, GHSA-qx47-vpjg-465w). Drop them once an `svgo` release asks for these versions itself
   - zizmor (workflow lint: injection, permissions, credentials, pinning, Dependabot cooldown)
   - gitleaks (secrets in the commits of a PR / push)
 - `.github/workflows/codeql.yml`: CodeQL for `actions`, `javascript-typescript`, `rust` (PRs, `main`, weekly) → Security tab
