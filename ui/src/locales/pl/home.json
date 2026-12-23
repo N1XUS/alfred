@@ -479,7 +479,11 @@
   "planedit.field.auto": "Automatycznie",
   "planedit.field.source_kind": "Rodzaj źródła ciepła",
   "planedit.remove_thing": "Usuń z planu",
-  "planedit.zone_tips": "Przeciągnij ikonę, aby przesunąć, a narożniki i krawędzie, aby zmienić powierzchnię.",
+  "planedit.draw_where": "Przeciągnij, aby narysować obszar: {name}, albo po prostu dotknij",
+  "planedit.point_menu": "Punkt obrysu",
+  "planedit.add_point": "Dodaj punkt tutaj",
+  "planedit.remove_point": "Usuń ten punkt",
+  "planedit.zone_tips": "Przeciągnij znacznik, aby przesunąć, a narożniki i krawędzie, aby zmienić kształt. Kliknij obrys prawym przyciskiem lub przytrzymaj, aby dodać albo usunąć punkt.",
   "planedit.thing_tips": "Przeciągnij, aby przesunąć. Przy ścianie przyciąga się do niej.",
   "planedit.thing_label": "{name}. Strzałki przesuwają, Delete usuwa.",
   "planedit.problem.small_zone": "Za małe (poniżej 0,2 m²)",
@@ -491,8 +495,8 @@
   "planedit.split": "Podziel",
   "planedit.split_done": "Pokój podzielony na dwa. Przeciągnij nową ścianę, aby ją dopasować.",
   "planedit.split_failed": "Tego pokoju nie da się podzielić na pół. Najpierw zmień jego kształt.",
-  "planedit.problem.corners": "Pokój musi mieć co najmniej 3 narożniki",
+  "planedit.problem.corners": "Potrzebne są co najmniej 3 narożniki",
   "planedit.problem.small": "Za mały na pokój (poniżej 0,5 m²)",
-  "planedit.problem.crosses": "Ściany tego pokoju by się przecięły",
+  "planedit.problem.crosses": "Obrys przeciąłby sam siebie",
   "planedit.problem.overlap": "Nachodziłby na inny pokój"
 }

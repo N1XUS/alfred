@@ -479,7 +479,11 @@
   "planedit.field.auto": "تلقائي",
   "planedit.field.source_kind": "نوع مصدر الحرارة",
   "planedit.remove_thing": "إزالة من المخطط",
-  "planedit.zone_tips": "اسحب الأيقونة لتحريكها، والزوايا والحواف لتغيير المساحة.",
+  "planedit.draw_where": "اسحب لرسم مساحة {name}، أو انقر فقط",
+  "planedit.point_menu": "نقطة على الحدّ",
+  "planedit.add_point": "إضافة نقطة هنا",
+  "planedit.remove_point": "إزالة هذه النقطة",
+  "planedit.zone_tips": "اسحب الشارة لنقلها، والزوايا والحواف لتغيير الشكل. انقر بالزر الأيمن أو اضغط مطولًا على الحدّ لإضافة نقطة أو إزالتها.",
   "planedit.thing_tips": "اسحب للتحريك. يلتصق بالجدار عند الاقتراب منه.",
   "planedit.thing_label": "{name}. مفاتيح الأسهم للتحريك، وDelete للإزالة.",
   "planedit.problem.small_zone": "صغير جدًا (أقل من 0.2 م²)",
@@ -491,8 +495,8 @@
   "planedit.split": "تقسيم",
   "planedit.split_done": "تم تقسيم الغرفة إلى غرفتين. اسحب الجدار الجديد لضبطه.",
   "planedit.split_failed": "لا يمكن تقسيم هذه الغرفة من المنتصف. غيّر شكلها أولًا.",
-  "planedit.problem.corners": "تحتاج الغرفة إلى 3 زوايا على الأقل",
+  "planedit.problem.corners": "يلزم 3 زوايا على الأقل",
   "planedit.problem.small": "أصغر من أن تكون غرفة (أقل من 0.5 م²)",
-  "planedit.problem.crosses": "ستتقاطع جدران هذه الغرفة",
+  "planedit.problem.crosses": "سيتقاطع الحدّ مع نفسه",
   "planedit.problem.overlap": "ستتداخل مع غرفة أخرى"
 }

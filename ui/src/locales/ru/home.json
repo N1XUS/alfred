@@ -479,7 +479,11 @@
   "planedit.field.auto": "Автоматически",
   "planedit.field.source_kind": "Тип источника тепла",
   "planedit.remove_thing": "Убрать с плана",
-  "planedit.zone_tips": "Тяните значок, чтобы переместить, а углы и края — чтобы изменить площадь.",
+  "planedit.draw_where": "Протяните, чтобы нарисовать участок: {name}, или просто коснитесь",
+  "planedit.point_menu": "Точка контура",
+  "planedit.add_point": "Добавить точку здесь",
+  "planedit.remove_point": "Убрать эту точку",
+  "planedit.zone_tips": "Тяните значок, чтобы переместить, углы и края — чтобы изменить форму. Щёлкните контур правой кнопкой или удерживайте, чтобы добавить или убрать точку.",
   "planedit.thing_tips": "Перетащите, чтобы переместить. Возле стены оно прилипает к ней.",
   "planedit.thing_label": "{name}. Стрелки перемещают, Delete убирает.",
   "planedit.problem.small_zone": "Слишком маленькая площадь (меньше 0,2 м²)",
@@ -491,8 +495,8 @@
   "planedit.split": "Разделить",
   "planedit.split_done": "Комната разделена на две. Перетащите новую стену, чтобы подправить её.",
   "planedit.split_failed": "Эту комнату нельзя разделить посередине. Сначала измените её форму.",
-  "planedit.problem.corners": "У комнаты должно быть не меньше 3 углов",
+  "planedit.problem.corners": "Нужно не меньше 3 углов",
   "planedit.problem.small": "Слишком мало для комнаты (меньше 0,5 м²)",
-  "planedit.problem.crosses": "Стены этой комнаты пересеклись бы",
+  "planedit.problem.crosses": "Контур пересёк бы сам себя",
   "planedit.problem.overlap": "Это наложится на другую комнату"
 }

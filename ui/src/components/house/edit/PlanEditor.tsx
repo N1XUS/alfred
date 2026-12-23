@@ -4,7 +4,7 @@
 // ceiling heights; place radiators, heated floors and walls, the boiler, equipment and devices (Things.tsx); add, rename, reorder and delete floors. Every change is saved at once through house.set_plan
 // (the hub validates it, house/derive.rs) with Undo / Redo; the house behind the dialog follows live.
 // Keyboard: Tab to a room or a handle, arrows move it (Shift = 50 cm), Delete removes, Enter on a wall adds a
-// corner, Enter on the selected room renames it (as a double click does); while placing, Enter on a room puts it there, Ctrl/Cmd+Z / Shift+Ctrl/Cmd+Z undo / redo, Escape deselects.
+// corner, Enter on the selected room renames it (as a double click does); while placing, Enter on a room puts it there; the menu key on a handle opens the point menu, Ctrl/Cmd+Z / Shift+Ctrl/Cmd+Z undo / redo, Escape deselects.
 import { Icon } from "@rivetjs/kit/icon";
 import { computed, signal, untrack, type Signal } from "@rivetjs/reactivity";
 import { clientEffect, For, ref, Show } from "@rivetjs/runtime/dom";
@@ -41,8 +41,10 @@ import {
   mergePolygons,
   moveEdge,
   neighbours,
+  outlineAt,
   pinchView,
   problem,
+  pushEdge,
   resizeCursor,
   segDist,
   snapDelta,
@@ -59,7 +61,7 @@ import {
   zoneProblem,
 } from "./geometry.ts";
 import { badgeBox, newThingName, PlaceMenu, ThingBadge, ThingBody, thingName, ThingPanel } from "./Things.tsx";
-import { cover, inRoom, keyOf, moveThing, placeThing, recordOf, refitCovers, removeThing, roomAt, samePolygon, shiftBy, thingsOn, type NewThing, type Thing, type ThingRef } from "./things.ts";
+import { cover, inRoom, isZone, keyOf, moveThing, placeThing, recordOf, refitCovers, removeThing, roomAt, roomOf, samePolygon, shiftBy, sketchZone, thingsOn, type NewThing, type Thing, type ThingKind, type ThingRef } from "./things.ts";
 
 const GRID = 0.1;
 /** Snap distance and handle sizes, in screen pixels. */
@@ -75,6 +77,8 @@ const WALL_CURSOR = { ew: "cursor-ew-resize", ns: "cursor-ns-resize", nwse: "cur
 const HALO = "pointer-events-none stroke-surface [paint-order:stroke] [stroke-linejoin:round]";
 /** Two taps on a room or a handle within this time are a double tap (ms). */
 const DOUBLE_TAP_MS = 350;
+/** A finger held still this long opens the point menu (ms; iOS sends no contextmenu event). */
+const LONG_PRESS_MS = 500;
 /** Undo entries kept. */
 const HISTORY = 50;
 /** Keyboard moves of the same thing within this time are one undo step (ms). */
@@ -120,6 +124,7 @@ type Drag =
   | { kind: "edge"; room: string; i: number; start: Pt; orig: Pt[]; moved: boolean }
   | { kind: "room"; room: string; start: Pt; orig: Pt[]; moved: boolean }
   | { kind: "thing"; thing: Thing; start: Pt; moved: boolean }
+  | { kind: "draw"; what: NewThing & { kind: ThingKind }; start: Pt; moved: boolean }
   | { kind: "pan"; start: Pt; view: View; mpp: number; moved: boolean }
   | { kind: "pinch"; view: View; from: [Pt, Pt]; moved: boolean };
 /** What the corner and wall handles act on: the selected room, or a heated floor / solar array (`zone`). */
@@ -372,7 +377,7 @@ function Editor(props: { onClose: () => void }) {
     const f = floor();
     if (!inRoom(zone.kind) || !f) return zoneProblem(poly, null);
     // it may go to another room, but not lie across two
-    const room = roomAt(f, centroid(poly));
+    const room = roomOf(f, poly);
     return room ? zoneProblem(poly, room.polygon) : "outside";
   };
   const opts = () => ({ grid: GRID, tol: SNAP_PX * mpp() });
@@ -436,7 +441,7 @@ function Editor(props: { onClose: () => void }) {
     reshape({ room: room.id, poly, problem: problem(poly, others(room.id)), delta: d }, `room:${room.id}`);
   };
   const moveEdgeBy = (x: Shape, i: number, by: number) => {
-    const poly = moveEdge(x.polygon, i, by);
+    const poly = (x.zone ? pushEdge : moveEdge)(x.polygon, i, by);
     reshape({ room: x.id, poly, problem: check(x.id, x.zone, poly), edge: { i, by } }, `edge:${x.id}:${i}`);
   };
   const removeCorner = (x: Shape, i: number) => {
@@ -444,7 +449,7 @@ function Editor(props: { onClose: () => void }) {
     const poly = x.polygon.filter((_, k) => k !== i);
     reshape({ room: x.id, poly, problem: check(x.id, x.zone, poly) });
   };
-  const addCorner = (x: Shape, i: number) => reshape({ room: x.id, poly: insertCorner(x.polygon, i), problem: null });
+  const addCorner = (x: Shape, i: number, at?: Pt) => reshape({ room: x.id, poly: insertCorner(x.polygon, i, at), problem: null });
 
   // ---------------------------------------------------------------- things
   const startPlacing = (what: NewThing) => {
@@ -452,13 +457,14 @@ function Editor(props: { onClose: () => void }) {
     note.set("");
     placing.set(what);
   };
-  const putAt = (p: Pt) => {
+  /** At the tapped spot, or with the outline drawn by dragging. */
+  const putAt = (p: Pt, outline?: Pt[]) => {
     const what = placing();
     if (!what) return;
     let ref: ThingRef | null = null;
     const id = newId(what.type === "emitter" || what.type === "equipment" ? what.kind : what.type);
     edit((plan, f) => {
-      ref = placeThing(plan, f, what, p, id, newThingName({ type: "source" }));
+      ref = placeThing(plan, f, what, p, id, newThingName({ type: "source" }), outline);
       return ref !== null;
     });
     // still placing: the next tap can be a better one
@@ -503,6 +509,13 @@ function Editor(props: { onClose: () => void }) {
   let drag: Drag | null = null;
   /** Why the dragged heated floor can't be dropped here. */
   const thingProblem = signal<PolygonProblem | null>(null);
+  /** The heated floor / solar array being drawn. */
+  const sketch = signal<{ poly: Pt[]; problem: PolygonProblem | null } | null>(null);
+  /** The menu of a corner or wall: what it is for, and where it opens (px in the canvas). */
+  const menu = signal<{ x: Shape; corner: number | null; wall: number; at: Pt } | null>(null);
+  const menuOpen = signal(false);
+  const menuAt = signal<Pt>([0, 0]);
+  let holding: ReturnType<typeof setTimeout> | undefined;
   /** Fingers (or the mouse) that are down, in screen pixels. */
   const down = new Map<number, Pt>();
   let lastTap = { id: "", at: 0 };
@@ -511,11 +524,15 @@ function Editor(props: { onClose: () => void }) {
     (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
     if (e.isPrimary) down.clear();
     down.set(e.pointerId, [e.clientX, e.clientY]);
-    if (down.size === 1) drag = d;
-    else {
+    clearTimeout(holding);
+    if (down.size === 1) {
+      drag = d;
+      if (e.pointerType === "touch" && !placing()) holding = setTimeout(() => !d.moved && openMenu(e, TOUCH_PX), LONG_PRESS_MS);
+    } else {
       // a second finger: whatever the first one was dragging goes back, the two zoom and pan
       live.set(null);
       liveThing.set(null);
+      sketch.set(null);
       const [a, b] = [...down.values()];
       drag = down.size === 2 ? { kind: "pinch", view: shown(), from: [a, b], moved: true } : null;
     }
@@ -523,6 +540,43 @@ function Editor(props: { onClose: () => void }) {
   const grab = (e: PointerEvent, kind: "corner" | "edge", i: number) => {
     const x = shape();
     if (x) begin(e, { kind, room: x.id, i, start: toPlan(e), orig: x.polygon, moved: false });
+  };
+  /** Right click or long press: the menu for the corner or wall there. The selected shape comes first, then a heated
+   * floor under the pointer, then the room. */
+  const openMenu = (e: { clientX: number; clientY: number }, reachPx: number) => {
+    if (placing() || menuOpen()) return;
+    const p = toPlan(e);
+    const tol = reachPx * mpp();
+    const hit = (x: Shape) => outlineAt(x.polygon, p, tol, GRID);
+    let x = shape();
+    if (!x || (hit(x).d > tol && !(x.zone && contains(x.polygon, p)))) {
+      const [zone] = things()
+        .filter((y) => y.polygon && contains(y.polygon, p))
+        .sort((a, b) => area(a.polygon!) - area(b.polygon!));
+      const room = rooms().find((r) => contains(r.polygon, p));
+      if (zone) selectThing(zone.key);
+      else if (room) select(room.id);
+      else return;
+      x = shape();
+      if (!x) return;
+    }
+    // the press belongs to the menu now
+    drag = null;
+    down.clear();
+    live.set(null);
+    liveThing.set(null);
+    thingProblem.set(null);
+    const h = hit(x);
+    menu.set("corner" in h ? { x, corner: h.corner, wall: 0, at: p } : { x, corner: null, wall: h.wall, at: h.at });
+    const box = svg()?.getBoundingClientRect();
+    menuAt.set([e.clientX - (box?.left ?? 0), e.clientY - (box?.top ?? 0)]);
+    menuOpen.set(true);
+  };
+  const onMenu = (k: string | number) => {
+    const m = menu();
+    if (!m) return;
+    if (k === "add") addCorner(m.x, m.wall, m.at);
+    else if (k === "remove" && m.corner !== null) removeCorner(m.x, m.corner);
   };
   const onMove = (e: PointerEvent) => {
     if (!down.has(e.pointerId)) return;
@@ -548,6 +602,14 @@ function Editor(props: { onClose: () => void }) {
     const raw = sub(at, d.start);
     if (!d.moved && Math.hypot(raw[0], raw[1]) < 3 * mpp()) return;
     d.moved = true;
+    if (d.kind === "draw") {
+      const f = floor();
+      const poly = f && sketchZone(f, d.what.kind, d.start, at);
+      note.set(poly ? "" : t("home.planedit.need_room"));
+      const room = poly && f && inRoom(d.what.kind) ? roomOf(f, poly) : null;
+      sketch.set(poly && { poly, problem: zoneProblem(poly, room?.polygon ?? null) });
+      return;
+    }
     if (d.kind === "thing") {
       const m = movedThing(d.thing, raw, true);
       note.set(m ? "" : t("home.planedit.need_room"));
@@ -565,7 +627,7 @@ function Editor(props: { onClose: () => void }) {
     } else if (d.kind === "edge") {
       const n = edgeNormal(d.orig, d.i);
       const by = snapEdgeOffset(d.orig, d.i, raw[0] * n[0] + raw[1] * n[1], o, opts());
-      const poly = moveEdge(d.orig, d.i, by);
+      const poly = (zone ? pushEdge : moveEdge)(d.orig, d.i, by);
       live.set({ room: d.room, poly, problem: check(d.room, zone, poly), edge: { i: d.i, by } });
     } else {
       const delta = snapDelta(d.orig, raw, o, opts());
@@ -580,6 +642,9 @@ function Editor(props: { onClose: () => void }) {
     const l = live();
     const lt = liveThing();
     const bad = thingProblem();
+    const s = sketch();
+    clearTimeout(holding);
+    sketch.set(null);
     live.set(null);
     liveThing.set(null);
     thingProblem.set(null);
@@ -589,6 +654,13 @@ function Editor(props: { onClose: () => void }) {
       if (d.moved) return;
       if (placing()) putAt(toPlan(e));
       else select(null);
+      return;
+    }
+    if (d.kind === "draw") {
+      // too small or outside: still placing, the next try can be a better one
+      if (!d.moved) putAt(d.start);
+      else if (s?.problem) explain(s.problem);
+      else if (s) putAt(d.start, s.poly);
       return;
     }
     if (d.kind === "thing") {
@@ -831,7 +903,7 @@ function Editor(props: { onClose: () => void }) {
       }),
     };
   });
-  const liveProblem = computed(() => live()?.problem ?? thingProblem());
+  const liveProblem = computed(() => live()?.problem ?? thingProblem() ?? sketch()?.problem ?? null);
   /** Things as drawn: a heated floor follows its handles, what stands in a dragged room comes along. */
   const drawn = computed(() => {
     const l = live();
@@ -844,7 +916,7 @@ function Editor(props: { onClose: () => void }) {
     });
   });
   const status = computed(() =>
-    liveProblem() ? t(`home.planedit.problem.${liveProblem()!}`) : note() || (placing() ? t("home.house.tap_where", { name: newThingName(placing()!) }) : saving() === "saving" ? t("home.planedit.saving") : saving() === "saved" ? t("home.planedit.saved") : t("home.planedit.hint")),
+    liveProblem() ? t(`home.planedit.problem.${liveProblem()!}`) : note() || (placing() ? (drawable(placing()) ? t("home.planedit.draw_where", { name: newThingName(placing()!) }) : t("home.house.tap_where", { name: newThingName(placing()!) })) : saving() === "saving" ? t("home.planedit.saving") : saving() === "saved" ? t("home.planedit.saved") : t("home.planedit.hint")),
   );
 
   return (
@@ -894,7 +966,19 @@ function Editor(props: { onClose: () => void }) {
             role="application"
             aria-label={t("home.planedit.canvas", { floor: floor()?.name ?? "" })}
             aria-describedby="plan-editor-status"
-            onPointerDown={(e: PointerEvent) => begin(e, { kind: "pan", start: [e.clientX, e.clientY], view: view(), mpp: mpp(), moved: false })}
+            onPointerDownCapture={(e: PointerEvent) => {
+              // a right click (Ctrl + click on a Mac) opens the menu, it doesn't drag or select
+              if (e.button === 2 || (e.button === 0 && e.ctrlKey)) e.stopPropagation();
+            }}
+            onContextMenu={(e: MouseEvent) => {
+              e.preventDefault();
+              openMenu(e, SNAP_PX);
+            }}
+            onPointerDown={(e: PointerEvent) => {
+              const what = placing();
+              if (drawable(what)) begin(e, { kind: "draw", what, start: toPlan(e), moved: false });
+              else begin(e, { kind: "pan", start: [e.clientX, e.clientY], view: view(), mpp: mpp(), moved: false });
+            }}
             onPointerMove={onMove}
             onPointerUp={onUp}
             onPointerCancel={onUp}
@@ -1076,7 +1160,28 @@ function Editor(props: { onClose: () => void }) {
                 />
               )}
             </For>
+            <Show when={!!sketch()}>
+              <ZoneSketch poly={sketch()?.poly ?? []} invalid={!!sketch()?.problem} mpp={mpp()} />
+            </Show>
           </svg>
+          <Dropdown isOpen={menuOpen}>
+            <Button class="pointer-events-none absolute size-0 min-w-0 overflow-hidden p-0 opacity-0" excludeFromTabOrder aria-label={t("home.planedit.point_menu")} style={{ left: `${menuAt()[0]}px`, top: `${menuAt()[1]}px` }} />
+            <Dropdown.Popover placement="bottom start">
+              <Dropdown.Menu aria-label={t("home.planedit.point_menu")} onAction={onMenu} disabledKeys={(menu()?.x.polygon.length ?? 0) <= 3 ? ["remove"] : []}>
+                {menu()?.corner == null ? (
+                  <Dropdown.Item id="add" textValue={t("home.planedit.add_point")}>
+                    <Icon icon={Plus} size={16} />
+                    <Label>{t("home.planedit.add_point")}</Label>
+                  </Dropdown.Item>
+                ) : (
+                  <Dropdown.Item id="remove" textValue={t("home.planedit.remove_point")}>
+                    <Icon icon={Minus} size={16} />
+                    <Label>{t("home.planedit.remove_point")}</Label>
+                  </Dropdown.Item>
+                )}
+              </Dropdown.Menu>
+            </Dropdown.Popover>
+          </Dropdown>
           <div class="absolute end-2 top-2 flex flex-col gap-1">
             <Tip label={t("home.planedit.zoom_in")}>
               <Button size="sm" variant="secondary" isIconOnly aria-label={t("home.planedit.zoom_in")} onPress={() => zoomCenter(1 / 1.3)}>
@@ -1182,6 +1287,31 @@ function RoomShape(props: { room: Room; poly: Pt[]; selected: boolean; invalid: 
       onPointerDown={props.onDown}
       onKeyDown={props.onKey}
     />
+  );
+}
+
+/** Heated floors, mats and solar panels are drawn by dragging. */
+const drawable = (n: NewThing | null): n is NewThing & { kind: ThingKind } => !!n && "kind" in n && isZone(n.kind);
+
+/** The area being drawn, with its size. */
+function ZoneSketch(props: { poly: Pt[]; invalid: boolean; mpp: number }) {
+  const box = computed(() => bbox(props.poly));
+  return (
+    <g class="pointer-events-none" aria-hidden="true">
+      <polygon points={props.poly.map((p) => p.join(",")).join(" ")} class={props.invalid ? "fill-danger/20 stroke-danger" : "fill-orange-500/25 stroke-orange-500"} stroke-width={2 * props.mpp} />
+      <text
+        x={(box()[0] + box()[2]) / 2}
+        // clear of the room's name in the middle
+        y={box()[1] + 14 * props.mpp}
+        text-anchor="middle"
+        dominant-baseline="central"
+        stroke-width={3 * props.mpp}
+        class={[HALO, "fill-foreground font-medium tabular-nums"]}
+        font-size={12 * props.mpp}
+      >
+        {`\u2066${(box()[2] - box()[0]).toFixed(1)} × ${(box()[3] - box()[1]).toFixed(1)} m\u2069`}
+      </text>
+    </g>
   );
 }
 

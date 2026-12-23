@@ -346,7 +346,7 @@ export function buildDevices(data: HouseResponse, mats: Mats, floors: FloorObj[]
     for (const e of pf.emitters) {
       const de = d.emitters.find((x) => x.id === e.id);
       if (e.kind === "radiator" && e.at) {
-        const len = Math.max(0.4, e.length_m ?? 0.8);
+        const len = Math.max(0.2, e.length_m ?? 1);
         const mesh = new Mesh(new BoxGeometry(len, 0.55, 0.09), mats.radiatorOff);
         const p = toWorld(e.at, cx, cz);
         mesh.position.set(p.x, 0.15 + 0.275, p.z);

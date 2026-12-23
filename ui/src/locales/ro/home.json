@@ -479,7 +479,11 @@
   "planedit.field.auto": "Automat",
   "planedit.field.source_kind": "Tipul sursei de căldură",
   "planedit.remove_thing": "Scoate de pe plan",
-  "planedit.zone_tips": "Trage pictograma ca s-o muți, iar colțurile și marginile ca să schimbi suprafața.",
+  "planedit.draw_where": "Trage pentru a desena zona pentru {name} sau doar atinge",
+  "planedit.point_menu": "Punct de contur",
+  "planedit.add_point": "Adaugă un punct aici",
+  "planedit.remove_point": "Elimină acest punct",
+  "planedit.zone_tips": "Trage insigna pentru a muta, colțurile și marginile pentru a schimba forma. Clic dreapta sau apăsare lungă pe contur pentru a adăuga sau elimina un punct.",
   "planedit.thing_tips": "Trage ca să muți. Lângă un perete se lipește de el.",
   "planedit.thing_label": "{name}. Săgețile mută, Delete scoate.",
   "planedit.problem.small_zone": "Prea mic (sub 0,2 m²)",
@@ -491,8 +495,8 @@
   "planedit.split": "Împarte",
   "planedit.split_done": "Camera a fost împărțită în două. Trage noul perete ca să-l ajustezi.",
   "planedit.split_failed": "Camera nu poate fi împărțită pe la mijloc. Schimbă-i mai întâi forma.",
-  "planedit.problem.corners": "O cameră are nevoie de cel puțin 3 colțuri",
+  "planedit.problem.corners": "Are nevoie de cel puțin 3 colțuri",
   "planedit.problem.small": "Prea mică pentru o cameră (sub 0,5 m²)",
-  "planedit.problem.crosses": "Pereții acestei camere s-ar intersecta",
+  "planedit.problem.crosses": "Conturul s-ar intersecta cu el însuși",
   "planedit.problem.overlap": "S-ar suprapune cu altă cameră"
 }

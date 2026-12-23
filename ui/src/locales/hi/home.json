@@ -479,7 +479,11 @@
   "planedit.field.auto": "अपने आप",
   "planedit.field.source_kind": "ताप स्रोत का प्रकार",
   "planedit.remove_thing": "प्लान से हटाएँ",
-  "planedit.zone_tips": "हिलाने के लिए आइकन खींचें, क्षेत्र बदलने के लिए कोने और किनारे खींचें।",
+  "planedit.draw_where": "{name} का क्षेत्र बनाने के लिए खींचें, या बस टैप करें",
+  "planedit.point_menu": "रूपरेखा का बिंदु",
+  "planedit.add_point": "यहाँ बिंदु जोड़ें",
+  "planedit.remove_point": "यह बिंदु हटाएँ",
+  "planedit.zone_tips": "खिसकाने के लिए बैज खींचें, आकार बदलने के लिए कोने और किनारे। बिंदु जोड़ने या हटाने के लिए रूपरेखा पर राइट-क्लिक करें या देर तक दबाएँ।",
   "planedit.thing_tips": "हिलाने के लिए खींचें। दीवार के पास यह उससे चिपक जाता है।",
   "planedit.thing_label": "{name}। ऐरो कुंजियों से हिलाएँ, Delete से हटाएँ।",
   "planedit.problem.small_zone": "बहुत छोटा (0.2 m² से कम)",
@@ -491,8 +495,8 @@
   "planedit.split": "बाँटें",
   "planedit.split_done": "कमरा दो हिस्सों में बँट गया। नई दीवार को ठीक करने के लिए खींचें।",
   "planedit.split_failed": "यह कमरा बीच से नहीं बँट सकता। पहले इसका आकार बदलें।",
-  "planedit.problem.corners": "कमरे में कम से कम 3 कोने होने चाहिए",
+  "planedit.problem.corners": "कम से कम 3 कोने चाहिए",
   "planedit.problem.small": "कमरे के लिए बहुत छोटा (0.5 m² से कम)",
-  "planedit.problem.crosses": "इस कमरे की दीवारें एक-दूसरे को काटेंगी",
+  "planedit.problem.crosses": "रूपरेखा खुद को काटेगी",
   "planedit.problem.overlap": "यह किसी दूसरे कमरे पर चढ़ जाएगा"
 }
