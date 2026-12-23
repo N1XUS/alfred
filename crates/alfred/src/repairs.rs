@@ -453,6 +453,25 @@ fn voice_issues(hub: &Hub, out: &mut Vec<Issue>) {
     }
 }
 
+/// Heating zones no room of the house plan shows (they heat, the house view stays still).
+fn heating_plan_issues(hub: &Hub, cfg: &crate::integrations::heating::config::HouseConfig, out: &mut Vec<Issue>) {
+    let Some(plan) = crate::house::load(hub) else { return };
+    let zones = crate::integrations::heating::plan_match::off_plan(hub, cfg, &plan);
+    if zones.is_empty() {
+        return;
+    }
+    let names: Vec<&str> = zones.iter().map(|z| z.name.as_str()).collect();
+    let mut i = Issue::msg(
+        "heating:plan",
+        Severity::Info,
+        Msg::new("repairs.heating_plan.title").p("count", zones.len()),
+        Msg::new("repairs.heating_plan.description").p("names", names.join(", ")).p("demo", if zones.iter().all(|z| z.demo) { "yes" } else { "no" }),
+    )
+    .fix(link("#/heating?match=1", "repairs.fix.match_rooms"));
+    i.entities = zones.iter().map(|z| crate::integrations::heating::runtime::zone_entity(&z.id)).collect();
+    out.push(i);
+}
+
 pub fn collect(hub: &Hub, engine: Option<&Engine>, im: Option<&IntegrationManager>, auth: Option<&Auth>) -> Report {
     let now = Utc::now();
     let mut v = Vec::new();
@@ -470,6 +489,9 @@ pub fn collect(hub: &Hub, engine: Option<&Engine>, im: Option<&IntegrationManage
     update_issues(&mut v);
     voice_issues(hub, &mut v);
     firmware_issues(hub, &mut v);
+    if let Some(rt) = crate::integrations::heating::runtime().filter(|rt| std::ptr::eq(Arc::as_ptr(&rt.hub), hub)) {
+        heating_plan_issues(hub, &rt.config(), &mut v);
+    }
     if let Some(e) = engine {
         automation_issues(e, now, &mut v);
     }

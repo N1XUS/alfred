@@ -26,6 +26,7 @@ import { check, refreshCheck } from "../lib/allClear.ts";
 import { brief, refreshBrief } from "../lib/brief.ts";
 import { InterviewCard } from "../components/home/Interview.tsx";
 import { HouseEditMenu } from "../components/house/HouseEdit.tsx";
+import { HeatingMatch } from "../components/house/HeatingMatch.tsx";
 import { NextStepCard } from "../components/home/NextStep.tsx";
 import { journey, refreshJourney } from "../lib/journey.ts";
 import { cardStep } from "../lib/journeySteps.ts";
@@ -207,6 +208,11 @@ export function Home() {
 
       <Show when={view() === "plan" || view() === "none"}>
         <HomeTools />
+      </Show>
+      <Show when={view() === "plan"}>
+        <div class="home-notice">
+          <HeatingMatch glass />
+        </div>
       </Show>
 
       <div class="home-overlay">

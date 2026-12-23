@@ -498,5 +498,18 @@
   "planedit.problem.corners": "Are nevoie de cel puțin 3 colțuri",
   "planedit.problem.small": "Prea mică pentru o cameră (sub 0,5 m²)",
   "planedit.problem.crosses": "Conturul s-ar intersecta cu el însuși",
-  "planedit.problem.overlap": "S-ar suprapune cu altă cameră"
+  "planedit.problem.overlap": "S-ar suprapune cu altă cameră",
+  "match.action": "Asociază camerele",
+  "match.title": "Ce cameră încălzește fiecare?",
+  "match.lead": "Vederea casei va arăta încălzirea și temperatura în acea cameră. Planul casei și programele de încălzire rămân neschimbate.",
+  "match.demo": "Sunt dispozitive simulate ale casei demonstrative, nu încălzirea ta.",
+  "match.none": "Toate camerele încălzite sunt pe plan.",
+  "match.room_for": "Camera pentru {name}",
+  "match.not_on_plan": "Nu este pe plan",
+  "match.shared": "Împarte zona cu {rooms}, unde va apărea aceeași încălzire.",
+  "match.ask": "Întreabă-l pe Alfred",
+  "match.ask_text": "Încălzirea este pornită, dar nu apare în vederea casei. Află de ce și ajută-mă să asociez camerele încălzite cu planul meu.",
+  "match.hide": "Ascunde până se schimbă ceva",
+  "match.hide_failed": "Nu s-a putut ascunde",
+  "match.load_failed": "Nu s-a putut verifica încălzirea"
 }

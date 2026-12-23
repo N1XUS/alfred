@@ -498,5 +498,18 @@
   "planedit.problem.corners": "Potrzebne są co najmniej 3 narożniki",
   "planedit.problem.small": "Za mały na pokój (poniżej 0,5 m²)",
   "planedit.problem.crosses": "Obrys przeciąłby sam siebie",
-  "planedit.problem.overlap": "Nachodziłby na inny pokój"
+  "planedit.problem.overlap": "Nachodziłby na inny pokój",
+  "match.action": "Dopasuj pokoje",
+  "match.title": "Który pokój ogrzewa każda strefa?",
+  "match.lead": "Widok domu pokaże wtedy ogrzewanie i temperaturę w tym pokoju. Plan domu i harmonogramy ogrzewania się nie zmienią.",
+  "match.demo": "To symulowane urządzenia domu demonstracyjnego, a nie Twoje ogrzewanie.",
+  "match.none": "Wszystkie ogrzewane pokoje są na planie.",
+  "match.room_for": "Pokój dla: {name}",
+  "match.not_on_plan": "Nie ma na planie",
+  "match.shared": "Wspólny obszar z: {rooms}. Tam pokaże się to samo ogrzewanie.",
+  "match.ask": "Zapytaj Alfreda",
+  "match.ask_text": "Ogrzewanie działa, ale nie widać go w widoku domu. Sprawdź dlaczego i pomóż mi dopasować ogrzewane pokoje do mojego planu.",
+  "match.hide": "Ukryj, dopóki coś się nie zmieni",
+  "match.hide_failed": "Nie udało się ukryć",
+  "match.load_failed": "Nie udało się sprawdzić ogrzewania"
 }

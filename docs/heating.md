@@ -27,10 +27,12 @@ Examples:
 | `describe_house` | Full config JSON + text summary + learned parameters (with confidence) + templates / emitter types | anyone |
 | `explain_plan` | Next N hours: why-texts, cost vs baseline, series | anyone |
 | `simulate` | 1–7 days, planner vs naive thermostats. `house=current` (the learned model) or `reference`. | anyone |
+| `check_plan` | Zones no room of the house plan shows (with a likely room, and whether they are demo devices), and what each plan room has | anyone |
 | `suggest_mapping` | Candidate entities per role (TRVs, relays, sensors, windows, doors, external-sensor inputs, price sensors), optionally for one area | anyone (REST endpoint: admin) |
 | `boost`, `cancel_boost`, `set_mode` | Quick actions: modes home / away / vacation / off, optional `hours` / `until` | anyone |
 | `apply_template` | Topology template + entity mapping → full config | admin |
 | `set_topology` | Replace the whole config | admin |
+| `match_rooms` | Match zones to plan rooms (`matches: [{zone, room}]`): the zone takes the room's area. The response holds the data that undoes it | admin |
 | `add_zone`, `update_zone`, `remove_zone`, `add_source`, `add_circuit`, `map_entities` | Incremental edits | admin |
 | `set_comfort` | ideal / band / eco / precharge / floor blocks / schedule template / weekly schedule | admin |
 | `get_tariff` | The shared electricity tariff (also used by the energy cost, smart charging, savings) | anyone |

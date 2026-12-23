@@ -478,7 +478,7 @@ fn specs() -> Vec<Spec> {
             obj(json!({"notification_id": str_(), "all": {"type": "boolean"}}), &[])),
         spec!("system_health", "System health", Admin, true, false, "Version, uptime, memory, database and disk space, failed integrations, unavailable entities and the number of open repairs.", obj(json!({}), &[])),
         spec!("list_repairs", "List repairs", Admin, true, false,
-            "Things about the hub that need attention, most severe first: integrations that can't connect or need a new login, offline devices, low batteries, failed/overdue backups, full storage, unset clock, failing automations. Each has a plain description and a fix (retry | link | device | entity). retry_integration retries one now.",
+            "Things about the hub that need attention, most severe first: integrations that can't connect or need a new login, offline devices, low batteries, failed/overdue backups, full storage, unset clock, failing automations, heated rooms missing from the house plan. Each has a plain description and a fix (retry | link | device | entity). retry_integration retries one now.",
             obj(json!({}), &[])),
         spec!("retry_integration", "Retry integration", Admin, false, false, "Try to set up a failed integration entry again now (also retried automatically with back-off). Returns whether it loaded.", obj(json!({"entry_id": str_()}), &["entry_id"])),
         spec!("get_diagnostics", "Get diagnostics", Admin, true, false, "Redacted diagnostics bundle (same as Download diagnostics): kind hub (system, health, repairs, integrations, counts, warnings/errors) | config_entry {id} | device {id}.",

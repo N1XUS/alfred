@@ -11,6 +11,8 @@
 // Hooks in server.mjs: registerHeatingMock({ integrations, add, setState, states, areas }) at startup and
 // `heatingHttp({ seg, method, body, user, res, url })` in the HTTP handler after auth.
 
+import { housePlan } from "./house.mjs";
+
 const MIN = 60_000;
 const HOUR = 60 * MIN;
 let ctx = null; // { integrations, add, setState, states, areas }
@@ -1180,6 +1182,44 @@ function targetZones(o, body, all = false) {
 }
 const storedZone = (id) => entry().options.zones.find((x) => x.id === id);
 
+/** heating.check_plan (a stand-in for crates/alfred/src/integrations/heating/plan_match.rs). */
+function planCheck(o) {
+  const plan = housePlan();
+  const rooms = (plan?.floors ?? []).flatMap((f) => f.rooms.map((r) => ({ ...r, floor: f.name, emitters: f.emitters.filter((e) => e.room_id === r.id) })));
+  const linked = new Set(rooms.flatMap((r) => r.emitters.flatMap((e) => [e.entity_id, ...(e.extra_valves ?? [])])));
+  const off = o.zones.filter((z) => !rooms.some((r) => r.area_id && r.area_id === z.area_id) && !(z.emitters ?? []).some((e) => e.entity_id && linked.has(e.entity_id)));
+  const free = (r) => r.area_id && !o.zones.some((z) => z.area_id === r.area_id);
+  return {
+    has_plan: !!plan,
+    off_plan: plan ? off.map((z) => ({ zone: z.id, name: z.name, entity_id: `climate.heating_${z.id}`, area_id: z.area_id, demo: false, suggested_room: rooms.find((r) => free(r) && r.name === z.name)?.id ?? null })) : [],
+    rooms: rooms.map((r) => ({
+      id: r.id, name: r.name, floor: r.floor, area_id: r.area_id, zone: o.zones.find((z) => z.area_id && z.area_id === r.area_id)?.id ?? null,
+      emitters: r.emitters.length, emitters_without_valve: r.emitters.filter((e) => !e.entity_id).length,
+      shares_area_with: rooms.filter((x) => x.id !== r.id && x.area_id && x.area_id === r.area_id).map((x) => x.name),
+    })),
+  };
+}
+
+let planIgnored = "";
+/** GET api/repairs: only the heating / house plan mismatch. */
+function repairsReport() {
+  const o = options();
+  const off = o ? planCheck(o).off_plan : [];
+  const fp = off.map((z) => z.zone).join();
+  if (!off.length) planIgnored = "";
+  if (!off.length || planIgnored === fp) return { issues: [], ignored: off.length ? 1 : 0 };
+  const params = { count: off.length, names: off.map((z) => z.name).join(", "), demo: "no" };
+  const title = off.length === 1 ? "A heated room is not on your house plan" : `${off.length} heated rooms are not on your house plan`;
+  return {
+    issues: [{
+      id: "heating:plan", severity: "info", title, description: `${params.names}: heating here does not show in the house view, because no room of the plan is matched to it.`, entities: off.map((z) => z.entity_id),
+      fix: { kind: "link", href: "#/heating?match=1", label: "Match rooms", i18n: { label: "repairs.fix.match_rooms" } },
+      i18n: { title: "repairs.heating_plan.title", description: "repairs.heating_plan.description", params },
+    }],
+    ignored: 0,
+  };
+}
+
 function service(domain, name, body) {
   const o = options();
   if (!o) throw new HeatErr("Heating is not set up");
@@ -1289,6 +1329,17 @@ function service(domain, name, body) {
     case "set_automation_enabled":
       if (!automations().some((a) => a.id === body.automation_id)) throw new HeatErr(`unknown automation ${body.automation_id}`, 404);
       return (automationEnabled.set(body.automation_id, !!body.enabled), null);
+    case "check_plan":
+      return planCheck(o);
+    case "match_rooms": {
+      const rooms = planCheck(o).rooms;
+      for (const m of body.matches ?? []) {
+        const area = m.room ? rooms.find((r) => r.id === m.room)?.area_id : (m.area_id ?? null);
+        if (area === undefined) throw new HeatErr(`unknown room '${m.room}'`);
+        storedZone(m.zone).area_id = area;
+      }
+      return { check: planCheck(options()) };
+    }
     case "status":
       return status();
     case "replan":
@@ -1320,15 +1371,22 @@ export async function heatingHttp({ seg, method, body, user, res, url }) {
       if (seg[1] === "live" && method === "GET") return (sendJson(res, 200, live()), true);
       return (sendJson(res, 404, { error: "not_found", message: "Not found" }), true);
     }
+    if (seg[0] === "repairs") {
+      if (!user?.is_admin) return (sendJson(res, 403, { error: "forbidden", message: "admin only" }), true);
+      const o = options();
+      if (seg[2] === "ignore" && o) planIgnored = planCheck(o).off_plan.map((z) => z.zone).join();
+      if (seg[1] === "ignored" && method === "DELETE") planIgnored = "";
+      return (sendJson(res, 200, repairsReport()), true);
+    }
     if (seg[0] !== "services" || method !== "POST") return false;
     const b = body ?? {};
     const isHeating = seg[1] === "heating";
     const isZoneClimate = seg[1] === "climate" && [].concat(b.entity_id ?? []).some((e) => zoneIdOf(e));
     const isModeSelect = seg[1] === "select" && [].concat(b.entity_id ?? []).includes("select.heating_mode");
     if (!isHeating && !isZoneClimate && !isModeSelect) return false;
-    if (isHeating && ["set_automation_enabled", "reset_learning"].includes(seg[2]) && !user?.is_admin) return (sendJson(res, 403, { error: "forbidden", message: "admin only" }), true);
+    if (isHeating && ["set_automation_enabled", "reset_learning", "match_rooms"].includes(seg[2]) && !user?.is_admin) return (sendJson(res, 403, { error: "forbidden", message: "admin only" }), true);
     const response = service(seg[1], seg[2], b);
-    if (!["replan", "simulate", "status"].includes(seg[2])) version++;
+    if (!["replan", "simulate", "status", "check_plan"].includes(seg[2])) version++;
     const changed = syncEntities().filter((s) => s.entity_id.startsWith("climate.heating_"));
     sendJson(res, 200, { changed_states: changed, response });
   } catch (e) {

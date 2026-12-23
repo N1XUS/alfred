@@ -20,6 +20,7 @@ import { EntityField } from "../EntityField.tsx";
 import { HouseScene, heatSourceKw, type CompassPlace } from "./HouseScene.tsx";
 import { HousePrompt } from "./HouseImport.tsx";
 import { HouseEditMenu } from "./HouseEdit.tsx";
+import { HeatingMatch } from "./HeatingMatch.tsx";
 import { tempColor, type ViewMode } from "./geom.ts";
 import { resolvedTheme } from "../../lib/theme.ts";
 import { roomLiveMap, zoneForArea, type RoomLive } from "./live.ts";
@@ -171,6 +172,7 @@ function HouseModel(props: { onDevice?: (entityId: string) => void; compass?: Co
         </div>
       </div>
 
+      <HeatingMatch />
       <div class="relative overflow-hidden rounded-3xl border border-separator bg-[radial-gradient(120%_80%_at_50%_0%,var(--color-surface),var(--color-surface-secondary))] p-2 shadow-sm sm:p-4">
         {/* Placing and moving devices edit the plan (house.* services): admins only. */}
         <Show when={isAdmin() && !placing()}>

@@ -3,7 +3,7 @@
 // the UI only reads GET /api/heating (full status), GET /api/heating/live (per-room render data for the 3D house)
 // and calls the quick actions heating.boost, heating.set_mode and heating.hot_water_now.
 import { signal } from "@rivetjs/reactivity";
-import { errorMessage, request } from "./client.ts";
+import { api, errorMessage, request } from "./client.ts";
 import { callService } from "./store.ts";
 import { subscribeEvents } from "./ws.ts";
 import type { Dict } from "./types.ts";
@@ -212,6 +212,24 @@ export interface TakeControlPlan {
   lost_i18n?: (HubI18n | null)[];
 }
 
+/** `heating.check_plan`: heating zones no room of the house plan shows, and what each plan room has. */
+export interface PlanCheck {
+  has_plan: boolean;
+  /** `demo`: every device of the zone is simulated by the Demo house. */
+  off_plan: { zone: string; name: string; entity_id: string; area_id: string | null; demo: boolean; suggested_room: string | null }[];
+  rooms: {
+    id: string;
+    name: string;
+    floor: string;
+    area_id: string | null;
+    zone: string | null;
+    emitters: number;
+    emitters_without_valve: number;
+    /** Names of other rooms in the same area (they show the same heating). */
+    shares_area_with: string[];
+  }[];
+}
+
 export const heatingApi = {
   status: () => request<HeatingStatus>("heating"),
   live: () => request<HeatingLive>("heating/live"),
@@ -285,6 +303,13 @@ export function watchHeating(): () => void {
       debounce = null;
     }
   };
+}
+
+/** Reload now (after a configuration change). */
+export const refreshHeating = (): Promise<void> => loadHeating();
+
+export async function checkHeatingPlan(): Promise<PlanCheck> {
+  return (await api.callService("heating", "check_plan")).response as PlanCheck;
 }
 
 /** POST services/heating/<service> (error toast on failure) and refresh. */

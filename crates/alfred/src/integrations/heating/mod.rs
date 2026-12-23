@@ -7,6 +7,7 @@ pub mod demo;
 pub mod dhw;
 pub mod learn;
 pub mod model;
+pub mod plan_match;
 pub mod planner;
 pub mod runtime;
 pub mod said;
