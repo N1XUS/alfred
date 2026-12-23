@@ -64,6 +64,21 @@ pub fn html_escape(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
 }
 
+/// Valve list of one emitter, as the plan and the heating config store it: ids trimmed, no blanks, no repeats, and
+/// `first` set whenever there is any valve.
+pub fn tidy_valves(first: &mut Option<String>, more: &mut Vec<String>) {
+    let mut all: Vec<String> = vec![];
+    for id in first.take().into_iter().chain(more.drain(..)) {
+        let id = id.trim();
+        if !id.is_empty() && !all.iter().any(|x| x == id) {
+            all.push(id.to_owned());
+        }
+    }
+    let mut all = all.into_iter();
+    *first = all.next();
+    more.extend(all);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

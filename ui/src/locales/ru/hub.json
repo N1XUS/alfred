@@ -542,6 +542,7 @@
   "heating.zone.in_band": "В комфортном диапазоне",
   "heating.zone.floor": "Пол {temp, number}°",
   "heating.zone.learning": "Изучаю эту комнату",
+  "heating.zone.valves_missing": "{name}: не отвечают клапаны — {missing} из {total}",
   "heating.zone.learning_pct": "Изучаю эту комнату ({pct, number}%)",
   "heating.dhw.off": "Выкл.",
   "heating.dhw.watchdog": "Приостановлено защитным таймером нагрева",

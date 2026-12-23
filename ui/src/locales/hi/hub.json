@@ -542,6 +542,7 @@
   "heating.zone.in_band": "आराम दायरे में",
   "heating.zone.floor": "फ़र्श {temp, number}°",
   "heating.zone.learning": "इस कमरे को सीख रहा है",
+  "heating.zone.valves_missing": "{name}: {total} में से {missing} वाल्व जवाब नहीं दे रहे",
   "heating.zone.learning_pct": "इस कमरे को सीख रहा है ({pct, number}%)",
   "heating.dhw.off": "बंद",
   "heating.dhw.watchdog": "चार्ज वॉचडॉग ने रोका",

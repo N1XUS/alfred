@@ -542,6 +542,7 @@
   "heating.zone.in_band": "În intervalul de confort",
   "heating.zone.floor": "Pardoseală {temp, number}°",
   "heating.zone.learning": "Învăț această cameră",
+  "heating.zone.valves_missing": "{name}: nu răspund {missing} din {total} robinete",
   "heating.zone.learning_pct": "Învăț această cameră ({pct, number}%)",
   "heating.dhw.off": "Oprit",
   "heating.dhw.watchdog": "În pauză din cauza temporizatorului de siguranță",

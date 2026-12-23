@@ -36,6 +36,14 @@ fn pt(v: &Value, k: &str) -> Option<Pt> {
 fn poly(v: &Value, k: &str) -> Option<Vec<Pt>> {
     v.get(k)?.as_array()?.iter().map(|p| Some([p.get(0)?.as_f64()?, p.get(1)?.as_f64()?])).collect()
 }
+/// A list of texts (one text counts as a list of one); None when the key is missing.
+fn strings(v: &Value, k: &str) -> Option<Vec<String>> {
+    match v.get(k)? {
+        Value::Array(a) => Some(a.iter().filter_map(Value::as_str).map(str::to_owned).collect()),
+        Value::String(x) => Some(vec![x.clone()]),
+        _ => Some(vec![]),
+    }
+}
 fn norm(x: &str) -> String {
     x.trim().to_lowercase().replace(['-', ' '], "_")
 }
@@ -378,6 +386,7 @@ pub fn add_emitter(p: &mut HousePlan, v: &Value) -> Result<Value> {
         polygon: poly(v, "polygon"),
         circuit: s(v, "circuit").map(str::to_owned),
         entity_id: s(v, "entity_id").map(str::to_owned),
+        extra_valves: strings(v, "extra_valves").unwrap_or_default(),
         power_w: n(v, "power_w"),
         w_per_m2: n(v, "w_per_m2"),
         assumed: v.get("assumed").and_then(Value::as_bool).unwrap_or(false),
@@ -394,7 +403,7 @@ pub fn move_emitter(p: &mut HousePlan, v: &Value) -> Result<Value> {
     for (fi, f) in p.floors.iter().enumerate() {
         for (ei, e) in f.emitters.iter().enumerate() {
             let ok = match id {
-                Some(id) => e.id == id || e.entity_id.as_deref() == Some(id),
+                Some(id) => e.id == id || e.entities().any(|x| x == id),
                 None => {
                     let rid = room_q.map(|(rf, rr)| p.floors[rf].rooms[rr].id.clone());
                     rid.is_some() && e.room_id == rid && kind.is_none_or(|k| k == e.kind)
@@ -438,6 +447,9 @@ pub fn move_emitter(p: &mut HousePlan, v: &Value) -> Result<Value> {
     // entity_id: null unlinks (found by its emitter id).
     if id.is_some_and(|i| i == e.id) && v.get("entity_id").is_some_and(Value::is_null) {
         e.entity_id = None;
+    }
+    if let Some(x) = strings(v, "extra_valves") {
+        e.extra_valves = x;
     }
     Ok(json!({ "id": e.id, "at": e.at }))
 }
@@ -654,6 +666,39 @@ pub fn snap_to_wall(f: &Floor, p: Pt, inset: f64) -> Option<(Pt, f64)> {
     Some(([(at[0] * 1000.0).round() / 1000.0, (at[1] * 1000.0).round() / 1000.0], angle))
 }
 
+/// A placed device belongs to its room's area, and carries where it hangs (sensor role from the height).
+fn tell_registry(hub: &Hub, dp: &derive::DPlacement) {
+    let opts = json!({ "floor_id": dp.floor_id, "room_id": dp.room_id, "height_m": dp.height_m, "sensor_role": dp.sensor_role });
+    hub.registry.update_entity(&dp.entity_id, |e| {
+        if let Some(a) = &dp.area_id {
+            e.area_id = Some(a.clone());
+        }
+        e.options.insert("house".into(), opts.clone());
+    });
+}
+
+/// `house.set_plan`: save the whole plan, and do for the devices it places, moves to another room / height or
+/// takes off what `house.place_device` does for one.
+pub fn set_plan(hub: &Hub, plan: HousePlan, create_areas: bool, ctx: Context) -> Result<(HousePlan, Vec<derive::Issue>)> {
+    let before = super::facts(hub).map(|(_, d)| d.placements).unwrap_or_default();
+    let saved = super::save(hub, plan, create_areas, ctx)?;
+    let after = super::facts(hub).map(|(_, d)| d.placements).unwrap_or_default();
+    for dp in &after {
+        let same = |x: &derive::DPlacement| {
+            x.entity_id == dp.entity_id && x.floor_id == dp.floor_id && x.room_id == dp.room_id && x.height_m == dp.height_m && x.sensor_role == dp.sensor_role
+        };
+        if !before.iter().any(same) {
+            tell_registry(hub, dp);
+        }
+    }
+    for gone in before.iter().filter(|x| !after.iter().any(|y| y.entity_id == x.entity_id)) {
+        hub.registry.update_entity(&gone.entity_id, |e| {
+            e.options.remove("house");
+        });
+    }
+    Ok(saved)
+}
+
 /// `house.place_device` / `house.move_device`; also propagates the room's
 /// area and the sensor role (from the height) to the entity registry.
 pub fn place_device(hub: &Hub, v: &Value, ctx: Context, moving: bool) -> Result<Value> {
@@ -709,13 +754,7 @@ pub fn place_device(hub: &Hub, v: &Value, ctx: Context, moving: bool) -> Result<
     // Propagate room area + height role.
     if let (Some(pl), Some((_, d))) = (placed, super::facts(hub)) {
         if let Some(dp) = d.placements.iter().find(|x| x.entity_id == pl.entity_id) {
-            let opts = json!({ "floor_id": dp.floor_id, "room_id": dp.room_id, "height_m": dp.height_m, "sensor_role": dp.sensor_role });
-            hub.registry.update_entity(&pl.entity_id, |e| {
-                if let Some(a) = &dp.area_id {
-                    e.area_id = Some(a.clone());
-                }
-                e.options.insert("house".into(), opts.clone());
-            });
+            tell_registry(hub, dp);
             let mut o = out;
             o["placement"] = json!(dp);
             return Ok(o);

@@ -542,6 +542,7 @@
   "heating.zone.in_band": "У комфортному діапазоні",
   "heating.zone.floor": "Підлога {temp, number}°",
   "heating.zone.learning": "Вивчаю цю кімнату",
+  "heating.zone.valves_missing": "{name}: не відповідають клапани — {missing} з {total}",
   "heating.zone.learning_pct": "Вивчаю цю кімнату ({pct, number}%)",
   "heating.dhw.off": "Вимкнено",
   "heating.dhw.watchdog": "Призупинено сторожовим таймером нагріву",

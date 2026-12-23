@@ -542,6 +542,7 @@
   "heating.zone.in_band": "快適範囲内",
   "heating.zone.floor": "床 {temp, number}°",
   "heating.zone.learning": "この部屋を学習中",
+  "heating.zone.valves_missing": "{name}: {total} 個中 {missing} 個のバルブが応答していません",
   "heating.zone.learning_pct": "この部屋を学習中（{pct, number}%）",
   "heating.dhw.off": "オフ",
   "heating.dhw.watchdog": "加熱ウォッチドッグにより一時停止",

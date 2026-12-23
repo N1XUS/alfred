@@ -655,6 +655,45 @@ fn wall_heating_type_defaults_and_circuit() {
     assert_eq!(cfg.emitter_circuit(&zone, &e).as_deref(), Some("ufh"));
 }
 
+/// All valves of one heated floor open and close together, also when one of them is unavailable.
+#[tokio::test]
+async fn heated_floor_drives_every_valve() {
+    let Rig { h, rt, _ctx, _d } = rig();
+    virtual_entity(&h, "switch.boiler", "off", json!({}));
+    let valves = ["switch.loop_1", "switch.loop_2", "switch.loop_3"];
+    for v in valves {
+        virtual_entity(&h, v, "off", json!({}));
+    }
+    sensor(&h, "sensor.lr", 15.0);
+    sensor(&h, "sensor.out", 0.0);
+    let spec = json!({
+        "template": "electric_boiler_ufh_radiators", "boiler": "switch.boiler", "outdoor_sensor": "sensor.out", "tariff": {"kind": "flat", "price": 0.3},
+        "rooms": [{"name": "Living", "floor_valves": valves, "sensors": [{"entity_id": "sensor.lr"}], "ideal": 21}],
+    });
+    call(&h, "heating", "apply_template", spec).await.unwrap();
+    let cfg = rt.config();
+    let e = &cfg.zones[0].emitters[0];
+    assert_eq!((e.kind, e.entities().collect::<Vec<_>>()), (EmitterKind::Underfloor, valves.to_vec()));
+    assert!(valves.iter().all(|v| cfg.referenced_entities().contains(*v)));
+    let state = |id: &str| h.states.get(id).unwrap().state;
+    // Far too cold: every loop opens. One valve is offline.
+    h.set_state("switch.loop_1", "unavailable", Default::default(), Default::default());
+    let t0 = Utc::now();
+    rt.tick(t0).await;
+    assert_eq!((state("switch.loop_2"), state("switch.loop_3")), ("on".into(), "on".into()));
+    assert!(rt.commanded_heat().0.iter().filter(|x| x.starts_with("switch.loop_")).count() >= 2);
+    let z = &rt.status()["zones"][0];
+    assert!(z["status_i18n"].to_string().contains("valves_missing"), "{z}");
+    assert_eq!(z["emitters"][0]["extra_valves"], json!(["switch.loop_2", "switch.loop_3"]));
+    // Heating off: all close.
+    rt.release_heat().await;
+    assert!(valves[1..].iter().all(|v| state(v) == "off"));
+    // Only water floors and walls have several valves.
+    let mut c = rt.config();
+    c.zones[0].emitters[0].kind = EmitterKind::Trv;
+    assert!(rt.set_config(c).is_err());
+}
+
 /// "Take control": built-in behaviours become plain automations and the built-ins
 /// turn off; disabled toggles are honoured; pause/resume primitives work.
 #[tokio::test]

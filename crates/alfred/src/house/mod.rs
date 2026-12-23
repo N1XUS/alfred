@@ -333,8 +333,7 @@ pub fn area_facts(hub: &Hub, area_id: &str) -> Option<AreaFacts> {
 pub fn entity_facts(hub: &Hub, entity_id: &str) -> Option<Value> {
     let (plan, d) = facts(hub)?;
     let p = d.placements.iter().find(|p| p.entity_id == entity_id);
-    let ids: Vec<&str> =
-        plan.floors.iter().flat_map(|f| f.emitters.iter()).filter(|x| x.entity_id.as_deref() == Some(entity_id)).map(|x| x.id.as_str()).collect();
+    let ids: Vec<&str> = plan.floors.iter().flat_map(|f| f.emitters.iter()).filter(|x| x.entities().any(|y| y == entity_id)).map(|x| x.id.as_str()).collect();
     let emitters: Vec<&derive::DEmitter> = d.emitters.iter().filter(|e| ids.contains(&e.id.as_str())).collect();
     if p.is_none() && emitters.is_empty() {
         return None;
@@ -425,7 +424,7 @@ pub fn describe(plan: &HousePlan, d: &Derived) -> String {
                 e.room_id.as_deref().unwrap_or("?"),
                 e.power_w,
                 src.and_then(|x| x.circuit.clone()).map(|c| format!(", circuit {c}")).unwrap_or_default(),
-                src.and_then(|x| x.entity_id.clone()).map(|c| format!(" [{c}]")).unwrap_or_default()
+                src.map(|x| x.entities().collect::<Vec<_>>().join(", ")).filter(|c| !c.is_empty()).map(|c| format!(" [{c}]")).unwrap_or_default()
             ));
         }
         for q in d.equipment.iter().filter(|q| q.floor_id == f.id) {
@@ -552,11 +551,11 @@ pub fn register_services(hub: &Arc<Hub>) {
     reg(
         "set_plan",
         "Set house plan",
-        "Replace the whole plan. JSON: {north_deg, floors:[{id, name, level, height_m, rooms:[{id, name, area_id?, polygon:[[x,y]...] metres, x right y down, ceiling_m?, kind?}], doors:[{at:[x,y], width_m, entity_id?}], windows:[{at, width_m, height_m, sill_m, entity_id?}], stairs:[{polygon, to_level}], emitters:[{kind: radiator|underfloor|mat|ac|wall_heating, room_id, at?, length_m?, height_m?, bottom_m?, polygon?, circuit?, entity_id?, power_w?, w_per_m2?}], equipment:[{id, kind: hot_water_tank|water_pump|solar_panels|battery, name?, at, angle_deg?, entity_id?, power_entity?, capacity_l?, capacity_kwh?, peak_kw?, polygon?, size?, tilt_deg?}]}], placements:[{entity_id, floor_id, x, y, height_m}], heat_source?:{name, kind, floor_id, at, entity_id?, power_entity?}}. Rooms are matched to areas by name (missing areas are created). Response: {issues, areas}.",
+        "Replace the whole plan. JSON: {north_deg, floors:[{id, name, level, height_m, rooms:[{id, name, area_id?, polygon:[[x,y]...] metres, x right y down, ceiling_m?, kind?}], doors:[{at:[x,y], width_m, entity_id?}], windows:[{at, width_m, height_m, sill_m, entity_id?}], stairs:[{polygon, to_level}], emitters:[{kind: radiator|underfloor|mat|ac|wall_heating, room_id, at?, length_m?, height_m?, bottom_m?, polygon?, circuit?, entity_id?, extra_valves?: [further valves of the same water-heated floor / wall], power_w?, w_per_m2?}], equipment:[{id, kind: hot_water_tank|water_pump|solar_panels|battery, name?, at, angle_deg?, entity_id?, power_entity?, capacity_l?, capacity_kwh?, peak_kw?, polygon?, size?, tilt_deg?}]}], placements:[{entity_id, floor_id, x, y, height_m}], heat_source?:{name, kind, floor_id, at, entity_id?, power_entity?}}. Rooms are matched to areas by name (missing areas are created). Response: {issues, areas}.",
         json!({ "plan": sel_object("the plan", true), "create_areas": { "description": "create missing areas (default true)", "selector": { "boolean": {} } } }),
         |h, v, ctx| {
             let plan: HousePlan = serde_json::from_value(v.get("plan").cloned().ok_or_else(|| anyhow::anyhow!("plan required"))?)?;
-            let (p, issues) = save(h, plan, v.get("create_areas").and_then(Value::as_bool).unwrap_or(true), ctx)?;
+            let (p, issues) = edit::set_plan(h, plan, v.get("create_areas").and_then(Value::as_bool).unwrap_or(true), ctx)?;
             let areas: Map<String, Value> = p.rooms().filter_map(|(_, r)| Some((r.id.clone(), json!(r.area_id.clone()?)))).collect();
             Ok(json!({ "issues": issues, "areas": areas }))
         },
@@ -637,15 +636,15 @@ pub fn register_services(hub: &Arc<Hub>) {
     reg(
         "add_emitter",
         "Add emitter",
-        "Add a heating/cooling emitter: kind radiator|underfloor|mat|ac|wall_heating, room, at [x,y] or wall: exterior|north|south|east|west (radiators, AC, wall heating: snapped onto that wall), polygon (underfloor/mat; default = room), circuit, entity_id, power_w, w_per_m2, length_m. wall_heating = water pipes in a wall panel (\"underwall\" heating): length_m along the wall (default: the wall minus 0.4 m), height_m (default 1.6), bottom_m (default 0.3), 100 W/m² of panel unless w_per_m2 / power_w; it is on a hydronic circuit like underfloor. Check the result with view_house_plan.",
-        json!({ "kind": { "description": "emitter kind", "required": true, "selector": { "select": { "options": ["radiator", "underfloor", "mat", "ac", "wall_heating"] } } }, "room": sel_text("room", true), "at": sel_object("[x,y]", false), "wall": sel_text("exterior | north | south | east | west", false), "polygon": sel_object("coverage", false), "circuit": sel_text("circuit name", false), "entity_id": sel_text("valve / switch / climate", false), "power_w": sel_num("watts", false), "w_per_m2": sel_num("W/m² (mats, wall heating)", false), "length_m": sel_num("radiator / wall panel length", false), "height_m": sel_num("wall heating panel height (default 1.6)", false), "bottom_m": sel_num("wall heating bottom edge above the floor (default 0.3)", false), "name": sel_text("name", false) }),
+        "Add a heating/cooling emitter: kind radiator|underfloor|mat|ac|wall_heating, room, at [x,y] or wall: exterior|north|south|east|west (radiators, AC, wall heating: snapped onto that wall), polygon (underfloor/mat; default = room), circuit, entity_id, extra_valves (further valves of the same water-heated floor / wall, which open together with entity_id), power_w, w_per_m2, length_m. wall_heating = water pipes in a wall panel (\"underwall\" heating): length_m along the wall (default: the wall minus 0.4 m), height_m (default 1.6), bottom_m (default 0.3), 100 W/m² of panel unless w_per_m2 / power_w; it is on a hydronic circuit like underfloor. Check the result with view_house_plan.",
+        json!({ "kind": { "description": "emitter kind", "required": true, "selector": { "select": { "options": ["radiator", "underfloor", "mat", "ac", "wall_heating"] } } }, "room": sel_text("room", true), "at": sel_object("[x,y]", false), "wall": sel_text("exterior | north | south | east | west", false), "polygon": sel_object("coverage", false), "circuit": sel_text("circuit name", false), "entity_id": sel_text("valve / switch / climate", false), "extra_valves": sel_object("[entity ids of further valves]", false), "power_w": sel_num("watts", false), "w_per_m2": sel_num("W/m² (mats, wall heating)", false), "length_m": sel_num("radiator / wall panel length", false), "height_m": sel_num("wall heating panel height (default 1.6)", false), "bottom_m": sel_num("wall heating bottom edge above the floor (default 0.3)", false), "name": sel_text("name", false) }),
         |h, v, ctx| edit::apply(h, ctx, |p| edit::add_emitter(p, v)),
     );
     reg(
         "move_emitter",
         "Move emitter",
-        "Move an emitter (id, or entity_id, or room + kind): at [x,y] or to: exterior | north | south | east | west wall of its room (e.g. \"move the bathroom radiator to the outer wall\"). Also updates power_w / circuit / entity_id / length_m / height_m when given.",
-        json!({ "id": sel_text("emitter id or entity_id", false), "room": sel_text("room", false), "kind": sel_text("kind", false), "at": sel_object("[x,y]", false), "to": sel_text("exterior | north | south | east | west", false), "power_w": sel_num("watts", false), "circuit": sel_text("circuit", false), "entity_id": sel_text("entity", false), "length_m": sel_num("length", false), "height_m": sel_num("wall panel height", false) }),
+        "Move an emitter (id, or entity_id, or room + kind): at [x,y] or to: exterior | north | south | east | west wall of its room (e.g. \"move the bathroom radiator to the outer wall\"). Also updates power_w / circuit / entity_id / extra_valves (replaces the list; [] = none) / length_m / height_m when given.",
+        json!({ "id": sel_text("emitter id or entity_id", false), "room": sel_text("room", false), "kind": sel_text("kind", false), "at": sel_object("[x,y]", false), "to": sel_text("exterior | north | south | east | west", false), "power_w": sel_num("watts", false), "circuit": sel_text("circuit", false), "entity_id": sel_text("entity", false), "extra_valves": sel_object("[entity ids of further valves]", false), "length_m": sel_num("length", false), "height_m": sel_num("wall panel height", false) }),
         |h, v, ctx| edit::apply(h, ctx, |p| edit::move_emitter(p, v)),
     );
     reg(

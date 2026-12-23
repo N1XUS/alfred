@@ -542,6 +542,7 @@
   "heating.zone.in_band": "在舒適範圍內",
   "heating.zone.floor": "地板 {temp, number}°",
   "heating.zone.learning": "正在學習這個房間",
+  "heating.zone.valves_missing": "{name}：{total} 個閥門中有 {missing} 個沒有回應",
   "heating.zone.learning_pct": "正在學習這個房間（{pct, number}%）",
   "heating.dhw.off": "關閉",
   "heating.dhw.watchdog": "已被加熱逾時保護暫停",

@@ -192,25 +192,27 @@ impl Runtime {
             for e in &z.emitters {
                 let i = gi;
                 gi += 1;
-                let Some(entity) = e.entity_id.as_deref() else { continue };
                 let p = &house.emitters[i];
-                if p.thermostatic && entity.starts_with("climate.") {
-                    let sp = setpoints[i].unwrap_or(cfg.frost_temp);
-                    self.knob_check(cfg, zi, entity, now);
-                    let room = zones[zi].air;
-                    let sent_sp = self.feed(e, entity, sp, room).await;
-                    self.set_number(entity, r1(sent_sp * 2.0) / 2.0, 3600).await;
-                } else if p.thermostatic {
-                    // Relay heater / IR panel without own thermostat: we are the thermostat.
-                    self.switch(entity, u[i] > 0.5).await;
-                } else {
-                    let on = u[i] > 0.5 && flow.emitter_kw.get(i).copied().unwrap_or(0.0) > 0.0;
-                    if entity.starts_with("climate.") {
-                        // Floor thermostat: high target when on, frost when off.
-                        let t = if on { hz.zones[zi].floor_target[0].unwrap_or(p.max_floor.unwrap_or(28.0)) } else { cfg.frost_temp };
-                        self.set_number(entity, t, 3600).await;
+                // Several valves of one heated floor follow the same decision; one that fails does not hold up the others.
+                for entity in e.entities() {
+                    if p.thermostatic && entity.starts_with("climate.") {
+                        let sp = setpoints[i].unwrap_or(cfg.frost_temp);
+                        self.knob_check(cfg, zi, entity, now);
+                        let room = zones[zi].air;
+                        let sent_sp = self.feed(e, entity, sp, room).await;
+                        self.set_number(entity, r1(sent_sp * 2.0) / 2.0, 3600).await;
+                    } else if p.thermostatic {
+                        // Relay heater / IR panel without own thermostat: we are the thermostat.
+                        self.switch(entity, u[i] > 0.5).await;
                     } else {
-                        self.switch(entity, on).await;
+                        let on = u[i] > 0.5 && flow.emitter_kw.get(i).copied().unwrap_or(0.0) > 0.0;
+                        if entity.starts_with("climate.") {
+                            // Floor thermostat: high target when on, frost when off.
+                            let t = if on { hz.zones[zi].floor_target[0].unwrap_or(p.max_floor.unwrap_or(28.0)) } else { cfg.frost_temp };
+                            self.set_number(entity, t, 3600).await;
+                        } else {
+                            self.switch(entity, on).await;
+                        }
                     }
                 }
             }

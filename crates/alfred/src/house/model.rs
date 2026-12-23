@@ -186,6 +186,9 @@ pub struct Emitter {
     pub circuit: Option<String>,
     #[serde(default)]
     pub entity_id: Option<String>,
+    /// Further valves of the same heated floor / wall panel (one per pipe loop); they work together with `entity_id`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub extra_valves: Vec<String>,
     #[serde(default)]
     pub power_w: Option<f64>,
     #[serde(default)]
@@ -193,6 +196,13 @@ pub struct Emitter {
     /// Size or power guessed, not known; confirm with the user.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub assumed: bool,
+}
+
+impl Emitter {
+    /// Every linked entity: `entity_id`, then `extra_valves`.
+    pub fn entities(&self) -> impl Iterator<Item = &str> {
+        self.entity_id.as_deref().into_iter().chain(self.extra_valves.iter().map(String::as_str))
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]

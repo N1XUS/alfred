@@ -51,9 +51,10 @@ import { resolvedTheme } from "../../lib/theme.ts";
 import { confirm } from "../confirm.tsx";
 import { tempColor, type ViewMode } from "./geom.ts";
 import { Compass, heatSourceKw, type CompassPlace } from "./HouseScene.tsx";
-import { devImportant, devLive, emitterState, equipmentLive, isOpen, sourceRunning, zoneForArea, type RoomLive } from "./live.ts";
+import { devImportant, devLive, emitterEntities, emitterState, equipmentLive, hasValves, isOpen, sourceRunning, zoneForArea, type RoomLive } from "./live.ts";
 import { HouseGL, type DevLive, type EquipLive, type LiveSnap } from "./three/scene.ts";
 import { Tip } from "../Tip.tsx";
+import { EntityField } from "../EntityField.tsx";
 import { SuggestInput } from "../SuggestInput.tsx";
 import { t } from "../../lib/i18n.ts";
 import { cap, stateWord } from "../../lib/format.ts";
@@ -660,7 +661,7 @@ function DeviceChip(props: { id: string; onGrip?: (e: PointerEvent) => void; onC
   const st = computed(() => entity(props.id)());
   const busy = signal(false);
   const d = domainOf(props.id);
-  const zone = computed(() => heating()?.zones.find((z) => z.entity_id === props.id || (z.emitters ?? []).some((e) => e.entity_id === props.id)) ?? null);
+  const zone = computed(() => heating()?.zones.find((z) => z.entity_id === props.id || (z.emitters ?? []).some((e) => emitterEntities(e).includes(props.id))) ?? null);
   const stateText = computed(() => {
     const s = st();
     if (!s) return t("common.state.unknown");
@@ -755,6 +756,9 @@ function ThingChip(props: { thing: Thing; data: HouseResponse; live: () => Map<s
         state: st === "heat" ? t("home.thing.heating") : st === "cool" ? t("home.thing.cooling") : t("home.thing.idle"),
         tone: st === "heat" ? "heat" : st === "cool" ? "cool" : "",
         entityId: e.entity_id,
+        valves: emitterEntities(e),
+        multi: hasValves(e.kind),
+        on: st !== null,
         powerEntity: null as string | null,
       };
     }
@@ -800,6 +804,9 @@ function ThingChip(props: { thing: Thing; data: HouseResponse; live: () => Map<s
       state,
       tone: l.on ? (q.kind === "hot_water_tank" ? "heat" : "on") : "",
       entityId: q.entity_id ?? null,
+      valves: [] as string[],
+      multi: false,
+      on: l.on,
       powerEntity: q.power_entity ?? null,
     };
   });
@@ -807,17 +814,23 @@ function ThingChip(props: { thing: Thing; data: HouseResponse; live: () => Map<s
     const i = info();
     if (!i) return null;
     const byEntity = i.entityId
-      ? heating()?.zones.find((z) => z.entity_id === i.entityId || (z.emitters ?? []).some((e) => e.entity_id === i.entityId))
+      ? heating()?.zones.find((z) => z.entity_id === i.entityId || (z.emitters ?? []).some((e) => emitterEntities(e).includes(i.entityId!)))
       : undefined;
     return byEntity ?? (th.kind === "em" ? zoneForArea(i.room?.area_id ?? null) : null);
   });
   const action = computed(() => {
     const i = info();
     if (!i) return null;
+    if (i.valves.length > 1) {
+      // several valves: all of them at once, never just the first
+      if (zone() || !i.valves.every((id) => domainOf(id) === "switch")) return zone() ? entityAction("", undefined, zone()) : null;
+      return { label: i.on ? t("home.device.turn_off") : t("home.device.turn_on"), run: () => callService("switch", i.on ? "turn_off" : "turn_on", { entity_id: i.valves }) };
+    }
     if (i.entityId) return entityAction(i.entityId, entity(i.entityId)(), zone());
     return zone() ? entityAction("", undefined, zone()) : null;
   });
   const linkEntity = signal(untrack(() => info()?.entityId ?? ""));
+  const linkValves = signal<string[]>(untrack(() => info()?.valves ?? []));
   const linkPower = signal(untrack(() => info()?.powerEntity ?? ""));
   const entityOptions = computed(() =>
     linkOptions(
@@ -838,7 +851,9 @@ function ThingChip(props: { thing: Thing; data: HouseResponse; live: () => Map<s
       const ent = linkEntity().trim() || null;
       const ok =
         th.kind === "em"
-          ? await callService("house", "move_emitter", { id: th.id, entity_id: ent })
+          ? info()?.multi
+            ? await callService("house", "move_emitter", { id: th.id, entity_id: linkValves()[0] ?? null, extra_valves: linkValves().slice(1) })
+            : await callService("house", "move_emitter", { id: th.id, entity_id: ent })
           : await callService("house", "set_equipment", { id: th.id, entity_id: ent, power_entity: linkPower().trim() || null });
       if (ok) linking.set(false);
     });
@@ -853,7 +868,7 @@ function ThingChip(props: { thing: Thing; data: HouseResponse; live: () => Map<s
           <span class="truncate text-[11px] text-muted">{[info()?.kind, info()?.room?.name].filter(Boolean).join(" · ")}</span>
           <span class="text-[11px] tabular-nums text-muted">
             {[info()?.state, info()?.power].filter(Boolean).join(" · ")}
-            {info()?.entityId ? ` · ${entityName(info()!.entityId!)}` : ""}
+            {info()?.entityId ? ` · ${entityName(info()!.entityId!)}${info()!.valves.length > 1 ? ` +${info()!.valves.length - 1}` : ""}` : ""}
           </span>
         </span>
         <Tip label={t("common.action.close")}>
@@ -864,13 +879,25 @@ function ThingChip(props: { thing: Thing; data: HouseResponse; live: () => Map<s
       </div>
       <Show when={linking()}>
         <div class="flex flex-col gap-1.5">
-          <SuggestInput
-            aria-label={th.kind === "em" ? t("home.thing.link_valve") : t("home.thing.link_state")}
-            placeholder={th.kind === "em" ? "climate.… / switch.…" : "switch.… / sensor.…"}
-            options={entityOptions()}
-            value={linkEntity()}
-            onChange={(v) => linkEntity.set(v)}
-          />
+          <Show when={!!info()?.multi}>
+            <EntityField
+              multiple
+              strict
+              variant="chips"
+              domains={["switch", "valve", "climate", "number"]}
+              value={() => linkValves()}
+              onChange={(v) => linkValves.set(Array.isArray(v) ? v : [])}
+            />
+          </Show>
+          <Show when={!info()?.multi}>
+            <SuggestInput
+              aria-label={th.kind === "em" ? t("home.thing.link_valve") : t("home.thing.link_state")}
+              placeholder={th.kind === "em" ? "climate.… / switch.…" : "switch.… / sensor.…"}
+              options={entityOptions()}
+              value={linkEntity()}
+              onChange={(v) => linkEntity.set(v)}
+            />
+          </Show>
           {th.kind === "eq" && (
             <SuggestInput
               aria-label={t("home.thing.power_sensor")}
@@ -910,6 +937,7 @@ function ThingChip(props: { thing: Thing; data: HouseResponse; live: () => Map<s
               class="rounded-full"
               onPress={() => {
                 linkEntity.set(info()?.entityId ?? "");
+                linkValves.set(info()?.valves ?? []);
                 linkPower.set(info()?.powerEntity ?? "");
                 linking.set(true);
               }}

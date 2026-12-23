@@ -367,6 +367,60 @@ fn device_placement_and_height_propagation() {
 }
 
 #[test]
+fn set_plan_moves_devices_into_their_rooms() {
+    let (h, _d) = hub();
+    let set = |p: &HousePlan| super::edit::set_plan(&h, p.clone(), true, Context::new()).unwrap().0;
+    let mut p = set(&two_rooms());
+    let e = h.register_entity("demo", Some("t1"), "climate", "Thermostat", None, None, None);
+    let floor_id = p.floors[0].id.clone();
+    p.placements.push(Placement { entity_id: e.clone(), floor_id, x: 1.0, y: 1.0, height_m: 1.5 });
+    p = set(&p);
+    let ent = h.registry.entity(&e).unwrap();
+    assert_eq!(ent.area_id.as_deref(), Some("living"));
+    assert_eq!(ent.options["house"]["sensor_role"], "occupant_zone");
+    // An area chosen by hand stays while the device stays in its room.
+    h.registry.update_entity(&e, |x| x.area_id = Some("kitchen".into()));
+    p.placements[0].x = 1.2;
+    p = set(&p);
+    assert_eq!(h.registry.entity(&e).unwrap().area_id.as_deref(), Some("kitchen"));
+    // Off the plan: no position left behind, the area stays.
+    p.placements.clear();
+    set(&p);
+    let ent = h.registry.entity(&e).unwrap();
+    assert!(!ent.options.contains_key("house"));
+    assert_eq!(ent.area_id.as_deref(), Some("kitchen"));
+}
+
+#[test]
+fn heated_floor_with_several_valves() {
+    let (h, _d) = hub();
+    super::save(&h, two_rooms(), true, Context::new()).unwrap();
+    let floor = || super::facts(&h).unwrap().0.floors[0].emitters.iter().find(|e| e.kind == EmitterKind::Underfloor).cloned().unwrap();
+    // Repeats and blanks are dropped.
+    super::edit::apply(&h, Context::new(), |p| {
+        super::edit::add_emitter(
+            p,
+            &json!({ "kind": "underfloor", "room": "living", "entity_id": "valve.a", "extra_valves": ["valve.b", "valve.a", " ", "valve.c", "valve.b"] }),
+        )
+    })
+    .unwrap();
+    assert_eq!(floor().entities().collect::<Vec<_>>(), ["valve.a", "valve.b", "valve.c"]);
+    // Any of them finds the floor.
+    let id = floor().id;
+    for v in ["valve.a", "valve.c"] {
+        assert_eq!(super::entity_facts(&h, v).unwrap()["emitters"][0]["id"], json!(id));
+    }
+    let (p, d) = super::facts(&h).unwrap();
+    assert!(super::describe(&p, &d).contains("[valve.a, valve.b, valve.c]"));
+    // Unlinking the first keeps the others; an empty list leaves one.
+    super::edit::apply(&h, Context::new(), |p| super::edit::move_emitter(p, &json!({ "id": id, "entity_id": null }))).unwrap();
+    assert_eq!(floor().entities().collect::<Vec<_>>(), ["valve.b", "valve.c"]);
+    super::edit::apply(&h, Context::new(), |p| super::edit::move_emitter(p, &json!({ "id": id, "extra_valves": [] }))).unwrap();
+    assert_eq!(floor().entities().collect::<Vec<_>>(), ["valve.b"]);
+    assert!(serde_json::to_value(floor()).unwrap().get("extra_valves").is_none());
+}
+
+#[test]
 fn conversational_edits() {
     let (h, _d) = hub();
     super::save(&h, two_rooms(), true, Context::new()).unwrap();

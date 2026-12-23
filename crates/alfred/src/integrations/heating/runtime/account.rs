@@ -248,18 +248,20 @@ impl Runtime {
         // Battery warnings once a day per device.
         for z in &cfg.zones {
             for e in &z.emitters {
-                let Some(id) = e.entity_id.as_deref() else { continue };
-                let Some(st) = self.hub.states.get(id) else { continue };
-                let batt = attr_f64(&st, "battery")
-                    .or_else(|| self.sibling_entities(id).iter().find(|s| s.starts_with("sensor.") && s.ends_with("_battery")).and_then(|s| num(&self.hub, s)));
-                if let Some(b) = batt.filter(|b| *b < cfg.battery_threshold) {
-                    let warned = self.live.lock().battery_warned.get(id).cloned();
-                    if warned.as_deref() != Some(&key) {
-                        self.live.lock().battery_warned.insert(id.to_owned(), key.clone());
-                        self.hub.notify_msg(
-                            Msg::new("heating.notify.battery.title"),
-                            Msg::new("heating.notify.battery.message").p("device", e.name.clone()).p("zone", z.name.clone()).p("level", b.round()),
-                        );
+                for id in e.entities() {
+                    let Some(st) = self.hub.states.get(id) else { continue };
+                    let batt = attr_f64(&st, "battery").or_else(|| {
+                        self.sibling_entities(id).iter().find(|s| s.starts_with("sensor.") && s.ends_with("_battery")).and_then(|s| num(&self.hub, s))
+                    });
+                    if let Some(b) = batt.filter(|b| *b < cfg.battery_threshold) {
+                        let warned = self.live.lock().battery_warned.get(id).cloned();
+                        if warned.as_deref() != Some(&key) {
+                            self.live.lock().battery_warned.insert(id.to_owned(), key.clone());
+                            self.hub.notify_msg(
+                                Msg::new("heating.notify.battery.title"),
+                                Msg::new("heating.notify.battery.message").p("device", e.name.clone()).p("zone", z.name.clone()).p("level", b.round()),
+                            );
+                        }
                     }
                 }
             }

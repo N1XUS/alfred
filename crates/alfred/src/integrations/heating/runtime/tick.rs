@@ -51,7 +51,7 @@ impl Runtime {
             selects.extend(s.stage_select.as_deref());
         }
         for z in &cfg.zones {
-            ents.extend(z.emitters.iter().filter_map(|e| e.entity_id.as_deref()));
+            ents.extend(z.emitters.iter().flat_map(|e| e.entities()));
         }
         for d in &cfg.dhw {
             match (&d.element, d.control) {

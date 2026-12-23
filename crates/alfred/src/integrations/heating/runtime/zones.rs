@@ -43,7 +43,7 @@ impl Runtime {
                 let v: Vec<f64> = z
                     .emitters
                     .iter()
-                    .filter_map(|e| e.entity_id.as_deref())
+                    .flat_map(|e| e.entities())
                     .filter_map(|id| self.hub.states.get(id))
                     .filter(|s| !s.is_unavailable())
                     .filter_map(|s| attr_f64(&s, "current_temperature"))
@@ -73,7 +73,7 @@ impl Runtime {
             let device_open = matches!(z.window_detection, WindowDetection::Auto | WindowDetection::Device)
                 && z.emitters
                     .iter()
-                    .filter_map(|e| e.entity_id.as_deref())
+                    .flat_map(|e| e.entities())
                     .filter_map(|id| self.hub.states.get(id))
                     .any(|s| s.attributes.get("window_open").and_then(Value::as_bool) == Some(true));
             if let Some(a) = air {

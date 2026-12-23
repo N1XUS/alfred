@@ -542,6 +542,7 @@
   "heating.zone.in_band": "Nella fascia di comfort",
   "heating.zone.floor": "Pavimento {temp, number}°",
   "heating.zone.learning": "Sto imparando questa stanza",
+  "heating.zone.valves_missing": "{name}: {missing} valvole su {total} non rispondono",
   "heating.zone.learning_pct": "Sto imparando questa stanza ({pct, number}%)",
   "heating.dhw.off": "Spenta",
   "heating.dhw.watchdog": "In pausa per il timer di sicurezza della carica",

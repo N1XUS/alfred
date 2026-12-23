@@ -440,6 +440,9 @@ pub struct EmitterCfg {
     pub name: String,
     pub kind: EmitterKind,
     pub entity_id: Option<String>,
+    /// Further valves of the same heated floor / wall panel (one per pipe loop); they open and close with `entity_id`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub extra_valves: Vec<String>,
     pub circuit: Option<String>,
     pub power_kw: Option<f64>,
     pub area_m2: Option<f64>,
@@ -453,6 +456,10 @@ pub struct EmitterCfg {
 }
 
 impl EmitterCfg {
+    /// Every entity that drives this emitter: `entity_id`, then `extra_valves`.
+    pub fn entities(&self) -> impl Iterator<Item = &str> {
+        self.entity_id.as_deref().into_iter().chain(self.extra_valves.iter().map(String::as_str))
+    }
     pub fn defaults(&self) -> TypeDefaults {
         type_defaults(self.kind)
     }
@@ -1147,6 +1154,10 @@ impl HouseConfig {
             }
             let mut eids = HashSet::new();
             for (i, e) in z.emitters.iter_mut().enumerate() {
+                crate::util::tidy_valves(&mut e.entity_id, &mut e.extra_valves);
+                if !e.extra_valves.is_empty() && !matches!(e.kind, EmitterKind::Underfloor | EmitterKind::WallHeating) {
+                    bail!("zone '{}': extra_valves is only for underfloor and wall_heating; add one emitter per device instead", z.id);
+                }
                 if e.id.is_empty() {
                     e.id = e.entity_id.as_deref().map(|x| x.split('.').nth(1).unwrap_or(x).to_owned()).unwrap_or_else(|| format!("{}_{}", z.id, i + 1));
                 }
@@ -1335,6 +1346,9 @@ impl HouseConfig {
             for e in &z.emitters {
                 add(&e.entity_id);
                 add(&e.power_sensor);
+                for v in &e.extra_valves {
+                    add(&Some(v.clone()));
+                }
             }
         }
         for p in &self.presence {
@@ -1426,6 +1440,8 @@ pub struct RoomSpec {
     pub parent: Option<String>,
     /// On the underfloor loop.
     pub underfloor: bool,
+    /// The room's own floor-loop valves, one or more (implies `underfloor`).
+    pub floor_valves: Vec<String>,
     pub trvs: Vec<String>,
     /// Radiators without TRV (on the radiator loop).
     pub radiators: u32,
@@ -1439,6 +1455,12 @@ pub struct RoomSpec {
     pub ideal: Option<f64>,
     pub floor_blocks: Vec<FloorBlock>,
     pub template: Option<String>,
+}
+
+impl RoomSpec {
+    fn heated_floor(&self) -> bool {
+        self.underfloor || !self.floor_valves.is_empty()
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -1486,7 +1508,7 @@ pub fn build_from_template(spec: &TemplateSpec, base: &HouseConfig) -> Result<Ho
     }
     c.max_power_kw = spec.max_power_kw.or(c.max_power_kw);
     let needs_boiler = matches!(t.id, "electric_boiler_ufh_radiators" | "gas_boiler_radiators" | "heat_pump_ufh" | "gas_boiler_buffer_ufh_dhw" | "mixed")
-        && spec.rooms.iter().any(|r| r.underfloor || !r.trvs.is_empty() || r.radiators > 0);
+        && spec.rooms.iter().any(|r| r.heated_floor() || !r.trvs.is_empty() || r.radiators > 0);
     if needs_boiler {
         let (kind, kw) = match t.id {
             "gas_boiler_radiators" | "gas_boiler_buffer_ufh_dhw" => (SourceKind::GasBoiler, 24.0),
@@ -1523,7 +1545,7 @@ pub fn build_from_template(spec: &TemplateSpec, base: &HouseConfig) -> Result<Ho
             modulation_entity: spec.modulation_entity.clone(),
             ..Default::default()
         });
-        if spec.rooms.iter().any(|r| r.underfloor) {
+        if spec.rooms.iter().any(|r| r.heated_floor()) {
             c.circuits.push(CircuitCfg {
                 id: "underfloor".into(),
                 name: "Underfloor loop".into(),
@@ -1564,8 +1586,15 @@ pub fn build_from_template(spec: &TemplateSpec, base: &HouseConfig) -> Result<Ho
         if let Some(i) = r.ideal {
             z.ideal = i;
         }
-        if r.underfloor {
-            z.emitters.push(EmitterCfg { id: format!("{id}_floor"), name: "Underfloor".into(), kind: EmitterKind::Underfloor, ..Default::default() });
+        if r.heated_floor() {
+            z.emitters.push(EmitterCfg {
+                id: format!("{id}_floor"),
+                name: "Underfloor".into(),
+                kind: EmitterKind::Underfloor,
+                entity_id: r.floor_valves.first().cloned(),
+                extra_valves: r.floor_valves.iter().skip(1).cloned().collect(),
+                ..Default::default()
+            });
             if let Some(cc) = c.circuits.iter_mut().find(|x| x.kind == CircuitKind::Underfloor) {
                 cc.zones.push(id.clone());
             }

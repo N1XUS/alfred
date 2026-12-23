@@ -542,6 +542,7 @@
   "heating.zone.in_band": "בתוך טווח הנוחות",
   "heating.zone.floor": "רצפה {temp, number}°",
   "heating.zone.learning": "לומד את החדר הזה",
+  "heating.zone.valves_missing": "{name}: {missing} מתוך {total} שסתומים לא מגיבים",
   "heating.zone.learning_pct": "לומד את החדר הזה ({pct, number}%)",
   "heating.dhw.off": "כבוי",
   "heating.dhw.watchdog": "הושהה על ידי טיימר הבטיחות של החימום",
