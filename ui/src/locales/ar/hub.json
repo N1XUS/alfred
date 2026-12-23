@@ -542,6 +542,7 @@
   "heating.zone.in_band": "ضمن نطاق الراحة",
   "heating.zone.floor": "الأرضية {temp, number}°",
   "heating.zone.learning": "يتعلّم هذه الغرفة",
+  "heating.zone.valves_missing": "{name}: {missing} من {total} من الصمامات لا تستجيب",
   "heating.zone.learning_pct": "يتعلّم هذه الغرفة ({pct, number}%)",
   "heating.dhw.off": "متوقف",
   "heating.dhw.watchdog": "أوقفه مؤقت الأمان للتسخين",

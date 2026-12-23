@@ -34,7 +34,7 @@ impl Runtime {
         let cooling = cfg.zones[zi]
             .emitters
             .iter()
-            .filter_map(|e| e.entity_id.as_deref())
+            .flat_map(|e| e.entities())
             .filter_map(|id| self.hub.states.get(id))
             .any(|s| s.attributes.get("hvac_action").and_then(Value::as_str) == Some("cooling"));
         if cooling {
@@ -234,7 +234,7 @@ impl Runtime {
                 let measured = e.power_sensor.as_deref().and_then(|ps| num(&self.hub, ps));
                 let pw = measured.unwrap_or(if u > 0.5 { p.map(|p| p.power_kw).unwrap_or(e.nominal_power()) * 1000.0 } else { 0.0 });
                 emitters.push(json!({
-                    "id": e.id, "name": if e.name.is_empty() { e.id.clone() } else { e.name.clone() }, "kind": e.kind, "entity_id": e.entity_id,
+                    "id": e.id, "name": if e.name.is_empty() { e.id.clone() } else { e.name.clone() }, "kind": e.kind, "entity_id": e.entity_id, "extra_valves": e.extra_valves,
                     "on": u > 0.5, "level": r2(if p.is_some_and(|p| !p.thermostatic) { x.max(u * 0.2) } else { u }),
                     "power_w": pw.round(), "power_measured": measured.is_some(),
                     "today_kwh": r2(l.today.emitter_kwh.get(&e.id).copied().unwrap_or(0.0)),
@@ -244,6 +244,14 @@ impl Runtime {
             let mut lines: Vec<Said> = vec![];
             if let Some(f) = zl.floor {
                 lines.push(Said::with_en(Msg::new("heating.zone.floor").p("temp", r1(f)), &[("temp", json!(format!("{f:.1}")))]));
+            }
+            for e in z.emitters.iter().filter(|e| !e.extra_valves.is_empty()) {
+                let missing = e.entities().filter(|id| self.hub.states.get(id).is_none_or(|s| s.is_unavailable())).count();
+                if missing > 0 {
+                    lines.push(Said::new(
+                        Msg::new("heating.zone.valves_missing").p("name", e.name.clone()).p("missing", missing).p("total", e.entities().count()),
+                    ));
+                }
             }
             if let Some(lz) = self.learned.lock().zone(&z.id) {
                 if lz.loss_confidence < 0.5 {
@@ -312,7 +320,7 @@ impl Runtime {
                 zs.iter()
                     .map(|z| {
                         json!({"id": z["id"], "name": z["name"], "area_id": z["area_id"], "operative": z["operative"], "target": z["target"], "band": z["band"], "state": z["state"], "power_w": z["power_w"], "power_measured": z["power_measured"],
-                        "emitters": z["emitters"].as_array().map(|es| es.iter().map(|e| json!({"id": e["id"], "kind": e["kind"], "on": e["on"], "level": e["level"], "power_w": e["power_w"], "entity_id": e["entity_id"]})).collect::<Vec<_>>()).unwrap_or_default()})
+                        "emitters": z["emitters"].as_array().map(|es| es.iter().map(|e| json!({"id": e["id"], "kind": e["kind"], "on": e["on"], "level": e["level"], "power_w": e["power_w"], "entity_id": e["entity_id"], "extra_valves": e["extra_valves"]})).collect::<Vec<_>>()).unwrap_or_default()})
                     })
                     .collect()
             })

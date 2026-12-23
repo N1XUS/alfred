@@ -542,6 +542,7 @@
   "heating.zone.in_band": "Dentro del margen de confort",
   "heating.zone.floor": "Suelo {temp, number}°",
   "heating.zone.learning": "Aprendiendo esta habitación",
+  "heating.zone.valves_missing": "{name}: {missing} de {total} válvulas no responden",
   "heating.zone.learning_pct": "Aprendiendo esta habitación ({pct, number} %)",
   "heating.dhw.off": "Apagada",
   "heating.dhw.watchdog": "En pausa por el temporizador de seguridad de carga",

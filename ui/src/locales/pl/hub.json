@@ -542,6 +542,7 @@
   "heating.zone.in_band": "W zakresie komfortu",
   "heating.zone.floor": "Podłoga {temp, number}°",
   "heating.zone.learning": "Poznaję to pomieszczenie",
+  "heating.zone.valves_missing": "{name}: brak odpowiedzi zaworów: {missing} z {total}",
   "heating.zone.learning_pct": "Poznaję to pomieszczenie ({pct, number}%)",
   "heating.dhw.off": "Wył.",
   "heating.dhw.watchdog": "Wstrzymane przez zabezpieczenie czasowe nagrzewania",

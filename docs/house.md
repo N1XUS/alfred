@@ -4,7 +4,7 @@ Alfred knows how the house actually looks: floors, room outlines in metres, wall
 
 ## Getting your house in
 
-No editor. Four ways, all ending in the same validated plan:
+Four ways, all ending in the same validated plan:
 
 - **Photo / scan / PDF of a floor plan** — attach it in chat (assistant calls `read_floor_plan`), or the upload button on the house card (Heating page / Home) when no plan exists.
   - Hub sends the picture to the configured AI provider (vision; Anthropic supports images + PDF pages, OpenAI-compatible: images only).
@@ -22,7 +22,7 @@ No editor. Four ways, all ending in the same validated plan:
   - ha-floorplan SVG: ids `area.<id>` / `room.<id>` are rooms linked to areas; ids that are entity ids (`light.kitchen`, `binary_sensor.door`) become device placements.
   - Magicplan XML (rooms only, best effort). Magicplan CSV has no geometry: not supported.
   - Sketch JSON (`{floors:[{rooms:[{name, rect:[x0,y0,x1,y1]}]}]}`) and plain plan JSON.
-- **Direct manipulation (only this)**: drag a device dot to move it; "Place device" → tap the plan.
+- **By hand**: the editor (below); in the house view, drag a device dot to move it; "Place device" → tap the plan.
 
 ## Data model (`house/plan` in storage)
 
@@ -32,7 +32,7 @@ No editor. Four ways, all ending in the same validated plan:
 - Doors / windows: point on a wall + width (windows: height, sill); `entity_id` of the contact / lock / garage cover.
 - Stairs: polygon + `to_level`.
 - Room / emitter `assumed: true` = guessed (not in source plan, unknown size/power); confirm with user.
-- Emitters: `radiator | underfloor | mat | ac | wall_heating`, room, position (radiators / AC snap to the wall, 8 cm in) or coverage polygon, circuit, `entity_id`, `power_w` / `w_per_m2`.
+- Emitters: `radiator | underfloor | mat | ac | wall_heating`, room, position (radiators / AC snap to the wall, 8 cm in) or coverage polygon, circuit, `entity_id`, `power_w` / `w_per_m2`. Water-heated floors / walls: `extra_valves` = further valves of the same area (one per pipe loop); running when any is open; tidied on save (no repeats, `entity_id` always the first).
   - `wall_heating` (water "underwall" heating): `at` (panel centre) + `length_m` (default: the free stretch of wall around `at`, clear of doors / windows by 0.1 m and corners by 0.2 m, max 4 m) + `height_m` (1.6) + `bottom_m` (0.3); snapped onto the nearest wall of its room (3 cm in, centre kept ≥ length/2 from the corners); power = 100 W/m² × panel area unless `w_per_m2` / `power_w`. Hydronic: boiler flow lines like underfloor.
 - Equipment (`floor.equipment`, omitted when empty): `{id, kind, name?, at, angle_deg?, entity_id?, power_entity?}` + per kind:
   - `hot_water_tank` (DHW cylinder / accumulator): `capacity_l` (default 200 → Ø 0.55 m × ~1.1 m).
@@ -79,7 +79,7 @@ Read API (`crate::house`): `facts(hub)`, `area_facts(hub, area_id)`, `entity_fac
 - `set_north {north_deg}`, `set_floor {floor, name?, level?, height_m?}`
 - `update_room {room, polygon | size + relative_to + side + align | size + at, name?, kind?, ceiling_m?, area_id?, floor?}`, `remove {id}`
 - `add_door {at | between [a, b] | room + side, width_m, entity_id}`, `add_window {at | room + side + offset, width_m, height_m, sill_m, entity_id}`, `add_stairs`
-- `add_emitter {kind, room, at | wall, polygon?, circuit, entity_id, power_w, w_per_m2, length_m, height_m, bottom_m}` (kind aliases: `underwall`, `wall`, `water_wall_heating` → `wall_heating`), `move_emitter {id | room + kind, at | to: exterior|north|…, entity_id (null = unlink), length_m, height_m}`
+- `add_emitter {kind, room, at | wall, polygon?, circuit, entity_id, extra_valves, power_w, w_per_m2, length_m, height_m, bottom_m}` (kind aliases: `underwall`, `wall`, `water_wall_heating` → `wall_heating`), `move_emitter {id | room + kind, at | to: exterior|north|…, entity_id (null = unlink), extra_valves (replaces the list), length_m, height_m}`
 - `set_equipment {id?, kind, at | room (+ wall) | polygon, floor?, angle_deg?, entity_id, power_entity (null = unlink), capacity_l, capacity_kwh, peak_kw, size, tilt_deg}`: add, or change / move by id; `remove {id}` deletes it.
 - `place_device {entity_id, floor, x, y | room, height_m}`, `move_device {entity_id, …}`, `set_heat_source`
 - Every edit re-validates; a change that breaks the plan (overlap, broken outline) is refused and nothing is saved. Event `house_updated` after each change.
@@ -116,13 +116,20 @@ Read API (`crate::house`): `facts(hub)`, `area_facts(hub, area_id)`, `entity_fac
 
 ## Editing by hand (`ui/src/components/house/edit/`)
 
-- `PlanEditor.tsx`: full-screen dialog from "Edit house" → "Edit rooms and floors" (admins). Top-down SVG of one floor; dashed ghost of the floor below; live 3D preview beside it on wide screens.
+- `PlanEditor.tsx`: full-screen dialog from "Edit house" → "Edit rooms and floors" (admins). Top-down SVG of one floor; floor below as a light footprint with dashed walls, drawn through this floor's rooms; live 3D preview beside it on wide screens.
 - Every change saves at once through `house.set_plan` (debounced ~0.5 s, queued) → hub normalizes + validates (`save`); a refused save rolls the editor back and shows the reason. After a save the editor takes over the area ids the hub gave new rooms (else a rename would create a second area). Closing right after a change still saves; reopening meanwhile starts from the unsaved plan. Undo / Redo inside the editor (50 steps; keyboard moves of the same thing within 1.5 s are one step). A hand edit is a save, so it ends the replace-undo window.
-- Rooms: drag to move (doors / windows on its walls, emitters, equipment, device placements and the heat source inside come along); select → corner handles (drag; double-click / Delete removes, min 3) and wall handles (drag along the wall's normal; double-click / Enter adds a corner); rename (the linked area follows, also on undo / redo, when it still had the old name); ceiling height (1.8–8 m, empty = floor height); split in half (longer side, new room "Name 2", emitters follow their half); merge with a neighbour sharing ≥ 0.3 m of straight wall; delete (devices inside stay, outside any room).
+- Rooms: drag to move (doors / windows on its walls, emitters, equipment, device placements and the heat source inside come along); select → corner handles (drag; double-click / Delete removes, min 3) and walls (drag the wall or its handle along the wall's normal, resize cursor; double-click / Enter adds a corner); rename (side panel, or double-click / Enter on the selected room opens a dialog; the linked area follows, also on undo / redo, when it still had the old name); ceiling height (1.8–8 m, empty = floor height); split in half (longer side, new room "Name 2" or the next free number, emitters follow their half); merge with a neighbour sharing ≥ 0.3 m of straight wall; delete (devices inside stay, outside any room).
+- Wall lengths (metres, 1 cm; follow a drag live): every wall of the selected room, outside when there is no space inside; other rooms show equal parallel walls once, and only where the text fits (`wallLabels`).
 - Floors: add (above the top one, same height), rename, height (2–8 m), move up / down (swaps levels), delete only when empty (its placements go).
 - Snapping (`geometry.ts`, unit-tested in `geometry.test.ts`): 10 cm grid; corners snap to other rooms' corners, then onto their walls, then line up per axis, within ~10 px; room moves and wall moves snap the same way. Refused before saving: fewer than 3 corners, crossing walls, under 0.5 m², overlapping another room (status line says which).
 - Keyboard: Tab to a room or handle; arrows move 10 cm (Shift 50 cm); Ctrl/Cmd+Z, Shift+Ctrl/Cmd+Z or Ctrl+Y; Escape deselects, then closes. Touch: pointer events with capture; pan by dragging the background, two fingers zoom and pan (a drag in progress is dropped), wheel / buttons zoom; handles reach 18 px on coarse pointers; double tap = double click; a cancelled touch changes nothing. Fits a phone in landscape (compact header under 520 px height).
-- Not yet: doors / windows, radiators / boiler positions (separate issue).
+- Things (`Things.tsx`, `things.ts`, unit-tested in `things.test.ts`): "Place" menu → tap the spot (Escape cancels; keyboard: Enter on a room). Thermostat / other device (entity picker, not yet placed ones), radiator, floor heating, heating mat, wall heating, AC, boiler / heat pump, hot-water tank, pump, battery, solar panels.
+  - Radiators, AC, wall heating snap to the nearest wall of the room they are dropped in (needs a room); boiler, tank, pump, battery to a wall within 0.8 m, else stand free; devices to a wall within 0.2 m, else 10 cm grid. Same insets as the hub.
+  - Floor heating / mat: the first in a room covers it (10 cm gap) and follows the room when it is reshaped or split; the next starts as 1 m². Corner and wall handles change the area; must stay inside one room, ≥ 0.2 m². Solar: 3.1 × 3.4 m, anywhere.
+  - One heat source: placing it again moves it (also to another floor), links kept. Same for a device already on the plan.
+  - Badge = drag / tap / Tab + arrows / Delete; side panel: name, size, power, linked entities (floor / wall heating: any number of valves), device height; empty number = the hub's default. Removing needs no confirmation (Undo).
+  - `set_plan` tells the registry about devices it places, moves to another room / height or removes, like `place_device` (`edit::set_plan`): room's area + `options.house`. An area chosen by hand stays while the device stays in its room.
+- Not yet: doors / windows, stairs.
 
 ## Demo
 

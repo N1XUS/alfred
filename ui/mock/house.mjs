@@ -179,7 +179,7 @@ function snap(at, walls) {
 
 function derive(plan) {
   const issues = [];
-  const out = { floors: [], rooms: [], doors: [], windows: [], emitters: [], placements: [], adjacency: [], totals: { area_m2: 0, volume_m3: 0, window_m2: 0, ua_w_k: 0 } };
+  const out = { floors: [], rooms: [], doors: [], windows: [], emitters: [], equipment: [], placements: [], adjacency: [], totals: { area_m2: 0, volume_m3: 0, window_m2: 0, ua_w_k: 0 } };
   let elevation = 0;
   for (const f of [...plan.floors].sort((a, b) => a.level - b.level)) {
     const walls = wallsOf(f, plan.north_deg ?? 0);
@@ -268,6 +268,10 @@ function derive(plan) {
       const room = out.rooms.find((r) => r.id === room_id);
       if (room) room.priors.emitter_w += Math.round(power);
     }
+    for (const q of f.equipment ?? []) {
+      const size = { hot_water_tank: [0.55, 0.55, 1.1], water_pump: [0.22, 0.18, 0.25], battery: [0.6, 0.24, 1.3], solar_panels: [q.polygon ? Math.abs(polyArea(q.polygon)) : 0, 0.05, 0.05] }[q.kind];
+      out.equipment.push({ id: q.id, floor_id: f.id, kind: q.kind, room_id: roomAt(q.at), at: q.at, angle_deg: q.angle_deg ?? 0, polygon: q.polygon, width_m: size[0], depth_m: size[1], height_m: size[2] });
+    }
     for (const p of plan.placements.filter((p) => p.floor_id === f.id)) {
       const room_id = roomAt([p.x, p.y]);
       const room = f.rooms.find((r) => r.id === room_id);
@@ -310,7 +314,7 @@ function remapIds(obj) {
 
 function planEntityIds(plan) {
   const ids = new Set();
-  for (const f of plan.floors) for (const o of [...f.doors, ...f.windows, ...f.emitters]) if (o.entity_id) ids.add(o.entity_id);
+  for (const f of plan.floors) for (const o of [...f.doors, ...f.windows, ...f.emitters]) for (const id of [o.entity_id, ...(o.extra_valves ?? [])]) if (id) ids.add(id);
   for (const p of plan.placements) ids.add(p.entity_id);
   if (plan.heat_source?.entity_id) ids.add(plan.heat_source.entity_id);
   if (plan.heat_source?.power_entity) ids.add(plan.heat_source.power_entity);
@@ -323,7 +327,7 @@ function ensureEntities(h) {
   const areaOfEntity = new Map();
   for (const f of h.plan.floors) for (const o of [...f.doors, ...f.windows]) if (o.entity_id) areaOfEntity.set(o.entity_id, null);
   for (const p of h.derived?.placements ?? []) areaOfEntity.set(p.entity_id, p.area_id);
-  for (const e of h.plan.floors.flatMap((f) => f.emitters)) if (e.entity_id) areaOfEntity.set(e.entity_id, areaOfRoom.get(e.room_id) ?? null);
+  for (const e of h.plan.floors.flatMap((f) => f.emitters)) for (const id of [e.entity_id, ...(e.extra_valves ?? [])]) if (id) areaOfEntity.set(id, areaOfRoom.get(e.room_id) ?? null);
   for (const id of planEntityIds(h.plan)) {
     if (ctx.states.has(id)) continue;
     const [state, attrs] = EXTRA[id] ?? domainDefault(id);

@@ -6,8 +6,10 @@ import {
   adoptAreas,
   area,
   clean,
+  freeName,
   freeSpot,
   insertCorner,
+  inset,
   mergePolygons,
   moveEdge,
   neighbours,
@@ -15,6 +17,7 @@ import {
   pinchView,
   problem,
   rect,
+  resizeCursor,
   selfIntersects,
   sharedWall,
   snapDelta,
@@ -23,6 +26,10 @@ import {
   splitInHalf,
   splitPolygon,
   type Pt,
+  wallLabels,
+  within,
+  zoneProblem,
+  type Box,
 } from "./geometry.ts";
 
 const L: Pt[] = [
@@ -186,6 +193,15 @@ describe("neighbours and new rooms", () => {
   });
 });
 
+describe("new names", () => {
+  it("skips numbers still in use after a room was deleted", () => {
+    const room = (n: number) => `Room ${n}`;
+    assert.equal(freeName(["Room 1", "Room 3"], 3, room), "Room 4");
+    assert.equal(freeName(["Room 1", "room 2 ", "Room 3"], 2, room), "Room 4");
+    assert.equal(freeName([], 1, room), "Room 1");
+  });
+});
+
 describe("two-finger zoom", () => {
   const box: [number, number, number, number] = [100, 50, 800, 400];
   it("zooms in around the spot between the fingers", () => {
@@ -213,5 +229,69 @@ describe("areas from the hub", () => {
   it("keeps the plan object when there is nothing to take", () => {
     const p = plan("Study", "study");
     assert.equal(adoptAreas(p, plan("Study", "other")), p);
+  });
+});
+
+describe("wall cursor", () => {
+  it("points across the wall", () => {
+    assert.deepEqual([0, 1, 2, 3].map((i) => resizeCursor(rect(0, 0, 4, 3), i)), ["ns", "ew", "ns", "ew"]);
+    // a diamond: top right, bottom right, bottom left, top left
+    assert.deepEqual([0, 1, 2, 3].map((i) => resizeCursor([[2, 0], [4, 2], [2, 4], [0, 2]], i)), ["nesw", "nwse", "nesw", "nwse"]);
+  });
+});
+
+describe("wall lengths", () => {
+  const opts = { mpp: 0.01, format: (m: number) => `${m.toFixed(2)} m` };
+
+  it("labels equal walls once, inside the room, readable from below or the right", () => {
+    const got = wallLabels(rect(0, 0, 4, 3), [], { ...opts, all: false });
+    assert.deepEqual(got.map((l) => [l.i, l.text, Math.round(l.angle)]), [[0, "4.00 m", 0], [1, "3.00 m", -90]]);
+    assert.ok(close(got[0].at[1], 0.13));
+    assert.ok(close(got[1].at[0], 3.87));
+  });
+
+  it("labels every wall of the selected room, whatever the winding", () => {
+    for (const poly of [rect(0, 0, 4, 3), rect(0, 0, 4, 3).reverse()]) {
+      const got = wallLabels(poly, [], { ...opts, all: true });
+      assert.equal(got.length, 4);
+      assert.ok(got.every((l) => l.at[0] > 0 && l.at[0] < 4 && l.at[1] > 0 && l.at[1] < 3));
+      assert.ok(got.every((l) => l.angle >= -90 && l.angle < 90));
+    }
+  });
+
+  it("skips walls shorter than their text", () => {
+    assert.deepEqual(wallLabels(rect(0, 0, 4, 0.3), [], { ...opts, all: true }).map((l) => l.i), [0, 2]);
+  });
+
+  it("keeps clear of names: the selected room's label goes outside, another room's to the equal wall", () => {
+    const name: Box = [1, 0.05, 3, 0.4];
+    const all = wallLabels(rect(0, 0, 4, 3), [name], { ...opts, all: true });
+    assert.ok(close(all.find((l) => l.i === 0)!.at[1], -0.13));
+    const some = wallLabels(rect(0, 0, 4, 3), [name], { ...opts, all: false });
+    assert.deepEqual(some.map((l) => l.i), [1, 2]);
+  });
+});
+
+describe("inside a room", () => {
+  const L: [number, number][] = [[0, 0], [4, 0], [4, 2], [2, 2], [2, 4], [0, 4]];
+  it("moves an outline in, also around an inner corner and drawn the other way round", () => {
+    const want: [number, number][] = [[0.1, 0.1], [3.9, 0.1], [3.9, 1.9], [1.9, 1.9], [1.9, 3.9], [0.1, 3.9]];
+    assert.deepEqual(inset(L, 0.1), want);
+    assert.deepEqual(inset(L.slice().reverse(), 0.1), want.slice().reverse());
+  });
+
+  it("keeps the outline of a room too narrow to move in", () => {
+    const thin = rect(0, 0, 3, 0.15);
+    assert.deepEqual(inset(thin, 0.1), thin);
+  });
+
+  it("knows what sticks out", () => {
+    assert.ok(within(L, L));
+    assert.ok(within(L, inset(L, 0.1)));
+    assert.ok(!within(L, rect(1, 1, 2, 2)));
+    assert.ok(!within(L, rect(0, 0, 4, 4)));
+    assert.equal(zoneProblem(rect(3, 1, 2, 0.5), L), "outside");
+    assert.equal(zoneProblem(rect(3, 1, 2, 0.5), null), null);
+    assert.equal(zoneProblem(rect(1, 1, 0.3, 0.3), L), "small_zone");
   });
 });

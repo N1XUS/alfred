@@ -85,6 +85,8 @@ Sources → circuits → zones → emitters.
   - sensors, emitters, windows, doors, `humidity_sensor`
 - **Emitter**:
   - water: `trv`, `radiator`, `underfloor`, `wall_heating` (panel in a wall: radiant, τ up 60 / down 150 min; low-temperature circuit first, radiator circuit as fallback)
+  - Several valves for one heated floor / wall panel (one per pipe loop): `entity_id` + `extra_valves` (`underfloor`, `wall_heating` only). Same decision for all: open and close together. One unavailable: the others still work, status line "2 of 3 valves not responding". Loops that need their own schedule → separate emitters or zones. A valve or pump shared by several rooms → circuit `actuator`. `apply_template` rooms: `floor_valves: […]`.
+  - The house plan's valve links only show state; heating drives the valves in its own configuration (set through the assistant / `heating.map_entities`).
   - direct electric: `electric_screed`, `electric_mat`, `ir_panel`, `convector`, `air_conditioner`
   - Defaults per type (gain, warm-up / cool-down time constants, floor-surface rise, floor limit, radiant felt bonus, power) are in `config::TYPES`.
   - Mat power is 150 W/m² × area (default 5 m² → 0.75 kW).

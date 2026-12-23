@@ -146,7 +146,7 @@ export function overlaps(a: Pt[], b: Pt[]): boolean {
 }
 const mid = (a: Pt, b: Pt): Pt => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
 
-export type PolygonProblem = "corners" | "small" | "crosses" | "overlap";
+export type PolygonProblem = "corners" | "small" | "crosses" | "overlap" | "small_zone" | "outside";
 
 /** Why a room outline can't be saved (null = fine): too few corners, too small, walls crossing, or overlapping
  * one of `others` (the other rooms on its floor). */
@@ -257,6 +257,13 @@ export function edgeNormal(poly: Pt[], i: number): Pt {
   return [(s * d[1]) / l, (-s * d[0]) / l];
 }
 
+/** Mouse cursor for dragging wall i: it only moves across itself. */
+export function resizeCursor(poly: Pt[], i: number): "ew" | "ns" | "nwse" | "nesw" {
+  const n = edgeNormal(poly, i);
+  const deg = ((Math.atan2(n[1], n[0]) * 180) / Math.PI + 180) % 180;
+  return deg < 22.5 || deg >= 157.5 ? "ew" : deg < 67.5 ? "nwse" : deg < 112.5 ? "ns" : "nesw";
+}
+
 /** Move wall i (corners i and i+1) outward by `by` metres (negative = inward). */
 export function moveEdge(poly: Pt[], i: number, by: number): Pt[] {
   const n = edgeNormal(poly, i);
@@ -288,6 +295,73 @@ export function insertCorner(poly: Pt[], i: number): Pt[] {
   const out = poly.slice();
   out.splice(i + 1, 0, tidy(mid(poly[i], poly[(i + 1) % poly.length])));
   return out;
+}
+
+// ---------------------------------------------------------------- things in a room
+
+/** The outline moved inward by `by` metres; the outline itself when nothing sensible is left (a narrow room). */
+export function inset(poly: Pt[], by: number): Pt[] {
+  const n = poly.length;
+  const out: Pt[] = [];
+  for (let i = 0; i < n; i++) {
+    // corner i: where the two walls that meet there cross after moving in
+    const h = (i + n - 1) % n;
+    const [n1, n2] = [edgeNormal(poly, h), edgeNormal(poly, i)];
+    const k = 1 + dot(n1, n2);
+    if (k < 0.05) return poly;
+    out.push(tidy(sub(poly[i], [((n1[0] + n2[0]) / k) * by, ((n1[1] + n2[1]) / k) * by])));
+  }
+  const kept = out.every((p) => strictlyInside(poly, p, by * 0.5));
+  return kept && !selfIntersects(out) ? out : poly;
+}
+
+export interface WallSpot {
+  /** `inset` metres inside the room from the wall. */
+  at: Pt;
+  /** Direction of the wall, degrees. */
+  angle: number;
+  /** How far `p` was from the wall. */
+  d: number;
+}
+/** The spot on the room's nearest wall for something `len` metres wide (kept clear of the corners when it fits). */
+export function wallSpot(room: Pt[], p: Pt, into: number, len = 0): WallSpot {
+  // same winding as the hub (geom::orient), so the angles agree
+  const poly = signedArea(room) >= 0 ? room : room.slice().reverse();
+  let best = { i: 0, d: Infinity, t: 0 };
+  for (let i = 0; i < poly.length; i++) {
+    const s = segDist(p, poly[i], poly[(i + 1) % poly.length]);
+    if (s.d < best.d) best = { i, ...s };
+  }
+  const a = poly[best.i];
+  const b = poly[(best.i + 1) % poly.length];
+  const l = dist(a, b);
+  const half = l > 0 ? len / 2 / l : 0;
+  const t = half < 0.5 ? Math.max(half, Math.min(1 - half, best.t)) : 0.5;
+  const n = edgeNormal(poly, best.i);
+  const at = tidy([a[0] + (b[0] - a[0]) * t - n[0] * into, a[1] + (b[1] - a[1]) * t - n[1] * into]);
+  return { at, angle: Math.round(((Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI) * 10) / 10, d: best.d };
+}
+
+/** Is `poly` inside `room` (touching its walls is fine)? */
+export function within(room: Pt[], poly: Pt[]): boolean {
+  const on = (p: Pt) => contains(room, p) || room.some((q, i) => segDist(p, q, room[(i + 1) % room.length]).d < 0.02);
+  for (let i = 0; i < poly.length; i++) {
+    const [a, b] = [poly[i], poly[(i + 1) % poly.length]];
+    if (!on(a) || !on(mid(a, b))) return false;
+    // the walls of `room` that touch a corner of `poly` don't count as crossed
+    for (let j = 0; j < room.length; j++) if (strictlyInside(poly, room[j], 0.02) || (crosses(a, b, room[j], room[(j + 1) % room.length]) && !near(a, b, room[j], room[(j + 1) % room.length]))) return false;
+  }
+  return true;
+}
+/** Does segment ab only graze cd (an end of ab lies on it)? */
+const near = (a: Pt, b: Pt, c: Pt, d: Pt) => segDist(a, c, d).d < 0.02 || segDist(b, c, d).d < 0.02;
+
+/** Why a heated floor / solar array outline can't be saved. `room` = the room it must stay in (null = anywhere). */
+export function zoneProblem(poly: Pt[], room: Pt[] | null): PolygonProblem | null {
+  if (poly.length < 3) return "corners";
+  if (selfIntersects(poly)) return "crosses";
+  if (area(poly) < 0.2) return "small_zone";
+  return room && !within(room, poly) ? "outside" : null;
 }
 
 // ---------------------------------------------------------------- split / merge
@@ -423,11 +497,80 @@ export function neighbours(poly: Pt[], others: Pt[][]): number[] {
   return others.map((o, i) => (o !== poly && sharedWall(poly, o) >= 0.3 ? i : -1)).filter((i) => i >= 0);
 }
 
+/** The first name from number `n` on that isn't taken (ignoring case and outer spaces). */
+export function freeName(taken: string[], n: number, make: (n: number) => string): string {
+  const key = (s: string) => s.trim().toLowerCase();
+  const used = new Set(taken.map(key));
+  while (used.has(key(make(n)))) n++;
+  return make(n);
+}
+
 /** Where a new w × d room goes: right of everything on the floor, top-aligned (at the origin on an empty floor). */
 export function freeSpot(rooms: Pt[][], w: number, d: number): Pt[] {
   if (!rooms.some((r) => r.length)) return rect(0, 0, w, d);
   const [, y0, x1] = bbox(rooms.flat());
   return rect(x1, y0, w, d).map(tidy);
+}
+
+// ---------------------------------------------------------------- wall lengths
+
+/** A rectangle on the drawing: x0, y0, x1, y1. */
+export type Box = [number, number, number, number];
+export interface WallLabel {
+  /** Wall i, from corner i to i+1. */
+  i: number;
+  /** Middle of the text. */
+  at: Pt;
+  /** Degrees, along the wall and never upside down. */
+  angle: number;
+  text: string;
+}
+export interface WallLabelOpts {
+  /** Metres per screen pixel. */
+  mpp: number;
+  /** Label every wall, outside the room when there is no space inside; else equal parallel walls are labelled once. */
+  all: boolean;
+  format: (metres: number) => string;
+}
+/** Distance of the text from its wall, its height and the width of one character, screen pixels. */
+const LABEL_OFF = 13;
+const LABEL_H = 10;
+const LABEL_CHAR = 6;
+
+const boxesMeet = (a: Box, b: Box) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
+
+/** Where the lengths of a room's walls go. A wall too short for its text, or with no free spot beside it, gets none.
+ * `taken` holds what is already drawn (room names, other labels); the new labels are added to it. */
+export function wallLabels(poly: Pt[], taken: Box[], o: WallLabelOpts): WallLabel[] {
+  const out: (WallLabel & { len: number })[] = [];
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i];
+    const b = poly[(i + 1) % poly.length];
+    const l = dist(a, b);
+    const text = o.format(l);
+    const w = text.length * LABEL_CHAR * o.mpp;
+    if (l < w + 4 * o.mpp) continue;
+    let angle = (Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI;
+    if (angle > 89.9) angle -= 180;
+    else if (angle < -90.1) angle += 180;
+    if (!o.all && out.some((x) => Math.abs(x.len - l) < 0.005 && Math.abs(x.angle - angle) < 0.5)) continue;
+    const n = edgeNormal(poly, i);
+    const m = mid(a, b);
+    const c = Math.abs(b[0] - a[0]) / l;
+    const s = Math.abs(b[1] - a[1]) / l;
+    const h = LABEL_H * o.mpp;
+    const half: Pt = [(w * c + h * s) / 2, (w * s + h * c) / 2];
+    for (const side of o.all ? [-1, 1] : [-1]) {
+      const at: Pt = [m[0] + n[0] * side * LABEL_OFF * o.mpp, m[1] + n[1] * side * LABEL_OFF * o.mpp];
+      if (side < 0 && !contains(poly, at)) continue;
+      const box: Box = [at[0] - half[0], at[1] - half[1], at[0] + half[0], at[1] + half[1]];
+      if (taken.some((t) => boxesMeet(t, box))) continue;
+      taken.push(box);
+      out.push({ i, at, angle, text, len: l });
+      break;
+    }
+  }
+  return out.map(({ len: _, ...label }) => label);
 }
 
 // ---------------------------------------------------------------- view, saved plan

@@ -542,6 +542,7 @@
   "heating.zone.in_band": "Dentro do intervalo de conforto",
   "heating.zone.floor": "Piso {temp, number}°",
   "heating.zone.learning": "A aprender esta divisão",
+  "heating.zone.valves_missing": "{name}: {missing} de {total} válvulas não respondem",
   "heating.zone.learning_pct": "A aprender esta divisão ({pct, number}%)",
   "heating.dhw.off": "Desligada",
   "heating.dhw.watchdog": "Em pausa pelo temporizador de segurança do aquecimento",

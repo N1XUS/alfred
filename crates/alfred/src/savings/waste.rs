@@ -328,7 +328,11 @@ pub fn plugs_drawing(hub: &Hub, status: &Value, min_w: f64) -> Vec<(crate::core:
         .collect();
     if status.get("configured").and_then(Value::as_bool) == Some(true) {
         for z in status["zones"].as_array().into_iter().flatten() {
-            skip.extend(z["emitters"].as_array().into_iter().flatten().filter_map(|e| e["entity_id"].as_str()).map(str::to_owned));
+            for e in z["emitters"].as_array().into_iter().flatten() {
+                skip.extend(
+                    e["entity_id"].as_str().into_iter().chain(e["extra_valves"].as_array().into_iter().flatten().filter_map(Value::as_str)).map(str::to_owned),
+                );
+            }
         }
     }
     let power = device_power(hub);

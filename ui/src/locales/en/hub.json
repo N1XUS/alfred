@@ -542,6 +542,7 @@
   "heating.zone.in_band": "In the comfort band",
   "heating.zone.floor": "Floor {temp, number}°",
   "heating.zone.learning": "Learning this room",
+  "heating.zone.valves_missing": "{name}: {missing} of {total} valves not responding",
   "heating.zone.learning_pct": "Learning this room ({pct, number}%)",
   "heating.dhw.off": "Off",
   "heating.dhw.watchdog": "Paused by the charge watchdog",

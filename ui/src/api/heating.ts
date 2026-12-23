@@ -27,6 +27,8 @@ interface EmitterStatus {
   name: string;
   kind: EmitterKind;
   entity_id?: string | null;
+  /** Further valves of the same heated floor / wall panel. */
+  extra_valves?: string[];
   on: boolean;
   /** 0..1 */
   level: number;
@@ -181,7 +183,7 @@ interface HeatingLive {
     state: ZoneState;
     power_w: number;
     power_measured: boolean;
-    emitters: { id: string; kind: EmitterKind; on: boolean; level: number; power_w: number; entity_id: string | null }[];
+    emitters: { id: string; kind: EmitterKind; on: boolean; level: number; power_w: number; entity_id: string | null; extra_valves?: string[] }[];
   }[];
   sources: { id: string; on: boolean; power_w: number; stages_on: number; stages: number; flow_temp: number | null }[];
   power_w: number;

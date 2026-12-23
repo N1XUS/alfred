@@ -374,6 +374,7 @@ pub fn normalize(plan: &mut HousePlan) -> Vec<Issue> {
                 EmitterKind::WallHeating => "wall_heating",
             };
             e.id = unique_id(if e.id.is_empty() { base } else { &e.id }, &mut oids);
+            crate::util::tidy_valves(&mut e.entity_id, &mut e.extra_valves);
             if let Some(p) = &mut e.polygon {
                 *p = geom::clean(p);
                 geom::orient(p);

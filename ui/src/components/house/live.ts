@@ -130,21 +130,28 @@ function roomLive(r: DRoom, areaStates: State[], placed: (State | undefined)[]):
   return { felt, humidity, action, windowOpen: false, zone: null, ...occ };
 }
 
-/** "heat" / "cool" when the emitter is running, else null. */
+/** Can have several valves (one per pipe loop) that work together. */
+export const hasValves = (kind: Emitter["kind"]) => kind === "underfloor" || kind === "wall_heating";
+
+/** Every entity linked to an emitter: `entity_id`, then its further valves. */
+export const emitterEntities = (e: { entity_id?: string | null; extra_valves?: string[] }): string[] => [...(e.entity_id ? [e.entity_id] : []), ...(e.extra_valves ?? [])];
+
+/** "heat" / "cool" when the emitter is running (any of its valves open), else null. */
 export function emitterState(e: Emitter, room: RoomLive | undefined): "heat" | "cool" | null {
   const isAc = e.kind === "ac";
-  if (e.entity_id) {
-    const st = entity(e.entity_id)();
-    const d = domainOf(e.entity_id);
-    if (st) {
-      if (d === "climate") {
+  const ids = emitterEntities(e);
+  if (ids.length) {
+    for (const id of ids) {
+      const st = entity(id)();
+      if (!st) continue;
+      if (domainOf(id) === "climate") {
         const a = String(st.attributes.hvac_action ?? "");
         if (a === "heating") return "heat";
-        if (a === "cooling") return isAc ? "cool" : null;
+        if (a === "cooling" && isAc) return "cool";
       } else if (st.state === "on" || st.state === "open" || st.state === "opening") return isAc ? "cool" : "heat";
     }
     for (const z of heating()?.zones ?? [])
-      for (const s of z.emitters ?? []) if (s.entity_id === e.entity_id && s.on) return isAc && z.hvac_action !== "heating" ? "cool" : "heat";
+      for (const s of z.emitters ?? []) if (s.on && emitterEntities(s).some((id) => ids.includes(id))) return isAc && z.hvac_action !== "heating" ? "cool" : "heat";
     return null;
   }
   if (room?.action === "heating") return "heat";

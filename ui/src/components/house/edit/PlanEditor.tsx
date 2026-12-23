@@ -1,10 +1,10 @@
 // i18n: strict
 // Hand editor for the house plan (#64): a top-down drawing of one floor. Drag a room to move it, its corners and
-// walls to reshape it (snapping to the grid and to neighbouring walls); rename, split, merge, delete rooms, set
-// ceiling heights; add, rename, reorder and delete floors. Every change is saved at once through house.set_plan
+// walls to reshape it (snapping to the grid and to neighbouring walls), with the wall lengths beside them; rename, split, merge, delete rooms, set
+// ceiling heights; place radiators, heated floors and walls, the boiler, equipment and devices (Things.tsx); add, rename, reorder and delete floors. Every change is saved at once through house.set_plan
 // (the hub validates it, house/derive.rs) with Undo / Redo; the house behind the dialog follows live.
 // Keyboard: Tab to a room or a handle, arrows move it (Shift = 50 cm), Delete removes, Enter on a wall adds a
-// corner, Ctrl/Cmd+Z / Shift+Ctrl/Cmd+Z undo / redo, Escape deselects.
+// corner, Enter on the selected room renames it (as a double click does); while placing, Enter on a room puts it there, Ctrl/Cmd+Z / Shift+Ctrl/Cmd+Z undo / redo, Escape deselects.
 import { Icon } from "@rivetjs/kit/icon";
 import { computed, signal, untrack, type Signal } from "@rivetjs/reactivity";
 import { clientEffect, For, ref, Show } from "@rivetjs/runtime/dom";
@@ -21,7 +21,7 @@ import { api, errorMessage } from "../../../api/client.ts";
 import { house, loadHouse, type Floor, type HousePlan, type Room } from "../../../api/house.ts";
 import { areas } from "../../../api/store.ts";
 import { t } from "../../../lib/i18n.ts";
-import { FIELD } from "../../common.tsx";
+import { FIELD, FormDialog } from "../../common.tsx";
 import { confirm } from "../../confirm.tsx";
 import { NumInput } from "../../DateTimeInputs.tsx";
 import { Tip } from "../../Tip.tsx";
@@ -35,6 +35,7 @@ import {
   edgeNormal,
   adoptAreas,
   dist,
+  freeName,
   freeSpot,
   insertCorner,
   mergePolygons,
@@ -42,6 +43,7 @@ import {
   neighbours,
   pinchView,
   problem,
+  resizeCursor,
   segDist,
   snapDelta,
   snapEdgeOffset,
@@ -49,10 +51,15 @@ import {
   splitInHalf,
   sub,
   tidy,
+  wallLabels,
+  type Box,
   type PolygonProblem,
   type Pt,
   type View,
+  zoneProblem,
 } from "./geometry.ts";
+import { badgeBox, newThingName, PlaceMenu, ThingBadge, ThingBody, thingName, ThingPanel } from "./Things.tsx";
+import { cover, inRoom, keyOf, moveThing, placeThing, recordOf, refitCovers, removeThing, roomAt, samePolygon, shiftBy, thingsOn, type NewThing, type Thing, type ThingRef } from "./things.ts";
 
 const GRID = 0.1;
 /** Snap distance and handle sizes, in screen pixels. */
@@ -60,7 +67,13 @@ const SNAP_PX = 10;
 const HANDLE_PX = 7;
 /** Reach of a handle under a finger, screen pixels (never more than a third of its wall, so the room stays draggable). */
 const TOUCH_PX = 18;
-/** Two taps on a handle within this time are a double tap (ms). */
+/** Width of the strip along a selected room's wall that drags the wall, screen pixels. */
+const WALL_PX = 10;
+/** Cursor over a wall, by the direction it moves in. */
+const WALL_CURSOR = { ew: "cursor-ew-resize", ns: "cursor-ns-resize", nwse: "cursor-nwse-resize", nesw: "cursor-nesw-resize" };
+/** Text on the drawing: a surface-coloured outline keeps it readable over lines. */
+const HALO = "pointer-events-none stroke-surface [paint-order:stroke] [stroke-linejoin:round]";
+/** Two taps on a room or a handle within this time are a double tap (ms). */
 const DOUBLE_TAP_MS = 350;
 /** Undo entries kept. */
 const HISTORY = 50;
@@ -71,6 +84,20 @@ const clone = (p: HousePlan): HousePlan => structuredClone(p);
 const newId = (prefix: string) => `${prefix}_${Math.random().toString(36).slice(2, 8)}`;
 /** Isolated left to right, or Hebrew and Arabic would show "m² 6.8". */
 const fmtArea = (m2: number) => `\u2066${m2.toFixed(1)} m²\u2069`;
+const fmtLength = (m: number) => `\u2066${m.toFixed(2)} m\u2069`;
+
+/** Where a room's name and area go, and the space they take. */
+function nameLabel(name: string, poly: Pt[], mpp: number) {
+  const [x, y] = centroid(poly);
+  const [x0, , x1] = bbox(poly);
+  // shrink the name to fit the room (down to 8 px); the area line only where there is room for it
+  const widthPx = (x1 - x0) / mpp - 8;
+  const size = Math.max(8, Math.min(12, widthPx / Math.max(3, name.length * 0.6)));
+  const showArea = widthPx > 56 && size >= 10;
+  const half = Math.max(name.length * size * 0.3, showArea ? 22 : 0) * mpp;
+  const box: Box = [x - half, y - size * mpp, x + half, y + (showArea ? 18 : 3) * mpp];
+  return { x, y, size, showArea, box };
+}
 
 // Saves outlive the dialog (closing it right after a change still saves), so the queue is shared: a dialog opened
 // again meanwhile starts from the plan still on its way, not from the older one the hub has.
@@ -92,9 +119,19 @@ type Drag =
   | { kind: "corner"; room: string; i: number; start: Pt; orig: Pt[]; moved: boolean }
   | { kind: "edge"; room: string; i: number; start: Pt; orig: Pt[]; moved: boolean }
   | { kind: "room"; room: string; start: Pt; orig: Pt[]; moved: boolean }
+  | { kind: "thing"; thing: Thing; start: Pt; moved: boolean }
   | { kind: "pan"; start: Pt; view: View; mpp: number; moved: boolean }
   | { kind: "pinch"; view: View; from: [Pt, Pt]; moved: boolean };
+/** What the corner and wall handles act on: the selected room, or a heated floor / solar array (`zone`). */
+interface Shape {
+  /** Room id, or the key of the zone. */
+  id: string;
+  name: string;
+  polygon: Pt[];
+  zone: Thing | null;
+}
 interface Live {
+  /** Id of the shape. */
   room: string;
   poly: Pt[];
   problem: PolygonProblem | null;
@@ -125,6 +162,30 @@ function Editor(props: { onClose: () => void }) {
   const sel = signal<string | null>(null);
   const selRoom = computed(() => rooms().find((r) => r.id === sel()) ?? null);
   const live = signal<Live | null>(null);
+  /** A thing being dragged: the plan as it would be saved. */
+  const liveThing = signal<{ key: string; plan: HousePlan } | null>(null);
+  const things = computed(() => thingsOn(liveThing()?.plan ?? draft(), floorId()));
+  /** Selected thing (never together with a room). */
+  const pick = signal<string | null>(null);
+  const picked = computed(() => things().find((x) => x.key === pick()) ?? null);
+  /** Waiting for a tap on the plan that says where this goes. */
+  const placing = signal<NewThing | null>(null);
+  const select = (room: string | null) => {
+    pick.set(null);
+    sel.set(room);
+  };
+  const selectThing = (key: string) => {
+    sel.set(null);
+    pick.set(key);
+  };
+  /** Gone from the plan (undo) = not selected. */
+  const pickedKey = computed(() => picked()?.key ?? null);
+  const shape = computed((): Shape | null => {
+    const x = picked();
+    if (x?.polygon) return { id: x.key, name: thingName(x), polygon: x.polygon, zone: x };
+    const room = selRoom();
+    return room && { id: room.id, name: room.name, polygon: room.polygon, zone: null };
+  });
   const note = signal("");
   const saving = signal<"idle" | "saving" | "saved" | "error">("idle");
 
@@ -194,7 +255,8 @@ function Editor(props: { onClose: () => void }) {
   clientEffect(() => {
     floorId();
     view.set(untrack(fit));
-    sel.set(null);
+    select(null);
+    placing.set(null);
   });
 
   // ---------------------------------------------------------------- saving + history
@@ -305,17 +367,28 @@ function Editor(props: { onClose: () => void }) {
 
   // ---------------------------------------------------------------- room geometry
   const others = (roomId: string) => rooms().filter((r) => r.id !== roomId).map((r) => r.polygon);
+  const check = (id: string, zone: Thing | null | undefined, poly: Pt[]): PolygonProblem | null => {
+    if (!zone) return problem(poly, others(id));
+    const f = floor();
+    if (!inRoom(zone.kind) || !f) return zoneProblem(poly, null);
+    // it may go to another room, but not lie across two
+    const room = roomAt(f, centroid(poly));
+    return room ? zoneProblem(poly, room.polygon) : "outside";
+  };
   const opts = () => ({ grid: GRID, tol: SNAP_PX * mpp() });
   const explain = (p: PolygonProblem) => note.set(t(`home.planedit.problem.${p}`));
 
   /** Save a new outline for a room; doors and windows on a moved wall, and what stands in a moved room, come along. */
   const reshape = (l: Live, key = "") => {
     if (l.problem) return explain(l.problem);
+    const zone = things().find((x) => x.key === l.room);
+    if (zone) return edit((p, f) => moveThing(p, f, zone.ref, { polygon: l.poly }), key);
     edit((p, f) => {
       const r = f.rooms.find((x) => x.id === l.room);
       if (!r) return false;
       const old = r.polygon;
       r.polygon = l.poly.map(tidy);
+      if (!l.delta) refitCovers(f, r.id, old, r.polygon);
       const shift = (at: Pt, by: Pt): Pt => tidy(add(at, by));
       if (l.delta) {
         const d = l.delta;
@@ -326,7 +399,11 @@ function Editor(props: { onClose: () => void }) {
           if (e.at) e.at = shift(e.at, d);
           if (e.polygon) e.polygon = e.polygon.map((q) => shift(q, d));
         }
-        for (const q of f.equipment ?? []) if (contains(old, q.at)) q.at = shift(q.at, d);
+        for (const q of f.equipment ?? []) {
+          if (!contains(old, q.at)) continue;
+          q.at = shift(q.at, d);
+          if (q.polygon) q.polygon = q.polygon.map((c) => shift(c, d));
+        }
         for (const pl of p.placements)
           if (pl.floor_id === f.id && contains(old, [pl.x, pl.y])) [pl.x, pl.y] = shift([pl.x, pl.y], d);
         if (p.heat_source && p.heat_source.floor_id === f.id && contains(old, p.heat_source.at)) p.heat_source.at = shift(p.heat_source.at, d);
@@ -337,6 +414,9 @@ function Editor(props: { onClose: () => void }) {
         const b = old[(l.edge.i + 1) % old.length];
         for (const o of [...f.doors, ...f.windows]) if (segDist(o.at, a, b).d < 0.15) o.at = shift(o.at, by);
         for (const e of f.emitters) if (e.room_id === r.id && e.at && segDist(e.at, a, b).d < 0.3) e.at = shift(e.at, by);
+        for (const q of f.equipment ?? []) if (contains(old, q.at) && segDist(q.at, a, b).d < 0.5) q.at = shift(q.at, by);
+        const hs = p.heat_source;
+        if (hs && hs.floor_id === f.id && contains(old, hs.at) && segDist(hs.at, a, b).d < 0.5) hs.at = shift(hs.at, by);
       }
     }, key);
   };
@@ -347,27 +427,82 @@ function Editor(props: { onClose: () => void }) {
     return e.key === "ArrowLeft" ? [-s, 0] : e.key === "ArrowRight" ? [s, 0] : e.key === "ArrowUp" ? [0, -s] : e.key === "ArrowDown" ? [0, s] : null;
   };
 
-  const moveCornerBy = (room: Room, i: number, d: Pt) => {
-    const poly = room.polygon.map((q, k) => (k === i ? tidy(add(q, d)) : q));
-    reshape({ room: room.id, poly, problem: problem(poly, others(room.id)) }, `corner:${room.id}:${i}`);
+  const moveCornerBy = (x: Shape, i: number, d: Pt) => {
+    const poly = x.polygon.map((q, k) => (k === i ? tidy(add(q, d)) : q));
+    reshape({ room: x.id, poly, problem: check(x.id, x.zone, poly) }, `corner:${x.id}:${i}`);
   };
   const moveRoomBy = (room: Room, d: Pt) => {
     const poly = room.polygon.map((q) => tidy(add(q, d)));
     reshape({ room: room.id, poly, problem: problem(poly, others(room.id)), delta: d }, `room:${room.id}`);
   };
-  const moveEdgeBy = (room: Room, i: number, by: number) => {
-    const poly = moveEdge(room.polygon, i, by);
-    reshape({ room: room.id, poly, problem: problem(poly, others(room.id)), edge: { i, by } }, `edge:${room.id}:${i}`);
+  const moveEdgeBy = (x: Shape, i: number, by: number) => {
+    const poly = moveEdge(x.polygon, i, by);
+    reshape({ room: x.id, poly, problem: check(x.id, x.zone, poly), edge: { i, by } }, `edge:${x.id}:${i}`);
   };
-  const removeCorner = (room: Room, i: number) => {
-    if (room.polygon.length <= 3) return note.set(t("home.planedit.problem.corners"));
-    const poly = room.polygon.filter((_, k) => k !== i);
-    reshape({ room: room.id, poly, problem: problem(poly, others(room.id)) });
+  const removeCorner = (x: Shape, i: number) => {
+    if (x.polygon.length <= 3) return note.set(t("home.planedit.problem.corners"));
+    const poly = x.polygon.filter((_, k) => k !== i);
+    reshape({ room: x.id, poly, problem: check(x.id, x.zone, poly) });
   };
-  const addCorner = (room: Room, i: number) => reshape({ room: room.id, poly: insertCorner(room.polygon, i), problem: null });
+  const addCorner = (x: Shape, i: number) => reshape({ room: x.id, poly: insertCorner(x.polygon, i), problem: null });
+
+  // ---------------------------------------------------------------- things
+  const startPlacing = (what: NewThing) => {
+    select(null);
+    note.set("");
+    placing.set(what);
+  };
+  const putAt = (p: Pt) => {
+    const what = placing();
+    if (!what) return;
+    let ref: ThingRef | null = null;
+    const id = newId(what.type === "emitter" || what.type === "equipment" ? what.kind : what.type);
+    edit((plan, f) => {
+      ref = placeThing(plan, f, what, p, id, newThingName({ type: "source" }));
+      return ref !== null;
+    });
+    // still placing: the next tap can be a better one
+    if (!ref) return note.set(t("home.planedit.need_room"));
+    placing.set(null);
+    selectThing(keyOf(ref));
+  };
+  /** `plan` with the thing moved by `d` (null = it can't go there). */
+  const movedThing = (x: Thing, d: Pt, snap: boolean): { plan: HousePlan; problem: PolygonProblem | null } | null => {
+    const plan = clone(draft());
+    const f = plan.floors.find((y) => y.id === floorId());
+    if (!f) return null;
+    if (x.polygon) {
+      const poly = shiftBy(x.polygon, snap ? snapDelta(x.polygon, d, others(""), opts()) : d);
+      return moveThing(plan, f, x.ref, { polygon: poly }) ? { plan, problem: check(x.key, x, poly) } : null;
+    }
+    return moveThing(plan, f, x.ref, { at: add(x.at, d) }) ? { plan, problem: null } : null;
+  };
+  const moveThingBy = (x: Thing, d: Pt) => {
+    const m = movedThing(x, d, false);
+    if (!m) return note.set(t("home.planedit.need_room"));
+    if (m.problem) return explain(m.problem);
+    commit(m.plan, `thing:${x.key}`);
+  };
+  const deleteThing = (x: Thing) => {
+    edit((plan) => removeThing(plan, x.ref));
+    select(null);
+    note.set("");
+  };
+  const patchThing = (ref: ThingRef, fields: Record<string, unknown>, key: string) =>
+    edit((plan, f) => {
+      const x = recordOf(plan, ref);
+      if (!x) return false;
+      Object.assign(x, fields);
+      if (ref.type === "emitter") delete (x as { assumed?: boolean }).assumed;
+      // a longer radiator or a bigger tank may need another spot on its wall
+      const now = thingsOn(plan, f.id).find((y) => y.key === keyOf(ref));
+      if (now?.width && ("length_m" in fields || "capacity_l" in fields)) moveThing(plan, f, ref, { at: now.at });
+    }, key && `${keyOf(ref)}:${key}`);
 
   // ---------------------------------------------------------------- pointer
   let drag: Drag | null = null;
+  /** Why the dragged heated floor can't be dropped here. */
+  const thingProblem = signal<PolygonProblem | null>(null);
   /** Fingers (or the mouse) that are down, in screen pixels. */
   const down = new Map<number, Pt>();
   let lastTap = { id: "", at: 0 };
@@ -380,13 +515,14 @@ function Editor(props: { onClose: () => void }) {
     else {
       // a second finger: whatever the first one was dragging goes back, the two zoom and pan
       live.set(null);
+      liveThing.set(null);
       const [a, b] = [...down.values()];
       drag = down.size === 2 ? { kind: "pinch", view: shown(), from: [a, b], moved: true } : null;
     }
   };
   const grab = (e: PointerEvent, kind: "corner" | "edge", i: number) => {
-    const r = selRoom();
-    if (r) begin(e, { kind, room: r.id, i, start: toPlan(e), orig: r.polygon, moved: false });
+    const x = shape();
+    if (x) begin(e, { kind, room: x.id, i, start: toPlan(e), orig: x.polygon, moved: false });
   };
   const onMove = (e: PointerEvent) => {
     if (!down.has(e.pointerId)) return;
@@ -412,16 +548,25 @@ function Editor(props: { onClose: () => void }) {
     const raw = sub(at, d.start);
     if (!d.moved && Math.hypot(raw[0], raw[1]) < 3 * mpp()) return;
     d.moved = true;
+    if (d.kind === "thing") {
+      const m = movedThing(d.thing, raw, true);
+      note.set(m ? "" : t("home.planedit.need_room"));
+      thingProblem.set(m?.problem ?? null);
+      // no spot under the pointer: it waits at the last one
+      if (m) liveThing.set({ key: d.thing.key, plan: m.plan });
+      return;
+    }
     const o = others(d.room);
+    const zone = shape()?.id === d.room ? shape()?.zone : null;
     if (d.kind === "corner") {
       const p = snapPoint(add(d.orig[d.i], raw), o, opts());
       const poly = d.orig.map((q, k) => (k === d.i ? p : q));
-      live.set({ room: d.room, poly, problem: problem(poly, o) });
+      live.set({ room: d.room, poly, problem: check(d.room, zone, poly) });
     } else if (d.kind === "edge") {
       const n = edgeNormal(d.orig, d.i);
       const by = snapEdgeOffset(d.orig, d.i, raw[0] * n[0] + raw[1] * n[1], o, opts());
       const poly = moveEdge(d.orig, d.i, by);
-      live.set({ room: d.room, poly, problem: problem(poly, o), edge: { i: d.i, by } });
+      live.set({ room: d.room, poly, problem: check(d.room, zone, poly), edge: { i: d.i, by } });
     } else {
       const delta = snapDelta(d.orig, raw, o, opts());
       const poly = d.orig.map((q) => tidy(add(q, delta)));
@@ -433,29 +578,43 @@ function Editor(props: { onClose: () => void }) {
     const d = drag;
     drag = null;
     const l = live();
+    const lt = liveThing();
+    const bad = thingProblem();
     live.set(null);
+    liveThing.set(null);
+    thingProblem.set(null);
     // the system took the touch away (a gesture, a call): leave the room as it was
     if (!d || d.kind === "pinch" || e.type === "pointercancel") return;
     if (d.kind === "pan") {
-      if (!d.moved) sel.set(null);
+      if (d.moved) return;
+      if (placing()) putAt(toPlan(e));
+      else select(null);
+      return;
+    }
+    if (d.kind === "thing") {
+      if (bad) explain(bad);
+      else if (d.moved && lt) commit(lt.plan);
       return;
     }
     if (d.moved) {
       if (l) reshape(l);
       return;
     }
-    if (d.kind !== "room") tap(d);
+    tap(d);
   };
-  /** Double click / double tap on a handle (browsers don't all send dblclick for touch). */
-  const tap = (d: { kind: "corner" | "edge"; room: string; i: number }) => {
-    const id = `${d.kind}:${d.room}:${d.i}`;
+  /** Double click / double tap on a room or a handle (browsers don't all send dblclick for touch). */
+  const tap = (d: { kind: "room"; room: string } | { kind: "corner" | "edge"; room: string; i: number }) => {
+    const id = d.kind === "room" ? `room:${d.room}` : `${d.kind}:${d.room}:${d.i}`;
     const now = Date.now();
     const twice = lastTap.id === id && now - lastTap.at < DOUBLE_TAP_MS;
     lastTap = twice ? { id: "", at: 0 } : { id, at: now };
+    if (!twice) return;
     const r = selRoom();
-    if (!twice || !r) return;
-    if (d.kind === "corner") removeCorner(r, d.i);
-    else addCorner(r, d.i);
+    const x = shape();
+    if (d.kind === "room") return r ? askName(r) : undefined;
+    if (!x) return;
+    if (d.kind === "corner") removeCorner(x, d.i);
+    else addCorner(x, d.i);
   };
 
   // ---------------------------------------------------------------- room actions
@@ -470,30 +629,40 @@ function Editor(props: { onClose: () => void }) {
       .map((i) => list[i])
       .filter((x) => x.id !== r.id);
   });
+  /** Of the whole house: the hub finds a new room's area by its name. */
+  const roomNames = (p: HousePlan) => p.floors.flatMap((f) => f.rooms.map((r) => r.name));
   const addRoom = () => {
     const id = newId("room");
-    edit((_, f) => {
-      const n = f.rooms.length + 1;
-      f.rooms.push({ id, name: t("home.planedit.new_room", { n }), area_id: null, polygon: freeSpot(f.rooms.map((r) => r.polygon), 3, 3), ceiling_m: null, kind: null });
+    edit((p, f) => {
+      const name = freeName(roomNames(p), f.rooms.length + 1, (n) => t("home.planedit.new_room", { n }));
+      f.rooms.push({ id, name, area_id: null, polygon: freeSpot(f.rooms.map((r) => r.polygon), 3, 3), ceiling_m: null, kind: null });
     });
-    sel.set(id);
+    select(id);
     view.set(fit());
   };
   const split = (room: Room) => {
     const parts = splitInHalf(room.polygon, GRID);
     if (!parts) return note.set(t("home.planedit.split_failed"));
     const id = newId("room");
-    edit((_, f) => {
+    edit((p, f) => {
       const r = f.rooms.find((x) => x.id === room.id);
       if (!r) return false;
       r.polygon = parts[0];
-      f.rooms.push({ id, name: `${room.name} 2`, area_id: null, polygon: parts[1], ceiling_m: room.ceiling_m, kind: room.kind });
+      f.rooms.push({ id, name: freeName(roomNames(p), 2, (n) => `${room.name} ${n}`), area_id: null, polygon: parts[1], ceiling_m: room.ceiling_m, kind: room.kind });
       // emitters go with the half they are in
+      const halves: Floor["emitters"] = [];
       for (const e of f.emitters) {
         if (e.room_id !== room.id) continue;
+        // a heated floor wall to wall becomes one in each half
+        if (e.polygon && inRoom(e.kind) && samePolygon(e.polygon, cover(room.polygon))) {
+          e.polygon = cover(parts[0]);
+          halves.push({ ...e, id: newId(e.kind), polygon: cover(parts[1]), room_id: id });
+          continue;
+        }
         const at = e.at ?? (e.polygon ? centroid(e.polygon) : null);
         if (at && contains(parts[1], at)) e.room_id = id;
       }
+      f.emitters.push(...halves);
     });
     note.set(t("home.planedit.split_done"));
   };
@@ -532,6 +701,20 @@ function Editor(props: { onClose: () => void }) {
       if (r) r.name = v;
     });
   };
+  const renameOpen = signal(false);
+  const renaming = signal<string | null>(null);
+  const newName = signal("");
+  const askName = (room: Room) => {
+    renaming.set(room.id);
+    newName.set(room.name);
+    renameOpen.set(true);
+  };
+  const saveName = () => {
+    const room = rooms().find((r) => r.id === renaming());
+    if (!newName().trim()) return;
+    renameOpen.set(false);
+    if (room) rename(room, newName());
+  };
   const setCeiling = (room: Room, v: number | null) =>
     edit((_, f) => {
       const r = f.rooms.find((x) => x.id === room.id);
@@ -545,7 +728,7 @@ function Editor(props: { onClose: () => void }) {
     const id = newId("floor");
     const top = floors().at(-1);
     edit((p) => {
-      p.floors.push({ id, name: t("home.planedit.new_floor", { n: p.floors.length + 1 }), level: (top?.level ?? -1) + 1, height_m: top?.height_m ?? 2.8, rooms: [], doors: [], windows: [], stairs: [], emitters: [] });
+      p.floors.push({ id, name: freeName(p.floors.map((f) => f.name), p.floors.length + 1, (n) => t("home.planedit.new_floor", { n })), level: (top?.level ?? -1) + 1, height_m: top?.height_m ?? 2.8, rooms: [], doors: [], windows: [], stairs: [], emitters: [] });
     });
     floorKey.set(id);
   };
@@ -593,9 +776,12 @@ function Editor(props: { onClose: () => void }) {
       e.preventDefault();
       redo();
     } else if (e.key === "Escape" && !typing) {
-      if (sel()) {
+      if (placing()) {
         e.preventDefault();
-        sel.set(null);
+        placing.set(null);
+      } else if (sel() || pick()) {
+        e.preventDefault();
+        select(null);
       } else props.onClose();
     }
   };
@@ -619,23 +805,46 @@ function Editor(props: { onClose: () => void }) {
     }
     return lines;
   });
+  /** Wall lengths: all of the selected room's, the others' where they fit. */
+  const lengths = computed(() => {
+    const m = mpp();
+    const list = rooms().map((r) => ({ id: r.id, name: r.name, poly: polyOf(r), selected: r.id === sel() }));
+    const taken = list.map((r) => nameLabel(r.name, r.poly, m).box);
+    for (const x of things()) taken.push(badgeBox(x, m));
+    // the selected room picks its spots first
+    list.sort((a, b) => Number(b.selected) - Number(a.selected));
+    return list.flatMap((r) => wallLabels(r.poly, taken, { mpp: m, all: r.selected, format: (l) => `${l.toFixed(2)} m` }).map((l) => ({ ...l, id: `${r.id}:l${l.i}`, selected: r.selected })));
+  });
   const handles = computed(() => {
-    const r = selRoom();
-    if (!r) return { corners: [], edges: [] };
-    const poly = polyOf(r);
+    const r = shape();
+    if (!r || placing()) return { corners: [], edges: [] };
+    const l = live();
+    const poly = l && l.room === r.id ? l.poly : r.polygon;
     const wall = poly.map((p, i) => dist(p, poly[(i + 1) % poly.length]));
+    const strip = Math.min(WALL_PX * mpp(), Math.min(...wall) / 3);
     const reach = (m: number) => Math.min(TOUCH_PX * mpp(), m / 3);
     return {
       corners: poly.map((p, i) => ({ id: `${r.id}:c${i}`, i, p, hit: reach(Math.min(wall[i], wall[(i + wall.length - 1) % wall.length])) })),
       edges: poly.map((p, i) => {
         const q = poly[(i + 1) % poly.length];
-        return { id: `${r.id}:e${i}`, i, p: [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2] as Pt, vertical: Math.abs(p[0] - q[0]) < Math.abs(p[1] - q[1]), hit: reach(wall[i]) };
+        return { id: `${r.id}:e${i}`, i, a: p, b: q, strip, length: wall[i], cursor: WALL_CURSOR[resizeCursor(poly, i)], p: [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2] as Pt, vertical: Math.abs(p[0] - q[0]) < Math.abs(p[1] - q[1]), hit: reach(wall[i]) };
       }),
     };
   });
-  const liveProblem = computed(() => live()?.problem ?? null);
+  const liveProblem = computed(() => live()?.problem ?? thingProblem());
+  /** Things as drawn: a heated floor follows its handles, what stands in a dragged room comes along. */
+  const drawn = computed(() => {
+    const l = live();
+    if (!l) return things();
+    const d = l.delta;
+    return things().map((x) => {
+      if (l.room === x.key) return { ...x, polygon: l.poly };
+      if (!d || x.room?.id !== l.room) return x;
+      return { ...x, at: add(x.at, d), polygon: x.polygon && shiftBy(x.polygon, d), room: { ...x.room, polygon: l.poly } };
+    });
+  });
   const status = computed(() =>
-    liveProblem() ? t(`home.planedit.problem.${liveProblem()!}`) : note() || (saving() === "saving" ? t("home.planedit.saving") : saving() === "saved" ? t("home.planedit.saved") : t("home.planedit.hint")),
+    liveProblem() ? t(`home.planedit.problem.${liveProblem()!}`) : note() || (placing() ? t("home.house.tap_where", { name: newThingName(placing()!) }) : saving() === "saving" ? t("home.planedit.saving") : saving() === "saved" ? t("home.planedit.saved") : t("home.planedit.hint")),
   );
 
   return (
@@ -652,6 +861,7 @@ function Editor(props: { onClose: () => void }) {
             </Segment>
           ));
         }}
+        <PlaceMenu placed={() => new Set(draft().placements.map((p) => p.entity_id))} onPlace={startPlacing} />
         <Tip label={t("home.planedit.add_floor")}>
           <Button size="sm" variant="secondary" isIconOnly aria-label={t("home.planedit.add_floor")} onPress={addFloor}>
             <Icon icon={Layers} size={16} />
@@ -678,7 +888,7 @@ function Editor(props: { onClose: () => void }) {
         <div class="relative min-h-[16rem] min-w-0 flex-1 landscape:min-h-0 overflow-hidden rounded-2xl border border-separator bg-surface-secondary/40">
           <svg
             ref={svg}
-            class="block h-full w-full touch-none select-none"
+            class={["block h-full w-full touch-none select-none", placing() && "cursor-crosshair [&_*]:cursor-crosshair!"]}
             viewBox={shown().join(" ")}
             preserveAspectRatio="xMidYMid meet"
             role="application"
@@ -693,7 +903,7 @@ function Editor(props: { onClose: () => void }) {
               {(g) => <path d={g().d} class={g().minor ? "stroke-separator/40" : "stroke-separator"} stroke-width={mpp()} fill="none" />}
             </For>
             <For each={below()} by={(r) => r.id}>
-              {(r) => <polygon points={r().polygon.map((p) => p.join(",")).join(" ")} class="fill-none stroke-muted/40" stroke-width={mpp()} stroke-dasharray={`${4 * mpp()} ${4 * mpp()}`} />}
+              {(r) => <polygon points={r().polygon.map((p) => p.join(",")).join(" ")} class="fill-muted/10" />}
             </For>
             <For each={rooms()} by={(r) => r.id}>
               {(r) => (
@@ -704,23 +914,101 @@ function Editor(props: { onClose: () => void }) {
                   invalid={live()?.room === r().id && !!live()?.problem}
                   mpp={mpp()}
                   onDown={(e) => {
-                    sel.set(r().id);
+                    // the tap is the spot (the canvas handles it)
+                    if (placing()) return;
+                    select(r().id);
                     begin(e, { kind: "room", room: r().id, start: toPlan(e), orig: r().polygon, moved: false });
                   }}
                   onKey={(e) => {
                     const d = arrow(e);
                     if (d) {
                       e.preventDefault();
-                      sel.set(r().id);
+                      select(r().id);
                       moveRoomBy(r(), d);
                     } else if (e.key === "Enter" || e.key === " ") {
                       e.preventDefault();
-                      sel.set(r().id);
+                      if (placing()) putAt(centroid(r().polygon));
+                      else if (e.key === "Enter" && sel() === r().id) askName(r());
+                      else select(r().id);
                     } else if (e.key === "Delete" || e.key === "Backspace") {
                       e.preventDefault();
                       void removeRoom(r());
                     }
                   }}
+                />
+              )}
+            </For>
+            <For each={drawn()} by={(x) => x.key}>
+              {(x) => <ThingBody thing={x()} selected={pick() === x().key} invalid={!!liveProblem() && pick() === x().key} mpp={mpp()} />}
+            </For>
+            {/* the walls of the floor below stay visible through this floor's rooms */}
+            <For each={below()} by={(r) => r.id}>
+              {(r) => (
+                <polygon
+                  points={r().polygon.map((p) => p.join(",")).join(" ")}
+                  class="pointer-events-none fill-none stroke-muted/80"
+                  stroke-width={1.5 * mpp()}
+                  stroke-dasharray={`${6 * mpp()} ${4 * mpp()}`}
+                />
+              )}
+            </For>
+            <For each={rooms()} by={(r) => r.id}>
+              {(r) => <RoomName name={r().name} poly={polyOf(r())} mpp={mpp()} />}
+            </For>
+            <For each={lengths()} by={(l) => l.id}>
+              {(l) => (
+                <text
+                  transform={`translate(${l().at[0]} ${l().at[1]}) rotate(${l().angle})`}
+                  text-anchor="middle"
+                  dominant-baseline="central"
+                  stroke-width={3 * mpp()}
+                  class={[HALO, "tabular-nums", l().selected ? "fill-accent font-medium" : "fill-muted"]}
+                  font-size={10 * mpp()}
+                  aria-hidden="true"
+                >
+                  {l().text}
+                </text>
+              )}
+            </For>
+            <For each={drawn()} by={(x) => x.key}>
+              {(x) => (
+                <ThingBadge
+                  thing={x()}
+                  selected={pick() === x().key}
+                  mpp={mpp()}
+                  onDown={(e) => {
+                    if (placing()) return;
+                    selectThing(x().key);
+                    begin(e, { kind: "thing", thing: x(), start: toPlan(e), moved: false });
+                  }}
+                  onKey={(e) => {
+                    const d = arrow(e);
+                    if (d) {
+                      e.preventDefault();
+                      selectThing(x().key);
+                      moveThingBy(x(), d);
+                    } else if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      if (!placing()) selectThing(x().key);
+                    } else if (e.key === "Delete" || e.key === "Backspace") {
+                      e.preventDefault();
+                      deleteThing(x());
+                    }
+                  }}
+                />
+              )}
+            </For>
+            <For each={handles().edges} by={(h) => h.id}>
+              {(h) => (
+                <line
+                  x1={h().a[0]}
+                  y1={h().a[1]}
+                  x2={h().b[0]}
+                  y2={h().b[1]}
+                  class={["stroke-transparent", h().cursor]}
+                  stroke-width={h().strip}
+                  aria-hidden="true"
+                  onPointerDown={(e: PointerEvent) => grab(e, "edge", h().i)}
                 />
               )}
             </For>
@@ -735,14 +1023,14 @@ function Editor(props: { onClose: () => void }) {
                   width={(h().vertical ? 5 : 12) * mpp()}
                   height={(h().vertical ? 12 : 5) * mpp()}
                   rx={2.5 * mpp()}
-                  class="cursor-move fill-surface stroke-accent outline-none focus-visible:fill-accent"
+                  class={["fill-surface stroke-accent outline-none focus-visible:fill-accent", h().cursor]}
                   stroke-width={1.5 * mpp()}
                   tabIndex={0}
                   role="button"
-                  aria-label={t("home.planedit.wall_handle", { n: h().i + 1, room: selRoom()?.name ?? "" })}
+                  aria-label={`${t("home.planedit.wall_handle", { n: h().i + 1, room: shape()?.name ?? "" })} ${fmtLength(h().length)}`}
                   onPointerDown={(e: PointerEvent) => grab(e, "edge", h().i)}
                   onKeyDown={(e: KeyboardEvent) => {
-                    const r = selRoom();
+                    const r = shape();
                     if (!r) return;
                     const d = arrow(e);
                     if (d) {
@@ -771,10 +1059,10 @@ function Editor(props: { onClose: () => void }) {
                   stroke-width={2 * mpp()}
                   tabIndex={0}
                   role="button"
-                  aria-label={t("home.planedit.corner_handle", { n: h().i + 1, room: selRoom()?.name ?? "" })}
+                  aria-label={t("home.planedit.corner_handle", { n: h().i + 1, room: shape()?.name ?? "" })}
                   onPointerDown={(e: PointerEvent) => grab(e, "corner", h().i)}
                   onKeyDown={(e: KeyboardEvent) => {
-                    const r = selRoom();
+                    const r = shape();
                     if (!r) return;
                     const d = arrow(e);
                     if (d) {
@@ -818,8 +1106,16 @@ function Editor(props: { onClose: () => void }) {
         <aside class="flex w-full shrink-0 flex-col gap-3 overflow-y-auto md:w-72 landscape:w-64">
           {() => {
             const id = sel();
+            const key = pickedKey();
             return untrack(() =>
-              id ? (
+              key ? (
+                <ThingPanel
+                  thing={picked}
+                  record={() => (picked() ? recordOf(draft(), picked()!.ref) : null)}
+                  patch={(fields, k) => picked() && patchThing(picked()!.ref, fields, k)}
+                  onDelete={() => picked() && deleteThing(picked()!)}
+                />
+              ) : id ? (
                 <RoomPanel
                   room={() => rooms().find((r) => r.id === id) ?? null}
                   neighbours={selectNeighbours}
@@ -852,41 +1148,53 @@ function Editor(props: { onClose: () => void }) {
           </Show>
         </aside>
       </div>
+      <FormDialog open={renameOpen} title={t("home.planedit.rename_room")} size="sm" placement="center" onSave={saveName}>
+        <form
+          onSubmit={(e: Event) => {
+            e.preventDefault();
+            saveName();
+          }}
+          // typing replaces the old name
+          onFocusIn={(e: FocusEvent) => (e.target as Partial<HTMLInputElement>).select?.()}
+        >
+          <TextField variant={FIELD} label={t("home.planedit.room_name")} value={newName} autoComplete="off" autoFocus isRequired />
+          <button type="submit" class="hidden" />
+        </form>
+      </FormDialog>
     </div>
   );
 }
 
 function RoomShape(props: { room: Room; poly: Pt[]; selected: boolean; invalid: boolean; mpp: number; onDown: (e: PointerEvent) => void; onKey: (e: KeyboardEvent) => void }) {
-  const label = computed(() => {
-    const c = centroid(props.poly);
-    const [x0, , x1] = bbox(props.poly);
-    // shrink the name to fit the room (down to 8 px); the area line only where there is room for it
-    const widthPx = (x1 - x0) / props.mpp - 8;
-    const size = Math.max(8, Math.min(12, widthPx / Math.max(3, props.room.name.length * 0.6)));
-    return { x: c[0], y: c[1], size, showArea: widthPx > 56 && size >= 10 };
-  });
   return (
-    <g>
-      <polygon
-        points={props.poly.map((p) => p.join(",")).join(" ")}
-        class={[
-          "cursor-move outline-none transition-[fill] duration-100",
-          props.invalid ? "fill-danger/20 stroke-danger" : props.selected ? "fill-accent/15 stroke-accent" : "fill-surface stroke-foreground/70 hover:fill-accent/5 focus-visible:fill-accent/10",
-        ]}
-        stroke-width={(props.selected ? 2.5 : 1.5) * props.mpp}
-        stroke-linejoin="round"
-        tabIndex={0}
-        role="button"
-        aria-label={t("home.planedit.room_label", { name: props.room.name, area: fmtArea(area(props.poly)) })}
-        aria-pressed={props.selected}
-        onPointerDown={props.onDown}
-        onKeyDown={props.onKey}
-      />
-      <text x={label().x} y={label().y} text-anchor="middle" class="pointer-events-none fill-foreground font-medium" font-size={label().size * props.mpp}>
-        {props.room.name}
+    <polygon
+      points={props.poly.map((p) => p.join(",")).join(" ")}
+      class={[
+        "cursor-move outline-none transition-[fill] duration-100",
+        props.invalid ? "fill-danger/20 stroke-danger" : props.selected ? "fill-accent/15 stroke-accent" : "fill-surface stroke-foreground/70 hover:fill-accent/5 focus-visible:fill-accent/10",
+      ]}
+      stroke-width={(props.selected ? 2.5 : 1.5) * props.mpp}
+      stroke-linejoin="round"
+      tabIndex={0}
+      role="button"
+      aria-label={t("home.planedit.room_label", { name: props.room.name, area: fmtArea(area(props.poly)) })}
+      aria-pressed={props.selected}
+      onPointerDown={props.onDown}
+      onKeyDown={props.onKey}
+    />
+  );
+}
+
+/** A room's name and area, above the walls of the floor below. */
+function RoomName(props: { name: string; poly: Pt[]; mpp: number }) {
+  const label = computed(() => nameLabel(props.name, props.poly, props.mpp));
+  return (
+    <g class={HALO} aria-hidden="true">
+      <text x={label().x} y={label().y} text-anchor="middle" class="fill-foreground font-medium" stroke-width={3 * props.mpp} font-size={label().size * props.mpp}>
+        {props.name}
       </text>
       <Show when={label().showArea}>
-        <text x={label().x} y={label().y + 15 * props.mpp} text-anchor="middle" class="pointer-events-none fill-muted tabular-nums" font-size={10.5 * props.mpp}>
+        <text x={label().x} y={label().y + 15 * props.mpp} text-anchor="middle" class="fill-muted tabular-nums" stroke-width={3 * props.mpp} font-size={10.5 * props.mpp}>
           {fmtArea(area(props.poly))}
         </text>
       </Show>

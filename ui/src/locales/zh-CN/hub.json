@@ -542,6 +542,7 @@
   "heating.zone.in_band": "处于舒适区间",
   "heating.zone.floor": "地面 {temp, number}°",
   "heating.zone.learning": "正在学习此房间",
+  "heating.zone.valves_missing": "{name}：{total} 个阀门中有 {missing} 个无响应",
   "heating.zone.learning_pct": "正在学习此房间（{pct, number}%）",
   "heating.dhw.off": "关闭",
   "heating.dhw.watchdog": "已被加热超时保护暂停",

@@ -61,6 +61,8 @@ export interface Emitter {
   polygon: Pt[] | null; // underfloor / mat coverage
   circuit: string | null;
   entity_id: string | null;
+  /** Further valves of the same heated floor / wall panel; they work together with `entity_id`. Omitted when none. */
+  extra_valves?: string[];
   power_w: number | null;
   w_per_m2: number | null;
   /** Size or power guessed; confirm with the user. Omitted when false. */
