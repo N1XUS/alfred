@@ -73,6 +73,11 @@ Read API (`crate::house`): `facts(hub)`, `area_facts(hub, area_id)`, `entity_fac
 - Solar gain: `solar_aperture_m2` = Σ window area × g 0.6 × orientation factor (S 1, E/W 0.6, N 0.15); × irradiance (W/m²) = gain in W.
 - Sensor role per placed sensor (height + distance to emitters); placing a device also moves the entity into the room's area and writes `options.house = {floor_id, room_id, height_m, sensor_role}`.
 
+- What the house view shows as heating: a zone whose `area_id` is the room's area, or an emitter linked to one of the zone's valves. Zones with neither heat unseen (new plan, renamed rooms, demo heating):
+  - repair `heating:plan` (info, can be ignored until it changes) → notice on Home and Heating → dialog *Match rooms*
+  - `heating.check_plan` finds them and guesses rooms by name; `heating.match_rooms` moves the zone to the room's area
+  - assistant: told to run `list_repairs` / `heating.check_plan` when heating is on but the view shows none
+
 ## Services (`house.*`, all return response data, exposed to the assistant / MCP automatically)
 
 - `get`, `describe`, `validate {plan?}`, `set_plan {plan, create_areas}`, `clear`, `import {format, data, px_per_m?, apply?}`, `apply_draft {draft_id}` (save a chat draft; last 10 kept, `GET /api/house/drafts/{id}` previews one), `undo_replace` (put back the plan a whole-plan replacement overwrote)

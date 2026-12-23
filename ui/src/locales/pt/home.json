@@ -498,5 +498,18 @@
   "planedit.problem.corners": "Precisa de pelo menos 3 cantos",
   "planedit.problem.small": "Demasiado pequena para uma divisão (menos de 0,5 m²)",
   "planedit.problem.crosses": "O contorno iria cruzar-se",
-  "planedit.problem.overlap": "Iria sobrepor-se a outra divisão"
+  "planedit.problem.overlap": "Iria sobrepor-se a outra divisão",
+  "match.action": "Associar divisões",
+  "match.title": "Que divisão aquece cada uma?",
+  "match.lead": "A vista da casa passa a mostrar o aquecimento e a temperatura nessa divisão. A planta e os horários de aquecimento não mudam.",
+  "match.demo": "São dispositivos simulados da casa de demonstração, não o seu aquecimento.",
+  "match.none": "Todas as divisões aquecidas estão na planta.",
+  "match.room_for": "Divisão para {name}",
+  "match.not_on_plan": "Não está na planta",
+  "match.shared": "Partilha a área com {rooms}, que mostrará o mesmo aquecimento.",
+  "match.ask": "Perguntar ao Alfred",
+  "match.ask_text": "O aquecimento está ligado, mas não aparece na vista da casa. Descobre porquê e ajuda-me a associar as divisões aquecidas à minha planta.",
+  "match.hide": "Ocultar até algo mudar",
+  "match.hide_failed": "Não foi possível ocultar",
+  "match.load_failed": "Não foi possível verificar o aquecimento"
 }

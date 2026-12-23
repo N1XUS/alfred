@@ -498,5 +498,18 @@
   "planedit.problem.corners": "Necesita al menos 3 esquinas",
   "planedit.problem.small": "Demasiado pequeña para ser una habitación (menos de 0,5 m²)",
   "planedit.problem.crosses": "El contorno se cruzaría consigo mismo",
-  "planedit.problem.overlap": "Se superpondría con otra habitación"
+  "planedit.problem.overlap": "Se superpondría con otra habitación",
+  "match.action": "Asignar habitaciones",
+  "match.title": "¿Qué habitación calienta cada una?",
+  "match.lead": "Así la vista de la casa mostrará la calefacción y la temperatura en esa habitación. El plano y los horarios de calefacción no cambian.",
+  "match.demo": "Son dispositivos simulados de la casa de demostración, no tu calefacción.",
+  "match.none": "Todas las habitaciones con calefacción están en el plano.",
+  "match.room_for": "Habitación para {name}",
+  "match.not_on_plan": "No está en el plano",
+  "match.shared": "Comparte zona con {rooms}, que mostrará la misma calefacción.",
+  "match.ask": "Preguntar a Alfred",
+  "match.ask_text": "La calefacción está encendida pero no se ve en la vista de la casa. Averigua por qué y ayúdame a asignar las habitaciones con calefacción a mi plano.",
+  "match.hide": "Ocultar hasta que algo cambie",
+  "match.hide_failed": "No se pudo ocultar",
+  "match.load_failed": "No se pudo comprobar la calefacción"
 }

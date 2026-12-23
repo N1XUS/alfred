@@ -498,5 +498,18 @@
   "planedit.problem.corners": "至少需要 3 個角",
   "planedit.problem.small": "太小，無法作為房間（小於 0.5 m²）",
   "planedit.problem.crosses": "輪廓會與自身相交",
-  "planedit.problem.overlap": "會與另一個房間重疊"
+  "planedit.problem.overlap": "會與另一個房間重疊",
+  "match.action": "配對房間",
+  "match.title": "它們分別為哪個房間供暖？",
+  "match.lead": "之後房屋檢視會顯示該房間的暖氣和溫度。平面圖和暖氣排程維持不變。",
+  "match.demo": "這些是示範房屋的模擬裝置，不是您自己的暖氣。",
+  "match.none": "所有供暖房間都已在平面圖上。",
+  "match.room_for": "{name} 對應的房間",
+  "match.not_on_plan": "不在平面圖上",
+  "match.shared": "與{rooms}同屬一個區域，那裡會顯示相同的暖氣。",
+  "match.ask": "詢問 Alfred",
+  "match.ask_text": "暖氣已開啟，但房屋檢視中沒有顯示。請找出原因，並幫我把供暖房間與平面圖配對。",
+  "match.hide": "隱藏，直到情況有變",
+  "match.hide_failed": "無法隱藏",
+  "match.load_failed": "無法檢查暖氣"
 }

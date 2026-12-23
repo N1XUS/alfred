@@ -498,5 +498,18 @@
   "planedit.problem.corners": "It needs at least 3 corners",
   "planedit.problem.small": "Too small for a room (under 0.5 m²)",
   "planedit.problem.crosses": "The outline would cross itself",
-  "planedit.problem.overlap": "This would overlap another room"
+  "planedit.problem.overlap": "This would overlap another room",
+  "match.action": "Match rooms",
+  "match.title": "Which room does each one heat?",
+  "match.lead": "The house view then shows the heating and temperature in that room. Your floor plan and the heating schedules stay as they are.",
+  "match.demo": "These are simulated devices of the demo house, not your own heating.",
+  "match.none": "Every heated room is on your plan.",
+  "match.room_for": "Room for {name}",
+  "match.not_on_plan": "Not on the plan",
+  "match.shared": "Shares an area with {rooms}, which will show the same heating.",
+  "match.ask": "Ask Alfred",
+  "match.ask_text": "My heating is on but the house view doesn't show it. Find out why and help me match the heated rooms to my plan.",
+  "match.hide": "Hide until something changes",
+  "match.hide_failed": "Could not hide this",
+  "match.load_failed": "Could not check the heating"
 }

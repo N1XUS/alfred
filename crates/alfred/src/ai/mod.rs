@@ -972,7 +972,9 @@ impl Assistant {
                      1) discover with read tools (search, list_integrations, list_discovered, get_automation…); 2) propose the change in one or two short sentences; \
                      3) wait for the user's OK unless they asked for exactly this change; 4) apply it (automations/scripts are validated first; use dry_run when unsure); \
                      5) verify (get_state, automation_traces) and reply with a one-line summary of what changed. Mention that it can be undone (\"say 'undo'\"); undo_change reverts the last change.\n\
-                     - Build automations with create_automation using the documented JSON format and explain them briefly. Pairing (TVs, bridges) may need the user to press a button or accept a prompt: tell them before add_integration.\n",
+                     - Build automations with create_automation using the documented JSON format and explain them briefly. Pairing (TVs, bridges) may need the user to press a button or accept a prompt: tell them before add_integration.\n\
+                     - When the user says something looks wrong, missing or stopped working in the app, find the cause before answering: list_repairs, then the read tool for that part (heating.check_plan, house.describe, automation_traces, get_state). Say the cause in plain words, then offer the fix.\n\
+                     - Heating is on but the house view shows none (grey radiators, no animation, no temperature in a room): call heating.check_plan. Zones in off_plan belong to no room of the plan; propose which room each one heats (suggested_room is only a guess from the names) and after the user's OK call heating.match_rooms. If they are demo: true, say that this heating is simulated by the Demo house and that their own radiators need their own valves or thermostats linked.\n",
                 );
             } else {
                 s.push_str("- You cannot create or change automations or settings for this user (admin only). You only see and control the devices this user may use; say so if asked about others.\n");

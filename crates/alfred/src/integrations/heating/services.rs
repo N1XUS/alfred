@@ -31,6 +31,7 @@ pub const ADMIN_ONLY: &[&str] = &[
     "remove_dhw",
     "set_buffer",
     "map_entities",
+    "match_rooms",
     "set_comfort",
     "set_tariff",
     "set_settings",
@@ -528,7 +529,22 @@ pub fn register(ctx: &mut SetupCtx, rt: &Arc<Runtime>) {
             Ok(json!({"mode": m.as_str(), "until": until.map(|u| u.to_rfc3339())}))
         });
 
+    reg(ctx, rt, "check_plan", "Check heating against the house plan",
+        "Why heating is on but the house view does not show it. Response: {has_plan, off_plan: [zones no plan room shows: {zone, name, area_id, demo (simulated devices), suggested_room}], rooms: [{id, name, area_id, zone, emitters, emitters_without_valve, shares_area_with}], hint}. Fix with heating.match_rooms.",
+        json!({}),
+        |rt, _| async move { Ok(super::plan_match::check(&rt.hub, &rt.config())) });
+
     // ---------------- configuration (admin) ----------------
+    reg(ctx, rt, "match_rooms", "Match heating to rooms",
+        "Show heating zones in rooms of the house plan: matches = [{zone, room}] (zone id or name, plan room id or name); each zone takes the room's area, one zone per room. Response: {matched, undo (data for a call that puts the old areas back), check (heating.check_plan after the change)}. Admin only.",
+        json!({"matches": {"required": true, "description": "Which room each zone heats", "example": [{"zone": "living", "room": "kitchen"}]}}),
+        |rt, call| async move {
+            let matches = call.data.get("matches").and_then(Value::as_array).cloned().ok_or_else(|| anyhow!("matches required: [{{zone, room}}]"))?;
+            let (c, mut out) = super::plan_match::match_rooms(&rt.hub, rt.config(), &matches)?;
+            apply(&rt, c).await?;
+            out["check"] = super::plan_match::check(&rt.hub, &rt.config());
+            Ok(out)
+        });
     reg(ctx, rt, "set_topology", "Set heating topology",
         "Replace the whole heating configuration. `config` = the `config` object from heating.describe_house (sources, circuits, zones with sensors/emitters, tariff, settings). Validated; errors say what to fix. Admin only.",
         json!({"config": {"required": true, "description": "Full HouseConfig JSON (see describe_house.config)"}}),

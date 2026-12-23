@@ -502,6 +502,9 @@ export async function houseHttp({ seg, method, body, user, res }) {
 
 // ---------- setup ----------
 
+/** The saved plan (for the heating mock). */
+export const housePlan = () => current?.plan ?? null;
+
 export function registerHouseMock(shared) {
   ctx = shared;
   if (process.env.MOCK_HOUSE === "0") return;

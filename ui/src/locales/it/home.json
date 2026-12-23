@@ -498,5 +498,18 @@
   "planedit.problem.corners": "Servono almeno 3 angoli",
   "planedit.problem.small": "Troppo piccola per una stanza (meno di 0,5 m²)",
   "planedit.problem.crosses": "Il contorno si incrocerebbe",
-  "planedit.problem.overlap": "Si sovrapporrebbe a un'altra stanza"
+  "planedit.problem.overlap": "Si sovrapporrebbe a un'altra stanza",
+  "match.action": "Abbina le stanze",
+  "match.title": "Quale stanza riscalda ciascuna?",
+  "match.lead": "La vista della casa mostrerà il riscaldamento e la temperatura in quella stanza. La pianta e gli orari del riscaldamento non cambiano.",
+  "match.demo": "Sono dispositivi simulati della casa demo, non il tuo riscaldamento.",
+  "match.none": "Tutte le stanze riscaldate sono nella pianta.",
+  "match.room_for": "Stanza per {name}",
+  "match.not_on_plan": "Non è nella pianta",
+  "match.shared": "Condivide l'area con {rooms}, che mostrerà lo stesso riscaldamento.",
+  "match.ask": "Chiedi ad Alfred",
+  "match.ask_text": "Il riscaldamento è acceso ma non si vede nella vista della casa. Scopri perché e aiutami ad abbinare le stanze riscaldate alla mia pianta.",
+  "match.hide": "Nascondi finché non cambia qualcosa",
+  "match.hide_failed": "Impossibile nascondere",
+  "match.load_failed": "Impossibile controllare il riscaldamento"
 }

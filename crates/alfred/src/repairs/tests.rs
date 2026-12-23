@@ -109,3 +109,24 @@ fn firmware_updates_are_one_grouped_issue() {
     }
     assert!(!ids(&collect(&h, None, None, None)).contains(&"firmware:updates".to_owned()));
 }
+
+#[test]
+fn heated_rooms_missing_from_the_plan_are_reported() {
+    use crate::integrations::heating::config::{HouseConfig, ZoneCfg};
+    let (h, _d) = hub();
+    let zone = |id: &str, area: &str| ZoneCfg { id: id.into(), name: id.into(), area_id: Some(area.into()), ..Default::default() };
+    let mut cfg = HouseConfig { zones: vec![zone("living", "living"), zone("kitchen", "kitchen")], ..Default::default() };
+    let run = |cfg: &HouseConfig| {
+        let mut v = vec![];
+        heating_plan_issues(&h, cfg, &mut v);
+        v
+    };
+    assert!(run(&cfg).is_empty(), "no plan, nothing to show it on");
+    let plan = json!({"floors": [{"id": "g", "name": "Ground", "level": 0, "height_m": 2.6, "rooms": [{"id": "kitchen", "name": "Kitchen", "polygon": [[0.0, 0.0], [4.0, 0.0], [4.0, 4.0], [0.0, 4.0]]}]}]});
+    crate::house::save(&h, serde_json::from_value(plan).unwrap(), true, Context::new()).unwrap();
+    let v = run(&cfg);
+    assert_eq!(v[0].title, "A heated room is not on your house plan");
+    assert_eq!(v[0].entities, ["climate.heating_living"]);
+    cfg.zones.remove(0);
+    assert!(run(&cfg).is_empty());
+}

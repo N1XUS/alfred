@@ -195,7 +195,8 @@ html {
   backdrop-filter: blur(18px) saturate(1.4);
 }
 .glass-chip.button,
-.glass-chip.segment {
+.glass-chip.segment,
+.home-notice > .glass-chip {
   background: var(--glass-bg);
   border: 1px solid var(--glass-border);
   box-shadow: var(--glass-shadow);
@@ -409,6 +410,24 @@ html {
   .home-tools {
     top: calc(3.5rem + env(safe-area-inset-top, 0px));
     inset-inline-start: 0.75rem;
+  }
+}
+/* A line about the house itself (heated rooms missing from the plan), under the corner tools */
+.home-notice {
+  position: absolute;
+  top: calc(6.75rem + env(safe-area-inset-top, 0px));
+  inset-inline: var(--home-pad);
+  display: flex;
+  pointer-events: none;
+  z-index: 5;
+}
+.home-notice > * {
+  pointer-events: auto;
+}
+@media (max-width: 639.98px) {
+  .home-notice {
+    top: calc(6.75rem + env(safe-area-inset-top, 0px));
+    inset-inline: 0.75rem;
   }
 }
 .home-view-toggle.button {

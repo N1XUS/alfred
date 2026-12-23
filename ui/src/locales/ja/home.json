@@ -498,5 +498,18 @@
   "planedit.problem.corners": "角が 3 つ以上必要です",
   "planedit.problem.small": "部屋としては小さすぎます（0.5 m² 未満）",
   "planedit.problem.crosses": "輪郭が交差してしまいます",
-  "planedit.problem.overlap": "別の部屋と重なってしまいます"
+  "planedit.problem.overlap": "別の部屋と重なってしまいます",
+  "match.action": "部屋を対応付ける",
+  "match.title": "それぞれどの部屋を暖めていますか？",
+  "match.lead": "家のビューのその部屋に暖房と温度が表示されます。間取り図と暖房のスケジュールは変わりません。",
+  "match.demo": "これらはデモハウスの模擬デバイスで、実際の暖房ではありません。",
+  "match.none": "暖房中の部屋はすべて間取り図にあります。",
+  "match.room_for": "{name} の部屋",
+  "match.not_on_plan": "間取り図にない",
+  "match.shared": "{rooms} と同じエリアのため、そこにも同じ暖房が表示されます。",
+  "match.ask": "Alfred に聞く",
+  "match.ask_text": "暖房がついているのに家のビューに表示されません。原因を調べて、暖房中の部屋を間取り図に対応付けるのを手伝ってください。",
+  "match.hide": "変化があるまで非表示",
+  "match.hide_failed": "非表示にできませんでした",
+  "match.load_failed": "暖房を確認できませんでした"
 }
