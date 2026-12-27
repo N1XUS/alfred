@@ -21,7 +21,7 @@
     "@rivetjs/router": "0.1.0-alpha.6",
     "@rivetjs/runtime": "0.1.0-alpha.6",
     "@rivetjs/ui": "0.1.0-alpha.6",
-    "lucide": "^1.91.0"
+    "lucide": "^1.94.0"
   },
   "devDependencies": {
     "@rivetjs/compiler": "0.1.0-alpha.6",
@@ -33,7 +33,7 @@
     "sharp": "^0.35.6",
     "tailwindcss": "^4.3.3",
     "typescript": "^5.9.3",
-    "vite": "^8.4.3"
+    "vite": "^8.4.4"
   },
   "overrides": {
     "svgo": {
