@@ -67,7 +67,7 @@ async-trait = "0.1"
 url = "2"
 libc = "0.2"
 snow = "0.9"
-prost = { version = "0.13", default-features = false, features = ["derive", "std"] }
+prost = { version = "0.14", default-features = false, features = ["derive", "std"] }
 mdns-sd = "0.11"
 if-addrs = "0.13"
 # Tuya local protocol (pure-Rust crypto)
