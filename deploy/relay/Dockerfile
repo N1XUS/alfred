@@ -4,7 +4,7 @@
 #     -e ALFRED_RELAY_PUBLIC_URL=https://relay.example.com alfred-relay
 # Base images are pinned by digest (tag@sha256:…, the multi-arch index); Dependabot updates them.
 # Same compiler as rust-toolchain.toml (bump both together).
-FROM rust:1.99-slim-bookworm@sha256:f2c004e3d2d8b547e8cf7ffbc29205385f4e71d23e53e4e383065db5e9f822cd AS build
+FROM rust:1.100-slim-bookworm@sha256:47145dcd375f5f2a29b245a79009b5a341c6001cf42e9bff5f5e5ab9f4abf16a AS build
 WORKDIR /src
 COPY . .
 RUN cargo build --release -p alfred-relay --features tls \
