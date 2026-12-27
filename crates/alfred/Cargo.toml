@@ -48,7 +48,7 @@ serde_yaml_ng = "0.10"
 toml = "0.8"
 chrono = { version = "0.4", features = ["serde"] }
 chrono-tz = "0.10"
-redb = "2"
+redb = "5"
 minijinja = { version = "=2.24.0", features = ["loader", "json", "builtins", "fuel", "unstable_machinery"] }
 argon2 = "0.5"
 ulid = { version = "1", features = ["serde"] }
