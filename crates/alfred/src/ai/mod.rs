@@ -186,6 +186,9 @@ pub struct Conversation {
     pub updated_at: DateTime<Utc>,
     #[serde(default)]
     pub user_id: Option<String>,
+    /// The voice board it is with, which has no user.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device: Option<String>,
     pub messages: Vec<ChatMessage>,
     /// Provider-native history for continuity.
     #[serde(default)]
@@ -292,8 +295,12 @@ impl Caller {
     fn ctx(&self) -> Context {
         self.user_id.clone().map(Context::user).unwrap_or_default()
     }
+    /// A voice board, by the name of its principal: it speaks for no user.
+    fn device(&self) -> Option<String> {
+        self.who.as_ref().filter(|p| p.user_id.is_none()).map(|p| p.name.clone())
+    }
     fn owns(&self, c: &Conversation) -> bool {
-        self.is_admin() || (c.user_id.is_some() && c.user_id == self.user_id)
+        self.is_admin() || (c.user_id.is_some() && c.user_id == self.user_id) || (c.user_id.is_none() && c.device.is_some() && c.device == self.device())
     }
 }
 
@@ -612,10 +619,14 @@ impl Assistant {
     }
 
     /// Load a conversation to continue; someone else's conversation is "not found"
-    /// (unless the caller is an admin).
+    /// (unless the caller is an admin). A voice board starts a new one instead: it repeats the
+    /// last id by itself, and nobody there could do anything about the error.
     fn load_for(&self, id: Option<&str>, caller: &Caller) -> Result<Option<Conversation>> {
         let Some(c) = id.and_then(|id| self.conversation(id)) else { return Ok(None) };
         if !caller.owns(&c) {
+            if caller.device().is_some() {
+                return Ok(None);
+            }
             bail!("conversation not found");
         }
         Ok(Some(c))
@@ -787,6 +798,7 @@ impl Assistant {
             title: text.chars().take(60).collect(),
             updated_at: Utc::now(),
             user_id: caller.user_id.clone(),
+            device: caller.device(),
             messages: vec![],
             provider: "local".into(),
             raw: vec![],
@@ -828,6 +840,7 @@ impl Assistant {
             },
             updated_at: Utc::now(),
             user_id: caller.user_id.clone(),
+            device: caller.device(),
             messages: vec![],
             provider: pcfg.kind.clone(),
             raw: vec![],
