@@ -847,6 +847,8 @@ struct Shared {
     satellite: Mutex<Option<Arc<voice::Satellite>>>,
     /// Touch screen with device tiles, while connected.
     panel: Mutex<Option<Arc<panel::Panel>>>,
+    /// It plays sounds of its own, one of them when it starts to listen.
+    sounds: AtomicBool,
     /// Bluetooth proxy: (scanner id, feature flags).
     ble_scanner: Mutex<Option<(String, u32)>>,
     /// Alfred's own firmware on it: version and updates.
@@ -1118,6 +1120,7 @@ impl Shared {
         w.send(id::SUBSCRIBE_STATES_REQUEST, &[]).await?;
         *self.writer.lock().await = Some(w);
         self.connected.store(true, Ordering::Relaxed);
+        self.sounds.store(actions.iter().any(|a| a.name == "alfred_sound"), Ordering::Relaxed);
         let mac = board_mac(&dev, cfg);
         // Ties the entry to its device (the device page's settings, "already added").
         if let Err(e) = super::tvcommon::persist_options(&self.hub, &self.entry_id, [("mac".to_owned(), json!(mac))].into_iter().collect()) {
@@ -1339,6 +1342,7 @@ impl Integration for Esphome {
             me: me.clone(),
             satellite: Mutex::new(None),
             panel: Mutex::new(None),
+            sounds: AtomicBool::new(false),
             ble_scanner: Mutex::new(None),
             firmware: Mutex::default(),
             ota_port: ctx.entry.options.get("ota_port").and_then(Value::as_u64).and_then(|p| u16::try_from(p).ok()).unwrap_or(ota::PORT),

@@ -1,0 +1,184 @@
+# Sounds for the voice panel: listening, done, answer, not understood, failed, alert; and, off until
+# switched on in Alfred, taps and the connection.
+#
+# Needs features/voice.yaml, screens/panel-lvgl.yaml and a board whose microphone and speaker work
+# at the same time (speaker `loudspeaker`, 16 kHz, 16 bit, mono): the "listening" sound plays while
+# you already speak. Alfred knows from the action `alfred_sound` that this board makes sounds, and
+# does not take the first moment for speech.
+
+esphome:
+  includes:
+    - features/sounds.h
+
+audio_file:                        # 16 kHz, 16 bit, mono, with the shortest header (44 bytes)
+  - { id: sound_listening, file: sounds/listening.wav }
+  - { id: sound_done, file: sounds/done.wav }
+  - { id: sound_reply, file: sounds/reply.wav }
+  - { id: sound_unknown, file: sounds/unknown.wav }
+  - { id: sound_failed, file: sounds/failed.wav }
+  - { id: sound_alert, file: sounds/alert.wav }
+  - { id: sound_tap, file: sounds/tap.wav }
+  - { id: sound_connected, file: sounds/connected.wav }
+  - { id: sound_offline, file: sounds/offline.wav }
+
+switch:
+  - platform: template
+    id: sounds_on
+    name: Sounds
+    icon: mdi:volume-high
+    entity_category: config
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+  - platform: template
+    id: tap_sound_on
+    name: Tap sound
+    icon: mdi:gesture-tap
+    entity_category: config
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+  - platform: template
+    id: connection_sounds_on
+    name: Connection sounds
+    icon: mdi:lan-connect
+    entity_category: config
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+
+number:
+  - platform: template
+    id: volume
+    name: Volume                   # spoken answers too
+    icon: mdi:volume-medium
+    entity_category: config
+    unit_of_measurement: "%"
+    min_value: 0
+    max_value: 100
+    step: 5
+    initial_value: 80
+    restore_value: true
+    optimistic: true
+    on_value:
+      - lambda: id(loudspeaker).set_volume(alfred::loudness(x));
+  - platform: template
+    id: quiet_from
+    name: Quiet from               # the same hour in both: never quiet
+    icon: mdi:weather-night
+    entity_category: config
+    unit_of_measurement: h
+    min_value: 0
+    max_value: 23
+    step: 1
+    initial_value: 23
+    restore_value: true
+    optimistic: true
+  - platform: template
+    id: quiet_until
+    name: Quiet until
+    icon: mdi:weather-sunny
+    entity_category: config
+    unit_of_measurement: h
+    min_value: 0
+    max_value: 23
+    step: 1
+    initial_value: 7
+    restore_value: true
+    optimistic: true
+
+api:
+  on_client_connected:
+    - if:
+        condition:
+          switch.is_on: connection_sounds_on
+        then:
+          - script.execute: { id: play_sound, sound: connected, always: false }
+  actions:
+    - action: alfred_sound         # `alert` also plays in quiet hours and with sounds switched off
+      variables: { sound: string, times: int }
+      then:
+        - script.execute: { id: repeat_sound, sound: !lambda "return sound;", times: !lambda "return times;" }
+
+voice_assistant:
+  on_client_disconnected:
+    - if:
+        condition:
+          switch.is_on: connection_sounds_on
+        then:
+          - script.execute: { id: play_sound, sound: offline, always: false }
+  on_listening:
+    - lambda: alfred::player.answer = 0;
+    - script.execute: { id: play_sound, sound: listening, always: false }
+  on_tts_stream_start:             # spoken answers need no sound of their own
+    - lambda: alfred::player.answer = 0;
+  on_error:
+    - lambda: alfred::player.answer = 0;
+    - script.execute:
+        id: play_sound
+        sound: !lambda 'return code == "stt-no-text-recognized" ? "unknown" : "failed";'
+        always: false
+  on_end:                          # a few words: done; more: something to read
+    - if:
+        condition:
+          lambda: return alfred::player.answer > 0;
+        then:
+          - script.execute:
+              id: play_sound
+              sound: !lambda 'return alfred::player.answer > 80 ? "reply" : "done";'
+              always: false
+
+script:
+  - id: !extend show_reply
+    then:
+      - lambda: alfred::player.answer = alfred::letters(text);
+  - id: !extend tile_tapped
+    then:
+      - if:
+          condition:
+            switch.is_on: tap_sound_on
+          then:
+            - script.execute: { id: play_sound, sound: tap, always: false }
+
+  - id: repeat_sound
+    mode: restart
+    parameters: { sound: string, times: int }
+    then:
+      - repeat:
+          count: !lambda return std::min<int>(10, std::max<int>(1, times));
+          then:
+            - script.execute: { id: play_sound, sound: !lambda "return sound;", always: !lambda 'return sound == "alert";' }
+            - script.wait: play_sound
+            - wait_until:
+                condition:
+                  not:
+                    speaker.is_playing: loudspeaker
+                timeout: 3s
+            - delay: 300ms
+
+  - id: play_sound
+    mode: restart
+    parameters: { sound: string, always: bool }
+    then:
+      - lambda: |-
+          auto &p = alfred::player;
+          p.left = 0;
+          auto now = id(clock_time).now();
+          bool quiet = now.is_valid() && alfred::within(now.hour, (int) id(quiet_from).state, (int) id(quiet_until).state);
+          if (!always && (!id(sounds_on).state || quiet)) return;
+          const audio::AudioFile *f = sound == "listening" ? id(sound_listening)
+                                    : sound == "done" ? id(sound_done)
+                                    : sound == "reply" ? id(sound_reply)
+                                    : sound == "unknown" ? id(sound_unknown)
+                                    : sound == "failed" ? id(sound_failed)
+                                    : sound == "alert" ? id(sound_alert)
+                                    : sound == "tap" ? id(sound_tap)
+                                    : sound == "connected" ? id(sound_connected)
+                                    : sound == "offline" ? id(sound_offline) : nullptr;
+          if (f != nullptr) p.start(f->data, f->length);
+      - while:                     # the speaker takes half a second at a time
+          condition:
+            lambda: return alfred::player.busy();
+          then:
+            - lambda: |-
+                auto &p = alfred::player;
+                p.wrote(id(loudspeaker).play(p.at, p.left));
+                if (p.left == 0) id(loudspeaker).finish();
+            - delay: 20ms

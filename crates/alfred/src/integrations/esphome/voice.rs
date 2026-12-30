@@ -20,6 +20,7 @@ use async_trait::async_trait;
 use parking_lot::Mutex;
 use prost::Message;
 use serde_json::{json, Value};
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 use tokio::sync::{mpsc, oneshot};
@@ -28,6 +29,8 @@ use tokio::sync::{mpsc, oneshot};
 const FEATURE_ANNOUNCE: u64 = 1;
 /// Bytes per streamed TTS chunk (32 ms at 16 kHz s16).
 const TTS_CHUNK: usize = 1024;
+/// The "listening" sound of `firmware/esphome/features/sounds.yaml` (0.4 s), with its way there and back.
+const CHIME_MS: usize = 700;
 
 pub struct Satellite {
     sh: Weak<Shared>,
@@ -132,6 +135,7 @@ impl Satellite {
             audio: Some(arx),
             sample_rate: 16000,
             vad: true,
+            chime_ms: if sh.sounds.load(Ordering::Relaxed) { CHIME_MS } else { 0 },
             max_gain_db: r.audio_settings.as_ref().map_or(0.0, |a| a.auto_gain as f32),
             run_start_extra: Default::default(),
         };

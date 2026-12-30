@@ -90,6 +90,15 @@ Ready-made ESPHome setups in `firmware/esphome/`, put together from parts:
 - Time zone: that of the computer that built the firmware; set `timezone` under `time:` to change it.
 - How it works: the firmware declares the actions `alfred_room`, `alfred_tile`, `alfred_reply`, `alfred_layout`, `alfred_screen`, `alfred_weather`, `alfred_curve`; touches come back as the event `esphome.alfred_panel` (`rev`, `slot`, `do`, `value`). Code: `integrations/esphome/panel.rs`, `screens/panel.h`. Layouts: `layout.rs`, weather and curve: `outlook.rs`. Both sides must match; firmware with only the first three keeps its fixed tiles until it is installed again.
 
+### Sounds
+
+- `features/sounds.yaml`: listening, done (short answer), answer to read, not understood, failed, alert. Off until switched on: taps, connection.
+- On the board's page: Sounds, Tap sound, Connection sounds, Volume (spoken answers too), Quiet from / Quiet until (23–7; the same hour twice = never quiet).
+- Alert plays in quiet hours and with Sounds off. Alfred does not send it yet.
+- Needs a speaker in the board's 2-pin socket, and `full_duplex: true` in the board file: the "listening" sound plays while the microphone already records.
+- Alfred leaves the first 0.7 s out when it looks for the end of a command, or that sound would end it (`CHIME_MS` in `integrations/esphome/voice.rs`). Longer sound: raise both.
+- Own sounds: replace the files in `sounds/`; 16 kHz, 16 bit, mono WAV.
+
 ### Asking Alfred AI
 
 - Known commands run on the hub; any other sentence goes to the assistant, in the same conversation for follow-up questions.
