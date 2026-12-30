@@ -106,13 +106,14 @@ switch:
     restore_mode: ALWAYS_ON
 
 script:
-  - id: screen_dim
+  - id: screen_dim                 # 0: dark, though Alfred still has it as on
+    parameters: { level: float }
     then:
       - if:
           condition:
             light.is_on: backlight
           then:
-            - output.set_level: { id: backlight_pwm, level: 6% }
+            - output.set_level: { id: backlight_pwm, level: !lambda "return level;" }
   - id: screen_bright              # `always`: also when it was switched off in Alfred
     parameters: { always: bool }
     then:

@@ -1200,5 +1200,16 @@
   "integrations.esphome.field.bluetooth": "Розширити зону Bluetooth",
   "integrations.esphome.field.bluetooth_hint": "Передає дані Bluetooth-датчиків поблизу плати.",
   "integrations.esphome.field.entities": "Використовувати інші її датчики й перемикачі",
-  "integrations.esphome.field.area": "Кімната"
+  "integrations.esphome.field.area": "Кімната",
+  "integrations.esphome.field.layout": "Екран",
+  "integrations.esphome.field.layout_hint": "Перетягуйте блоки, щоб розставити, тягніть за кут, щоб змінити розмір. Лише пристрої її кімнати.",
+  "integrations.esphome.field.dim_after": "Пригасити через (хвилин)",
+  "integrations.esphome.field.dim_after_hint": "Коли ніхто не торкається.",
+  "integrations.esphome.field.dim_level": "Яскравість пригашеного екрана (%)",
+  "integrations.esphome.field.off_after": "Вимкнути через (хвилин)",
+  "integrations.esphome.field.off_after_hint": "0: ніколи. Рахується від останнього дотику, тож більше, ніж час до пригасання. Дотик знову вмикає.",
+  "flows.esphome.layout_wrong": "Блоки накладаються або не вміщуються на екран",
+  "flows.esphome.layout_device": "Виберіть пристрій для кожного елемента керування",
+  "flows.esphome.layout_slider": "{name}: повзунок неможливий, лише кнопка",
+  "flows.esphome.off_before_dim": "Має бути пізніше за пригасання або 0, щоб ніколи"
 }

@@ -1200,5 +1200,16 @@
   "integrations.esphome.field.bluetooth": "Ampliar el alcance de Bluetooth",
   "integrations.esphome.field.bluetooth_hint": "Retransmite los sensores Bluetooth cercanos a la placa.",
   "integrations.esphome.field.entities": "Usar sus demás sensores y controles",
-  "integrations.esphome.field.area": "Habitación"
+  "integrations.esphome.field.area": "Habitación",
+  "integrations.esphome.field.layout": "Pantalla",
+  "integrations.esphome.field.layout_hint": "Arrastra los bloques para ordenarlos y una esquina para cambiar el tamaño. Solo dispositivos de su habitación.",
+  "integrations.esphome.field.dim_after": "Atenuar tras (minutos)",
+  "integrations.esphome.field.dim_after_hint": "Cuando nadie la toca.",
+  "integrations.esphome.field.dim_level": "Brillo atenuado (%)",
+  "integrations.esphome.field.off_after": "Apagar tras (minutos)",
+  "integrations.esphome.field.off_after_hint": "0: nunca. Se cuenta desde el último toque, así que más que el tiempo de atenuación. Al tocarla se enciende.",
+  "flows.esphome.layout_wrong": "Hay bloques superpuestos o que no caben en la pantalla",
+  "flows.esphome.layout_device": "Elige un dispositivo para cada control",
+  "flows.esphome.layout_slider": "{name} no admite control deslizante, solo botón",
+  "flows.esphome.off_before_dim": "Debe ser posterior a la atenuación, o 0 para nunca"
 }

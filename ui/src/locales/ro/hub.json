@@ -1200,5 +1200,16 @@
   "integrations.esphome.field.bluetooth": "Extinde raza Bluetooth",
   "integrations.esphome.field.bluetooth_hint": "Transmite datele senzorilor Bluetooth din apropierea plăcii.",
   "integrations.esphome.field.entities": "Folosește ceilalți senzori și celelalte comenzi",
-  "integrations.esphome.field.area": "Cameră"
+  "integrations.esphome.field.area": "Cameră",
+  "integrations.esphome.field.layout": "Ecran",
+  "integrations.esphome.field.layout_hint": "Trage blocurile ca să le aranjezi și un colț ca să redimensionezi. Doar dispozitivele camerei sale.",
+  "integrations.esphome.field.dim_after": "Estompează după (minute)",
+  "integrations.esphome.field.dim_after_hint": "Când nu îl atinge nimeni.",
+  "integrations.esphome.field.dim_level": "Luminozitate când e estompat (%)",
+  "integrations.esphome.field.off_after": "Oprește după (minute)",
+  "integrations.esphome.field.off_after_hint": "0: niciodată. Se numără de la ultima atingere, deci mai mult decât timpul de estompare. O atingere îl reaprinde.",
+  "flows.esphome.layout_wrong": "Blocurile se suprapun sau nu încap pe ecran",
+  "flows.esphome.layout_device": "Alege un dispozitiv pentru fiecare control",
+  "flows.esphome.layout_slider": "{name} nu poate avea glisor, doar buton",
+  "flows.esphome.off_before_dim": "Trebuie să fie după estompare sau 0 pentru niciodată"
 }

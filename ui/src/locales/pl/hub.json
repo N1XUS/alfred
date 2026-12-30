@@ -1200,5 +1200,16 @@
   "integrations.esphome.field.bluetooth": "Zwiększanie zasięgu Bluetooth",
   "integrations.esphome.field.bluetooth_hint": "Przekazuje dane z czujników Bluetooth w pobliżu płytki.",
   "integrations.esphome.field.entities": "Używanie pozostałych czujników i przełączników",
-  "integrations.esphome.field.area": "Pokój"
+  "integrations.esphome.field.area": "Pokój",
+  "integrations.esphome.field.layout": "Ekran",
+  "integrations.esphome.field.layout_hint": "Przeciągaj bloki, aby je ułożyć, a róg, aby zmienić rozmiar. Tylko urządzenia z tego pokoju.",
+  "integrations.esphome.field.dim_after": "Przyciemnij po (minutach)",
+  "integrations.esphome.field.dim_after_hint": "Gdy nikt go nie dotyka.",
+  "integrations.esphome.field.dim_level": "Jasność po przyciemnieniu (%)",
+  "integrations.esphome.field.off_after": "Wyłącz po (minutach)",
+  "integrations.esphome.field.off_after_hint": "0: nigdy. Liczone od ostatniego dotknięcia, więc więcej niż czas przyciemnienia. Dotknięcie włącza ponownie.",
+  "flows.esphome.layout_wrong": "Bloki nachodzą na siebie lub nie mieszczą się na ekranie",
+  "flows.esphome.layout_device": "Wybierz urządzenie dla każdego elementu",
+  "flows.esphome.layout_slider": "{name} nie może mieć suwaka, tylko przycisk",
+  "flows.esphome.off_before_dim": "Musi być później niż przyciemnienie albo 0, czyli nigdy"
 }

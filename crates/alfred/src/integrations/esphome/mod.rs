@@ -7,6 +7,8 @@
 
 pub mod ble_proxy;
 pub mod frame;
+mod layout;
+mod outlook;
 pub mod panel;
 pub mod proto;
 mod setup;
@@ -776,10 +778,8 @@ struct Config {
     /// Only for a board Alfred does not know yet: after that its room is the device's.
     area: Option<String>,
     uses: setup::Use,
-    /// Devices on its screen (entity ids); empty: what its room has.
-    tiles: Vec<String>,
-    /// Its screen stays on while someone is in the room.
-    screen_wake: bool,
+    /// Its touch screen.
+    panel: panel::Wanted,
 }
 
 impl Config {
@@ -799,8 +799,13 @@ impl Config {
             name: s("name"),
             area: o.get("area").and_then(Value::as_str).map(str::to_owned),
             uses: setup::Use { presence: on("presence"), voice: on("voice"), bluetooth: on("bluetooth"), screen: on("screen"), entities: on("entities") },
-            tiles: setup::tiles_of(o),
-            screen_wake: o.get("screen_wake") == Some(&json!(true)),
+            panel: panel::Wanted {
+                tiles: setup::tiles_of(o),
+                // Saved ones are valid; one written by hand that is not must not stop the board.
+                layout: layout::Layout::of(o.get("layout")).ok().flatten(),
+                wake: o.get("screen_wake") == Some(&json!(true)),
+                screen: setup::screen_of(o).unwrap_or_default(),
+            },
         })
     }
 }

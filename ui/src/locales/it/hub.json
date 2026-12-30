@@ -1200,5 +1200,16 @@
   "integrations.esphome.field.bluetooth": "Estendi la portata Bluetooth",
   "integrations.esphome.field.bluetooth_hint": "Inoltra i dati dei sensori Bluetooth vicini alla scheda.",
   "integrations.esphome.field.entities": "Usa gli altri sensori e comandi",
-  "integrations.esphome.field.area": "Stanza"
+  "integrations.esphome.field.area": "Stanza",
+  "integrations.esphome.field.layout": "Schermo",
+  "integrations.esphome.field.layout_hint": "Trascina i blocchi per disporli e un angolo per ridimensionarli. Solo dispositivi della sua stanza.",
+  "integrations.esphome.field.dim_after": "Attenua dopo (minuti)",
+  "integrations.esphome.field.dim_after_hint": "Quando nessuno lo tocca.",
+  "integrations.esphome.field.dim_level": "Luminosità attenuata (%)",
+  "integrations.esphome.field.off_after": "Spegni dopo (minuti)",
+  "integrations.esphome.field.off_after_hint": "0: mai. Si conta dall’ultimo tocco, quindi più del tempo di attenuazione. Un tocco lo riaccende.",
+  "flows.esphome.layout_wrong": "Alcuni blocchi si sovrappongono o non entrano nello schermo",
+  "flows.esphome.layout_device": "Scegli un dispositivo per ogni comando",
+  "flows.esphome.layout_slider": "{name} non può avere un cursore, solo un pulsante",
+  "flows.esphome.off_before_dim": "Deve essere dopo l’attenuazione, o 0 per mai"
 }

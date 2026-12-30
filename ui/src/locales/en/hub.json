@@ -1200,5 +1200,16 @@
   "integrations.esphome.field.bluetooth": "Extend Bluetooth range",
   "integrations.esphome.field.bluetooth_hint": "Passes on Bluetooth sensors near the board.",
   "integrations.esphome.field.entities": "Use its other sensors and controls",
-  "integrations.esphome.field.area": "Room"
+  "integrations.esphome.field.area": "Room",
+  "integrations.esphome.field.layout": "Screen",
+  "integrations.esphome.field.layout_hint": "Drag blocks to arrange them, drag a corner to resize. Only devices of its room.",
+  "integrations.esphome.field.dim_after": "Dim after (minutes)",
+  "integrations.esphome.field.dim_after_hint": "When nobody touches it.",
+  "integrations.esphome.field.dim_level": "Brightness when dimmed (%)",
+  "integrations.esphome.field.off_after": "Turn off after (minutes)",
+  "integrations.esphome.field.off_after_hint": "0: never. Counted from the last touch, so more than the dimming time. A touch turns it on again.",
+  "flows.esphome.layout_wrong": "Blocks overlap or do not fit on the screen",
+  "flows.esphome.layout_device": "Choose a device for every control",
+  "flows.esphome.layout_slider": "{name} cannot have a slider, only a button",
+  "flows.esphome.off_before_dim": "Must be later than dimming, or 0 for never"
 }

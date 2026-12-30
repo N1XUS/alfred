@@ -1200,5 +1200,16 @@
   "integrations.esphome.field.bluetooth": "Расширить зону Bluetooth",
   "integrations.esphome.field.bluetooth_hint": "Передаёт данные Bluetooth-датчиков рядом с платой.",
   "integrations.esphome.field.entities": "Использовать другие её датчики и переключатели",
-  "integrations.esphome.field.area": "Комната"
+  "integrations.esphome.field.area": "Комната",
+  "integrations.esphome.field.layout": "Экран",
+  "integrations.esphome.field.layout_hint": "Перетаскивайте блоки, чтобы расставить, тяните за угол, чтобы изменить размер. Только устройства её комнаты.",
+  "integrations.esphome.field.dim_after": "Приглушить через (минут)",
+  "integrations.esphome.field.dim_after_hint": "Когда никто не касается.",
+  "integrations.esphome.field.dim_level": "Яркость приглушённого экрана (%)",
+  "integrations.esphome.field.off_after": "Выключить через (минут)",
+  "integrations.esphome.field.off_after_hint": "0: никогда. Считается от последнего касания, поэтому больше времени до приглушения. Касание снова включает.",
+  "flows.esphome.layout_wrong": "Блоки перекрываются или не помещаются на экран",
+  "flows.esphome.layout_device": "Выберите устройство для каждого элемента управления",
+  "flows.esphome.layout_slider": "{name}: ползунок невозможен, только кнопка",
+  "flows.esphome.off_before_dim": "Должно быть позже приглушения или 0, чтобы никогда"
 }

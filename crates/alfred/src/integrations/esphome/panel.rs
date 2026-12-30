@@ -1,11 +1,15 @@
 //! Touch panels: boards whose firmware declares Alfred's screen actions
 //! (`firmware/esphome/screens/panel-lvgl.yaml`).
 //!
-//! The hub sends the tiles of the board's room ([`ROOM`], then one [`TILE`] per slot) and again
-//! whatever changed. The board answers with the event [`EVENT`]: a slot and what was done to it,
+//! The hub sends the devices of the board's room ([`ROOM`], then one [`TILE`] per slot), where they
+//! are on the screen ([`LAYOUT`]), the weather and the temperature curve, and again whatever changed.
+//! Firmware from before layouts has four tiles to a page and takes only the first two.
+//! The board answers with the event [`EVENT`]: a slot and what was done to it,
 //! never an entity, so it can only touch what it was sent; the call itself runs as the board's
 //! own principal (restricted to its room), the same as its voice commands.
 
+use super::layout::{Kind, Layout};
+use super::outlook;
 use super::proto::{self, enc, id, ExecuteServiceArgument as Arg};
 use super::{AbortOnDrop, Shared};
 use crate::auth::{Actor, Principal};
@@ -21,18 +25,27 @@ use std::time::Duration;
 const ROOM: &str = "alfred_room";
 const TILE: &str = "alfred_tile";
 const REPLY: &str = "alfred_reply";
+const LAYOUT: &str = "alfred_layout";
+const SCREEN: &str = "alfred_screen";
+const WEATHER: &str = "alfred_weather";
+const CURVE: &str = "alfred_curve";
 const EVENT: &str = "esphome.alfred_panel";
 
 /// What each action takes, in order. A board that declares anything else runs other firmware.
 const ROOM_ARGS: &[&str] = &["rev", "count", "name", "temperature", "present"];
 const TILE_ARGS: &[&str] = &["rev", "slot", "icon", "name", "state", "unit", "value", "low", "high", "step", "now"];
 const REPLY_ARGS: &[&str] = &["words"];
+const LAYOUT_ARGS: &[&str] = &["blocks"];
+const SCREEN_ARGS: &[&str] = &["dim_after", "dim_level", "off_after"];
+const WEATHER_ARGS: &[&str] = &["sky", "temperature", "next", "when", "at", "days"];
+const CURVE_ARGS: &[&str] = &["points", "at", "now", "next", "next_at", "from", "to"];
 
 /// All of it, as the firmware must declare it.
 #[cfg(test)]
-pub const DECLARED: &[(&str, &[&str])] = &[(ROOM, ROOM_ARGS), (TILE, TILE_ARGS), (REPLY, REPLY_ARGS)];
+pub const DECLARED: &[(&str, &[&str])] =
+    &[(ROOM, ROOM_ARGS), (TILE, TILE_ARGS), (REPLY, REPLY_ARGS), (LAYOUT, LAYOUT_ARGS), (SCREEN, SCREEN_ARGS), (WEATHER, WEATHER_ARGS), (CURVE, CURVE_ARGS)];
 
-/// Slots a panel has.
+/// Devices a panel without a layout of its own shows.
 pub const MAX_TILES: usize = 12;
 /// Longest answer sent to a screen, in characters.
 const MAX_REPLY: usize = 600;
@@ -40,9 +53,12 @@ const MAX_REPLY: usize = 600;
 const SETTLE: Duration = Duration::from_millis(80);
 /// Rooms, names and new devices have no event of their own here.
 const RECHECK: Duration = Duration::from_secs(10);
+/// How often the weather and the curve are worked out again; sooner if there was nothing to show.
+const OUTLOOK_EVERY: Duration = Duration::from_secs(5 * 60);
+const OUTLOOK_RETRY: Duration = Duration::from_secs(20);
 
 /// What a tile can be, in the order an automatic panel shows them.
-pub const DOMAINS: &[&str] = &["light", "climate", "switch", "input_boolean", "fan", "cover", "scene", "script"];
+pub const DOMAINS: &[&str] = &["light", "climate", "switch", "input_boolean", "fan", "cover", "scene", "script", "media_player"];
 
 /// Service keys of the board's actions.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -50,9 +66,24 @@ pub struct Actions {
     room: u32,
     tile: u32,
     reply: u32,
+    more: Option<More>,
+}
+
+/// Actions of a board whose screen is a grid of blocks.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct More {
+    layout: u32,
+    screen: u32,
+    weather: u32,
+    curve: u32,
 }
 
 impl Actions {
+    /// Its screen can be arranged.
+    pub fn arranged(&self) -> bool {
+        self.more.is_some()
+    }
+
     /// `None`: not a panel.
     pub fn of(list: &[proto::ListEntitiesServicesResponse]) -> Option<Self> {
         let key = |name: &str, args: &[&str]| {
@@ -63,7 +94,15 @@ impl Actions {
             tracing::warn!("esphome: action {name} of the board's screen does not match this version of Alfred: update its firmware");
             None
         };
-        Some(Self { room: key(ROOM, ROOM_ARGS)?, tile: key(TILE, TILE_ARGS)?, reply: key(REPLY, REPLY_ARGS)? })
+        let more = || {
+            Some(More {
+                layout: key(LAYOUT, LAYOUT_ARGS)?,
+                screen: key(SCREEN, SCREEN_ARGS)?,
+                weather: key(WEATHER, WEATHER_ARGS)?,
+                curve: key(CURVE, CURVE_ARGS)?,
+            })
+        };
+        Some(Self { room: key(ROOM, ROOM_ARGS)?, tile: key(TILE, TILE_ARGS)?, reply: key(REPLY, REPLY_ARGS)?, more: more() })
     }
 }
 
@@ -114,6 +153,7 @@ fn tile(entity_id: &str, st: &State, room: &str) -> Tile {
             "fan" => "fan",
             "cover" => "cover",
             "scene" | "script" => "scene",
+            "media_player" => "media",
             _ => "switch",
         },
         name: short_name(st, entity_id, room),
@@ -156,6 +196,19 @@ fn tile(entity_id: &str, st: &State, room: &str) -> Tile {
                 t.step = st.attr_f64("target_temp_step").filter(|s| *s > 0.0).unwrap_or(0.5);
             }
         }
+        "cover" => {
+            if let Some(p) = st.attr_f64("current_position") {
+                t.unit = Unit::Percent;
+                t.value = p.round();
+            }
+        }
+        "media_player" => {
+            t.look = if matches!(st.state.as_str(), "off" | "idle" | "standby" | "paused") { Look::Off } else { Look::On };
+            if let Some(v) = st.attr_f64("volume_level") {
+                t.unit = Unit::Percent;
+                t.value = (v * 100.0).round();
+            }
+        }
         "scene" | "script" => t.look = Look::Run,
         _ => {}
     }
@@ -181,7 +234,7 @@ fn short_name(st: &State, entity_id: &str, room: &str) -> String {
     }
 }
 
-fn domain_of(entity_id: &str) -> &str {
+pub(super) fn domain_of(entity_id: &str) -> &str {
     entity_id.split_once('.').map_or("", |(d, _)| d)
 }
 
@@ -205,6 +258,7 @@ fn service_for(domain: &str) -> &'static str {
     match domain {
         "climate" => "set_temperature",
         "scene" | "script" => "turn_on",
+        "media_player" => "media_play_pause",
         _ => "toggle",
     }
 }
@@ -218,23 +272,69 @@ struct Shown {
     /// Someone is in the room: 1 yes, 0 no, -1 not known or not wanted.
     present: i32,
     tiles: Vec<Tile>,
+    /// Where they are ([`Layout::encode`]); empty for a board that cannot be told.
+    layout: String,
     /// Sensors behind `present`: a change there matters at once.
     watch: Vec<String>,
 }
 
-fn build(hub: &Hub, device: &str, chosen: &[String], wake: bool) -> Shown {
+/// What the board shows and when it stops doing so, from the entry's options.
+#[derive(Debug, Clone, Default)]
+pub(super) struct Wanted {
+    /// Devices on the screen of a board without a layout; empty: what its room has.
+    pub tiles: Vec<String>,
+    /// `None`: Alfred lays it out.
+    pub layout: Option<Layout>,
+    /// Its screen stays on while someone is in the room.
+    pub wake: bool,
+    pub screen: Screen,
+}
+
+/// The screen when nobody uses it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct Screen {
+    pub dim_after_s: i32,
+    pub dim_level: i32,
+    /// 0: never.
+    pub off_after_s: i32,
+}
+
+impl Default for Screen {
+    fn default() -> Self {
+        Self { dim_after_s: 60, dim_level: 6, off_after_s: 0 }
+    }
+}
+
+/// The board's room: id, name, what is in it.
+fn room_of(hub: &Hub, device: &str) -> (Option<String>, String, Vec<String>) {
     let area = hub.registry.device(device).and_then(|d| d.area_id);
-    let room = area.as_ref().and_then(|a| hub.registry.area(a)).map(|a| a.name).unwrap_or_default();
-    let who = principal(hub, device, area.clone());
+    let name = area.as_ref().and_then(|a| hub.registry.area(a)).map(|a| a.name).unwrap_or_default();
     let in_room = area.as_ref().map(|a| hub.registry.entities_in_area(a)).unwrap_or_default();
+    (area, name, in_room)
+}
+
+/// The layout of a board nobody arranged. `chosen`: its devices; empty: what its room has.
+pub(super) fn automatic_layout(hub: &Hub, device: &str, chosen: &[String]) -> Layout {
+    let (area, _, in_room) = room_of(hub, device);
+    let who = principal(hub, device, area);
     let ids = if chosen.is_empty() { automatic(hub, device, &in_room) } else { chosen.to_vec() };
-    let tiles: Vec<Tile> = ids.iter().filter(|e| usable(hub, &who, e)).filter_map(|e| hub.states.get(e).map(|s| tile(e, &s, &room))).take(MAX_TILES).collect();
+    let ids: Vec<String> = ids.into_iter().filter(|e| usable(hub, &who, e) && hub.states.get(e).is_some()).take(MAX_TILES).collect();
+    Layout::automatic(&ids, !hub.states.domain("weather").is_empty(), thermometer(hub, &in_room).is_some())
+}
+
+fn build(hub: &Hub, device: &str, want: &Wanted, arranged: bool) -> (Shown, Layout) {
+    let (area, room, in_room) = room_of(hub, device);
+    let who = principal(hub, device, area);
+    let layout = want.layout.clone().filter(|_| arranged).unwrap_or_else(|| automatic_layout(hub, device, &want.tiles));
+    let ids = layout.entities();
+    let tiles: Vec<Tile> = ids.iter().filter(|e| usable(hub, &who, e)).filter_map(|e| hub.states.get(e).map(|s| tile(e, &s, &room))).collect();
     let mut h = std::collections::hash_map::DefaultHasher::new();
     tiles.iter().for_each(|t| t.entity_id.hash(&mut h));
     // Positive, and never 0 (the board's "nothing yet").
     let rev = ((h.finish() & 0x3fff_ffff) as i32) | 1;
-    let (present, watch) = if wake { presence(hub, &in_room) } else { (-1, vec![]) };
-    Shown { rev, temperature: room_temperature(hub, &in_room), room, present, tiles, watch }
+    let (present, watch) = if want.wake { presence(hub, &in_room) } else { (-1, vec![]) };
+    let blocks = if arranged { layout.encode(&tiles.iter().map(|t| t.entity_id.as_str()).collect::<Vec<_>>()) } else { String::new() };
+    (Shown { rev, temperature: room_temperature(hub, &in_room), room, present, tiles, layout: blocks, watch }, layout)
 }
 
 /// What the room has, main things first; not the board's own screen light, no settings.
@@ -242,8 +342,8 @@ fn automatic(hub: &Hub, device: &str, in_room: &[String]) -> Vec<String> {
     let rank = |e: &str| DOMAINS.iter().position(|d| *d == domain_of(e));
     let mut ids: Vec<(usize, String, String)> = in_room
         .iter()
-        // A script is not on the wall until someone puts it there.
-        .filter(|e| domain_of(e) != "script")
+        // Scripts and music are not on the wall until someone puts them there.
+        .filter(|e| !matches!(domain_of(e), "script" | "media_player"))
         .filter_map(|e| {
             let r = rank(e)?;
             let entry = hub.registry.entity(e).filter(|x| !x.hidden && !x.disabled && x.device_id.as_deref() != Some(device))?;
@@ -256,13 +356,37 @@ fn automatic(hub: &Hub, device: &str, in_room: &[String]) -> Vec<String> {
     ids.into_iter().map(|(_, _, e)| e).collect()
 }
 
-fn room_temperature(hub: &Hub, in_room: &[String]) -> String {
+/// What measures the room: a sensor, or its thermostat.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct Thermometer {
+    pub entity_id: String,
+}
+
+impl Thermometer {
+    /// The temperature in a state or a record of it.
+    pub fn value(&self, state: &str, attributes: &Map<String, Value>) -> Option<f64> {
+        match domain_of(&self.entity_id) {
+            "climate" => attributes.get("current_temperature").and_then(Value::as_f64),
+            _ => state.parse().ok(),
+        }
+        .filter(|t: &f64| t.is_finite())
+    }
+    pub fn read(&self, st: &State) -> Option<f64> {
+        self.value(&st.state, &st.attributes)
+    }
+}
+
+fn thermometer(hub: &Hub, in_room: &[String]) -> Option<Thermometer> {
     let states = || in_room.iter().filter_map(|e| hub.states.get(e)).filter(|s| !s.is_unavailable() && !s.attributes.contains_key("entity_category"));
     let sensor = states()
-        .filter(|s| domain_of(&s.entity_id) == "sensor" && s.attributes.get("device_class").is_some_and(|c| c == "temperature"))
-        .min_by(|a, b| a.entity_id.cmp(&b.entity_id))
-        .and_then(|s| s.as_f64());
-    let t = sensor.or_else(|| states().filter(|s| domain_of(&s.entity_id) == "climate").find_map(|s| s.attr_f64("current_temperature")));
+        .filter(|s| domain_of(&s.entity_id) == "sensor" && s.attributes.get("device_class").is_some_and(|c| c == "temperature") && s.as_f64().is_some())
+        .min_by(|a, b| a.entity_id.cmp(&b.entity_id));
+    let found = sensor.or_else(|| states().find(|s| domain_of(&s.entity_id) == "climate" && s.attr_f64("current_temperature").is_some()))?;
+    Some(Thermometer { entity_id: found.entity_id })
+}
+
+fn room_temperature(hub: &Hub, in_room: &[String]) -> String {
+    let t = thermometer(hub, in_room).and_then(|t| t.read(&hub.states.get(&t.entity_id)?));
     t.map(|t| format!("{t:.1}°")).unwrap_or_default()
 }
 
@@ -292,6 +416,9 @@ pub struct Panel {
     /// What the board shows now; a slot is forgotten to have it sent again.
     sent: Mutex<(Shown, Vec<bool>)>,
     again: tokio::sync::Notify,
+    /// The layout on the board now, and a sign that it changed.
+    layout: Mutex<Layout>,
+    arranged: tokio::sync::Notify,
 }
 
 fn text(s: &str) -> Arg {
@@ -311,20 +438,26 @@ impl Panel {
 
     /// Send what differs from what the board shows.
     async fn refresh(&self, sh: &Shared) -> Result<()> {
-        let now = build(&sh.hub, &self.device, &sh.cfg.tiles, sh.cfg.screen_wake);
-        let (room, slots) = {
+        let (now, layout) = build(&sh.hub, &self.device, &sh.cfg.panel, self.actions.arranged());
+        let (room, blocks, slots) = {
             let mut g = self.sent.lock();
             let (old, valid) = &*g;
             let all = old.rev != now.rev;
             let room = all || (&old.room, &old.temperature, old.present) != (&now.room, &now.temperature, now.present);
             let slots: Vec<usize> =
                 (0..now.tiles.len()).filter(|&i| all || !valid.get(i).copied().unwrap_or(false) || old.tiles.get(i) != now.tiles.get(i)).collect();
+            let blocks = old.layout != now.layout;
             *g = (now.clone(), vec![true; now.tiles.len()]);
-            (room, slots)
+            (room, blocks, slots)
         };
         if room {
             let args = vec![int(now.rev), int(now.tiles.len() as i32), text(&now.room), text(&now.temperature), int(now.present)];
             Self::run_action(sh, self.actions.room, args).await?;
+        }
+        if let Some(more) = self.actions.more.filter(|_| blocks) {
+            Self::run_action(sh, more.layout, vec![text(&now.layout)]).await?;
+            *self.layout.lock() = layout;
+            self.arranged.notify_one();
         }
         for i in slots {
             let t = &now.tiles[i];
@@ -333,6 +466,45 @@ impl Panel {
             Self::run_action(sh, self.actions.tile, args).await?;
         }
         Ok(())
+    }
+
+    /// Keeps the weather and the curve current, if the board shows them.
+    async fn follow_outlook(&self, sh: &Shared, more: More) -> Result<()> {
+        let (mut weather, mut curve) = (None, None);
+        loop {
+            let layout = self.layout.lock().clone();
+            let (wants_weather, wants_curve) = (layout.has(&[Kind::Weather, Kind::Days]), layout.has(&[Kind::Curve]));
+            let mut missing = false;
+            if wants_weather {
+                let now = outlook::read_weather(&sh.hub).await;
+                missing |= now.is_none();
+                // Not blank at once: a weather service may be away for a moment.
+                if let Some(w) = now.filter(|w| weather.as_ref() != Some(w)) {
+                    let args = vec![text(&w.sky), text(&w.temperature), text(&w.next), int(w.when as i32), text(&w.at), text(&w.days)];
+                    Self::run_action(sh, more.weather, args).await?;
+                    weather = Some(w);
+                }
+            }
+            if wants_curve {
+                let (area, _, in_room) = room_of(&sh.hub, &self.device);
+                let now = match (area, thermometer(&sh.hub, &in_room)) {
+                    (Some(a), Some(t)) => outlook::read_curve(&sh.hub, &a, t).await,
+                    _ => None,
+                };
+                missing |= now.is_none();
+                // Another room without a thermometer: not the old room's curve.
+                let c = now.unwrap_or_default();
+                if curve.as_ref() != Some(&c) {
+                    let args = vec![text(&c.points), int(c.at), text(&c.now), text(&c.next), text(&c.next_at), text(&c.from), text(&c.to)];
+                    Self::run_action(sh, more.curve, args).await?;
+                    curve = Some(c);
+                }
+            }
+            tokio::select! {
+                () = self.arranged.notified() => {}
+                () = tokio::time::sleep(if missing { OUTLOOK_RETRY } else { OUTLOOK_EVERY }) => {}
+            }
+        }
     }
 
     /// The answer to a spoken request. Spoken replies carry it too, but need a voice.
@@ -370,6 +542,8 @@ impl Panel {
                     ("light" | "fan", Unit::Percent) if v < 1.0 => ("turn_off", Map::new()),
                     ("light", Unit::Percent) => ("turn_on", Map::from_iter([("brightness_pct".to_owned(), json!(v.round()))])),
                     ("fan", Unit::Percent) => ("set_percentage", Map::from_iter([("percentage".to_owned(), json!(v.round()))])),
+                    ("cover", Unit::Percent) => ("set_cover_position", Map::from_iter([("position".to_owned(), json!(v.round()))])),
+                    ("media_player", Unit::Percent) => ("volume_set", Map::from_iter([("volume_level".to_owned(), json!(v.round() / 100.0))])),
                     ("climate", Unit::Degrees) => ("set_temperature", Map::from_iter([("temperature".to_owned(), json!((v * 10.0).round() / 10.0))])),
                     _ => bail!("{} cannot be adjusted", t.entity_id),
                 }
@@ -386,13 +560,26 @@ impl Panel {
 /// After connecting: show the room, then keep it current for as long as the returned task lives.
 pub(super) async fn on_connected(sh: &Arc<Shared>, actions: Option<Actions>, device: String) -> Result<Option<AbortOnDrop>> {
     let Some(actions) = actions.filter(|_| sh.cfg.uses.screen) else { return Ok(None) };
-    let panel = Arc::new(Panel { actions, device, sent: Mutex::default(), again: tokio::sync::Notify::new() });
+    let panel = Arc::new(Panel { actions, device, sent: Mutex::default(), again: Default::default(), layout: Mutex::default(), arranged: Default::default() });
     *sh.panel.lock() = Some(panel.clone());
     sh.send(id::SUBSCRIBE_HOMEASSISTANT_SERVICES, &[]).await?;
     let mut rx = sh.hub.bus.subscribe();
+    if let Some(more) = actions.more {
+        let s = sh.cfg.panel.screen;
+        Panel::run_action(sh, more.screen, vec![int(s.dim_after_s), int(s.dim_level), int(s.off_after_s)]).await?;
+    }
     panel.refresh(sh).await?;
     let me = Arc::downgrade(sh);
+    let outlook = actions.more.map(|more| {
+        let (panel, me) = (panel.clone(), me.clone());
+        AbortOnDrop(tokio::spawn(async move {
+            let Some(sh) = me.upgrade() else { return };
+            // Ends with an error once the connection is gone.
+            let _ = panel.follow_outlook(&sh, more).await;
+        }))
+    });
     Ok(Some(AbortOnDrop(tokio::spawn(async move {
+        let _outlook = outlook;
         loop {
             let recheck = tokio::time::sleep(RECHECK);
             tokio::pin!(recheck);
@@ -467,6 +654,32 @@ mod tests {
         assert_eq!(t("climate.z", "heat", idle).look, Look::Waiting);
         assert_eq!(t("scene.film", "unknown", json!({})).look, Look::Run);
         assert_eq!(t("switch.s", "unavailable", json!({})).look, Look::Unavailable);
+    }
+
+    /// The firmware in this repository declares what is sent to it, in this order.
+    #[test]
+    fn the_firmware_matches() {
+        let yaml = include_str!("../../../../../firmware/esphome/screens/panel-lvgl.yaml");
+        for (name, args) in DECLARED {
+            let after = yaml
+                .split(&format!("- action: {name} "))
+                .nth(1)
+                .or_else(|| yaml.split(&format!("- action: {name}\n")).nth(1))
+                .unwrap_or_else(|| panic!("{name}"));
+            let vars = after.split("variables: {").nth(1).unwrap().split('}').next().unwrap();
+            let names: Vec<&str> = vars.split(',').map(|v| v.split(':').next().unwrap().trim()).collect();
+            assert_eq!(names, *args, "{name}");
+        }
+    }
+
+    #[test]
+    fn sliders_for_blinds_and_volume() {
+        let c = tile("cover.b", &state("cover.b", "open", json!({"current_position": 60})), "");
+        assert_eq!((c.look, c.unit, c.value), (Look::On, Unit::Percent, 60.0));
+        assert_eq!(tile("cover.b", &state("cover.b", "open", json!({})), "").unit, Unit::None);
+        let m = tile("media_player.m", &state("media_player.m", "playing", json!({"volume_level": 0.35})), "");
+        assert_eq!((m.icon, m.look, m.unit, m.value), ("media", Look::On, Unit::Percent, 35.0));
+        assert_eq!(tile("media_player.m", &state("media_player.m", "paused", json!({})), "").look, Look::Off);
     }
 
     #[test]
