@@ -148,9 +148,9 @@ fn explain(e: &anyhow::Error, host: &str) -> (&'static str, Msg) {
     }
 }
 
-fn address_form(schema: &Value, values: &Map<String, Value>, password: bool) -> FlowResult {
+fn address_form(schema: &Value, values: &Map<String, Value>, old_login: bool) -> FlowResult {
     let mut keys = vec!["host".to_owned(), "port".into(), "encryption_key".into()];
-    if password {
+    if old_login {
         keys.push("password".into());
     }
     let shown: Map<String, Value> =
@@ -234,20 +234,20 @@ pub(super) async fn step(schema: &Value, ctx: &mut FlowCtx, step_id: &str, input
     match (step_id, input) {
         ("user", None) => Ok(address_form(schema, &ctx.discovery, false)),
         ("user", Some(input)) => {
-            let has_password = input.contains_key("password");
+            let old_login = input.contains_key("password");
             let host = input.get("host").and_then(Value::as_str).map(str::trim).unwrap_or_default().to_owned();
             let cfg = match Config::from_options(&input) {
                 Ok(c) => c,
                 Err(e) if format!("{e:#}").contains("encryption key") => {
-                    return Ok(address_form(schema, &input, has_password).with_error_msg("encryption_key", Msg::new("flows.esphome.key_format")))
+                    return Ok(address_form(schema, &input, old_login).with_error_msg("encryption_key", Msg::new("flows.esphome.key_format")))
                 }
-                Err(_) => return Ok(address_form(schema, &input, has_password).with_error_msg("host", Msg::new("flows.esphome.host_invalid"))),
+                Err(_) => return Ok(address_form(schema, &input, old_login).with_error_msg("host", Msg::new("flows.esphome.host_invalid"))),
             };
             let board = match probe(&cfg).await {
                 Ok(b) => b,
                 Err(e) => {
                     let (field, msg) = explain(&e, &host);
-                    return Ok(address_form(schema, &input, has_password || field == "password").with_error_msg(field, msg));
+                    return Ok(address_form(schema, &input, old_login || field == "password").with_error_msg(field, msg));
                 }
             };
             if ctx.configured("host", &host) || ctx.configured("mac", &board.mac) {

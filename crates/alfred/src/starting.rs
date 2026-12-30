@@ -67,9 +67,7 @@ fn answer(mut c: TcpStream, percent: u8) -> std::io::Result<()> {
     c.set_nonblocking(false)?;
     c.set_read_timeout(Some(Duration::from_secs(1)))?;
     c.set_write_timeout(Some(Duration::from_secs(1)))?;
-    let mut buf = [0u8; 2048];
-    let n = c.read(&mut buf)?;
-    let head = String::from_utf8_lossy(&buf[..n]);
+    let head = request_head(&mut c)?;
     let path = head.split_whitespace().nth(1).unwrap_or("/").split('?').next().unwrap_or("/");
     let (status, kind, body) = if path == "/api/health" {
         // "ok": the build runs. An update helper that sees anything else rolls back.
@@ -84,7 +82,29 @@ fn answer(mut c: TcpStream, percent: u8) -> std::io::Result<()> {
         "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nRetry-After: 5\r\nConnection: close\r\n\r\n{body}",
         body.len()
     )?;
-    c.flush()
+    // Closing with unread input would reset the connection, and the client could lose the answer.
+    c.shutdown(std::net::Shutdown::Write)?;
+    c.set_read_timeout(Some(Duration::from_millis(200)))?;
+    let mut rest = [0u8; 2048];
+    for _ in 0..16 {
+        if !matches!(c.read(&mut rest), Ok(n) if n > 0) {
+            break;
+        }
+    }
+    Ok(())
+}
+
+/// The request up to the empty line after its headers (16 KB at most): it can come in pieces.
+fn request_head(c: &mut TcpStream) -> std::io::Result<String> {
+    let (mut head, mut buf) = (Vec::new(), [0u8; 2048]);
+    for _ in 0..32 {
+        let n = c.read(&mut buf)?;
+        head.extend_from_slice(&buf[..n]);
+        if n == 0 || head.len() >= 16 * 1024 || head.windows(4).any(|w| w == b"\r\n\r\n") {
+            break;
+        }
+    }
+    Ok(String::from_utf8_lossy(&head).into_owned())
 }
 
 fn page(percent: u8) -> String {
@@ -114,6 +134,15 @@ mod tests {
         assert!(get(port, "/api/health").contains(r#""status":"ok""#));
         assert!(get(port, "/api/states").starts_with("HTTP/1.1 503"));
         assert!(get(port, "/").contains(r#"value="42""#));
+        // A request that comes in pieces, with more headers than one read takes.
+        let mut c = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        for part in ["GET /api/he", "alth HTTP/1.1\r\nCookie: ", &"x".repeat(5000), "\r\n\r\n"] {
+            c.write_all(part.as_bytes()).unwrap();
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let mut answer = String::new();
+        c.read_to_string(&mut answer).unwrap();
+        assert!(answer.contains(r#""status":"ok""#), "{answer}");
         drop(s);
         // Other tests start programs, which can hold a copy of the socket for a moment.
         let free = (0..50).any(|_| {
