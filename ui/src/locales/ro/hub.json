@@ -1211,5 +1211,13 @@
   "flows.esphome.layout_wrong": "Blocurile se suprapun sau nu încap pe ecran",
   "flows.esphome.layout_device": "Alege un dispozitiv pentru fiecare control",
   "flows.esphome.layout_slider": "{name} nu poate avea glisor, doar buton",
-  "flows.esphome.off_before_dim": "Trebuie să fie după estompare sau 0 pentru niciodată"
+  "flows.esphome.off_before_dim": "Trebuie să fie după estompare sau 0 pentru niciodată",
+  "esphome.firmware.back.title": "{name}: actualizarea nu a reușit",
+  "esphome.firmware.back.message": "Cu noul firmware, placa nu s-a putut conecta la Alfred și a revenit la versiunea {version}. Funcționează ca înainte.",
+  "esphome.firmware.failed.title": "{name}: neactualizată",
+  "esphome.firmware.failed.message": "Placa își păstrează firmware-ul. {error}",
+  "esphome.firmware.gone.title": "O placă nu a revenit după actualizare",
+  "esphome.firmware.gone.message": "{name} nu răspunde. Scoate-o din priză câteva secunde: va porni cu firmware-ul anterior.",
+  "flows.esphome.pairing": "Placa nu a acceptat cheia Alfred. Scoate-o din priză câteva secunde, pune-o la loc și încearcă din nou. ({error})",
+  "integrations.esphome.field.name": "Nume"
 }

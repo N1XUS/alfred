@@ -1211,5 +1211,13 @@
   "flows.esphome.layout_wrong": "Blocks overlap or do not fit on the screen",
   "flows.esphome.layout_device": "Choose a device for every control",
   "flows.esphome.layout_slider": "{name} cannot have a slider, only a button",
-  "flows.esphome.off_before_dim": "Must be later than dimming, or 0 for never"
+  "flows.esphome.off_before_dim": "Must be later than dimming, or 0 for never",
+  "esphome.firmware.back.title": "{name}: the update did not work",
+  "esphome.firmware.back.message": "The board could not reach Alfred with the new firmware and went back to version {version}. It works as before.",
+  "esphome.firmware.failed.title": "{name}: not updated",
+  "esphome.firmware.failed.message": "The board keeps its firmware. {error}",
+  "esphome.firmware.gone.title": "A board did not come back after its update",
+  "esphome.firmware.gone.message": "No answer from {name}. Unplug it for a few seconds: it then starts the firmware it had before.",
+  "flows.esphome.pairing": "The board did not take Alfred's key. Unplug it for a few seconds, plug it in and try again. ({error})",
+  "integrations.esphome.field.name": "Name"
 }

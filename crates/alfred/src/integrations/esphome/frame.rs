@@ -40,7 +40,7 @@ async fn read_varint<R: AsyncRead + Unpin>(r: &mut R) -> Result<u64> {
 }
 
 /// Read one raw Noise frame (`0x01 u16be len payload`).
-async fn read_noise_frame<R: AsyncRead + Unpin>(r: &mut R) -> Result<Vec<u8>> {
+pub(super) async fn read_noise_frame<R: AsyncRead + Unpin>(r: &mut R) -> Result<Vec<u8>> {
     let mut h = [0u8; 3];
     r.read_exact(&mut h).await?;
     match h[0] {
@@ -54,7 +54,7 @@ async fn read_noise_frame<R: AsyncRead + Unpin>(r: &mut R) -> Result<Vec<u8>> {
     Ok(buf)
 }
 
-async fn write_noise_frame<W: AsyncWrite + Unpin>(w: &mut W, payload: &[u8]) -> Result<()> {
+pub(super) async fn write_noise_frame<W: AsyncWrite + Unpin>(w: &mut W, payload: &[u8]) -> Result<()> {
     let len = u16::try_from(payload.len()).map_err(|_| anyhow!("frame too large"))?;
     let mut out = Vec::with_capacity(payload.len() + 3);
     out.push(0x01);

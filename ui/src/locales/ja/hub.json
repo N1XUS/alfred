@@ -1211,5 +1211,13 @@
   "flows.esphome.layout_wrong": "ブロックが重なっているか、画面に収まりません",
   "flows.esphome.layout_device": "すべての操作にデバイスを選んでください",
   "flows.esphome.layout_slider": "{name} はスライダーにできません。ボタンのみです",
-  "flows.esphome.off_before_dim": "暗くするより後にするか、消さない場合は 0 にしてください"
+  "flows.esphome.off_before_dim": "暗くするより後にするか、消さない場合は 0 にしてください",
+  "esphome.firmware.back.title": "{name}：更新できませんでした",
+  "esphome.firmware.back.message": "新しいファームウェアでは Alfred に接続できなかったため、バージョン {version} に戻りました。以前と同じように動作します。",
+  "esphome.firmware.failed.title": "{name}：更新されていません",
+  "esphome.firmware.failed.message": "ボードのファームウェアは変わっていません。{error}",
+  "esphome.firmware.gone.title": "更新後に戻ってこないボードがあります",
+  "esphome.firmware.gone.message": "{name} が応答しません。電源を数秒間抜くと、以前のファームウェアで起動します。",
+  "flows.esphome.pairing": "ボードが Alfred の鍵を受け取りませんでした。電源を数秒間抜き、入れ直してからもう一度お試しください。({error})",
+  "integrations.esphome.field.name": "名前"
 }

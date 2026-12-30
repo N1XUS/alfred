@@ -1211,5 +1211,13 @@
   "flows.esphome.layout_wrong": "Блоки перекрываются или не помещаются на экран",
   "flows.esphome.layout_device": "Выберите устройство для каждого элемента управления",
   "flows.esphome.layout_slider": "{name}: ползунок невозможен, только кнопка",
-  "flows.esphome.off_before_dim": "Должно быть позже приглушения или 0, чтобы никогда"
+  "flows.esphome.off_before_dim": "Должно быть позже приглушения или 0, чтобы никогда",
+  "esphome.firmware.back.title": "{name}: обновление не удалось",
+  "esphome.firmware.back.message": "Плата не смогла связаться с Alfred с новой прошивкой и вернулась к версии {version}. Она работает, как раньше.",
+  "esphome.firmware.failed.title": "{name}: не обновлено",
+  "esphome.firmware.failed.message": "Плата сохранила свою прошивку. {error}",
+  "esphome.firmware.gone.title": "Плата не вернулась после обновления",
+  "esphome.firmware.gone.message": "{name} не отвечает. Отключите плату от питания на несколько секунд: она запустит прежнюю прошивку.",
+  "flows.esphome.pairing": "Плата не приняла ключ Alfred. Отключите её на несколько секунд, включите и попробуйте ещё раз. ({error})",
+  "integrations.esphome.field.name": "Название"
 }

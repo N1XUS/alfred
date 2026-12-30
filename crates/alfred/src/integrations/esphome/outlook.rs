@@ -96,9 +96,19 @@ pub fn weather(now_is: &State, hourly: &[Value], daily: &[Value], now: DateTime<
     Some(out)
 }
 
+/// The first weather service of the home.
+fn service(hub: &Hub) -> Option<State> {
+    hub.states.domain("weather").into_iter().filter(|s| !s.is_unavailable()).min_by(|a, b| a.entity_id.cmp(&b.entity_id))
+}
+
+/// The temperature outside now; empty: unknown.
+pub fn outside(hub: &Hub) -> String {
+    service(hub).and_then(|s| s.attr_f64("temperature")).map(whole).unwrap_or_default()
+}
+
 /// From the first weather service of the home.
 pub async fn read_weather(hub: &Arc<Hub>) -> Option<Weather> {
-    let st = hub.states.domain("weather").into_iter().filter(|s| !s.is_unavailable()).min_by(|a, b| a.entity_id.cmp(&b.entity_id))?;
+    let st = service(hub)?;
     let forecast = |kind: &'static str| {
         let (hub, id) = (hub.clone(), st.entity_id.clone());
         async move {

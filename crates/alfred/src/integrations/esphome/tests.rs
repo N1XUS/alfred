@@ -20,6 +20,12 @@ struct FakeState {
     panel: usize,
     /// Sent to the hub as soon as there are any.
     say: Vec<(u16, Vec<u8>)>,
+    /// Alfred's own firmware: id and version. It starts without a key and takes one.
+    own: Option<(&'static str, &'static str)>,
+    /// The key it was given.
+    key: Option<[u8; 32]>,
+    /// It has the action of a small screen.
+    badge: bool,
 }
 
 struct Fake {
@@ -79,6 +85,12 @@ async fn serve_conn(mut s: TcpStream, psk: Option<[u8; 32]>, st: Arc<Mutex<FakeS
     // Real firmware answers a client that speaks the other protocol before it hangs up.
     let mut first = [0u8; 1];
     s.peek(&mut first).await?;
+    let (own, given) = {
+        let g = st.lock();
+        (g.own, g.key)
+    };
+    // Without a key it talks plainly, or encrypted with the all-zeros key.
+    let psk = if own.is_some() { given.or((first[0] == 1).then_some([0; 32])) } else { psk };
     if (first[0] == 1) != psk.is_some() {
         let text = b"Bad indicator byte";
         let mut reply = if psk.is_some() { vec![1, 0, text.len() as u8 + 1, 1] } else { vec![0] };
@@ -135,7 +147,10 @@ async fn serve_conn(mut s: TcpStream, psk: Option<[u8; 32]>, st: Arc<Mutex<FakeS
                     mac_address: "AA:BB:CC:DD:EE:FF".into(),
                     esphome_version: "2024.6.0".into(),
                     model: "esp32dev".into(),
-                    suggested_area: "Kitchen".into(),
+                    suggested_area: if own.is_some() { String::new() } else { "Kitchen".into() },
+                    project_name: own.map(|(id, _)| format!("alfred.{id}")).unwrap_or_default(),
+                    project_version: own.map(|(_, v)| v.to_owned()).unwrap_or_default(),
+                    takes_key: own.is_some() && given.is_none(),
                     ..Default::default()
                 };
                 w.send(id::DEVICE_INFO_RESPONSE, &enc(&dev)).await?;
@@ -170,6 +185,10 @@ async fn serve_conn(mut s: TcpStream, psk: Option<[u8; 32]>, st: Arc<Mutex<FakeS
                     let motion = ListEntitiesBinarySensorResponse { object_id: oid("motion"), key: 5, name: "Motion".into(), ..Default::default() };
                     w.send(id::LIST_BINARY_SENSOR, &enc(&motion)).await?;
                 }
+                if st.lock().badge {
+                    let args = ["name", "inside", "outside"].map(|n| ListEntitiesServicesArgument { name: n.into(), r#type: 0 }).to_vec();
+                    w.send(id::LIST_SERVICES, &enc(&ListEntitiesServicesResponse { name: "alfred_badge".into(), key: 90, args })).await?;
+                }
                 let has = st.lock().panel;
                 if has > 0 {
                     for (i, (name, args)) in panel::DECLARED.iter().take(has).enumerate() {
@@ -197,6 +216,13 @@ async fn serve_conn(mut s: TcpStream, psk: Option<[u8; 32]>, st: Arc<Mutex<FakeS
                 st.lock().cmds.push((t, d.clone()));
                 let c: LightCommandRequest = decode(&d)?;
                 w.send(id::LIGHT_STATE, &enc(&light_state(c.key, c.state, c.brightness, (c.red, c.green, c.blue)))).await?;
+            }
+            id::SET_KEY_REQUEST => {
+                assert!(psk.is_some(), "a key must not travel in the clear");
+                let k: SetKeyRequest = decode(&d)?;
+                st.lock().key = Some(frame::parse_psk(std::str::from_utf8(&k.key)?)?);
+                w.send(id::SET_KEY_RESPONSE, &enc(&SetKeyResponse { success: true })).await?;
+                return Ok(());
             }
             id::PING_RESPONSE => st.lock().pongs += 1,
             id::PING_REQUEST => w.send(id::PING_RESPONSE, &[]).await?,
@@ -990,6 +1016,8 @@ async fn register_maps_project_disabled_and_button_state() {
         satellite: Mutex::new(None),
         panel: Mutex::new(None),
         ble_scanner: Mutex::new(None),
+        firmware: Mutex::default(),
+        ota_port: 0,
     });
     let dev = DeviceInfoResponse {
         name: "porch".into(),
@@ -1049,6 +1077,8 @@ async fn entities_without_object_id_stay_apart() {
         satellite: Mutex::new(None),
         panel: Mutex::new(None),
         ble_scanner: Mutex::new(None),
+        firmware: Mutex::default(),
+        ota_port: 0,
     });
     let dev = DeviceInfoResponse {
         name: "porch".into(),
@@ -1098,6 +1128,8 @@ async fn update_entity_state_install_and_skip() {
         satellite: Mutex::new(None),
         panel: Mutex::new(None),
         ble_scanner: Mutex::new(None),
+        firmware: Mutex::default(),
+        ota_port: 0,
     });
     let dev = DeviceInfoResponse { name: "porch".into(), mac_address: "01:02:03:04:05:07".into(), esphome_version: "2024.6.0".into(), ..Default::default() };
     let info =
@@ -1157,4 +1189,119 @@ async fn update_entity_state_install_and_skip() {
     assert_eq!(h.states.get(id).unwrap().state, "on");
     sh.handle_state(id::UPDATE_STATE, &st(UpdateStateResponse { missing_state: true, ..Default::default() }));
     assert_eq!(h.states.get(id).unwrap().state, STATE_UNKNOWN);
+}
+
+// ---------------------------------------------------------------------------
+// Alfred's own firmware: pairing, updates
+// ---------------------------------------------------------------------------
+
+/// Put firmware `version` for board `b` into the hub's own folder.
+fn offer(h: &Hub, version: &str, image: &[u8]) {
+    use sha2::Digest as _;
+    let dir = h.config_dir.join("firmware");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("b.bin"), image).unwrap();
+    let a = json!({ "file": "b.bin", "sha256": hex::encode(sha2::Sha256::digest(image)), "size": image.len() });
+    std::fs::write(dir.join("firmware.json"), json!({ "b": { "version": version, "chip": "esp32", "ota": a, "factory": a } }).to_string()).unwrap();
+}
+
+#[tokio::test]
+async fn a_board_without_a_key_gets_one() {
+    let fake = start_fake_version(None, true).await;
+    fake.st.lock().own = Some(("b", "1"));
+    fake.st.lock().badge = true;
+    let (h, _d) = hub();
+    let room = h.registry.ensure_area("Hall");
+    let address = json!({ "host": "127.0.0.1", "port": fake.port }).as_object().cloned().unwrap();
+
+    let mut ctx = flow_ctx(&h, "user", vec![], None);
+    let (step, props, ..) = form(Esphome.flow_step(&mut ctx, "user", Some(address.clone())).await.unwrap());
+    assert_eq!((step.as_str(), props["name"].is_object()), ("features", true));
+    assert!(fake.st.lock().key.is_none(), "looking at a board changes nothing on it");
+    let picked = json!({ "name": "Door", "entities": true, "area": room.id }).as_object().cloned().unwrap();
+    let FlowResult::CreateEntry { title, data, .. } = Esphome.flow_step(&mut ctx, "features", Some(picked)).await.unwrap() else { panic!() };
+    let key = fake.st.lock().key.expect("it got a key");
+    assert_eq!((title.as_str(), data["name"].as_str()), ("Door", Some("Door")));
+    assert_eq!(frame::parse_psk(data["encryption_key"].as_str().unwrap()).unwrap(), key);
+    assert_ne!(key, [0; 32]);
+
+    // It works with it, and shows the room.
+    h.set_state("weather.home", "sunny", json!({ "temperature": -3.4 }).as_object().cloned().unwrap(), Context::new());
+    let run = setup(&h, Value::Object(data)).await;
+    wait_for(&h, "switch.door_relay", |s| s.state == "off").await;
+    for _ in 0..100 {
+        if !fake.cmds(id::EXECUTE_SERVICE).is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let shown: ExecuteServiceRequest = decode(&fake.cmds(id::EXECUTE_SERVICE)[0]).unwrap();
+    assert_eq!((shown.key, shown.args[0].string_.as_str(), shown.args[2].string_.as_str()), (90, "Hall", "−3°"));
+    drop(run);
+
+    // Removed and added again: Alfred still has the key.
+    let mut again = flow_ctx(&h, "user", vec![], None);
+    let (step, ..) = form(Esphome.flow_step(&mut again, "user", Some(address.clone())).await.unwrap());
+    assert_eq!(step, "features");
+    assert_eq!(again.context["connection"]["encryption_key"], json!(base64::engine::general_purpose::STANDARD.encode(key)));
+    // Erased and installed again while its entry is still there: the same key, nothing to add.
+    fake.st.lock().key = None;
+    let options = json!({ "host": "10.0.0.9", "mac": "aa:bb:cc:dd:ee:ff", "encryption_key": base64::engine::general_purpose::STANDARD.encode(PSK) });
+    let added = ConfigEntry { entry_id: "e".into(), domain: "esphome".into(), title, options: options.as_object().cloned().unwrap(), enabled: true };
+    let mut erased = flow_ctx(&h, "user", vec![added], None);
+    let FlowResult::Abort { reason, .. } = Esphome.flow_step(&mut erased, "user", Some(address.clone())).await.unwrap() else { panic!() };
+    assert_eq!((reason.as_str(), fake.st.lock().key), ("already_configured", Some(PSK)));
+    // A stranger's key: the usual question for it.
+    fake.st.lock().key = Some([5; 32]);
+    let mut other = flow_ctx(&h, "user", vec![], None);
+    let (step, _, _, i18n) = form(Esphome.flow_step(&mut other, "user", Some(address)).await.unwrap());
+    assert_eq!((step.as_str(), &i18n["errors"]["encryption_key"]), ("user", &json!("flows.esphome.key_needed")));
+}
+
+#[tokio::test]
+async fn updates_a_board_over_wifi() {
+    let fake = start_fake_version(None, true).await;
+    fake.st.lock().own = Some(("b", "1"));
+    fake.st.lock().key = Some(PSK);
+    let (h, _d) = hub();
+    let image: Vec<u8> = (0..20_000).map(|i| (i % 253) as u8).collect();
+    offer(&h, "2", &image);
+    let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let ota_port = l.local_addr().unwrap().port();
+    let opts = json!({ "host": "127.0.0.1", "port": fake.port, "ota_port": ota_port, "name": "Door",
+        "encryption_key": base64::engine::general_purpose::STANDARD.encode(PSK) });
+    let _run = setup(&h, opts).await;
+    let id = "update.door_firmware";
+    let s = wait_for(&h, id, |s| s.state == "on").await;
+    assert_eq!((&s.attributes["installed_version"], &s.attributes["latest_version"]), (&json!("1"), &json!("2")));
+
+    let install = || async { h.call_service("update", "install", Target::entities([id]), Default::default(), Context::new()).await };
+    // The new firmware works: the board comes back with it.
+    install().await.unwrap();
+    assert!(install().await.is_err(), "one at a time");
+    let (s, _) = l.accept().await.unwrap();
+    assert_eq!(ota::tests::board(s, &PSK, None).await.unwrap(), image);
+    fake.st.lock().own = Some(("b", "2"));
+    fake.kill_connections();
+    let s = wait_for(&h, id, |s| s.state == "off").await;
+    assert_eq!((&s.attributes["installed_version"], &s.attributes["in_progress"]), (&json!("2"), &json!(false)));
+    assert!(h.notifications.list().is_empty());
+
+    // The next one does not: it comes back with the old one, and the user hears of it.
+    offer(&h, "3", &image);
+    fake.kill_connections();
+    wait_for(&h, id, |s| s.state == "on").await;
+    install().await.unwrap();
+    let (s, _) = l.accept().await.unwrap();
+    ota::tests::board(s, &PSK, None).await.unwrap();
+    fake.kill_connections();
+    wait_for(&h, id, |s| s.attributes["in_progress"] == false && s.state == "on").await;
+    assert_eq!(h.notifications.list().len(), 1);
+
+    // Refused by the board: said so, nothing hangs.
+    install().await.unwrap();
+    let (s, _) = l.accept().await.unwrap();
+    assert!(ota::tests::board(s, &PSK, Some(0x89)).await.is_err());
+    wait_for(&h, id, |s| s.attributes["in_progress"] == false).await;
+    assert_eq!(h.notifications.list().len(), 2);
 }

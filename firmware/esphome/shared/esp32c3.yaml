@@ -1,0 +1,10 @@
+# Any board with this chip, no screen: movement only.
+substitutions:
+  firmware: esp32c3
+  esp_board: esp32-c3-devkitm-1
+  esp_variant: esp32c3
+
+packages:
+  base: !include features/shared-base.yaml
+  board: !include boards/esp32-plain.yaml
+  presence: !include features/presence.yaml

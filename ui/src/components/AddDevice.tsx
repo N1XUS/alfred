@@ -3,7 +3,8 @@
 //   1. Found on your network: discovery results, one tap = that device's pre-filled form (Integrations ?configure=).
 //   2. Pair a radio device: Zigbee permit-join (/zigbee?pair), Z-Wave inclusion / Matter commissioning (/zwave|matter/
 //      <entry>?add); radios not set up yet link to their integration's setup.
-//   3. Add by brand or service: the integration picker (Integrations ?add=<domain>).
+//   3. An ESP32 board plugged into this computer (AddBoard.tsx).
+//   4. Add by brand or service: the integration picker (Integrations ?add=<domain>).
 // Nothing new on the hub: the existing discovery, Zigbee2MQTT, Z-Wave JS, Matter and integration APIs and pages.
 import { Icon } from "@rivetjs/kit/icon";
 import { computed, signal, untrack } from "@rivetjs/reactivity";
@@ -13,13 +14,13 @@ import { Button } from "@rivetjs/ui/button";
 import { Modal } from "@rivetjs/ui/modal";
 import { Skeleton } from "@rivetjs/ui/skeleton";
 import type { Content } from "@rivetjs/runtime/jsx-runtime";
-import { ChevronRight, Nfc, Plug, Radar, RadioTower, RefreshCw, Store, Waves } from "lucide";
+import { ChevronRight, CircuitBoard, Nfc, Plug, Radar, RadioTower, RefreshCw, Store, Waves } from "lucide";
 import { api } from "../api/client.ts";
 import { discovered, discoveryApi, refreshDiscovered, type Discovered } from "../api/discovery.ts";
 import { attempt, isAdmin } from "../api/store.ts";
 import type { Integration } from "../api/types.ts";
 import { refreshZigbee, zigbeeStatus } from "../api/zigbee.ts";
-import { addDeviceOpen } from "../lib/addDevice.ts";
+import { addDeviceOpen, openAddBoard } from "../lib/addDevice.ts";
 import type { IconData } from "../lib/icons.ts";
 import { t } from "../lib/i18n.ts";
 import { navigate } from "../router.ts";
@@ -254,6 +255,9 @@ export function AddDeviceSheet() {
         <Modal.Body class="flex flex-col gap-6 pb-2">
           <FoundSection />
           <RadioSection integrations={integrations} />
+          <ul class="-mx-2 flex flex-col">
+            <Row id="add-device-board" icon={CircuitBoard} name={t("devices.board.row")} detail={t("devices.board.row_hint")} onPress={openAddBoard} />
+          </ul>
           <BrandSection integrations={integrations} />
         </Modal.Body>
       </Modal.Content>

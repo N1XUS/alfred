@@ -1,5 +1,25 @@
 # ESP32 boards
 
+## Add a board from Alfred
+
+- Add device → ESP32 board, plugged into this computer. Chrome or Edge on a computer, Alfred's secure address (docs/https.md), a USB cable that carries data. The board goes into the computer, not the hub.
+- Alfred recognizes the board, offers to save what is on it, installs its firmware, connects it to Wi-Fi (2.4 GHz) and gives it a key. Nothing is written before Install.
+- **The saved copy can hold your Wi-Fi password.** It stays on the computer. Same window → Restore from a saved file puts it back.
+
+| Board | Gets |
+|---|---|
+| ES3C28P | touch panel, voice, movement; screen in English or Ukrainian |
+| ESP32 with 0.96" SSD1306 on pins 21 / 22 (Ideaspark) | clock, temperatures, movement; asks whether the picture shows, else as below |
+| other ESP32, S3, C3, C6 | movement |
+
+- S3, C3, C6: use the socket marked USB (the chip's own).
+- Updates: the board's page → Firmware, over Wi-Fi, only when you press Install. A board that cannot reach Alfred with the new firmware goes back to the old one within about 15 minutes.
+- A new board takes a key only in its first 15 minutes after power-on; later: unplug it and plug it in.
+- Boards set up by hand (below) keep their own firmware and get no updates from Alfred.
+- For developers: builds in `firmware/esphome/shared/`, `scripts/build-firmware.sh`, raise `firmware/esphome/VERSION` for each release with changed firmware. Try unreleased builds: copy `dist/firmware` to `<config>/firmware` on the hub. Design: docs/design/esp32-setup.md.
+
+## Set up by hand
+
 Ready-made ESPHome setups in `firmware/esphome/`, put together from parts:
 
 | Folder | Holds | Choices |
@@ -97,5 +117,6 @@ Ready-made ESPHome setups in `firmware/esphome/`, put together from parts:
 ## Presence
 
 - Place it 1–1.5 m high, not next to the router; then calibrate (docs/wifi-sensing.md).
-- Screen: room name, movement level, filled dot = movement now.
+- Small screen: room, clock, temperature in the room and outside, dot = movement now. Dims after 5 minutes without movement and shifts a little every minute (these screens burn in).
+- Its data: action `alfred_badge` (`name`, `inside`, `outside`), code `integrations/esphome/badge.rs`.
 - Detects movement, not a person sitting still.

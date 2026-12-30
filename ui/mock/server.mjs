@@ -2123,6 +2123,13 @@ const server = createServer(async (req, res) => {
         void setup_code, void setup_uri, void controllers;
         return send(res, 200, pub);
       }
+      case "esphome": {
+        if (!user.is_admin) return fail(res, 403, "admin only", "forbidden");
+        const chips = { "es3c28p-en": "esp32s3", "es3c28p-uk": "esp32s3", "ideaspark-oled-096": "esp32", esp32: "esp32", esp32s3: "esp32s3", esp32c3: "esp32c3", esp32c6: "esp32c6" };
+        if (!seg[2]) return send(res, 200, Object.fromEntries(Object.entries(chips).map(([id, chip]) => [id, { version: "1", chip, size: 4096 }])));
+        res.writeHead(200, { "content-type": "application/octet-stream" });
+        return res.end(Buffer.alloc(4096, 0xff));
+      }
       case "flows": {
         if (!user.is_admin) return fail(res, 403, "admin only", "forbidden");
         const r = flowsApi(m, seg[1], body ?? {}, { integrations, areas });

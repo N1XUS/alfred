@@ -1211,5 +1211,13 @@
   "flows.esphome.layout_wrong": "方塊重疊或超出螢幕",
   "flows.esphome.layout_device": "請為每個控制項選擇裝置",
   "flows.esphome.layout_slider": "{name} 不能用滑桿，只能用按鈕",
-  "flows.esphome.off_before_dim": "必須晚於變暗時間，或填 0 表示永不"
+  "flows.esphome.off_before_dim": "必須晚於變暗時間，或填 0 表示永不",
+  "esphome.firmware.back.title": "{name}：更新未成功",
+  "esphome.firmware.back.message": "使用新韌體時開發板無法連線到 Alfred，已恢復為版本 {version}，運作如常。",
+  "esphome.firmware.failed.title": "{name}：未更新",
+  "esphome.firmware.failed.message": "開發板保留了原有韌體。{error}",
+  "esphome.firmware.gone.title": "有開發板在更新後沒有恢復連線",
+  "esphome.firmware.gone.message": "{name} 沒有回應。請斷電幾秒鐘，它會啟動先前的韌體。",
+  "flows.esphome.pairing": "開發板沒有接受 Alfred 的金鑰。請斷電幾秒鐘，重新通電後再試。({error})",
+  "integrations.esphome.field.name": "名稱"
 }

@@ -10,3 +10,13 @@ export function openAddDevice(): void {
   addDeviceMounted.set(true);
   addDeviceOpen.set(true);
 }
+
+/** "Add an ESP32 board" (components/AddBoard.tsx), opened from the sheet above. */
+export const addBoardOpen = signal(false);
+export const addBoardMounted = signal(false);
+
+export function openAddBoard(): void {
+  addDeviceOpen.set(false);
+  addBoardMounted.set(true);
+  addBoardOpen.set(true);
+}

@@ -258,6 +258,9 @@ pub struct Manifest {
     pub notes: Option<String>,
     /// By architecture: `armv7`, `aarch64`, `x86_64`.
     pub assets: BTreeMap<String, Asset>,
+    /// ESP32 boards' firmware by id (`integrations::esphome::firmware`).
+    #[serde(default)]
+    pub firmware: crate::integrations::esphome::firmware::Catalog,
 }
 
 /// The last feed check.
@@ -387,6 +390,18 @@ async fn latest(st: &Settings) -> Result<(Manifest, Option<Asset>)> {
     let m = verified_manifest(pk, &data, &sig)?;
     let a = arch().and_then(|a| m.assets.get(a).cloned());
     Ok((m, a))
+}
+
+/// The ESP32 firmware listed in the newest signed release.
+pub async fn released_firmware() -> Result<crate::integrations::esphome::firmware::Catalog> {
+    Ok(latest(&settings()).await?.0.firmware)
+}
+
+/// A release file named in the signed manifest (at most its signed size; the caller checks the hash).
+pub async fn fetch_asset(a: &Asset) -> Result<Vec<u8>> {
+    let st = settings();
+    let feed = st.feed.as_deref().ok_or_else(|| crate::i18n::error(Msg::new("update.error.no_feed")))?;
+    fetch(&client()?, &feed_url(feed, &a.file)?, usize::try_from(a.size)?).await
 }
 
 /// Check the feed now; remembers and returns the result.
@@ -968,7 +983,7 @@ mod tests {
             arch().unwrap_or("x86_64").to_owned(),
             Asset { file: "alfred-linux.tar.gz".into(), sha256: hex::encode(sha2::Sha256::digest(tarball)), size: tarball.len() as u64 },
         );
-        serde_json::to_vec(&Manifest { version: version.into(), published: None, notes: Some("Faster".into()), assets }).unwrap()
+        serde_json::to_vec(&Manifest { version: version.into(), published: None, notes: Some("Faster".into()), assets, firmware: Default::default() }).unwrap()
     }
 
     #[tokio::test]

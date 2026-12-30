@@ -1,0 +1,10 @@
+# Any board with this chip, no screen: movement only.
+substitutions:
+  firmware: esp32
+  esp_board: esp32dev
+  esp_variant: esp32
+
+packages:
+  base: !include features/shared-base.yaml
+  board: !include boards/esp32-plain.yaml
+  presence: !include features/presence.yaml

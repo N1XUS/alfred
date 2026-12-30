@@ -1211,5 +1211,13 @@
   "flows.esphome.layout_wrong": "ब्लॉक एक-दूसरे पर हैं या स्क्रीन में नहीं आते",
   "flows.esphome.layout_device": "हर कंट्रोल के लिए डिवाइस चुनें",
   "flows.esphome.layout_slider": "{name} में स्लाइडर नहीं हो सकता, केवल बटन",
-  "flows.esphome.off_before_dim": "मंद होने के बाद होना चाहिए, या कभी नहीं के लिए 0"
+  "flows.esphome.off_before_dim": "मंद होने के बाद होना चाहिए, या कभी नहीं के लिए 0",
+  "esphome.firmware.back.title": "{name}: अपडेट काम नहीं आया",
+  "esphome.firmware.back.message": "नए फ़र्मवेयर के साथ बोर्ड Alfred से नहीं जुड़ सका और संस्करण {version} पर लौट आया। यह पहले की तरह काम कर रहा है।",
+  "esphome.firmware.failed.title": "{name}: अपडेट नहीं हुआ",
+  "esphome.firmware.failed.message": "बोर्ड में उसका फ़र्मवेयर बना हुआ है। {error}",
+  "esphome.firmware.gone.title": "अपडेट के बाद एक बोर्ड वापस नहीं आया",
+  "esphome.firmware.gone.message": "{name} जवाब नहीं दे रहा। इसे कुछ सेकंड के लिए बिजली से हटाएँ: यह पिछले फ़र्मवेयर से शुरू होगा।",
+  "flows.esphome.pairing": "बोर्ड ने Alfred की कुंजी नहीं ली। इसे कुछ सेकंड के लिए बिजली से हटाएँ, फिर लगाकर दोबारा कोशिश करें। ({error})",
+  "integrations.esphome.field.name": "नाम"
 }

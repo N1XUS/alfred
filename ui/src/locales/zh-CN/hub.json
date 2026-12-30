@@ -1211,5 +1211,13 @@
   "flows.esphome.layout_wrong": "方块重叠或超出屏幕",
   "flows.esphome.layout_device": "请为每个控件选择设备",
   "flows.esphome.layout_slider": "{name} 不能用滑块，只能用按钮",
-  "flows.esphome.off_before_dim": "必须晚于变暗时间，或填 0 表示从不"
+  "flows.esphome.off_before_dim": "必须晚于变暗时间，或填 0 表示从不",
+  "esphome.firmware.back.title": "{name}：更新未成功",
+  "esphome.firmware.back.message": "使用新固件时开发板无法连接 Alfred，已恢复到版本 {version}，工作如常。",
+  "esphome.firmware.failed.title": "{name}：未更新",
+  "esphome.firmware.failed.message": "开发板保留了原有固件。{error}",
+  "esphome.firmware.gone.title": "有开发板在更新后没有恢复连接",
+  "esphome.firmware.gone.message": "{name} 没有响应。请断电几秒钟，它会启动之前的固件。",
+  "flows.esphome.pairing": "开发板没有接受 Alfred 的密钥。请断电几秒钟，重新通电后再试。({error})",
+  "integrations.esphome.field.name": "名称"
 }

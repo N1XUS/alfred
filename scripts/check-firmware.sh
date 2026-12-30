@@ -1,5 +1,6 @@
 #!/bin/sh
-# Checks the ESP32 setups in firmware/esphome: your two example devices plus every board file.
+# Checks the ESP32 setups in firmware/esphome: your two example devices, every board file and
+# the ones Alfred installs itself (shared/).
 #   scripts/check-firmware.sh            validate
 #   scripts/check-firmware.sh compile    build as well (slow; downloads the ESP32 tools)
 # ESPHOME=/path/to/esphome picks the program. Works in a copy with made-up secrets.
@@ -12,7 +13,7 @@ src="$(cd "$(dirname "$0")/../firmware/esphome" && pwd)"
 work="${WORK:-$(mktemp -d)}"
 mkdir -p "$work"
 cp -R "$src/boards" "$src/features" "$src/screens" "$src/texts" "$work/"
-cp "$src/voice-panel.yaml" "$src/presence.yaml" "$work/"
+cp "$src/voice-panel.yaml" "$src/presence.yaml" "$src"/shared/*.yaml "$work/"
 printf 'wifi_ssid: "test"\nwifi_password: "made-up-value"\napi_key: "%s"\n' "$(openssl rand -base64 32)" >"$work/secrets.yaml"
 
 device() { # file, board, feature, screen, texts, extra substitutions
@@ -33,8 +34,8 @@ device check-presence-esp32 esp32-plain presence '' '' ''
 device check-presence-c6 esp32-plain presence '' '' '  esp_board: esp32-c6-devkitc-1\n  esp_variant: esp32c6\n'
 
 failed=0
-for f in voice-panel presence check-voice-en check-panel-en check-panel-presence check-voice-diy check-presence-esp32 check-presence-c6; do
-  if "$esphome" "$mode" "$work/$f.yaml" >"$work/$f.log" 2>&1; then
+for f in voice-panel presence check-voice-en check-panel-en check-panel-presence check-voice-diy check-presence-esp32 check-presence-c6 $(cd "$src/shared" && ls ./*.yaml | sed 's|^\./||; s|\.yaml$||'); do
+  if ESPHOME_BUILD_PATH="build-$f" "$esphome" -s firmware_version 0 "$mode" "$work/$f.yaml" >"$work/$f.log" 2>&1; then
     echo "ok      $f"
   else
     echo "FAILED  $f ($work/$f.log)"

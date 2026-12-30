@@ -5,7 +5,7 @@
 //! An absent switch counts as on, so entries from before this flow keep working as they did.
 
 use super::layout::{Layout, Wrong};
-use super::{open, panel, proto::va_feature, Config, Info};
+use super::{open, pairing, panel, proto::va_feature, Config, Info};
 use crate::core::{slugify, Hub};
 use crate::flows::{schema_with_defaults, sub_schema, FlowCtx, FlowResult};
 use crate::i18n::Msg;
@@ -112,11 +112,15 @@ struct Board {
     can: Abilities,
     /// Its screen can be arranged (firmware with blocks).
     arranged: bool,
+    /// It has no key yet: Alfred gives it one when it is added.
+    takes_key: bool,
+    /// Runs Alfred's own firmware, which has no name of its own.
+    nameless: bool,
 }
 
 impl Board {
     fn save(&self) -> Value {
-        json!({ "mac": self.mac, "name": self.name, "area": self.suggested_area, "can": self.can.names(), "arranged": self.arranged })
+        json!({ "mac": self.mac, "name": self.name, "area": self.suggested_area, "can": self.can.names(), "arranged": self.arranged, "takes_key": self.takes_key, "nameless": self.nameless })
     }
     fn load(ctx: &FlowCtx) -> Result<Self> {
         let b = ctx.context.get("board").ok_or_else(|| anyhow!("the board was not tested yet"))?;
@@ -128,6 +132,8 @@ impl Board {
             suggested_area: s("area"),
             can: Abilities { presence: has("presence"), voice: has("voice"), bluetooth: has("bluetooth"), screen: has("screen"), entities: has("entities") },
             arranged: b["arranged"] == true,
+            takes_key: b["takes_key"] == true,
+            nameless: b["nameless"] == true,
         })
     }
     fn device_id(&self) -> String {
@@ -135,17 +141,25 @@ impl Board {
     }
 }
 
-async fn probe(cfg: &Config) -> Result<Board> {
+/// The board at `cfg`, and its key if Alfred gave it one before and `cfg` has none.
+async fn probe(hub: &Hub, cfg: &Config) -> Result<(Board, Option<String>)> {
     let work = async {
-        let super::Opened { dev, list, actions, .. } = open(cfg).await?;
+        let (opened, key) = match open(cfg).await {
+            Err(e) if cfg.psk.is_none() && format!("{e:#}").contains("requires encryption") => pairing::open_known(hub, cfg).await.ok_or(e)?,
+            r => (r?, None),
+        };
+        let super::Opened { dev, list, actions, .. } = opened;
         let name = [&dev.friendly_name, &dev.name, &cfg.host].into_iter().find(|n| !n.trim().is_empty()).cloned().unwrap_or_default();
-        Ok(Board {
+        let board = Board {
             mac: super::board_mac(&dev, cfg),
             name,
             can: Abilities::of(&dev, &list, &actions),
             arranged: panel::Actions::of(&actions).is_some_and(|a| a.arranged()),
+            takes_key: dev.takes_key,
+            nameless: super::firmware::id_of(&dev).is_some(),
             suggested_area: dev.suggested_area,
-        })
+        };
+        Ok((board, key))
     };
     tokio::time::timeout(PROBE_TIMEOUT, work).await.map_err(|_| anyhow!("no answer"))?
 }
@@ -186,6 +200,9 @@ fn address_form(schema: &Value, values: &Map<String, Value>, old_login: bool) ->
 fn features_form(hub: &Hub, board: &Board, step_id: &str, now: Option<&Map<String, Value>>) -> FlowResult {
     let mut props = Map::new();
     let all = feature_props();
+    if board.nameless && now.is_none() {
+        props.insert("name".into(), json!({ "type": "string", "title": "Name", "default": board.name }));
+    }
     for n in board.can.names() {
         let mut p = all[n].clone();
         // A microphone is used only when asked for.
@@ -344,18 +361,30 @@ pub(super) async fn step(schema: &Value, ctx: &mut FlowCtx, step_id: &str, input
                 }
                 Err(_) => return Ok(address_form(schema, &input, old_login).with_error_msg("host", Msg::new("flows.esphome.host_invalid"))),
             };
-            let board = match probe(&cfg).await {
+            let (board, key) = match probe(&ctx.hub, &cfg).await {
                 Ok(b) => b,
                 Err(e) => {
                     let (field, msg) = explain(&e, &host);
                     return Ok(address_form(schema, &input, old_login || field == "password").with_error_msg(field, msg));
                 }
             };
+            // One of ours, erased and installed again: it gets the key its entry has, and works as before.
+            let before = ctx.existing.iter().find(|e| board.takes_key && e.options.get("mac").and_then(Value::as_str) == Some(board.mac.as_str()));
+            if let Some(key) = before.and_then(|e| e.options.get("encryption_key")).and_then(Value::as_str).filter(|k| !k.is_empty()) {
+                if let Err(e) = pairing::pair(&ctx.hub, &cfg, &board.mac, Some(key.to_owned())).await {
+                    let msg = Msg::new("flows.esphome.pairing").p("error", format!("{e:#}"));
+                    return Ok(address_form(schema, &input, old_login).with_error_msg("host", msg));
+                }
+            }
             if ctx.configured("host", &host) || ctx.configured("mac", &board.mac) {
                 return Ok(FlowResult::abort("already_configured").with_msg(Msg::new("flows.esphome.already_configured").p("name", board.name)));
             }
             let form = features_form(&ctx.hub, &board, "features", None).with_title_msg(Msg::new("flows.esphome.what_for")).steps(2);
             ctx.context.insert("board".into(), board.save());
+            let mut input = input;
+            if let Some(k) = key {
+                input.insert("encryption_key".into(), json!(k));
+            }
             ctx.context.insert("connection".into(), Value::Object(input));
             Ok(form)
         }
@@ -363,18 +392,34 @@ pub(super) async fn step(schema: &Value, ctx: &mut FlowCtx, step_id: &str, input
         ("features", Some(input)) => {
             let board = Board::load(ctx)?;
             let mut data = ctx.context.get("connection").and_then(Value::as_object).cloned().ok_or_else(|| anyhow!("the address is missing"))?;
+            if board.takes_key && data.get("encryption_key").and_then(Value::as_str).is_none_or(str::is_empty) {
+                match pairing::pair(&ctx.hub, &Config::from_options(&data)?, &board.mac, None).await {
+                    Ok(key) => data.insert("encryption_key".into(), json!(key)),
+                    Err(e) => {
+                        let msg = Msg::new("flows.esphome.pairing").p("error", format!("{e:#}"));
+                        return Ok(features_form(&ctx.hub, &board, "features", None)
+                            .with_title_msg(Msg::new("flows.esphome.what_for"))
+                            .steps(2)
+                            .with_error_msg("base", msg));
+                    }
+                };
+            }
+            let name = input.get("name").and_then(Value::as_str).map(str::trim).filter(|n| !n.is_empty()).unwrap_or(&board.name).to_owned();
+            if board.nameless {
+                data.insert("name".into(), json!(name));
+            }
             data.extend(chosen(&board, &input));
             data.insert("mac".into(), json!(board.mac));
             // Always written: empty means "no room", not "the room named in the firmware".
             let room = room_of(&ctx.hub, &input);
             data.insert("area".into(), json!(room.clone().unwrap_or_default()));
             set_room(&ctx.hub, &board, room);
-            Ok(FlowResult::create(board.name, data))
+            Ok(FlowResult::create(name, data))
         }
         ("options", None) => {
             let entry = ctx.entry.clone().ok_or_else(|| anyhow!("no entry"))?;
             let cfg = Config::from_options(&entry.options)?;
-            let board = match probe(&cfg).await {
+            let (board, _) = match probe(&ctx.hub, &cfg).await {
                 Ok(b) => b,
                 Err(e) => return Ok(FlowResult::abort("cannot_connect").with_msg(explain(&e, &cfg.host).1)),
             };

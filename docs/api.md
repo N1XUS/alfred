@@ -347,6 +347,8 @@ Blueprint = { "domain": "automation"|"script", "path", "name", "description", "a
 | GET | `/api/flows/:flow_id` | – | `FlowView` (poll while `progress`; finished flows stay readable briefly) |
 | POST | `/api/flows/:flow_id` | `{ "input"?: {}, "next_step_id"?, "back"?: true }` (menu pick = `next_step_id`; `back` = previous step again) | `FlowView` |
 | DELETE | `/api/flows/:flow_id` | – | `{ "aborted": bool }`; then 404 |
+| GET | `/api/esphome/firmware` | admin | firmware Alfred can put on an ESP32 board over USB, from the signed release or `<config>/firmware` |
+| GET | `/api/esphome/firmware/:id` | admin | one image for a new board, size and SHA-256 already checked |
 | PUT | `/api/plugin_entries/:entry_id` | `{ "title"?, "options"?, "enabled"? }` (`********` keeps secrets) | `ConfigEntry` (reloaded) |
 | DELETE | `/api/plugin_entries/:entry_id` | – | `{}`; entities + devices removed |
 | GET | `/api/plugins/:id/diagnostics` | `?entry_id=` | JSON attachment `{ generated_at, hub_version, plugin, entries, data, logs }`, redacted twice |

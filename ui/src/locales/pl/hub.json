@@ -1211,5 +1211,13 @@
   "flows.esphome.layout_wrong": "Bloki nachodzą na siebie lub nie mieszczą się na ekranie",
   "flows.esphome.layout_device": "Wybierz urządzenie dla każdego elementu",
   "flows.esphome.layout_slider": "{name} nie może mieć suwaka, tylko przycisk",
-  "flows.esphome.off_before_dim": "Musi być później niż przyciemnienie albo 0, czyli nigdy"
+  "flows.esphome.off_before_dim": "Musi być później niż przyciemnienie albo 0, czyli nigdy",
+  "esphome.firmware.back.title": "{name}: aktualizacja się nie udała",
+  "esphome.firmware.back.message": "Płytka z nowym oprogramowaniem nie połączyła się z Alfredem i wróciła do wersji {version}. Działa jak wcześniej.",
+  "esphome.firmware.failed.title": "{name}: nie zaktualizowano",
+  "esphome.firmware.failed.message": "Płytka zachowała swoje oprogramowanie. {error}",
+  "esphome.firmware.gone.title": "Płytka nie wróciła po aktualizacji",
+  "esphome.firmware.gone.message": "{name} nie odpowiada. Odłącz ją na kilka sekund: uruchomi poprzednie oprogramowanie.",
+  "flows.esphome.pairing": "Płytka nie przyjęła klucza Alfreda. Odłącz ją na kilka sekund, podłącz i spróbuj ponownie. ({error})",
+  "integrations.esphome.field.name": "Nazwa"
 }

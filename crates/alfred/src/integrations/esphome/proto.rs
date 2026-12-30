@@ -69,6 +69,8 @@ pub mod id {
     pub const UPDATE_COMMAND: u16 = 118;
     pub const VOICE_ASSISTANT_ANNOUNCE_REQUEST: u16 = 119;
     pub const VOICE_ASSISTANT_ANNOUNCE_FINISHED: u16 = 120;
+    pub const SET_KEY_REQUEST: u16 = 124;
+    pub const SET_KEY_RESPONSE: u16 = 125;
 }
 
 /// Light capability bits (ColorMode values are combinations).
@@ -157,6 +159,22 @@ pub struct DeviceInfoResponse {
     pub bluetooth_proxy_feature_flags: u32,
     #[prost(string, tag = "18")]
     pub bluetooth_mac_address: String,
+    /// It has no key yet and takes one ([`SetKeyRequest`]).
+    #[prost(bool, tag = "26")]
+    pub takes_key: bool,
+}
+
+/// `NoiseEncryptionSetKeyRequest`: the key as base64 text.
+#[derive(Clone, PartialEq, Message)]
+pub struct SetKeyRequest {
+    #[prost(bytes = "vec", tag = "1")]
+    pub key: Vec<u8>,
+}
+
+#[derive(Clone, PartialEq, Message)]
+pub struct SetKeyResponse {
+    #[prost(bool, tag = "1")]
+    pub success: bool,
 }
 
 #[derive(Clone, PartialEq, Message)]

@@ -1,25 +1,61 @@
-# Presence on a small one-colour 128×64 screen: room, movement level, dot = movement now.
-# The board file provides the display `screen`.
+# Small one-colour 128×64 screen: room, clock, temperature inside and outside, dot = movement now.
+# The board file provides the display `screen`. Alfred sends the texts; the room is `area` until then.
+# The picture dims while nothing moves and shifts by a pixel every minute: these screens burn in.
+
+globals:
+  - id: room_name
+    type: std::string
+    initial_value: '"${area}"'
+  - id: room_inside
+    type: std::string
+  - id: room_outside
+    type: std::string
+
+api:
+  actions:
+    - action: alfred_badge
+      variables: { name: string, inside: string, outside: string }
+      then:
+        - lambda: |-
+            id(room_name) = name;
+            id(room_inside) = inside;
+            id(room_outside) = outside;
+
+time:
+  - platform: homeassistant
+    id: badge_clock
 
 font:
   - file: gfonts://Roboto
     id: small_font
     size: 13
     glyphsets: [GF_Latin_Core, GF_Cyrillic_Core]
+  - file: gfonts://Roboto
+    id: clock_font
+    size: 34
+    glyphs: "0123456789:"
 
 display:
   - id: !extend screen
     update_interval: 1s
     lambda: |-
-      it.print(64, 0, id(small_font), TextAlign::TOP_CENTER, "${area}");
-      if (!id(movement).has_state()) {
-        it.print(64, 32, id(small_font), TextAlign::TOP_CENTER, "...");
-        return;
+      const bool moving = id(motion).has_state() && id(motion).state;
+      static uint32_t moved = 0;
+      static int bright = -1;
+      if (moving) moved = millis();
+      const int want = millis() - moved < 5 * 60 * 1000 ? 1 : 0;
+      if (want != bright) {
+        bright = want;
+        id(screen).set_contrast(want ? 0.3f : 0.01f);
       }
-      const float score = clamp(id(movement).state, 0.0f, 1.0f);
-      it.rectangle(0, 24, 128, 12);
-      it.filled_rectangle(2, 26, (int) (124 * score), 8);
-      if (id(motion).state)
-        it.filled_circle(64, 52, 8);
+      const auto now = id(badge_clock).now();
+      const int dx = now.is_valid() ? now.minute % 3 : 0;
+      const std::string &name = id(room_name);
+      it.print(dx, 0, id(small_font), name.empty() ? "Alfred" : name.c_str());
+      if (moving) it.filled_circle(122 - dx, 7, 4);
+      if (now.is_valid())
+        it.strftime(63 + dx, 32, id(clock_font), TextAlign::CENTER, "%H:%M", now);
       else
-        it.circle(64, 52, 8);
+        it.print(64, 32, id(small_font), TextAlign::CENTER, "...");
+      it.print(dx, 64, id(small_font), TextAlign::BOTTOM_LEFT, id(room_inside).c_str());
+      it.print(125 + dx, 64, id(small_font), TextAlign::BOTTOM_RIGHT, id(room_outside).c_str());
