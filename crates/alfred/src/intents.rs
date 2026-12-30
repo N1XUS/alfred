@@ -230,6 +230,31 @@ fn visible(hub: &Arc<Hub>, s: &State) -> bool {
     hub.registry.entity(&s.entity_id).is_none_or(|e| !e.hidden && !e.disabled)
 }
 
+/// A light that lights a room: not the screen or the LED of a voice board ("turn off the
+/// lights" must not switch off the panel one is talking to). Its own name still works.
+fn room_light(hub: &Arc<Hub>, id: &str) -> bool {
+    let device = hub.registry.entity(id).and_then(|e| e.device_id);
+    !device.is_some_and(|d| hub.registry.entities_of_device(&d).iter().any(|e| domain_of(e) == "assist_satellite"))
+}
+
+/// Those of `ids` the speaker may control (a voice panel: its room). All of them when that
+/// leaves none, so that the gate refuses with its reason.
+fn allowed(hub: &Arc<Hub>, ids: Vec<String>) -> Vec<String> {
+    let Some(actor) = ACTOR.try_with(|a| a.clone()).ok().flatten() else { return ids };
+    let mine: Vec<String> = ids.iter().filter(|id| actor.who.can_control(hub, id, "turn_on")).cloned().collect();
+    if mine.is_empty() {
+        ids
+    } else {
+        mine
+    }
+}
+
+/// The room all of `ids` are in.
+fn common_area(hub: &Arc<Hub>, ids: &[String]) -> Option<crate::core::registry::Area> {
+    let first = hub.registry.entity_area(ids.first()?)?;
+    ids.iter().all(|id| hub.registry.entity_area(id).as_ref() == Some(&first)).then(|| hub.registry.area(&first)).flatten()
+}
+
 fn entities_in_area(hub: &Arc<Hub>, area_id: &str, domains: &[&str]) -> Vec<String> {
     let mut v: Vec<String> = hub
         .registry
@@ -237,6 +262,7 @@ fn entities_in_area(hub: &Arc<Hub>, area_id: &str, domains: &[&str]) -> Vec<Stri
         .into_iter()
         .filter(|id| domains.iter().any(|d| id.starts_with(&format!("{d}."))))
         .filter(|id| hub.states.get(id).is_some_and(|s| visible(hub, &s)))
+        .filter(|id| domain_of(id) != "light" || room_light(hub, id))
         .collect();
     v.sort();
     v
@@ -287,24 +313,24 @@ fn resolve(hub: &Arc<Hub>, l: &Lang, phrase: &str, domains: &[&str]) -> Resolved
     // An exact entity name beats group phrases ("Christmas Lights").
     if let Some(best) = scored.first().filter(|b| b.0 >= 0.98) {
         let ties: Vec<&(f64, String, String)> = scored.iter().filter(|c| c.0 >= 0.98 && (best.0 - c.0) < 0.0015).collect();
-        return if ties.len() == 1 {
-            Resolved::Found(vec![best.1.clone()], best.2.clone())
-        } else {
-            Resolved::Ambiguous(ties.iter().map(|c| c.1.clone()).collect())
-        };
+        return one_or_ask(hub, ties.iter().map(|c| c.1.clone()).collect());
     }
 
     if domains.contains(&"light") {
         if let Some(c) = l.compiled().all_lights.captures(phrase) {
             return match c.name("a") {
                 None => {
-                    let ids: Vec<String> =
-                        hub.states.domain("light").iter().filter(|s| visible(hub, s) && s.state != "unavailable").map(|s| s.entity_id.clone()).collect();
-                    if ids.is_empty() {
-                        Resolved::NotFound
-                    } else {
-                        Resolved::Found(ids, l.replies.all_lights.into())
-                    }
+                    let all: Vec<String> = hub
+                        .states
+                        .domain("light")
+                        .iter()
+                        .filter(|s| visible(hub, s) && s.state != "unavailable" && room_light(hub, &s.entity_id))
+                        .map(|s| s.entity_id.clone())
+                        .collect();
+                    let ids = allowed(hub, all.clone());
+                    // Say which room when it is not the whole home.
+                    let room = if ids.len() < all.len() { common_area(hub, &ids) } else { None };
+                    found_or_none(ids, room.map_or_else(|| l.replies.all_lights.into(), |a| lights_in(&a.name)))
                 }
                 Some(a) => match area_named(hub, l, a.as_str()) {
                     Some(area) => found_or_none(entities_in_area(hub, &area.id, &["light"]), lights_in(&area.name)),
@@ -329,10 +355,18 @@ fn resolve(hub: &Arc<Hub>, l: &Lang, phrase: &str, domains: &[&str]) -> Resolved
 
     let Some(best) = scored.first() else { return Resolved::NotFound };
     let ties: Vec<String> = scored.iter().filter(|c| best.0 - c.0 < 0.0015).map(|c| c.1.clone()).collect();
-    if ties.len() == 1 {
-        Resolved::Found(vec![best.1.clone()], best.2.clone())
+    one_or_ask(hub, ties)
+}
+
+/// Equally good matches: the only one the speaker may control, or ask which.
+fn one_or_ask(hub: &Arc<Hub>, ties: Vec<String>) -> Resolved {
+    let mut ids = allowed(hub, ties);
+    if ids.len() == 1 {
+        let id = ids.remove(0);
+        let name = friendly(hub, &id);
+        Resolved::Found(vec![id], name)
     } else {
-        Resolved::Ambiguous(ties)
+        Resolved::Ambiguous(ids)
     }
 }
 
@@ -550,7 +584,8 @@ pub async fn handle(hub: &Arc<Hub>, text: &str, ctx: Context, language: Option<&
     }
     match kind {
         Kind::LightsOn => {
-            let mut on: Vec<State> = hub.states.domain("light").into_iter().filter(|s| s.state == "on" && visible(hub, s)).collect();
+            let mut on: Vec<State> =
+                hub.states.domain("light").into_iter().filter(|s| s.state == "on" && visible(hub, s) && room_light(hub, &s.entity_id)).collect();
             on.sort_by(|a, b| a.entity_id.cmp(&b.entity_id));
             let names: Vec<String> = on.iter().map(State::name).collect();
             let tpl = match names.len() {
@@ -856,6 +891,24 @@ mod tests {
         assert_eq!(r.entities, vec!["light.desk_lamp"]);
         assert!(handle(&h, "turn on the jacuzzi", Context::new(), None).await.is_none());
         assert!(handle(&h, "sing me a song", Context::new(), None).await.is_none());
+    }
+
+    /// Through the real services: a voice panel switches off its own room and nothing else.
+    #[tokio::test]
+    async fn a_satellite_turns_off_its_room() {
+        use crate::auth::{Actor, Principal};
+        let (h, _d) = demo_hub().await;
+        ask(&h, "turn on the lights").await;
+        let room = h.registry.entity_area("light.floor_lamp");
+        let who = Principal::satellite(&h, "assist_satellite.panel", room);
+        let cfg = crate::ai::AiConfig { allow_control: true, ..Default::default() };
+        let gate = crate::voice::gate_for(&h, &cfg, &crate::ai::Caller::user(who.clone()));
+        let r = scoped(gate, Some(Arc::new(Actor::new(who))), handle(&h, "turn off the lights", Context::new(), None)).await.unwrap();
+        let mut changed = r.changed.clone();
+        changed.sort();
+        assert_eq!(changed, ["light.ceiling_light", "light.floor_lamp"], "{}", r.reply);
+        assert!(r.reply.contains("Living Room"), "{}", r.reply);
+        assert_eq!(h.states.get("light.kitchen_spots").unwrap().state, "on");
     }
 
     #[tokio::test]

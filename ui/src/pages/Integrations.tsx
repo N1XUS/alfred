@@ -330,6 +330,9 @@ function IntegrationsView() {
     if (ok) void load();
   };
 
+  // With a settings form of its own (an ESPHome board), the entry's name and address must not look like it.
+  const connectionLabel = (integration: Integration) => t(integration.flows?.options ? "devices.integration.connection" : "devices.integration.configure");
+
   const entryAction = (key: string, integration: Integration, entry: ConfigEntry) => {
     if (key === "configure") edit(integration, entry);
     else if (key === "add") edit(integration, null);
@@ -444,9 +447,15 @@ function IntegrationsView() {
                             aria-label={t("devices.integration.actions_for", { name: r().entry.title })}
                             onAction={(k: string | number) => entryAction(String(k), r().integration, r().entry)}
                           >
-                            <Dropdown.Item id="configure" textValue={t("devices.integration.configure")}>
+                            {r().integration.flows?.options && (
+                              <Dropdown.Item id="options" textValue={t("devices.integration.options")}>
+                                <Icon icon={Settings2} size={16} />
+                                <Label>{t("devices.integration.options")}</Label>
+                              </Dropdown.Item>
+                            )}
+                            <Dropdown.Item id="configure" textValue={connectionLabel(r().integration)}>
                               <Icon icon={Pencil} size={16} />
-                              <Label>{t("devices.integration.configure")}</Label>
+                              <Label>{connectionLabel(r().integration)}</Label>
                             </Dropdown.Item>
                             {(r().integration.oauth2 || r().integration.flows?.reauth) && (
                               <Dropdown.Item id="reconnect" textValue={t("devices.flow.reconnect")}>
@@ -458,12 +467,6 @@ function IntegrationsView() {
                               <Dropdown.Item id="reconfigure" textValue={t("devices.integration.reconfigure")}>
                                 <Icon icon={RefreshCw} size={16} />
                                 <Label>{t("devices.integration.reconfigure")}</Label>
-                              </Dropdown.Item>
-                            )}
-                            {r().integration.flows?.options && (
-                              <Dropdown.Item id="options" textValue={t("devices.integration.options")}>
-                                <Icon icon={Settings2} size={16} />
-                                <Label>{t("devices.integration.options")}</Label>
                               </Dropdown.Item>
                             )}
                             {r().entry.domain === "homekit" && r().entry.state === "loaded" && (
@@ -556,7 +559,9 @@ function IntegrationsView() {
         <Modal.Header>
           <Modal.Heading>
             {current()?.entry
-              ? t("devices.discovery.configure_title", { name: current()?.integration.name ?? "" })
+              ? current()?.integration.flows?.options
+                ? `${t("devices.integration.connection")} · ${current()?.entry?.title ?? ""}`
+                : t("devices.discovery.configure_title", { name: current()?.integration.name ?? "" })
               : t("devices.discovery.setup_title", { name: current()?.integration.name ?? "" })}
           </Modal.Heading>
         </Modal.Header>
