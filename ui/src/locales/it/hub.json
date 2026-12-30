@@ -1211,5 +1211,13 @@
   "flows.esphome.layout_wrong": "Alcuni blocchi si sovrappongono o non entrano nello schermo",
   "flows.esphome.layout_device": "Scegli un dispositivo per ogni comando",
   "flows.esphome.layout_slider": "{name} non può avere un cursore, solo un pulsante",
-  "flows.esphome.off_before_dim": "Deve essere dopo l’attenuazione, o 0 per mai"
+  "flows.esphome.off_before_dim": "Deve essere dopo l’attenuazione, o 0 per mai",
+  "esphome.firmware.back.title": "{name}: aggiornamento non riuscito",
+  "esphome.firmware.back.message": "Con il nuovo firmware la scheda non ha raggiunto Alfred ed è tornata alla versione {version}. Funziona come prima.",
+  "esphome.firmware.failed.title": "{name}: non aggiornata",
+  "esphome.firmware.failed.message": "La scheda mantiene il suo firmware. {error}",
+  "esphome.firmware.gone.title": "Una scheda non è tornata dopo l'aggiornamento",
+  "esphome.firmware.gone.message": "{name} non risponde. Scollegala per qualche secondo: ripartirà con il firmware precedente.",
+  "flows.esphome.pairing": "La scheda non ha accettato la chiave di Alfred. Scollegala per qualche secondo, ricollegala e riprova. ({error})",
+  "integrations.esphome.field.name": "Nome"
 }

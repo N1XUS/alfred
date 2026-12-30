@@ -30,6 +30,8 @@ function features(f, areas, name) {
     properties.off_after = own("off_after", { type: "number", description: "off", minimum: 0, maximum: 1440, default: now.off_after ?? 0, "x-above": "dim_after" });
     properties.screen_wake = field("screen_wake", { default: now.screen_wake === true, "x-visible": { screen: [true] } });
   }
+  // A board just added over USB (AddBoard): it has no name of its own.
+  if (!f.entry && f.source === "discovery") properties.name = { type: "string", title: "Name", default: name, i18n: { title: "integrations.esphome.field.name" } };
   properties.area = { type: "string", title: "Room", enum: areas.map((a) => a.id), enumNames: areas.map((a) => a.name), default: now?.area || areas[0]?.id, i18n: { title: "integrations.esphome.field.area" } };
   const own = f.entry ? {} : { title: "What for", step: 2, total_steps: 2, can_go_back: true };
   return { type: "form", step_id: f.entry ? "options" : "features", ...own, last_step: true, description: name, i18n: { title: "flows.esphome.what_for", description: "flows.esphome.features", params: { name } }, schema: { type: "object", properties } };
@@ -54,7 +56,7 @@ export function flowsApi(method, id, body, { integrations, areas }) {
   if (f.shown.step_id === "user") {
     Object.assign(f.data, body.input);
     const key = String(body.input.encryption_key ?? "");
-    const wrong = !key ? "key_needed" : /^.{43}=$/.test(key) ? null : "key_format";
+    const wrong = f.source === "discovery" && !key ? null : !key ? "key_needed" : /^.{43}=$/.test(key) ? null : "key_format";
     return view(f, wrong ? address(f, { encryption_key: wrong }, { encryption_key: `flows.esphome.${wrong}` }) : features(f, areas, "Hall board"));
   }
   flows.delete(id);
@@ -62,7 +64,7 @@ export function flowsApi(method, id, body, { integrations, areas }) {
   let entry = f.entry;
   if (entry) Object.assign(entry.options, chosen);
   else {
-    entry = { entry_id: randomUUID(), domain: "esphome", title: "Hall board", options: { ...f.data, ...chosen, encryption_key: "••••••••", mac: "08:3a:f2:00:00:01" }, state: "loaded", error: null };
+    entry = { entry_id: randomUUID(), domain: "esphome", title: body.input.name || "Hall board", options: { ...f.data, ...chosen, encryption_key: "••••••••", mac: "08:3a:f2:00:00:01" }, state: "loaded", error: null };
     esphome.entries.push(entry);
     esphome.configured = true;
   }

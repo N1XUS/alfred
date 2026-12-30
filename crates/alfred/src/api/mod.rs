@@ -8,6 +8,7 @@ mod calendar;
 mod camera;
 mod diagnostics;
 mod discovery;
+mod esphome;
 mod flows;
 mod guests;
 mod heating;
@@ -144,6 +145,7 @@ pub fn router(state: AppState) -> axum::Router {
         .merge(voice::routes())
         .merge(zwave_matter::routes())
         .merge(zigbee2mqtt::routes())
+        .merge(esphome::routes())
         .merge(wifi::routes())
         .merge(terminal::routes())
         .merge(themes::routes())

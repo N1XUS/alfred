@@ -306,7 +306,7 @@ impl Default for Screen {
 }
 
 /// The board's room: id, name, what is in it.
-fn room_of(hub: &Hub, device: &str) -> (Option<String>, String, Vec<String>) {
+pub(super) fn room_of(hub: &Hub, device: &str) -> (Option<String>, String, Vec<String>) {
     let area = hub.registry.device(device).and_then(|d| d.area_id);
     let name = area.as_ref().and_then(|a| hub.registry.area(a)).map(|a| a.name).unwrap_or_default();
     let in_room = area.as_ref().map(|a| hub.registry.entities_in_area(a)).unwrap_or_default();
@@ -385,7 +385,7 @@ fn thermometer(hub: &Hub, in_room: &[String]) -> Option<Thermometer> {
     Some(Thermometer { entity_id: found.entity_id })
 }
 
-fn room_temperature(hub: &Hub, in_room: &[String]) -> String {
+pub(super) fn room_temperature(hub: &Hub, in_room: &[String]) -> String {
     let t = thermometer(hub, in_room).and_then(|t| t.read(&hub.states.get(&t.entity_id)?));
     t.map(|t| format!("{t:.1}°")).unwrap_or_default()
 }

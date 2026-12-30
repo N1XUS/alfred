@@ -1,0 +1,52 @@
+# Instead of `base` in the firmware Alfred installs itself (folder `shared/`). The same file fits
+# every home: no Wi-Fi, key, name or room inside.
+#
+# - Wi-Fi comes over USB from Alfred's "Add board" (Improv) and stays on the board.
+# - The key: Alfred makes one on the first connection; it stays on the board. A board without a
+#   key takes one only within 15 minutes after power-on.
+# - Updates over Wi-Fi need that key. The password below only shuts the way without it: it is
+#   random, new at every start and known to nobody.
+# - New firmware counts as good once Alfred has connected. If that does not happen, the board
+#   restarts after 15 minutes and starts the previous firmware again.
+
+esphome:
+  name: alfred
+  name_add_mac_suffix: true
+  friendly_name: Alfred
+  project:
+    name: alfred.${firmware}
+    version: ${firmware_version}
+  on_boot:
+    priority: 900
+    then:
+      - lambda: id(updates).set_auth_password(alfred_random_password());
+  includes:
+    - features/shared.h
+
+logger:
+  level: INFO
+
+wifi:
+
+improv_serial:
+  next_url: http://{{ip_address}}/   # tells "Add board" where the board is
+
+api:
+  encryption:
+  reboot_timeout: 15min
+  on_client_connected:
+    - safe_mode.mark_successful:
+
+provisioning:
+  timeout: 15min
+
+safe_mode:
+  boot_is_good_after: 60min        # longer than `reboot_timeout`: only Alfred says it is good
+  boot_is_good_on_shutdown: false
+  on_safe_mode:
+    - lambda: id(updates).set_auth_password(alfred_random_password());
+
+ota:
+  - platform: esphome
+    id: updates
+    password: ""

@@ -1,0 +1,11 @@
+# ES3C28P: touch panel, voice, movement. Built by scripts/build-firmware.sh, installed by Alfred.
+substitutions:
+  firmware: es3c28p-en
+
+packages:
+  base: !include features/shared-base.yaml
+  board: !include boards/es3c28p.yaml
+  voice: !include features/voice.yaml
+  screen: !include screens/panel-lvgl.yaml
+  texts: !include texts/en.yaml
+  presence: !include features/presence.yaml

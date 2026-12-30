@@ -11,6 +11,8 @@
 #   SHA256SUMS                      checksums of the above
 #   release.json, release.json.sig  signed manifest for one-tap in-app updates (version, notes,
 #                                   sha256 + size per archive; Ed25519 signature of its bytes)
+#   <board>-<n>.ota.bin, .factory.bin  firmware for ESP32 boards, listed in release.json (docs/esp32-boards.md);
+#                                   taken from dist/firmware (scripts/build-firmware.sh, or FROM_RUN)
 #   alfred-linux-<arch>.tar.gz.sig  detached signature, checked by the installer and for manual upload in
 #                                   Settings → System (release-sign --upload: "alfred-upload-v1 sha256:<hex>")
 # Users install with:
@@ -26,6 +28,7 @@
 #      alfred-sbom.spdx.json and its build provenance is on GitHub, docs/security.md),
 #      SKIP_UI=1 to reuse the current ui/dist, NOTES=file for release notes (default: this version's
 #      section of CHANGELOG.md),
+#      NO_FIRMWARE=1 to release without ESP32 firmware (boards are then offered no updates),
 #      NO_VOICE=1 to build without the speech helper (needs the *-linux-gnu* Rust targets otherwise),
 #      ALLOW_DIRTY=1 to package from a tree with uncommitted changes (not for real releases).
 #
@@ -70,6 +73,9 @@ if [ -n "${FROM_RUN:-}" ]; then
   # Software bill of materials of the same commit (SPDX JSON), published with the release.
   SBOM_FILE="$(mktemp)"
   gh run download "$FROM_RUN" --repo "$REPO" --name sbom --dir "$DL/sbom"
+  # The ESP32 boards' firmware, built by the same run.
+  rm -rf dist/firmware
+  gh run download "$FROM_RUN" --repo "$REPO" --name firmware --dir dist/firmware
   install -m 0644 "$DL/sbom/alfred.spdx.json" "$SBOM_FILE"
   TARGETS="${TARGETS:-armv7 aarch64 x86_64}"
   for a in $TARGETS; do
@@ -78,6 +84,18 @@ if [ -n "${FROM_RUN:-}" ]; then
   done
   rm -rf "$DL"
   SKIP_BUILD=1
+fi
+
+if [ "${NO_FIRMWARE:-0}" != 1 ]; then
+  # Boards are offered what the newest release lists: one without the list would take updates away.
+  [ -f dist/firmware/firmware.json ] || { echo "no dist/firmware: scripts/build-firmware.sh, FROM_RUN=<id>, or NO_FIRMWARE=1"; exit 1; }
+  python3 - "$(tr -d '[:space:]' <firmware/esphome/VERSION)" firmware/esphome/shared/*.yaml <<'PY'
+import json, pathlib, sys
+have = json.load(open("dist/firmware/firmware.json"))
+want = {pathlib.Path(p).stem for p in sys.argv[2:]}
+if set(have) != want or any(b["version"] != sys.argv[1] for b in have.values()):
+    sys.exit("dist/firmware is not a full build of version " + sys.argv[1] + ": run scripts/build-firmware.sh")
+PY
 fi
 
 if [ -z "${TARGETS:-}" ]; then
@@ -153,6 +171,16 @@ for a in $TARGETS; do
   echo "packaged $asset"
 done
 
+FIRMWARE=()
+if [ "${NO_FIRMWARE:-0}" != 1 ]; then
+  for f in dist/firmware/*.bin; do
+    # Only what the list names: older builds may lie next to it.
+    grep -qF "\"$(basename "$f")\"" dist/firmware/firmware.json || continue
+    install -m 0644 "$f" "$OUT/"
+    FIRMWARE+=("$(basename "$f")")
+  done
+fi
+
 sed "s|@REPO@|$REPO|g" scripts/get.sh >"$OUT/install.sh"
 chmod 0644 "$OUT/install.sh"
 SBOM_ASSET=""
@@ -160,7 +188,7 @@ if [ -n "${SBOM_FILE:-}" ]; then
   SBOM_ASSET="alfred-sbom.spdx.json"
   install -m 0644 "$SBOM_FILE" "$OUT/$SBOM_ASSET"
 fi
-(cd "$OUT" && files=(./*.tar.gz install.sh ${SBOM_ASSET:+"$SBOM_ASSET"}) &&
+(cd "$OUT" && files=(./*.tar.gz install.sh ${SBOM_ASSET:+"$SBOM_ASSET"} ${FIRMWARE[@]+"${FIRMWARE[@]}"}) &&
   if command -v sha256sum >/dev/null; then sha256sum "${files[@]}"; else shasum -a 256 "${files[@]}"; fi | sed 's| \./| |') >"$OUT/SHA256SUMS"
 
 if [ "$SIGNED" = 1 ]; then
@@ -178,8 +206,11 @@ if [ "$SIGNED" = 1 ]; then
       printf '%s\n    "%s": {"file": "%s", "sha256": "%s", "size": %s}' "$sep" "$a" "$f" "$sum" "$size"
       sep=","
     done
-    printf '\n  }\n}\n'
+    printf '\n  }'
+    [ "${NO_FIRMWARE:-0}" = 1 ] || printf ',\n  "firmware": %s' "$(cat dist/firmware/firmware.json)"
+    printf '\n}\n'
   } >"$OUT/release.json"
+  python3 -m json.tool "$OUT/release.json" >/dev/null
   "$SIGN_TOOL" release-sign --key "$SIGNING_KEY" --expect-public "$ALFRED_RELEASE_PUBKEY" "$OUT/release.json" >"$OUT/release.json.sig"
   for a in $TARGETS; do
     "$SIGN_TOOL" release-sign --upload --key "$SIGNING_KEY" --expect-public "$ALFRED_RELEASE_PUBKEY" "$OUT/alfred-linux-$a.tar.gz" >"$OUT/alfred-linux-$a.tar.gz.sig"

@@ -1,0 +1,10 @@
+# Ideaspark with the small screen: movement. Alfred sends the room's name to the screen.
+substitutions:
+  firmware: ideaspark-oled-096
+  area: ""
+
+packages:
+  base: !include features/shared-base.yaml
+  board: !include boards/ideaspark-oled-096.yaml
+  presence: !include features/presence.yaml
+  screen: !include screens/presence-128x64.yaml

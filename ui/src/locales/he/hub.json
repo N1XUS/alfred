@@ -1211,5 +1211,13 @@
   "flows.esphome.layout_wrong": "בלוקים חופפים או חורגים מהמסך",
   "flows.esphome.layout_device": "יש לבחור מכשיר לכל פקד",
   "flows.esphome.layout_slider": "ל-{name} לא יכול להיות מחוון, רק כפתור",
-  "flows.esphome.off_before_dim": "חייב להיות אחרי העמעום, או 0 לאף פעם"
+  "flows.esphome.off_before_dim": "חייב להיות אחרי העמעום, או 0 לאף פעם",
+  "esphome.firmware.back.title": "{name}: העדכון לא הצליח",
+  "esphome.firmware.back.message": "עם הקושחה החדשה הלוח לא הצליח להתחבר ל-Alfred וחזר לגרסה {version}. הוא עובד כמו קודם.",
+  "esphome.firmware.failed.title": "{name}: לא עודכן",
+  "esphome.firmware.failed.message": "הלוח שומר על הקושחה שלו. {error}",
+  "esphome.firmware.gone.title": "לוח לא חזר אחרי העדכון",
+  "esphome.firmware.gone.message": "{name} לא עונה. נתקו אותו מהחשמל לכמה שניות: הוא יעלה עם הקושחה הקודמת.",
+  "flows.esphome.pairing": "הלוח לא קיבל את המפתח של Alfred. נתקו אותו מהחשמל לכמה שניות, חברו ונסו שוב. ({error})",
+  "integrations.esphome.field.name": "שם"
 }

@@ -14,7 +14,7 @@
     "noUncheckedSideEffectImports": false,
     "jsx": "preserve",
     "jsxImportSource": "@rivetjs/runtime",
-    "types": ["node", "vite/client"],
+    "types": ["node", "vite/client", "w3c-web-serial"],
     "plugins": [{ "name": "@rivetjs/typescript-plugin" }]
   },
   "include": ["src", "*.ts"]

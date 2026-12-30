@@ -5,10 +5,14 @@
 //! are answered (and sent every 20 s), reconnects back off 1 → 60 s and
 //! entities are unavailable while disconnected.
 
+mod badge;
 pub mod ble_proxy;
+pub mod firmware;
 pub mod frame;
 mod layout;
+mod ota;
 mod outlook;
+mod pairing;
 pub mod panel;
 pub mod proto;
 mod setup;
@@ -845,6 +849,10 @@ struct Shared {
     panel: Mutex<Option<Arc<panel::Panel>>>,
     /// Bluetooth proxy: (scanner id, feature flags).
     ble_scanner: Mutex<Option<(String, u32)>>,
+    /// Alfred's own firmware on it: version and updates.
+    firmware: Mutex<firmware::Slot>,
+    /// Where it takes updates ([`ota::PORT`]; another one in tests).
+    ota_port: u16,
 }
 
 /// Aborts a task when dropped.
@@ -955,7 +963,14 @@ impl Shared {
     }
 
     fn mark_unavailable(&self) {
-        let ids: Vec<String> = self.inner.lock().ents.values().map(|e| e.entity_id.clone()).collect();
+        let mut ids: Vec<String> = self.inner.lock().ents.values().map(|e| e.entity_id.clone()).collect();
+        {
+            // It restarts during an update: the progress stays.
+            let f = self.firmware.lock();
+            if !f.busy() && !f.entity_id.is_empty() {
+                ids.push(f.entity_id.clone());
+            }
+        }
         for id in ids {
             if let Some(s) = self.hub.states.get(&id) {
                 self.hub.set_state(&id, STATE_UNAVAILABLE, s.attributes, Context::new());
@@ -1040,8 +1055,11 @@ impl Shared {
             old.by_entity.into_keys().filter(|id| !inner.by_entity.contains_key(id)).collect()
         };
         if !uses.entities {
+            let updates = hub.registry.entity_by_unique_id("esphome", &firmware::unique_id(&mac)).map(|e| e.entity_id);
             let inner = self.inner.lock();
-            setup::drop_entities(hub, &device.id, |id| inner.by_entity.contains_key(id) || id.starts_with("assist_satellite."));
+            setup::drop_entities(hub, &device.id, |id| {
+                inner.by_entity.contains_key(id) || id.starts_with("assist_satellite.") || updates.as_deref() == Some(id)
+            });
         }
         if presence && !uses.presence {
             if let Some(rt) = super::wifi_sensing::runtime() {
@@ -1108,6 +1126,8 @@ impl Shared {
         let device_id = format!("esphome_{}", slugify(&mac));
         voice::on_connected(self, &dev, Some(device_id.clone())).await?;
         ble_proxy::on_connected(self, &dev).await?;
+        let _firmware = firmware::on_connected(self, &dev, &mac, &device_id);
+        let _badge = badge::on_connected(self, &actions, &device_id);
         let _panel = panel::on_connected(self, panel::Actions::of(&actions), device_id).await?;
 
         let me = self.clone();
@@ -1181,6 +1201,11 @@ impl EntityOwner for EsphomeOwner {
     async fn handle_service(&self, hub: Arc<Hub>, call: ServiceCall) -> Result<Value> {
         let sh = self.0.upgrade().ok_or_else(|| anyhow!("ESPHome integration not loaded"))?;
         for id in &call.entity_ids {
+            let own = *id == sh.firmware.lock().entity_id;
+            if own {
+                firmware::handle(&sh, &call).await?;
+                continue;
+            }
             let info = {
                 let inner = sh.inner.lock();
                 inner.by_entity.get(id).and_then(|k| inner.ents.get(k)).map(|e| e.info.clone())
@@ -1213,7 +1238,8 @@ impl Drop for Guard {
     fn drop(&mut self) {
         self.0.connected.store(false, Ordering::Relaxed);
         self.0.mark_unavailable();
-        let ids: Vec<String> = self.0.inner.lock().by_entity.keys().cloned().collect();
+        let mut ids: Vec<String> = self.0.inner.lock().by_entity.keys().cloned().collect();
+        ids.push(self.0.firmware.lock().entity_id.clone());
         for id in ids {
             self.0.hub.services.remove_owner(&id);
         }
@@ -1314,6 +1340,8 @@ impl Integration for Esphome {
             satellite: Mutex::new(None),
             panel: Mutex::new(None),
             ble_scanner: Mutex::new(None),
+            firmware: Mutex::default(),
+            ota_port: ctx.entry.options.get("ota_port").and_then(Value::as_u64).and_then(|p| u16::try_from(p).ok()).unwrap_or(ota::PORT),
         });
         let guard = Guard(sh.clone());
         ctx.spawn(async move {

@@ -1211,5 +1211,13 @@
   "flows.esphome.layout_wrong": "الكتل متداخلة أو لا تتسع لها الشاشة",
   "flows.esphome.layout_device": "اختر جهازًا لكل عنصر تحكم",
   "flows.esphome.layout_slider": "لا يمكن أن يكون لـ {name} شريط تمرير، بل زر فقط",
-  "flows.esphome.off_before_dim": "يجب أن يكون بعد التعتيم، أو 0 لعدم الإطفاء أبدًا"
+  "flows.esphome.off_before_dim": "يجب أن يكون بعد التعتيم، أو 0 لعدم الإطفاء أبدًا",
+  "esphome.firmware.back.title": "{name}: لم ينجح التحديث",
+  "esphome.firmware.back.message": "لم تتمكن اللوحة من الاتصال بـ Alfred بالبرنامج الثابت الجديد فعادت إلى الإصدار {version}. تعمل كما كانت.",
+  "esphome.firmware.failed.title": "{name}: لم يُحدَّث",
+  "esphome.firmware.failed.message": "احتفظت اللوحة ببرنامجها الثابت. {error}",
+  "esphome.firmware.gone.title": "لوحة لم تعد بعد تحديثها",
+  "esphome.firmware.gone.message": "لا يوجد رد من {name}. افصلها عن الكهرباء بضع ثوانٍ: ستبدأ بالبرنامج الثابت السابق.",
+  "flows.esphome.pairing": "لم تقبل اللوحة مفتاح Alfred. افصلها عن الكهرباء بضع ثوانٍ ثم وصّلها وحاول مجددًا. ({error})",
+  "integrations.esphome.field.name": "الاسم"
 }

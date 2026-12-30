@@ -4,6 +4,9 @@ Newest first. Versions follow [semantic versioning](https://semver.org); before 
 
 ## Unreleased
 
+- **Add an ESP32 board from the browser:** plug it into your computer and open Add device. Alfred recognizes the board, saves what is on it to a file if you want, installs its own firmware, connects it to Wi-Fi and pairs with it, without a command line or a key to copy. Needs Chrome or Edge and Alfred's secure address
+- **Updates for those boards over Wi-Fi:** the board's page shows when a newer firmware is there; nothing installs by itself. A board that cannot reach Alfred with the new firmware goes back to the old one
+- **The small 0.96″ screen is useful now:** clock, room and outside temperature, and a dot when something moves
 - **Adding an ESPHome board is one step at a time in one place:** Alfred tests the address and key right away and says what is wrong, then shows what the board can do (detect movement, listen for voice commands, extend Bluetooth range, its other sensors and controls) with a switch for each, and asks for one room used for all of it. The microphone stays off until you switch it on. Change any of it later on the board's device page, under What it does; boards you already added keep working as before
 - **Touch panel you can arrange:** the 2.8″ panel shows devices, sliders, clock, weather, the temperature plan and more; drag and resize them in the board's settings, on up to three pages and a resting screen. The screen dims after a time you choose and can turn off completely; the first touch wakes it. Install the panel's firmware once more to get this
 - **“Turn off the light” means this room:** without a room name, a voice command to a panel controls the lights of the panel's own room instead of being refused. The board's menu now says plainly which entry changes the connection and which its settings

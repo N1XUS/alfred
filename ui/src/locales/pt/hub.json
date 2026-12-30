@@ -1211,5 +1211,13 @@
   "flows.esphome.layout_wrong": "Há blocos sobrepostos ou que não cabem no ecrã",
   "flows.esphome.layout_device": "Escolha um dispositivo para cada controlo",
   "flows.esphome.layout_slider": "{name} não pode ter controlo deslizante, só botão",
-  "flows.esphome.off_before_dim": "Tem de ser depois de escurecer, ou 0 para nunca"
+  "flows.esphome.off_before_dim": "Tem de ser depois de escurecer, ou 0 para nunca",
+  "esphome.firmware.back.title": "{name}: a atualização não funcionou",
+  "esphome.firmware.back.message": "Com o novo firmware, a placa não conseguiu falar com o Alfred e voltou à versão {version}. Funciona como antes.",
+  "esphome.firmware.failed.title": "{name}: não atualizada",
+  "esphome.firmware.failed.message": "A placa mantém o seu firmware. {error}",
+  "esphome.firmware.gone.title": "Uma placa não voltou após a atualização",
+  "esphome.firmware.gone.message": "{name} não responde. Desligue-a da tomada por alguns segundos: ela iniciará o firmware anterior.",
+  "flows.esphome.pairing": "A placa não aceitou a chave do Alfred. Desligue-a por alguns segundos, ligue-a e tente de novo. ({error})",
+  "integrations.esphome.field.name": "Nome"
 }

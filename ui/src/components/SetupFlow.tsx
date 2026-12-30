@@ -80,6 +80,8 @@ export function SetupFlow(props: {
   handler?: string;
   /** Discovery values (source `discovery`). */
   prefill?: Dict;
+  /** `prefill` answers the first form: send it at once. */
+  skipFirst?: boolean;
   /** Entry flows: the entry to reconnect / reconfigure / change options of. */
   entryId?: string;
   source?: EntryFlowSource;
@@ -126,7 +128,13 @@ export function SetupFlow(props: {
     const entryId = untrack(() => props.entryId);
     const source = untrack(() => props.source);
     const handler = untrack(() => props.handler);
-    void run(() => (entryId && source ? flowsApi.startEntry(entryId, source, handler) : flowsApi.start(handler ?? "", untrack(() => props.prefill))));
+    const prefill = untrack(() => props.prefill);
+    const skip = untrack(() => props.skipFirst);
+    void run(async () => {
+      if (entryId && source) return flowsApi.startEntry(entryId, source, handler);
+      const first = await flowsApi.start(handler ?? "", prefill);
+      return skip && first.type === "form" ? flowsApi.step(first.flow_id, cleanValues(schemaDefaults(first.schema, prefill ?? {}))) : first;
+    });
   });
 
   // External (sign-in in another tab): the hub moves on when the provider redirects back; poll for it.

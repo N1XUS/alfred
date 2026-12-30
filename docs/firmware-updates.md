@@ -24,6 +24,7 @@ Device firmware as HA `update` entities (`device_class: firmware`, `entity_categ
 | Zigbee2MQTT | `update.<device>` from Z2M MQTT discovery | `bridge/request/device/ota_update/update` | `update.progress` % | none (Z2M sends none) | check: `zigbee2mqtt.ota_check`; also Zigbee panel OTA buttons |
 | Other MQTT discovery `update` | as announced | `payload_install` | `in_progress` / `update_percentage` | `release_summary` / `release_url` | |
 | TP-Link Tapo hubs (H100/H200/H500) | `update.<hub>_firmware` | `fw_download` | `get_fw_download_state.download_progress` % | `release_note` → release summary | latest via `get_latest_firmware` every 6 h; children: version on device only |
+| ESP32 boards with Alfred's firmware | `update.<board>_firmware` | file from the signed release (or `<config>/firmware`), size and SHA-256 checked, sent over ESPHome's encrypted update protocol | % sent, then until the board is back | — | not a boot into the new version → board returns to the old one by itself, notification; boards set up by hand: none |
 | Tuya (local) | — | — | — | — | not supported: local protocol has no firmware version or OTA; updates only via the Tuya/Smart Life app |
 
 ## Surfaces

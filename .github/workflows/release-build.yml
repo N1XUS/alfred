@@ -13,6 +13,8 @@ on:
       - scripts/test-get.sh
       - scripts/apply-update.sh
       - scripts/build-voice-helper.sh
+      - scripts/build-firmware.sh
+      - firmware/esphome/**
       - deploy/hub/**
 
 permissions:
@@ -107,6 +109,23 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  # Firmware for ESP32 boards (firmware/esphome/shared). scripts/release.sh lists it in the signed manifest.
+  firmware:
+    name: ESP32 firmware
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: pipx install "esphome==$(cat firmware/esphome/ESPHOME_VERSION)"
+      - run: scripts/build-firmware.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: firmware
+          path: dist/firmware
+          if-no-files-found: error
+          retention-days: 14
+
   # Software bill of materials (SPDX JSON) of what goes into the hub binary: the Rust crates of
   # Cargo.lock and the UI packages of ui/package-lock.json. scripts/release.sh publishes it with the release.
   sbom:
@@ -150,5 +169,5 @@ jobs:
           merge-multiple: true
       - run: chmod +x target/*/release/alfred
       - name: Package, unsigned
-        run: SKIP_BUILD=1 UNSIGNED=1 TARGETS="armv7 aarch64 x86_64" GITHUB_REPO="$GITHUB_REPOSITORY" scripts/release.sh
+        run: SKIP_BUILD=1 UNSIGNED=1 NO_FIRMWARE=1 TARGETS="armv7 aarch64 x86_64" GITHUB_REPO="$GITHUB_REPOSITORY" scripts/release.sh
       - run: ARCH=x86_64 scripts/test-get.sh
