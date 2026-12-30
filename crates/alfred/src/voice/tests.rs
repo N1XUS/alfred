@@ -533,6 +533,27 @@ async fn satellite_principal_is_restricted_to_its_area() {
     assert!(super::gate_for(&h.hub, &cfg, &lost)("light", "turn_on", &["light.kitchen_light".to_owned()]).is_err());
 }
 
+/// A voice board sends the same conversation id with every command: the second one must work
+/// like the first. Someone else's conversation is not continued, and is no reason to fail.
+#[tokio::test]
+async fn a_satellite_continues_its_conversation() {
+    let h = hub().await;
+    let voice = Voice::get(&h.hub);
+    let kitchen = h.hub.registry.ensure_area("Kitchen").id;
+    let board = |name: &str| Caller::user(crate::auth::Principal::satellite(&h.hub, name, Some(kitchen.clone())));
+    let light = || h.hub.states.get("light.kitchen_light").unwrap().state;
+
+    let mine = board("assist_satellite.kitchen");
+    let first = voice.converse("turn on the kitchen light", None, mine.clone(), true).await.unwrap();
+    assert_eq!(light(), "on");
+    let second = voice.converse("turn off the kitchen light", Some(first.conversation_id.clone()), mine, true).await.unwrap();
+    assert_eq!((light().as_str(), &second.conversation_id), ("off", &first.conversation_id));
+
+    let other = voice.converse("turn on the kitchen light", Some(first.conversation_id.clone()), board("assist_satellite.hall"), true).await.unwrap();
+    assert_eq!(light(), "on");
+    assert_ne!(other.conversation_id, first.conversation_id);
+}
+
 /// A satellite that disconnects mid-utterance must not have the partial
 /// utterance executed: its pipeline run is aborted with the connection.
 #[tokio::test]

@@ -111,7 +111,11 @@ pub async fn run(voice: Arc<Voice>, mut req: RunRequest, events: mpsc::Unbounded
     }
     em.emit("run-start", start);
     if let Err(Fail(code, message, msg)) = stages(&voice, &mut req, &em, &mut out).await {
-        tracing::debug!("voice pipeline error {code}: {message}");
+        if code == "stt-no-text-recognized" {
+            tracing::debug!("voice pipeline error {code}: {message}");
+        } else {
+            tracing::warn!("voice pipeline error {code}: {message}");
+        }
         let mut data = json!({ "code": code, "message": message });
         if let Some(m) = msg {
             data["i18n"] = crate::i18n::fields(&[("message", &m)]);
