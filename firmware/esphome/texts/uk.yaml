@@ -2,4 +2,17 @@ substitutions:
   text_hint: 'Скажіть "Hey Alfred"'
   text_listening: Слухаю…
   text_failed: Не вийшло
+  text_unknown: Не розпізнав команду
+  text_thinking: Думаю…
+  text_tap_stop: Торкніться, щоб зупинити
+  text_tap_close: Торкніться, щоб закрити
+  text_no_devices: У цій кімнаті ще немає пристроїв
+  text_on: Увімкнено
+  text_off: Вимкнено
+  text_open: Відчинено
+  text_closed: Зачинено
+  text_unavailable: Недоступно
+  text_scene: Сцена
+  text_now: Зараз
+  text_heating: гріє
   text_offline: Немає зв’язку з Alfred

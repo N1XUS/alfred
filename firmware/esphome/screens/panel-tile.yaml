@@ -1,0 +1,52 @@
+# One of the four tiles of panel-lvgl.yaml. vars: n (its place), x, y
+button:
+  id: tile_${n}
+  x: ${x}
+  y: ${y}
+  width: 108
+  height: 104
+  styles: tile_style
+  hidden: true
+  on_short_click:
+    - script.execute: { id: tile_tapped, place: "${n}" }
+  on_long_press:
+    - script.execute: { id: tile_opened, place: "${n}" }
+  widgets:
+    - label:
+        id: tile_icon_${n}
+        align: TOP_LEFT
+        text_font: icon_font
+        text: ""
+    - button:                      # the same as holding the tile, for those who do not know
+        id: tile_more_${n}
+        align: TOP_RIGHT
+        x: 10
+        y: -10
+        width: 44
+        height: 44
+        bg_opa: TRANSP
+        shadow_width: 0
+        border_width: 0
+        on_click:
+          - script.execute: { id: tile_opened, place: "${n}" }
+        widgets:
+          - label:
+              align: CENTER
+              text_font: small_icon_font
+              text: "\U0000e429"
+    - label:
+        id: tile_name_${n}
+        align: BOTTOM_LEFT
+        y: -18
+        width: 92
+        max_height: 38
+        long_mode: DOT
+        text_font: text_font
+        text: ""
+    - label:
+        id: tile_text_${n}
+        align: BOTTOM_LEFT
+        width: 92
+        long_mode: CLIP
+        text_font: small_font
+        text: ""

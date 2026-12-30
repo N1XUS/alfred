@@ -4,7 +4,7 @@
 //! board reports, and one room). The options flow shows `features` again for an added board.
 //! An absent switch counts as on, so entries from before this flow keep working as they did.
 
-use super::{open, proto::va_feature, Config, Info};
+use super::{open, panel, proto::va_feature, Config, Info};
 use crate::core::{slugify, Hub};
 use crate::flows::{schema_with_defaults, sub_schema, FlowCtx, FlowResult};
 use crate::i18n::Msg;
@@ -25,13 +25,15 @@ pub(super) struct Use {
     pub presence: bool,
     pub voice: bool,
     pub bluetooth: bool,
+    /// Device tiles on its touch screen.
+    pub screen: bool,
     /// Everything else the board has: sensors, switches, lights…
     pub entities: bool,
 }
 
 impl Default for Use {
     fn default() -> Self {
-        Self { presence: true, voice: true, bluetooth: true, entities: true }
+        Self { presence: true, voice: true, bluetooth: true, screen: true, entities: true }
     }
 }
 
@@ -41,6 +43,7 @@ pub(super) struct Abilities {
     pub presence: bool,
     pub voice: bool,
     pub bluetooth: bool,
+    pub screen: bool,
     pub entities: bool,
 }
 
@@ -61,19 +64,20 @@ pub(super) fn is_presence(i: &Info) -> bool {
 }
 
 impl Abilities {
-    pub fn of(dev: &super::DeviceInfoResponse, list: &[Info]) -> Self {
+    pub fn of(dev: &super::DeviceInfoResponse, list: &[Info], actions: &[super::ListEntitiesServicesResponse]) -> Self {
         let presence = list.iter().any(is_movement);
         let voice = va_feature::VOICE_ASSISTANT | va_feature::API_AUDIO;
         Self {
             presence,
             voice: dev.voice_assistant_feature_flags & voice == voice,
             bluetooth: dev.bluetooth_proxy_feature_flags & super::ble_proxy::feature::PASSIVE_SCAN != 0,
+            screen: panel::Actions::of(actions).is_some(),
             entities: list.iter().any(|i| !(presence && is_presence(i))),
         }
     }
     /// Option names of what the board can do, in the order shown.
     fn names(self) -> Vec<&'static str> {
-        [("presence", self.presence), ("voice", self.voice), ("bluetooth", self.bluetooth), ("entities", self.entities)]
+        [("presence", self.presence), ("screen", self.screen), ("voice", self.voice), ("bluetooth", self.bluetooth), ("entities", self.entities)]
             .into_iter()
             .filter_map(|(n, on)| on.then_some(n))
             .collect()
@@ -84,6 +88,9 @@ impl Abilities {
 fn feature_props() -> Map<String, Value> {
     let v = json!({
         "presence": { "type": "boolean", "title": "Detect movement in the room", "description": "Notices people moving by how they disturb Wi-Fi. Not someone sitting still.", "default": true },
+        "screen": { "type": "boolean", "title": "Control the room from its screen", "description": "Anyone at the board can use these devices. Only those of its room, never locks or garage doors.", "default": true },
+        "tiles": { "type": "array", "title": "Devices on the screen", "description": "Up to 12 from its room, in this order. Empty: Alfred picks them.", "format": "entities", "x-domains": panel::DOMAINS, "x-visible": { "screen": [true] } },
+        "screen_wake": { "type": "boolean", "title": "Keep the screen on while someone is in the room", "description": "Needs a presence or motion sensor in the room. Otherwise the screen dims when nobody touches it.", "default": false, "x-visible": { "screen": [true] } },
         "voice": { "type": "boolean", "title": "Listen for voice commands", "description": "Uses the board's microphone. It controls only the devices of its room.", "default": true },
         "bluetooth": { "type": "boolean", "title": "Extend Bluetooth range", "description": "Passes on Bluetooth sensors near the board.", "default": true },
         "entities": { "type": "boolean", "title": "Use its other sensors and controls", "default": true },
@@ -112,7 +119,7 @@ impl Board {
             mac: s("mac"),
             name: s("name"),
             suggested_area: s("area"),
-            can: Abilities { presence: has("presence"), voice: has("voice"), bluetooth: has("bluetooth"), entities: has("entities") },
+            can: Abilities { presence: has("presence"), voice: has("voice"), bluetooth: has("bluetooth"), screen: has("screen"), entities: has("entities") },
         })
     }
     fn device_id(&self) -> String {
@@ -122,9 +129,9 @@ impl Board {
 
 async fn probe(cfg: &Config) -> Result<Board> {
     let work = async {
-        let (_r, _w, dev, list) = open(cfg).await?;
+        let super::Opened { dev, list, actions, .. } = open(cfg).await?;
         let name = [&dev.friendly_name, &dev.name, &cfg.host].into_iter().find(|n| !n.trim().is_empty()).cloned().unwrap_or_default();
-        Ok(Board { mac: super::board_mac(&dev, cfg), name, can: Abilities::of(&dev, &list), suggested_area: dev.suggested_area })
+        Ok(Board { mac: super::board_mac(&dev, cfg), name, can: Abilities::of(&dev, &list, &actions), suggested_area: dev.suggested_area })
     };
     tokio::time::timeout(PROBE_TIMEOUT, work).await.map_err(|_| anyhow!("no answer"))?
 }
@@ -171,6 +178,15 @@ fn features_form(hub: &Hub, board: &Board, step_id: &str, now: Option<&Map<Strin
         let on = now.map_or(n != "voice", |o| o.get(n).and_then(Value::as_bool).unwrap_or(true));
         p["default"] = json!(on);
         props.insert(n.into(), p);
+        // Which devices: once the board is added and its room is known.
+        if let ("screen", Some(o)) = (n, now) {
+            let mut p = all["tiles"].clone();
+            p["default"] = json!(tiles_of(o));
+            props.insert("tiles".into(), p);
+            let mut p = all["screen_wake"].clone();
+            p["default"] = json!(o.get("screen_wake") == Some(&json!(true)));
+            props.insert("screen_wake".into(), p);
+        }
     }
     let device = hub.registry.device(&board.device_id());
     // By id: two rooms may have the same name.
@@ -205,7 +221,23 @@ fn chosen(board: &Board, input: &Map<String, Value>) -> Map<String, Value> {
     let can = board.can.names();
     let mut out: Map<String, Value> = can.iter().map(|n| ((*n).to_owned(), json!(input.get(*n) == Some(&json!(true))))).collect();
     out.entry("voice").or_insert(json!(false));
+    if board.can.screen {
+        out.insert("tiles".into(), json!(tiles_of(input)));
+        out.insert("screen_wake".into(), json!(input.get("screen_wake") == Some(&json!(true))));
+    }
     out
+}
+
+/// The devices picked for the screen (a list, or text with commas).
+pub(super) fn tiles_of(o: &Map<String, Value>) -> Vec<String> {
+    let mut ids: Vec<String> = match o.get("tiles") {
+        Some(Value::Array(l)) => l.iter().filter_map(Value::as_str).map(str::to_owned).collect(),
+        Some(Value::String(s)) => s.split(',').map(|e| e.trim().to_owned()).collect(),
+        _ => vec![],
+    };
+    let mut seen = std::collections::HashSet::new();
+    ids.retain(|e| !e.is_empty() && seen.insert(e.clone()));
+    ids
 }
 
 /// Put a known board in the room `area` (none: no room). A new one gets it when it first connects.
@@ -284,6 +316,23 @@ pub(super) async fn step(schema: &Value, ctx: &mut FlowCtx, step_id: &str, input
         ("options", Some(input)) => {
             let board = Board::load(ctx)?;
             let data = chosen(&board, &input);
+            let tiles = tiles_of(&data);
+            if data.get("screen") == Some(&json!(true)) {
+                let wrong = panel::not_usable(&ctx.hub, &board.device_id(), room_of(&ctx.hub, &input), &tiles);
+                let msg = if !wrong.is_empty() {
+                    let name = |e: &String| {
+                        ctx.hub.states.get(e).and_then(|s| Some(s.attributes.get("friendly_name")?.as_str()?.to_owned())).unwrap_or_else(|| e.clone())
+                    };
+                    Some(Msg::new("flows.esphome.tiles_room").p("names", wrong.iter().map(name).collect::<Vec<_>>().join(", ")))
+                } else if tiles.len() > panel::MAX_TILES {
+                    Some(Msg::new("flows.esphome.tiles_many").p("max", panel::MAX_TILES.to_string()))
+                } else {
+                    None
+                };
+                if let Some(msg) = msg {
+                    return Ok(features_form(&ctx.hub, &board, "options", Some(&input)).with_error_msg("tiles", msg));
+                }
+            }
             set_room(&ctx.hub, &board, room_of(&ctx.hub, &input));
             if data.get("presence") == Some(&json!(true)) {
                 if let Some(rt) = crate::integrations::wifi_sensing::runtime() {

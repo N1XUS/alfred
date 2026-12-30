@@ -25,12 +25,15 @@ device() { # file, board, feature, screen, texts, extra substitutions
   } >"$work/$1.yaml"
 }
 device check-voice-en es3c28p voice voice-lvgl en ''
+device check-panel-en es3c28p voice panel-lvgl en ''
+device check-panel-presence es3c28p voice panel-lvgl uk ''
+printf '  presence: !include features/presence.yaml\n' >>"$work/check-panel-presence.yaml"
 device check-voice-diy esp32s3-i2s-voice voice voice-none '' ''
 device check-presence-esp32 esp32-plain presence '' '' ''
 device check-presence-c6 esp32-plain presence '' '' '  esp_board: esp32-c6-devkitc-1\n  esp_variant: esp32c6\n'
 
 failed=0
-for f in voice-panel presence check-voice-en check-voice-diy check-presence-esp32 check-presence-c6; do
+for f in voice-panel presence check-voice-en check-panel-en check-panel-presence check-voice-diy check-presence-esp32 check-presence-c6; do
   if "$esphome" "$mode" "$work/$f.yaml" >"$work/$f.log" 2>&1; then
     echo "ok      $f"
   else

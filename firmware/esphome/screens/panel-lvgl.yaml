@@ -1,0 +1,546 @@
+# Touch panel, 240×320: the devices of the board's room, a page to dim or set the heating,
+# voice and answers over it, a clock when nobody uses it.
+# Alfred sends the tiles (its device page → What it does → Devices on the screen).
+#
+# The board file provides the display, the touchscreen, and the scripts `screen_dim` and
+# `screen_bright`.
+
+esphome:
+  includes:
+    - screens/panel.h
+
+time:
+  - platform: homeassistant        # the clock comes from Alfred
+    id: clock_time
+
+font:
+  - file: gfonts://Roboto
+    id: text_font
+    size: 16
+    bpp: 4
+    glyphsets: [GF_Latin_Core, GF_Cyrillic_Core]
+  - file: gfonts://Roboto
+    id: small_font
+    size: 14
+    bpp: 4
+    glyphsets: [GF_Latin_Core, GF_Cyrillic_Core]
+  - file: gfonts://Roboto
+    id: title_font
+    size: 26
+    bpp: 4
+    glyphs: "0123456789:.,-°% "
+  - file: gfonts://Roboto
+    id: value_font
+    size: 52
+    bpp: 4
+    glyphs: "0123456789:.,-°% "
+  - file: gfonts://Roboto
+    id: clock_font
+    size: 80
+    bpp: 4
+    glyphs: "0123456789:-"
+  - file: gfonts://Material Symbols Outlined
+    id: icon_font
+    size: 28
+    bpp: 4
+    glyphs: ["\U0000e0f0", "\U0000f076", "\U0000f168", "\U0000e286", "\U0000e65f", "\U0000e8ac", "\U0000e029", "\U0000e5c4", "\U0000e15b", "\U0000e145"]
+  - file: gfonts://Material Symbols Outlined
+    id: small_icon_font
+    size: 20
+    bpp: 4
+    glyphs: ["\U0000e429"]
+  - file: gfonts://Material Symbols Outlined
+    id: big_icon_font
+    size: 48
+    bpp: 4
+    glyphs: ["\U0000e029"]
+
+api:
+  actions:
+    - action: alfred_room
+      variables: { rev: int, count: int, name: string, temperature: string, present: int }
+      then:
+        - lambda: |-
+            auto &p = alfred::panel;
+            if (p.rev != rev) {
+              p.rev = rev;
+              p.page = 0;
+              p.open = -1;
+              p.editing = false;
+              lv_obj_add_flag(id(detail_layer), LV_OBJ_FLAG_HIDDEN);
+            }
+            p.count = std::min<int>(count, alfred::SLOTS);
+            lv_label_set_text(id(room_name), name.c_str());
+            lv_label_set_text(id(room_temperature), temperature.c_str());
+            lv_label_set_text(id(clock_temperature), temperature.c_str());
+            int before = p.present;
+            p.present = present;
+            if (present == 1 && before != 1 && !lv_obj_has_flag(id(clock_layer), LV_OBJ_FLAG_HIDDEN)) id(someone_came).execute();
+            // Left alone with nobody touching it: the idle timer has fired already and will not again.
+            if (present != 1 && before == 1 && lv_display_get_inactive_time(nullptr) > ${idle_seconds} * 1000) id(rest).execute();
+        - script.execute: draw
+    - action: alfred_tile
+      variables: { rev: int, slot: int, icon: string, name: string, state: int, unit: int, value: float, low: float, high: float, step: float, now: float }
+      then:
+        - lambda: |-
+            auto &p = alfred::panel;
+            if (rev != p.rev || slot < 0 || slot >= alfred::SLOTS) return;
+            p.tiles[slot] = {icon, name, (int) state, (int) unit, value, low, high, step, now};
+        - script.execute: draw
+    - action: alfred_reply
+      variables: { words: string }
+      then:
+        - script.execute:
+            id: show_reply
+            text: !lambda return words;
+
+interval:
+  - interval: 1s
+    then:
+      - lambda: |-
+          auto now = id(clock_time).now();
+          static int last = -1;
+          int minute = now.is_valid() ? now.hour * 60 + now.minute : -2;
+          if (minute == last) return;
+          last = minute;
+          std::string t = now.is_valid() ? now.strftime("%H:%M") : "--:--";
+          lv_label_set_text(id(room_time), t.c_str());
+          lv_label_set_text(id(clock_label), t.c_str());
+
+lvgl:
+  bg_color: 0x181410
+  on_idle:
+    timeout: ${idle_seconds}s
+    then:
+      - script.execute: rest
+  style_definitions:
+    - id: tile_style
+      bg_color: 0x2A2623
+      bg_opa: COVER
+      radius: 12
+      border_width: 0
+      shadow_width: 0
+      pad_all: 8
+      text_color: 0xF4EFEA
+    - id: round_style
+      bg_color: 0x2A2623
+      bg_opa: COVER
+      radius: 32
+      border_width: 0
+      shadow_width: 0
+      text_color: 0xF4EFEA
+    - id: layer_style
+      bg_color: 0x181410
+      bg_opa: COVER
+      radius: 0
+      border_width: 0
+      pad_all: 0
+      text_color: 0xF4EFEA
+  pages:
+    - id: room_page
+      bg_color: 0x181410
+      text_color: 0xF4EFEA
+      on_swipe_left:
+        - lambda: |-
+            lv_indev_wait_release(lv_indev_active());
+            auto &p = alfred::panel;
+            if (p.page + 1 < p.pages()) p.page++;
+        - script.execute: draw
+      on_swipe_right:
+        - lambda: |-
+            lv_indev_wait_release(lv_indev_active());
+            auto &p = alfred::panel;
+            if (p.page > 0) p.page--;
+        - script.execute: draw
+      widgets:
+        - label: { id: room_time, x: 10, y: 8, text_font: title_font, text: "--:--" }
+        - label: { id: room_temperature, align: TOP_RIGHT, x: -10, y: 8, text_font: title_font, text_color: 0xB5ABA2, text: "" }
+        - label:
+            id: no_tiles
+            align: CENTER
+            y: -10
+            width: 200
+            long_mode: WRAP
+            text_align: CENTER
+            text_font: text_font
+            text_color: 0xB5ABA2
+            text: ${text_no_devices}
+        - !include { file: panel-tile.yaml, vars: { n: 0, x: 8, y: 46 } }
+        - !include { file: panel-tile.yaml, vars: { n: 1, x: 124, y: 46 } }
+        - !include { file: panel-tile.yaml, vars: { n: 2, x: 8, y: 158 } }
+        - !include { file: panel-tile.yaml, vars: { n: 3, x: 124, y: 158 } }
+        - label: { id: room_name, align: BOTTOM_LEFT, x: 10, y: -18, width: 110, long_mode: DOT, text_font: small_font, text_color: 0xB5ABA2, text: "" }
+        - label: { id: page_number, align: BOTTOM_MID, x: 24, y: -18, text_font: small_font, text_color: 0xB5ABA2, text: "" }
+        - button:
+            align: BOTTOM_RIGHT
+            x: -8
+            y: -4
+            width: 60
+            height: 48
+            styles: round_style
+            bg_color: 0xB4532A
+            on_click:
+              - script.execute: talk
+            widgets:
+              - label: { align: CENTER, text_font: icon_font, text_color: 0xFFFFFF, text: "\U0000e029" }
+
+        - obj:                     # one device
+            id: detail_layer
+            hidden: true
+            width: 240
+            height: 320
+            styles: layer_style
+            scrollable: false
+            widgets:
+              - button:
+                  x: 0
+                  y: 0
+                  width: 56
+                  height: 48
+                  styles: round_style
+                  bg_opa: TRANSP
+                  on_click:
+                    - script.execute: detail_closed
+                  widgets:
+                    - label: { align: CENTER, text_font: icon_font, text: "\U0000e5c4" }
+              - label: { id: detail_name, x: 58, y: 14, width: 174, long_mode: DOT, text_font: text_font, text: "" }
+              - label: { id: detail_value, align: CENTER, y: -50, text_font: value_font, text: "" }
+              - label: { id: detail_now, align: CENTER, y: -8, text_font: small_font, text_color: 0xB5ABA2, text: "" }
+              - slider:
+                  id: detail_slider
+                  align: CENTER
+                  y: 40
+                  width: 184
+                  height: 16
+                  min_value: 0
+                  max_value: 1000
+                  bg_color: 0x4A433E
+                  bg_opa: COVER
+                  indicator: { bg_color: 0xB4532A, bg_opa: COVER }
+                  knob: { bg_color: 0xF4EFEA, bg_opa: COVER, pad_all: 6 }
+                  on_change:
+                    - lambda: |-
+                        auto &p = alfred::panel;
+                        auto *t = p.opened();
+                        if (t == nullptr) return;
+                        p.editing = true;
+                        p.edited = alfred::snap(*t, t->low + x / 1000.0f * (t->high - t->low));
+                        lv_label_set_text(id(detail_value), alfred::number(p.edited, t->unit).c_str());
+                  on_release:
+                    - script.execute: send_value
+              - button:
+                  align: BOTTOM_LEFT
+                  x: 40
+                  y: -22
+                  width: 64
+                  height: 56
+                  styles: round_style
+                  on_click:
+                    - script.execute: { id: nudge, by: -1 }
+                  widgets:
+                    - label: { align: CENTER, text_font: icon_font, text: "\U0000e15b" }
+              - button:
+                  align: BOTTOM_RIGHT
+                  x: -40
+                  y: -22
+                  width: 64
+                  height: 56
+                  styles: round_style
+                  on_click:
+                    - script.execute: { id: nudge, by: 1 }
+                  widgets:
+                    - label: { align: CENTER, text_font: icon_font, text: "\U0000e145" }
+
+        - obj:                     # voice, answers, no connection
+            id: voice_layer
+            width: 240
+            height: 320
+            styles: layer_style
+            scrollable: false
+            clickable: true
+            on_short_click:
+              - script.execute: voice_tapped
+            widgets:
+              - obj:
+                  id: voice_mic
+                  align: TOP_MID
+                  y: 56
+                  width: 96
+                  height: 96
+                  radius: 48
+                  bg_color: 0xB4532A
+                  bg_opa: COVER
+                  border_width: 0
+                  scrollable: false
+                  clickable: false
+                  hidden: true
+                  widgets:
+                    - label: { align: CENTER, text_font: big_icon_font, text_color: 0xFFFFFF, text: "\U0000e029" }
+              - label: { id: heard, align: TOP_MID, y: 14, width: 212, max_height: 38, long_mode: DOT, text_align: CENTER, text_font: small_font, text_color: 0xB5ABA2, text: "" }
+              - label: { id: status, align: CENTER, y: 30, width: 212, long_mode: WRAP, text_align: CENTER, text_font: text_font, text: "${text_offline}" }
+              - obj:               # an answer can be longer than the screen
+                  id: answer_box
+                  hidden: true
+                  x: 0
+                  y: 60
+                  width: 240
+                  height: 216
+                  styles: layer_style
+                  pad_left: 14
+                  pad_right: 14
+                  scroll_dir: VER
+                  on_short_click:
+                    - script.execute: voice_tapped
+                  widgets:
+                    - label: { id: answer, width: 212, long_mode: WRAP, text_font: text_font, text: "" }
+              - label: { id: voice_hint, align: BOTTOM_MID, y: -14, text_font: small_font, text_color: 0xB5ABA2, text: "" }
+
+        - obj:                     # nobody here
+            id: clock_layer
+            hidden: true
+            width: 240
+            height: 320
+            styles: layer_style
+            scrollable: false
+            clickable: true
+            on_click:
+              - script.execute: wake_screen
+            widgets:
+              - label: { id: clock_label, align: CENTER, y: -20, text_font: clock_font, text: "--:--" }
+              - label: { id: clock_temperature, align: CENTER, y: 50, text_font: title_font, text_color: 0xB5ABA2, text: "" }
+
+substitutions:
+  idle_seconds: "60"
+
+script:
+  - id: draw
+    then:
+      - lambda: |-
+          using namespace alfred;
+          auto &p = panel;
+          if (p.page >= p.pages()) p.page = p.pages() - 1;
+          lv_obj_t *tiles[] = {id(tile_0), id(tile_1), id(tile_2), id(tile_3)};
+          lv_obj_t *icons[] = {id(tile_icon_0), id(tile_icon_1), id(tile_icon_2), id(tile_icon_3)};
+          lv_obj_t *names[] = {id(tile_name_0), id(tile_name_1), id(tile_name_2), id(tile_name_3)};
+          lv_obj_t *texts[] = {id(tile_text_0), id(tile_text_1), id(tile_text_2), id(tile_text_3)};
+          lv_obj_t *more[] = {id(tile_more_0), id(tile_more_1), id(tile_more_2), id(tile_more_3)};
+          auto show = [](lv_obj_t *o, bool on) {
+            if (on) lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
+          };
+          for (int i = 0; i < PER_PAGE; i++) {
+            const Tile *t = p.shown(i);
+            show(tiles[i], t != nullptr && !t->icon.empty());
+            if (t == nullptr) continue;
+            std::string text = "${text_on}";
+            bool cover = t->icon == "cover";
+            if (t->state == UNAVAILABLE) text = "${text_unavailable}";
+            else if (t->state == RUN) text = "${text_scene}";
+            else if (t->state == OFF) text = cover ? "${text_closed}" : "${text_off}";
+            else if (t->unit != NONE) text = number(t->value, t->unit);
+            else if (cover) text = "${text_open}";
+            bool on = t->state == ON;
+            lv_label_set_text(icons[i], symbol(t->icon));
+            lv_label_set_text(names[i], t->name.c_str());
+            lv_label_set_text(texts[i], text.c_str());
+            show(more[i], t->unit != NONE);
+            lv_obj_set_style_bg_color(tiles[i], lv_color_hex(on ? 0xB4532A : 0x2A2623), LV_PART_MAIN);
+            lv_obj_set_style_text_color(texts[i], lv_color_hex(on ? 0xFFE3D6 : 0xB5ABA2), LV_PART_MAIN);
+            lv_obj_set_style_text_color(names[i], lv_color_hex(t->state == UNAVAILABLE ? 0xB5ABA2 : 0xFFFFFF), LV_PART_MAIN);
+          }
+          show(id(no_tiles), p.count == 0);
+          std::string pages = p.pages() > 1 ? std::to_string(p.page + 1) + " / " + std::to_string(p.pages()) : "";
+          lv_label_set_text(id(page_number), pages.c_str());
+      - script.execute: draw_detail
+
+  - id: draw_detail
+    then:
+      - if:
+          condition:
+            lambda: return alfred::panel.opened() != nullptr && !alfred::panel.editing;
+          then:
+            - lambda: |-
+                auto &p = alfred::panel;
+                auto *t = p.opened();
+                p.edited = t->value;
+                lv_label_set_text(id(detail_name), t->name.c_str());
+                lv_label_set_text(id(detail_value), alfred::number(t->value, t->unit).c_str());
+                std::string now;
+                if (t->now > alfred::UNKNOWN) now = "${text_now} " + alfred::number(t->now, alfred::DEGREES);
+                if (t->icon == "climate" && t->state == alfred::ON) now += now.empty() ? "${text_heating}" : " · ${text_heating}";
+                lv_label_set_text(id(detail_now), now.c_str());
+            - script.execute: move_slider
+
+  - id: move_slider
+    then:
+      - lvgl.slider.update:
+          id: detail_slider
+          value: !lambda |-
+            auto &p = alfred::panel;
+            auto *t = p.opened();
+            return t == nullptr || t->high <= t->low ? 0 : (int) ((p.edited - t->low) / (t->high - t->low) * 1000);
+
+  - id: tile_tapped
+    parameters: { place: int }
+    then:
+      - if:
+          condition:
+            lambda: |-
+              auto *t = alfred::panel.shown(place);
+              return t != nullptr && t->icon == "climate";
+          then:                    # heating is not something to switch off by accident
+            - script.execute: { id: tile_opened, place: !lambda return place; }
+          else:
+            - script.execute:
+                id: send_touch
+                slot: !lambda return alfred::panel.page * alfred::PER_PAGE + place;
+                what: tap
+                value: 0
+
+  - id: tile_opened
+    parameters: { place: int }
+    then:
+      - lambda: |-
+          auto &p = alfred::panel;
+          auto *t = p.shown(place);
+          if (t == nullptr || t->unit == alfred::NONE) return;
+          p.open = p.page * alfred::PER_PAGE + place;
+          p.editing = false;
+          lv_obj_remove_flag(id(detail_layer), LV_OBJ_FLAG_HIDDEN);
+      - script.execute: draw_detail
+
+  - id: detail_closed
+    then:
+      - if:                        # a value still waiting to be sent goes now
+          condition:
+            script.is_running: send_soon
+          then:
+            - script.stop: send_soon
+            - script.execute: send_value
+      - lvgl.widget.hide: detail_layer
+      - lambda: alfred::panel.open = -1;
+
+  - id: nudge
+    parameters: { by: int }
+    then:
+      - lambda: |-
+          auto &p = alfred::panel;
+          auto *t = p.opened();
+          if (t == nullptr) return;
+          p.editing = true;
+          float step = t->unit == alfred::PERCENT ? std::max(10.0f, t->step) : t->step;
+          p.edited = std::min(t->high, std::max(t->low, p.edited + by * step));
+          lv_label_set_text(id(detail_value), alfred::number(p.edited, t->unit).c_str());
+      - script.execute: move_slider
+      - script.execute: send_soon
+
+  - id: send_soon                  # several presses, one command
+    mode: restart
+    then:
+      - delay: 600ms
+      - script.execute: send_value
+
+  - id: send_value
+    mode: restart
+    then:
+      - script.execute:
+          id: send_touch
+          slot: !lambda return alfred::panel.open;
+          what: set
+          value: !lambda return alfred::panel.edited;
+      - delay: 1500ms              # until then the device still reports values on its way there
+      - lambda: alfred::panel.editing = false;
+      - script.execute: draw_detail
+
+  - id: send_touch
+    mode: queued
+    parameters: { slot: int, what: string, value: float }
+    then:
+      - homeassistant.event:
+          event: esphome.alfred_panel
+          data:
+            rev: !lambda return to_string(alfred::panel.rev);
+            slot: !lambda return to_string(slot);
+            do: !lambda return what;
+            value: !lambda return to_string(value);
+
+  - id: rest                       # nobody uses it and nobody is here: clock, dimmed
+    then:
+      - if:
+          condition:
+            lambda: return alfred::panel.present != 1 && lv_obj_has_flag(id(voice_layer), LV_OBJ_FLAG_HIDDEN);
+          then:
+            - lvgl.widget.hide: detail_layer
+            - lambda: alfred::panel.open = -1;
+            - lvgl.widget.show: clock_layer
+            - script.execute: screen_dim
+
+  - id: wake_screen                # touched or spoken to
+    then:
+      - lambda: lv_display_trigger_activity(nullptr);
+      - lvgl.widget.hide: clock_layer
+      - script.execute: { id: screen_bright, always: true }
+
+  - id: someone_came               # not if the screen was switched off in Alfred
+    then:
+      - lambda: lv_display_trigger_activity(nullptr);
+      - lvgl.widget.hide: clock_layer
+      - script.execute: { id: screen_bright, always: false }
+
+  - id: voice_tapped
+    then:
+      - if:
+          condition:
+            lambda: return !lv_obj_has_flag(id(voice_mic), LV_OBJ_FLAG_HIDDEN);
+          then:
+            - script.execute: talk   # stops while it listens
+          else:
+            - if:
+                condition: api.connected
+                then:
+                  - script.execute: show_idle
+
+  # What features/voice.yaml calls.
+  - id: voice_shows
+    parameters: { words: string, mic: bool, hint: string }
+    then:
+      - script.execute: wake_screen
+      - lambda: |-
+          lv_label_set_text(id(status), words.c_str());
+          lv_label_set_text(id(voice_hint), hint.c_str());
+          lv_obj_add_flag(id(answer_box), LV_OBJ_FLAG_HIDDEN);
+          lv_obj_remove_flag(id(status), LV_OBJ_FLAG_HIDDEN);
+          if (mic) lv_obj_remove_flag(id(voice_mic), LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(id(voice_mic), LV_OBJ_FLAG_HIDDEN);
+          lv_obj_remove_flag(id(voice_layer), LV_OBJ_FLAG_HIDDEN);
+  - id: show_offline
+    then:
+      - lvgl.label.update: { id: heard, text: "" }
+      - script.execute: { id: voice_shows, words: "${text_offline}", mic: false, hint: "" }
+  - id: show_idle
+    then:
+      - lambda: lv_display_trigger_activity(nullptr);
+      - lvgl.widget.hide: voice_layer
+  - id: show_listening
+    then:
+      - lvgl.label.update: { id: heard, text: "" }
+      - script.execute: { id: voice_shows, words: "${text_listening}", mic: true, hint: "${text_tap_stop}" }
+  - id: show_heard
+    parameters: { text: string }
+    then:
+      - lvgl.label.update: { id: heard, text: !lambda return text; }
+      - script.execute: { id: voice_shows, words: "${text_thinking}", mic: false, hint: "" }
+  - id: show_reply
+    parameters: { text: string }
+    then:
+      - script.execute: { id: voice_shows, words: "", mic: false, hint: "${text_tap_close}" }
+      - lambda: |-
+          id(read_ms) = std::min<int>(60000, 6000 + (int) text.size() * 40);
+          lv_label_set_text(id(answer), text.c_str());
+          lv_obj_scroll_to_y(id(answer_box), 0, LV_ANIM_OFF);
+          lv_obj_add_flag(id(status), LV_OBJ_FLAG_HIDDEN);
+          lv_obj_remove_flag(id(answer_box), LV_OBJ_FLAG_HIDDEN);
+  - id: show_unknown
+    then:
+      - script.execute: { id: voice_shows, words: "${text_unknown}", mic: false, hint: "" }
+  - id: show_failed
+    then:
+      - script.execute: { id: voice_shows, words: "${text_failed}", mic: false, hint: "" }

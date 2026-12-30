@@ -181,6 +181,7 @@ async fn go_paced(
         audio: Some(arx),
         sample_rate: 16000,
         vad,
+        max_gain_db: 0.0,
         run_start_extra: Default::default(),
     };
     let out = run(h.voice.clone(), req, etx).await;

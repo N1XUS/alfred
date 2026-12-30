@@ -134,6 +134,7 @@ impl WsVoice {
                     audio,
                     sample_rate,
                     vad: input.get("vad").and_then(Value::as_bool).unwrap_or(true),
+                    max_gain_db: 0.0,
                     run_start_extra: extra,
                 };
                 let _ = tx.send(ok(Value::Null)).await;
