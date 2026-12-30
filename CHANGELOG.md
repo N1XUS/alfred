@@ -4,6 +4,7 @@ Newest first. Versions follow [semantic versioning](https://semver.org); before 
 
 ## Unreleased
 
+- **ESPHome boards with current firmware connect again:** boards built with ESPHome 2026.1 or newer never finished connecting and showed no devices. Readings also stay separate on boards that no longer send ids for them, and the log now says why a board cannot be reached
 - **Heating that does not show on your plan:** when a heated room is not matched to a room of the floor plan, Home and Heating say so and let you pick the room; the assistant can find the cause and fix it too, and tells simulated demo heating apart from your own
 - **More consistent screens:** settings and other panels share one header style (title, short description, buttons on the right that wrap under the title on phones); empty lists, loading states, status dots and “show more” sections look the same everywhere; mode, preset, effect and weekday pickers are proper button groups you can move through with the arrow keys
 - **Clearer screens for beginners:** Integrations says plainly that it lists what is installed on this hub, with Add integration right next to it; Bluetooth explains that a scanner is needed (with buttons to add one) instead of showing an empty device list; Home Assistant import shows short hints with examples you can open, and file pickers accept drops (floor plans) and let you pick the same file again; code, logs and secrets show in copyable blocks, and the widget and schedule-day pickers work with arrow keys
