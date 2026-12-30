@@ -1200,5 +1200,16 @@
   "integrations.esphome.field.bluetooth": "ब्लूटूथ की पहुँच बढ़ाना",
   "integrations.esphome.field.bluetooth_hint": "बोर्ड के पास के ब्लूटूथ सेंसर का डेटा आगे भेजता है।",
   "integrations.esphome.field.entities": "इसके बाकी सेंसर और कंट्रोल इस्तेमाल करना",
-  "integrations.esphome.field.area": "कमरा"
+  "integrations.esphome.field.area": "कमरा",
+  "integrations.esphome.field.layout": "स्क्रीन",
+  "integrations.esphome.field.layout_hint": "सजाने के लिए ब्लॉक खींचें, आकार बदलने के लिए कोना खींचें। केवल इसके कमरे के डिवाइस।",
+  "integrations.esphome.field.dim_after": "कितनी देर बाद मंद करें (मिनट)",
+  "integrations.esphome.field.dim_after_hint": "जब कोई इसे न छुए।",
+  "integrations.esphome.field.dim_level": "मंद होने पर चमक (%)",
+  "integrations.esphome.field.off_after": "कितनी देर बाद बंद करें (मिनट)",
+  "integrations.esphome.field.off_after_hint": "0: कभी नहीं। आखिरी स्पर्श से गिना जाता है, इसलिए मंद होने के समय से ज़्यादा। छूने पर फिर चालू।",
+  "flows.esphome.layout_wrong": "ब्लॉक एक-दूसरे पर हैं या स्क्रीन में नहीं आते",
+  "flows.esphome.layout_device": "हर कंट्रोल के लिए डिवाइस चुनें",
+  "flows.esphome.layout_slider": "{name} में स्लाइडर नहीं हो सकता, केवल बटन",
+  "flows.esphome.off_before_dim": "मंद होने के बाद होना चाहिए, या कभी नहीं के लिए 0"
 }

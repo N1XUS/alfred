@@ -16,8 +16,8 @@ struct FakeState {
     pongs: usize,
     /// Movement detection, a microphone and a Bluetooth proxy besides the relay, lamp and sensor.
     able: bool,
-    /// A touch screen with tiles.
-    panel: bool,
+    /// A touch screen: how many of its actions it has (3: firmware from before layouts).
+    panel: usize,
     /// Sent to the hub as soon as there are any.
     say: Vec<(u16, Vec<u8>)>,
 }
@@ -170,8 +170,9 @@ async fn serve_conn(mut s: TcpStream, psk: Option<[u8; 32]>, st: Arc<Mutex<FakeS
                     let motion = ListEntitiesBinarySensorResponse { object_id: oid("motion"), key: 5, name: "Motion".into(), ..Default::default() };
                     w.send(id::LIST_BINARY_SENSOR, &enc(&motion)).await?;
                 }
-                if st.lock().panel {
-                    for (i, (name, args)) in panel::DECLARED.iter().enumerate() {
+                let has = st.lock().panel;
+                if has > 0 {
+                    for (i, (name, args)) in panel::DECLARED.iter().take(has).enumerate() {
                         let args = args.iter().map(|a| ListEntitiesServicesArgument { name: (*a).into(), r#type: 0 }).collect();
                         w.send(id::LIST_SERVICES, &enc(&ListEntitiesServicesResponse { name: (*name).into(), key: 100 + i as u32, args })).await?;
                     }
@@ -524,7 +525,7 @@ fn touch(fake: &Fake, service: &str, is_event: bool, rev: i32, slot: i32, what: 
 async fn a_panel_shows_and_controls_its_room_only() {
     const EV: &str = "esphome.alfred_panel";
     let fake = able_board().await;
-    fake.st.lock().panel = true;
+    fake.st.lock().panel = 3;
     let (h, _d) = hub();
     let calls: Arc<Mutex<Vec<(String, Value)>>> = Arc::default();
     struct Lamp(Arc<Mutex<Vec<(String, Value)>>>);
@@ -610,6 +611,75 @@ async fn a_panel_shows_and_controls_its_room_only() {
     wait_for(&h, SENSOR, |s| s.state == "21.5").await;
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert_eq!(fake.cmds(id::EXECUTE_SERVICE).len(), before);
+    stop(run);
+}
+
+/// Arguments of the last call of the action `DECLARED[n]`.
+fn last(fake: &Fake, n: u32) -> Option<Vec<ExecuteServiceArgument>> {
+    let all = fake.cmds(id::EXECUTE_SERVICE).into_iter().map(|b| decode::<ExecuteServiceRequest>(&b).unwrap());
+    all.rev().find(|c| c.key == 100 + n).map(|c| c.args)
+}
+
+#[tokio::test]
+async fn a_screen_is_arranged_in_its_settings() {
+    let fake = able_board().await;
+    fake.st.lock().panel = panel::DECLARED.len();
+    let (h, _d) = hub();
+    let kitchen = h.registry.ensure_area("Kitchen").id;
+    let add = |name: &str, domain: &str, st: &str, a: Value| {
+        let e = h.register_entity("test", Some(&format!("{domain}{name}")), domain, name, None, Some("Kitchen"), None);
+        h.registry.update_entity(&e, |x| x.area_id = Some(kitchen.clone()));
+        h.set_state(&e, st, data(a).into_iter().collect(), Context::new());
+        e
+    };
+    let lamp = add("Lamp", "light", "on", json!({"friendly_name": "Lamp", "supported_color_modes": ["brightness"], "brightness": 128}));
+    let blinds = add("Blinds", "cover", "open", json!({"friendly_name": "Blinds", "current_position": 60, "device_class": "blind"}));
+    let relay = add("Relay", "switch", "on", json!({"friendly_name": "Relay"}));
+    add("Thermometer", "sensor", "21.4", json!({"friendly_name": "Thermometer", "device_class": "temperature"}));
+
+    let opts = json!({"host": "127.0.0.1", "port": fake.port, "encryption_key": key(PSK)});
+    let run = setup(&h, opts.clone()).await;
+    // Nobody arranged it: what the room has, and a curve once its thermometer has been read.
+    until("a layout", || last(&fake, 3).is_some_and(|a| a[0].string_.contains(";0t0,3,2,2,2;"))).await;
+    assert_eq!(last(&fake, 4).unwrap().iter().map(|a| a.int_).collect::<Vec<_>>(), [60, 6, 0]);
+    until("the curve", || last(&fake, 3).unwrap()[0].string_.contains("3g0,2,4,3,-1") && last(&fake, 6).is_some()).await;
+
+    let mut ctx = flow_ctx(&h, "options", vec![], Some(run.entry.clone()));
+    let (_, props, _, _) = form(Esphome.flow_step(&mut ctx, "options", None).await.unwrap());
+    assert!(props.get("tiles").is_none());
+    assert_eq!((&props["layout"]["default"], &props["layout"]["x-automatic"]["pages"][0][1]["entity"]), (&Value::Null, &json!(lamp)));
+    assert_eq!((&props["dim_after"]["default"], &props["off_after"]["default"]), (&json!(1), &json!(0)));
+
+    let block = |kind: &str, y: u8, e: Option<&str>| json!({"kind": kind, "x": 0, "y": y, "w": 4, "h": 1, "entity": e});
+    let input = |blocks: Vec<Value>, dim: f64, off: f64| {
+        data(
+            json!({"screen": true, "entities": true, "area": kitchen, "layout": {"pages": [blocks], "rest": [block("clock", 0, None)]}, "dim_after": dim, "dim_level": 20, "off_after": off}),
+        )
+    };
+    // What cannot be: no device, a slider for a relay, one block over another, off before dim.
+    for (i, field, msg) in [
+        (input(vec![block("tile", 0, None)], 1.0, 0.0), "layout", "flows.esphome.layout_device"),
+        (input(vec![block("slider", 0, Some(&relay))], 1.0, 0.0), "layout", "flows.esphome.layout_slider"),
+        (input(vec![block("clock", 0, None), block("mic", 0, None)], 1.0, 0.0), "layout", "flows.esphome.layout_wrong"),
+        (input(vec![block("tile", 0, Some("light.elsewhere"))], 1.0, 0.0), "layout", "flows.esphome.tiles_room"),
+        (input(vec![], 2.0, 2.0), "off_after", "flows.esphome.off_before_dim"),
+        (input(vec![], 2.0, 1.0), "off_after", "flows.esphome.off_before_dim"),
+    ] {
+        let typed = i["layout"].clone();
+        let (_, props, errors, i18n) = form(Esphome.flow_step(&mut ctx, "options", Some(i)).await.unwrap());
+        assert_eq!((&i18n["errors"][field], errors.len()), (&json!(msg), 1));
+        assert_eq!(props["layout"]["default"], typed, "what was arranged stays in the form");
+    }
+    let good = input(vec![block("slider", 0, Some(&lamp)), block("slider", 1, Some(&blinds)), block("tile", 2, Some(&lamp))], 0.5, 10.0);
+    let FlowResult::CreateEntry { data: d, .. } = Esphome.flow_step(&mut ctx, "options", Some(good)).await.unwrap() else { panic!() };
+    stop(run);
+
+    let mut arranged = data(opts);
+    arranged.extend(d);
+    let run = setup(&h, Value::Object(arranged)).await;
+    until("the new layout", || last(&fake, 3).unwrap()[0].string_ == "0s0,0,4,1,0;0s0,1,4,1,1;0t0,2,4,1,0;3c0,0,4,1,-1").await;
+    assert_eq!(last(&fake, 4).unwrap().iter().map(|a| a.int_).collect::<Vec<_>>(), [30, 20, 600]);
+    until("the blinds", || tiles(&fake).get(&1).is_some_and(|t| (t.1.as_str(), t.3) == ("Blinds", 60.0))).await;
     stop(run);
 }
 
@@ -906,8 +976,7 @@ async fn register_maps_project_disabled_and_button_state() {
         psk: None,
         name: Some("Porch".into()),
         area: None,
-        tiles: vec![],
-        screen_wake: false,
+        panel: Default::default(),
         uses: Default::default(),
     };
     let sh = Arc::new_cyclic(|me| Shared {
@@ -966,8 +1035,7 @@ async fn entities_without_object_id_stay_apart() {
         psk: None,
         name: Some("Porch".into()),
         area: None,
-        tiles: vec![],
-        screen_wake: false,
+        panel: Default::default(),
         uses: Default::default(),
     };
     let sh = Arc::new_cyclic(|me| Shared {
@@ -1016,8 +1084,7 @@ async fn update_entity_state_install_and_skip() {
         psk: None,
         name: Some("Porch".into()),
         area: None,
-        tiles: vec![],
-        screen_wake: false,
+        panel: Default::default(),
         uses: Default::default(),
     };
     let sh = Arc::new_cyclic(|me| Shared {

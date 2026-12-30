@@ -1200,5 +1200,16 @@
   "integrations.esphome.field.bluetooth": "Aumentar o alcance do Bluetooth",
   "integrations.esphome.field.bluetooth_hint": "Retransmite os sensores Bluetooth perto da placa.",
   "integrations.esphome.field.entities": "Usar os outros sensores e controlos",
-  "integrations.esphome.field.area": "Divisão"
+  "integrations.esphome.field.area": "Divisão",
+  "integrations.esphome.field.layout": "Ecrã",
+  "integrations.esphome.field.layout_hint": "Arraste os blocos para os organizar e um canto para redimensionar. Só dispositivos da sua divisão.",
+  "integrations.esphome.field.dim_after": "Escurecer após (minutos)",
+  "integrations.esphome.field.dim_after_hint": "Quando ninguém lhe toca.",
+  "integrations.esphome.field.dim_level": "Brilho quando escurecido (%)",
+  "integrations.esphome.field.off_after": "Desligar após (minutos)",
+  "integrations.esphome.field.off_after_hint": "0: nunca. Conta a partir do último toque, por isso mais do que o tempo de escurecer. Um toque volta a ligar.",
+  "flows.esphome.layout_wrong": "Há blocos sobrepostos ou que não cabem no ecrã",
+  "flows.esphome.layout_device": "Escolha um dispositivo para cada controlo",
+  "flows.esphome.layout_slider": "{name} não pode ter controlo deslizante, só botão",
+  "flows.esphome.off_before_dim": "Tem de ser depois de escurecer, ou 0 para nunca"
 }

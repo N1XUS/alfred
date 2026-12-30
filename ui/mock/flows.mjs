@@ -18,7 +18,16 @@ function features(f, areas, name) {
   const now = f.entry?.options;
   const properties = Object.fromEntries(NAMES.map((n) => [n, field(n, { default: now ? now[n] !== false : n !== "voice" })]));
   if (f.entry) {
-    properties.tiles = { type: "array", title: "tiles", description: "tiles", format: "entities", "x-domains": ["light", "climate", "switch", "fan", "cover", "scene", "script"], "x-visible": { screen: [true] }, default: now.tiles ?? [], i18n: { title: "integrations.esphome.field.tiles", description: "integrations.esphome.field.tiles_hint" } };
+    const tile = (x, y, entity) => ({ kind: "tile", x, y, w: 2, h: 2, entity });
+    const automatic = {
+      pages: [[{ kind: "clock", x: 0, y: 0, w: 2, h: 1 }, { kind: "weather", x: 2, y: 0, w: 2, h: 1 }, tile(0, 1, "light.floor_lamp"), tile(2, 1, "light.hallway"), tile(0, 3, "cover.living_blinds"), { kind: "temperature", x: 0, y: 5, w: 3, h: 1 }, { kind: "mic", x: 3, y: 5, w: 1, h: 1 }]],
+      rest: [{ kind: "clock", x: 0, y: 0, w: 4, h: 2 }, { kind: "curve", x: 0, y: 2, w: 4, h: 2 }, { kind: "weather", x: 0, y: 4, w: 2, h: 1 }, { kind: "temperature", x: 2, y: 4, w: 2, h: 1 }, { kind: "days", x: 0, y: 5, w: 4, h: 1 }],
+    };
+    const own = (n, extra) => ({ title: n, "x-visible": { screen: [true] }, i18n: { title: `integrations.esphome.field.${n}`, ...(extra.description ? { description: `integrations.esphome.field.${n}_hint` } : {}) }, ...extra });
+    properties.layout = own("layout", { type: "object", description: "layout", format: "panel-layout", default: now.layout ?? null, "x-automatic": automatic });
+    properties.dim_after = own("dim_after", { type: "number", description: "dim", minimum: 0.2, maximum: 1440, default: now.dim_after ?? 1 });
+    properties.dim_level = own("dim_level", { type: "integer", minimum: 1, maximum: 100, default: now.dim_level ?? 6 });
+    properties.off_after = own("off_after", { type: "number", description: "off", minimum: 0, maximum: 1440, default: now.off_after ?? 0, "x-above": "dim_after" });
     properties.screen_wake = field("screen_wake", { default: now.screen_wake === true, "x-visible": { screen: [true] } });
   }
   properties.area = { type: "string", title: "Room", enum: areas.map((a) => a.id), enumNames: areas.map((a) => a.name), default: now?.area || areas[0]?.id, i18n: { title: "integrations.esphome.field.area" } };
@@ -49,7 +58,7 @@ export function flowsApi(method, id, body, { integrations, areas }) {
     return view(f, wrong ? address(f, { encryption_key: wrong }, { encryption_key: `flows.esphome.${wrong}` }) : features(f, areas, "Hall board"));
   }
   flows.delete(id);
-  const chosen = { ...Object.fromEntries(NAMES.map((n) => [n, body.input[n] === true])), area: body.input.area ?? "", tiles: body.input.tiles ?? [], screen_wake: body.input.screen_wake === true };
+  const chosen = { ...Object.fromEntries(NAMES.map((n) => [n, body.input[n] === true])), area: body.input.area ?? "", ...(f.entry ? { layout: body.input.layout ?? null, dim_after: body.input.dim_after, dim_level: body.input.dim_level, off_after: body.input.off_after } : {}), screen_wake: body.input.screen_wake === true };
   let entry = f.entry;
   if (entry) Object.assign(entry.options, chosen);
   else {

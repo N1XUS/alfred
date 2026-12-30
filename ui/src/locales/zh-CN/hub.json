@@ -1200,5 +1200,16 @@
   "integrations.esphome.field.bluetooth": "扩展蓝牙覆盖范围",
   "integrations.esphome.field.bluetooth_hint": "转发开发板附近的蓝牙传感器数据。",
   "integrations.esphome.field.entities": "使用其他传感器和控件",
-  "integrations.esphome.field.area": "房间"
+  "integrations.esphome.field.area": "房间",
+  "integrations.esphome.field.layout": "屏幕",
+  "integrations.esphome.field.layout_hint": "拖动方块进行排列，拖动边角调整大小。仅限所在房间的设备。",
+  "integrations.esphome.field.dim_after": "多久后变暗（分钟）",
+  "integrations.esphome.field.dim_after_hint": "无人触摸时。",
+  "integrations.esphome.field.dim_level": "变暗后的亮度（%）",
+  "integrations.esphome.field.off_after": "多久后关闭（分钟）",
+  "integrations.esphome.field.off_after_hint": "0：从不。从最后一次触摸算起，因此须大于变暗时间。触摸即可重新点亮。",
+  "flows.esphome.layout_wrong": "方块重叠或超出屏幕",
+  "flows.esphome.layout_device": "请为每个控件选择设备",
+  "flows.esphome.layout_slider": "{name} 不能用滑块，只能用按钮",
+  "flows.esphome.off_before_dim": "必须晚于变暗时间，或填 0 表示从不"
 }

@@ -2,7 +2,8 @@
 // Extensions: `format: "entity"` / `"entities"` (entity id picker; `x-domains` limits domains, `x-domain-from` takes
 // the domain from another field's value), `x-visible: { field: [values] }` (show only for those values), and string
 // arrays: `items.enum` (checkbox group) or `format: "areas"` (checkbox group of the hub's areas, by id), and
-// `format: "user"` (one of the hub's users, by id; admin forms).
+// `format: "panel-layout"` (screens of a touch panel; `x-automatic`: Alfred's own arrangement), `x-above: <field>` (a
+// number that is 0 or greater than another field's), and `format: "user"` (one of the hub's users, by id; admin forms).
 // i18n: strict
 import type { Signal } from "@rivetjs/reactivity";
 import { Pick } from "./Pick.tsx";
@@ -15,6 +16,7 @@ import type { Dict, JSONSchema } from "../api/types.ts";
 import { FIELD, useLoad } from "./common.tsx";
 import { api } from "../api/client.ts";
 import { EntityField } from "./EntityField.tsx";
+import { PanelLayoutField } from "./PanelLayoutField.tsx";
 import { areas } from "../api/store.ts";
 import { formatNumber } from "../lib/format.ts";
 import { t, tOr } from "../lib/i18n.ts";
@@ -73,6 +75,11 @@ export function validateSchema(schema: JSONSchema | null, values: Dict): Record<
       else if (kind === "integer" && !Number.isInteger(v)) errors[k] = t("devices.form.not_integer");
       else if (p.minimum !== undefined && v < p.minimum) errors[k] = t("devices.form.minimum", { min: formatNumber(p.minimum, 6) });
       else if (p.maximum !== undefined && v > p.maximum) errors[k] = t("devices.form.maximum", { max: formatNumber(p.maximum, 6) });
+      else if (typeof p["x-above"] === "string" && v !== 0) {
+        const other = props[p["x-above"]];
+        const than = values[p["x-above"]] ?? other?.default;
+        if (other && typeof than === "number" && v <= than) errors[k] = t("devices.form.above", { field: fieldText(other, "title") });
+      }
     }
   }
   return errors;
@@ -140,6 +147,22 @@ export function SchemaForm(props: { schema: JSONSchema | null; values: Signal<Di
             invalid={!!err()}
           />
           {err() ? <p class="text-xs text-danger">{err()}</p> : p.description ? <p class="text-xs text-muted">{fieldText(p, "description")}</p> : null}
+        </div>
+      );
+    }
+    if (p.format === "panel-layout") {
+      return (
+        <div class="flex flex-col gap-2">
+          <span class="text-sm font-medium">{label}</span>
+          {p.description && <p class="text-xs text-muted">{fieldText(p, "description")}</p>}
+          <PanelLayoutField
+            label={label}
+            value={() => props.values()[key]}
+            automatic={p["x-automatic"]}
+            area={() => String(props.values().area ?? props.schema?.properties?.area?.default ?? "")}
+            onChange={(v) => set(key, v)}
+          />
+          {err() && <p class="text-xs text-danger">{err()}</p>}
         </div>
       );
     }

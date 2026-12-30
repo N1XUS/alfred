@@ -1200,5 +1200,16 @@
   "integrations.esphome.field.bluetooth": "توسيع نطاق البلوتوث",
   "integrations.esphome.field.bluetooth_hint": "ينقل بيانات مستشعرات البلوتوث القريبة من اللوحة.",
   "integrations.esphome.field.entities": "استخدام مستشعراتها وعناصر تحكمها الأخرى",
-  "integrations.esphome.field.area": "الغرفة"
+  "integrations.esphome.field.area": "الغرفة",
+  "integrations.esphome.field.layout": "الشاشة",
+  "integrations.esphome.field.layout_hint": "اسحب الكتل لترتيبها واسحب الزاوية لتغيير الحجم. أجهزة غرفتها فقط.",
+  "integrations.esphome.field.dim_after": "التعتيم بعد (دقائق)",
+  "integrations.esphome.field.dim_after_hint": "عندما لا يلمسها أحد.",
+  "integrations.esphome.field.dim_level": "السطوع عند التعتيم (%)",
+  "integrations.esphome.field.off_after": "الإطفاء بعد (دقائق)",
+  "integrations.esphome.field.off_after_hint": "0: أبدًا. يُحسب من آخر لمسة، لذا يجب أن يزيد عن وقت التعتيم. اللمس يشغلها من جديد.",
+  "flows.esphome.layout_wrong": "الكتل متداخلة أو لا تتسع لها الشاشة",
+  "flows.esphome.layout_device": "اختر جهازًا لكل عنصر تحكم",
+  "flows.esphome.layout_slider": "لا يمكن أن يكون لـ {name} شريط تمرير، بل زر فقط",
+  "flows.esphome.off_before_dim": "يجب أن يكون بعد التعتيم، أو 0 لعدم الإطفاء أبدًا"
 }

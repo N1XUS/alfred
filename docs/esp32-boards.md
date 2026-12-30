@@ -25,7 +25,7 @@ Ready-made ESPHome setups in `firmware/esphome/`, put together from parts:
 3. In the device file: set `name`, `friendly_name`, `area` (= room name in Alfred), pick the board.
 4. Connect USB with a cable that carries data (macOS has a driver for the common CH340 chip).
 5. `esphome run voice-panel.yaml`. Port missing: hold BOOT, press RESET, release BOOT. Later updates go over Wi-Fi.
-6. Alfred: Devices → Discovered → ESPHome, paste `api_key`, choose what the board does (movement, voice, Bluetooth, other sensors) and its room. Later: the board's device page → What it does.
+6. Alfred: Devices → Discovered → ESPHome, paste `api_key`, choose what the board does (movement, voice, Bluetooth, other sensors) and its room. Later: Devices → Integrations → the board → Settings.
 7. One device file per board: copy the example under a new file name and `name`.
 
 ## Another board
@@ -39,7 +39,7 @@ Ready-made ESPHome setups in `firmware/esphome/`, put together from parts:
 |---|---|
 | any | `esp32:` |
 | `voice` | microphone `mic`, speaker `loudspeaker`, scripts `led_listening` and `led_off`; in practice an ESP32-S3 with PSRAM |
-| `panel-lvgl` | as `voice-lvgl`, 240×320 upright, `touchscreen`, scripts `screen_dim` and `screen_bright(always)` |
+| `panel-lvgl` | as `voice-lvgl`, 240×320 upright, `touchscreen`, scripts `screen_dim(level)` (0–1; 0: dark, though still on in Alfred) and `screen_bright(always)` |
 | `voice-lvgl` | one `display` (ids are free) with `auto_clear_enabled: false`, `update_interval: never`; a `touchscreen` if it has one |
 | `presence-128x64` | `display` with id `screen` |
 
@@ -57,15 +57,18 @@ Ready-made ESPHome setups in `firmware/esphome/`, put together from parts:
 
 ## Touch panel
 
-- Room page: time, temperature, 4 tiles per page (swipe), up to 12. Tap switches; hold, or the sliders icon, opens brightness / temperature. Tapping heating opens it, never switches it off.
+- Screen = 4 × 6 cells of blocks; up to 3 room pages (swipe) and one resting screen.
+- Arrange: Devices → Integrations → the board → Settings → Screen. Drag moves (blocks in the way trade places or shift), a corner resizes; keyboard: arrows, Shift + arrows, Delete. No reinstall needed.
+- Blocks: devices (light, switch, heating, blinds, fan, scene, music), sliders (brightness, heating, blinds, fan, volume), clock, weather, next days, temperature plan (measured, then what the heating plans), room temperature, microphone.
+- Not arranged: Alfred lays out the room itself and follows its changes, up to 12 devices; scripts and music only when picked.
+- Tap switches; hold, or the sliders icon, opens brightness / temperature. Tapping heating opens it, never switches it off.
 - Microphone button or "Hey Alfred" talks from any page; the answer stays on the screen as long as it takes to read, a tap closes it.
-- Unused for `idle_seconds` (60): dims, shows a clock.
-- Optional, device page → What it does → Keep the screen on while someone is in the room (off by default): uses the room's occupancy sensors, else its motion sensors. Movement does not light a screen switched off in Alfred; a touch does.
+- Unused: dims and shows the resting screen after "Dim after" (1 min) at the chosen brightness (6 %); goes dark after "Turn off after" (0 = never; must be later than dimming). The first touch then only lights it; "Hey Alfred" lights it too.
+- Optional, same Settings → Keep the screen on while someone is in the room (off by default): uses the room's occupancy sensors, else its motion sensors. Movement does not light a screen switched off in Alfred; a touch does.
 - The board can be that sensor itself: add `presence: !include features/presence.yaml` to `packages` (docs/wifi-sensing.md; it can also notice people behind a wall).
-- Tiles: device page → What it does → Devices on the screen. Empty = lights, heating, switches, fans, covers, scenes of its room; scripts only when picked.
 - Rights: the panel acts as its room, like its voice commands. No locks, garage doors or alarms; the hub checks every touch. Anyone standing at it can use it.
 - Time zone: that of the computer that built the firmware; set `timezone` under `time:` to change it.
-- How it works: the firmware declares the actions `alfred_room`, `alfred_tile`, `alfred_reply`; touches come back as the event `esphome.alfred_panel` (`rev`, `slot`, `do`, `value`). Code: `integrations/esphome/panel.rs`, `screens/panel.h`. Both sides must match; an older firmware is reported in the log.
+- How it works: the firmware declares the actions `alfred_room`, `alfred_tile`, `alfred_reply`, `alfred_layout`, `alfred_screen`, `alfred_weather`, `alfred_curve`; touches come back as the event `esphome.alfred_panel` (`rev`, `slot`, `do`, `value`). Code: `integrations/esphome/panel.rs`, `screens/panel.h`. Layouts: `layout.rs`, weather and curve: `outlook.rs`. Both sides must match; firmware with only the first three keeps its fixed tiles until it is installed again.
 
 ### Asking Alfred AI
 

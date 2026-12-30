@@ -4,6 +4,7 @@
 //! board reports, and one room). The options flow shows `features` again for an added board.
 //! An absent switch counts as on, so entries from before this flow keep working as they did.
 
+use super::layout::{Layout, Wrong};
 use super::{open, panel, proto::va_feature, Config, Info};
 use crate::core::{slugify, Hub};
 use crate::flows::{schema_with_defaults, sub_schema, FlowCtx, FlowResult};
@@ -91,6 +92,10 @@ fn feature_props() -> Map<String, Value> {
         "screen": { "type": "boolean", "title": "Control the room from its screen", "description": "Anyone at the board can use these devices. Only those of its room, never locks or garage doors.", "default": true },
         "tiles": { "type": "array", "title": "Devices on the screen", "description": "Up to 12 from its room, in this order. Empty: Alfred picks them.", "format": "entities", "x-domains": panel::DOMAINS, "x-visible": { "screen": [true] } },
         "screen_wake": { "type": "boolean", "title": "Keep the screen on while someone is in the room", "description": "Needs a presence or motion sensor in the room. Otherwise the screen dims when nobody touches it.", "default": false, "x-visible": { "screen": [true] } },
+        "layout": { "type": "object", "title": "Screen", "description": "Drag blocks to arrange them, drag a corner to resize. Only devices of its room.", "format": "panel-layout", "x-domains": panel::DOMAINS, "x-visible": { "screen": [true] } },
+        "dim_after": { "type": "number", "title": "Dim after (minutes)", "description": "When nobody touches it.", "minimum": 0.2, "maximum": 1440, "default": 1, "x-visible": { "screen": [true] } },
+        "dim_level": { "type": "integer", "title": "Brightness when dimmed (%)", "minimum": 1, "maximum": 100, "default": 6, "x-visible": { "screen": [true] } },
+        "off_after": { "type": "number", "title": "Turn off after (minutes)", "description": "0: never. A touch turns it on again.", "minimum": 0, "maximum": 1440, "default": 0, "x-above": "dim_after", "x-visible": { "screen": [true] } },
         "voice": { "type": "boolean", "title": "Listen for voice commands", "description": "Uses the board's microphone. It controls only the devices of its room.", "default": true },
         "bluetooth": { "type": "boolean", "title": "Extend Bluetooth range", "description": "Passes on Bluetooth sensors near the board.", "default": true },
         "entities": { "type": "boolean", "title": "Use its other sensors and controls", "default": true },
@@ -105,11 +110,13 @@ struct Board {
     name: String,
     suggested_area: String,
     can: Abilities,
+    /// Its screen can be arranged (firmware with blocks).
+    arranged: bool,
 }
 
 impl Board {
     fn save(&self) -> Value {
-        json!({ "mac": self.mac, "name": self.name, "area": self.suggested_area, "can": self.can.names() })
+        json!({ "mac": self.mac, "name": self.name, "area": self.suggested_area, "can": self.can.names(), "arranged": self.arranged })
     }
     fn load(ctx: &FlowCtx) -> Result<Self> {
         let b = ctx.context.get("board").ok_or_else(|| anyhow!("the board was not tested yet"))?;
@@ -120,6 +127,7 @@ impl Board {
             name: s("name"),
             suggested_area: s("area"),
             can: Abilities { presence: has("presence"), voice: has("voice"), bluetooth: has("bluetooth"), screen: has("screen"), entities: has("entities") },
+            arranged: b["arranged"] == true,
         })
     }
     fn device_id(&self) -> String {
@@ -131,7 +139,13 @@ async fn probe(cfg: &Config) -> Result<Board> {
     let work = async {
         let super::Opened { dev, list, actions, .. } = open(cfg).await?;
         let name = [&dev.friendly_name, &dev.name, &cfg.host].into_iter().find(|n| !n.trim().is_empty()).cloned().unwrap_or_default();
-        Ok(Board { mac: super::board_mac(&dev, cfg), name, can: Abilities::of(&dev, &list, &actions), suggested_area: dev.suggested_area })
+        Ok(Board {
+            mac: super::board_mac(&dev, cfg),
+            name,
+            can: Abilities::of(&dev, &list, &actions),
+            arranged: panel::Actions::of(&actions).is_some_and(|a| a.arranged()),
+            suggested_area: dev.suggested_area,
+        })
     };
     tokio::time::timeout(PROBE_TIMEOUT, work).await.map_err(|_| anyhow!("no answer"))?
 }
@@ -180,9 +194,29 @@ fn features_form(hub: &Hub, board: &Board, step_id: &str, now: Option<&Map<Strin
         props.insert(n.into(), p);
         // Which devices: once the board is added and its room is known.
         if let ("screen", Some(o)) = (n, now) {
-            let mut p = all["tiles"].clone();
-            p["default"] = json!(tiles_of(o));
-            props.insert("tiles".into(), p);
+            if board.arranged {
+                let id = board.device_id();
+                let mut p = all["layout"].clone();
+                // Devices picked before there were layouts stay on the screen.
+                let picked = tiles_of(o);
+                let kept = o.get("layout").filter(|l| !l.is_null()).cloned();
+                p["default"] = kept.or_else(|| (!picked.is_empty()).then(|| json!(panel::automatic_layout(hub, &id, &picked)))).unwrap_or(Value::Null);
+                p["x-automatic"] = json!(panel::automatic_layout(hub, &id, &[]));
+                props.insert("layout".into(), p);
+            } else {
+                let mut p = all["tiles"].clone();
+                p["default"] = json!(tiles_of(o));
+                props.insert("tiles".into(), p);
+            }
+            if board.arranged {
+                for k in ["dim_after", "dim_level", "off_after"] {
+                    let mut p = all[k].clone();
+                    if let Some(v) = o.get(k).filter(|v| v.is_number()) {
+                        p["default"] = v.clone();
+                    }
+                    props.insert(k.into(), p);
+                }
+            }
             let mut p = all["screen_wake"].clone();
             p["default"] = json!(o.get("screen_wake") == Some(&json!(true)));
             props.insert("screen_wake".into(), p);
@@ -222,7 +256,10 @@ fn chosen(board: &Board, input: &Map<String, Value>) -> Map<String, Value> {
     let mut out: Map<String, Value> = can.iter().map(|n| ((*n).to_owned(), json!(input.get(*n) == Some(&json!(true))))).collect();
     out.entry("voice").or_insert(json!(false));
     if board.can.screen {
-        out.insert("tiles".into(), json!(tiles_of(input)));
+        out.insert("tiles".into(), json!(if board.arranged { vec![] } else { tiles_of(input) }));
+        if board.arranged {
+            out.extend(["layout", "dim_after", "dim_level", "off_after"].into_iter().filter_map(|k| Some((k.to_owned(), input.get(k)?.clone()))));
+        }
         out.insert("screen_wake".into(), json!(input.get("screen_wake") == Some(&json!(true))));
     }
     out
@@ -238,6 +275,38 @@ pub(super) fn tiles_of(o: &Map<String, Value>) -> Vec<String> {
     let mut seen = std::collections::HashSet::new();
     ids.retain(|e| !e.is_empty() && seen.insert(e.clone()));
     ids
+}
+
+/// When the screen dims and goes off; `None`: off is not later than dim.
+pub(super) fn screen_of(o: &Map<String, Value>) -> Option<panel::Screen> {
+    let d = panel::Screen::default();
+    let seconds = |k: &str, or: i32| o.get(k).and_then(Value::as_f64).filter(|m| m.is_finite()).map_or(or, |m| (m.clamp(0.0, 1440.0) * 60.0).round() as i32);
+    let level = o.get("dim_level").and_then(Value::as_f64).map_or(d.dim_level, |l| l.clamp(1.0, 100.0).round() as i32);
+    let s = panel::Screen { dim_after_s: seconds("dim_after", d.dim_after_s).max(5), dim_level: level, off_after_s: seconds("off_after", d.off_after_s) };
+    (s.off_after_s == 0 || s.off_after_s > s.dim_after_s).then_some(s)
+}
+
+/// What is wrong with the screen's settings: the field and why.
+fn screen_error(hub: &Hub, board: &Board, input: &Map<String, Value>, data: &Map<String, Value>) -> Option<(&'static str, Msg)> {
+    let name = |e: &String| hub.states.get(e).and_then(|s| Some(s.attributes.get("friendly_name")?.as_str()?.to_owned())).unwrap_or_else(|| e.clone());
+    let mut field = "tiles";
+    let mut ids = tiles_of(data);
+    if board.arranged {
+        field = "layout";
+        ids = match Layout::of(data.get("layout")) {
+            Ok(l) => l.map(|l| l.entities()).unwrap_or_default(),
+            Err(Wrong::NoDevice) => return Some((field, Msg::new("flows.esphome.layout_device"))),
+            Err(Wrong::NoSlider(e)) => return Some((field, Msg::new("flows.esphome.layout_slider").p("name", name(&e)))),
+            Err(Wrong::Shape) => return Some((field, Msg::new("flows.esphome.layout_wrong"))),
+        };
+        if screen_of(data).is_none() {
+            return Some(("off_after", Msg::new("flows.esphome.off_before_dim")));
+        }
+    } else if ids.len() > panel::MAX_TILES {
+        return Some((field, Msg::new("flows.esphome.tiles_many").p("max", panel::MAX_TILES.to_string())));
+    }
+    let wrong = panel::not_usable(hub, &board.device_id(), room_of(hub, input), &ids);
+    (!wrong.is_empty()).then(|| (field, Msg::new("flows.esphome.tiles_room").p("names", wrong.iter().map(name).collect::<Vec<_>>().join(", "))))
 }
 
 /// Put a known board in the room `area` (none: no room). A new one gets it when it first connects.
@@ -316,21 +385,9 @@ pub(super) async fn step(schema: &Value, ctx: &mut FlowCtx, step_id: &str, input
         ("options", Some(input)) => {
             let board = Board::load(ctx)?;
             let data = chosen(&board, &input);
-            let tiles = tiles_of(&data);
             if data.get("screen") == Some(&json!(true)) {
-                let wrong = panel::not_usable(&ctx.hub, &board.device_id(), room_of(&ctx.hub, &input), &tiles);
-                let msg = if !wrong.is_empty() {
-                    let name = |e: &String| {
-                        ctx.hub.states.get(e).and_then(|s| Some(s.attributes.get("friendly_name")?.as_str()?.to_owned())).unwrap_or_else(|| e.clone())
-                    };
-                    Some(Msg::new("flows.esphome.tiles_room").p("names", wrong.iter().map(name).collect::<Vec<_>>().join(", ")))
-                } else if tiles.len() > panel::MAX_TILES {
-                    Some(Msg::new("flows.esphome.tiles_many").p("max", panel::MAX_TILES.to_string()))
-                } else {
-                    None
-                };
-                if let Some(msg) = msg {
-                    return Ok(features_form(&ctx.hub, &board, "options", Some(&input)).with_error_msg("tiles", msg));
+                if let Some((field, msg)) = screen_error(&ctx.hub, &board, &input, &data) {
+                    return Ok(features_form(&ctx.hub, &board, "options", Some(&input)).with_error_msg(field, msg));
                 }
             }
             set_room(&ctx.hub, &board, room_of(&ctx.hub, &input));

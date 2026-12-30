@@ -1200,5 +1200,16 @@
   "integrations.esphome.field.bluetooth": "Bluetooth の範囲を広げる",
   "integrations.esphome.field.bluetooth_hint": "ボードの近くにある Bluetooth センサーのデータを中継します。",
   "integrations.esphome.field.entities": "その他のセンサーと操作を使う",
-  "integrations.esphome.field.area": "部屋"
+  "integrations.esphome.field.area": "部屋",
+  "integrations.esphome.field.layout": "画面",
+  "integrations.esphome.field.layout_hint": "ブロックをドラッグで並べ替え、角をドラッグでサイズ変更。その部屋のデバイスのみ。",
+  "integrations.esphome.field.dim_after": "暗くするまで（分）",
+  "integrations.esphome.field.dim_after_hint": "誰も触れていないとき。",
+  "integrations.esphome.field.dim_level": "暗いときの明るさ（%）",
+  "integrations.esphome.field.off_after": "消灯するまで（分）",
+  "integrations.esphome.field.off_after_hint": "0: 消さない。最後に触れてからの時間なので、暗くするまでより長くします。触れると再び点きます。",
+  "flows.esphome.layout_wrong": "ブロックが重なっているか、画面に収まりません",
+  "flows.esphome.layout_device": "すべての操作にデバイスを選んでください",
+  "flows.esphome.layout_slider": "{name} はスライダーにできません。ボタンのみです",
+  "flows.esphome.off_before_dim": "暗くするより後にするか、消さない場合は 0 にしてください"
 }

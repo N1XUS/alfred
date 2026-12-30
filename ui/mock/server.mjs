@@ -964,7 +964,7 @@ integrations.push(
         encryption_key: { type: "string", title: "Encryption key", format: "password" },
       },
     },
-    entries: [{ entry_id: "esp1", domain: "esphome", title: "Bedroom board", options: { host: "192.168.1.51", mac: "08:3a:f2:00:00:02", voice: false }, state: "loaded", error: null }],
+    entries: [{ entry_id: "esp1", domain: "esphome", title: "Bedroom board", options: { host: "192.168.1.51", mac: "08:3a:f2:00:00:02", voice: false, area: "living_room" }, state: "loaded", error: null }],
   },
   {
     domain: "shelly",

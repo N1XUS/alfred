@@ -1200,5 +1200,16 @@
   "integrations.esphome.field.bluetooth": "擴展藍牙覆蓋範圍",
   "integrations.esphome.field.bluetooth_hint": "轉送開發板附近的藍牙感測器資料。",
   "integrations.esphome.field.entities": "使用其他感測器和控制項",
-  "integrations.esphome.field.area": "房間"
+  "integrations.esphome.field.area": "房間",
+  "integrations.esphome.field.layout": "螢幕",
+  "integrations.esphome.field.layout_hint": "拖曳方塊進行排列，拖曳邊角調整大小。僅限所在房間的裝置。",
+  "integrations.esphome.field.dim_after": "多久後變暗（分鐘）",
+  "integrations.esphome.field.dim_after_hint": "無人觸碰時。",
+  "integrations.esphome.field.dim_level": "變暗後的亮度（%）",
+  "integrations.esphome.field.off_after": "多久後關閉（分鐘）",
+  "integrations.esphome.field.off_after_hint": "0：永不。從最後一次觸碰算起，因此須大於變暗時間。觸碰即可重新點亮。",
+  "flows.esphome.layout_wrong": "方塊重疊或超出螢幕",
+  "flows.esphome.layout_device": "請為每個控制項選擇裝置",
+  "flows.esphome.layout_slider": "{name} 不能用滑桿，只能用按鈕",
+  "flows.esphome.off_before_dim": "必須晚於變暗時間，或填 0 表示永不"
 }

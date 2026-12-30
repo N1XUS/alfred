@@ -1200,5 +1200,16 @@
   "integrations.esphome.field.bluetooth": "הרחבת טווח ה-Bluetooth",
   "integrations.esphome.field.bluetooth_hint": "מעביר נתונים מחיישני Bluetooth שליד הלוח.",
   "integrations.esphome.field.entities": "שימוש בשאר החיישנים והפקדים שלו",
-  "integrations.esphome.field.area": "חדר"
+  "integrations.esphome.field.area": "חדר",
+  "integrations.esphome.field.layout": "מסך",
+  "integrations.esphome.field.layout_hint": "גרירת בלוק מסדרת, גרירת פינה משנה גודל. רק מכשירים של החדר.",
+  "integrations.esphome.field.dim_after": "עמעום אחרי (דקות)",
+  "integrations.esphome.field.dim_after_hint": "כשאף אחד לא נוגע בו.",
+  "integrations.esphome.field.dim_level": "בהירות בעמעום (%)",
+  "integrations.esphome.field.off_after": "כיבוי אחרי (דקות)",
+  "integrations.esphome.field.off_after_hint": "0: אף פעם. נספר מהנגיעה האחרונה, ולכן יותר מזמן העמעום. נגיעה מדליקה שוב.",
+  "flows.esphome.layout_wrong": "בלוקים חופפים או חורגים מהמסך",
+  "flows.esphome.layout_device": "יש לבחור מכשיר לכל פקד",
+  "flows.esphome.layout_slider": "ל-{name} לא יכול להיות מחוון, רק כפתור",
+  "flows.esphome.off_before_dim": "חייב להיות אחרי העמעום, או 0 לאף פעם"
 }
