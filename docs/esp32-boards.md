@@ -25,7 +25,7 @@ Ready-made ESPHome setups in `firmware/esphome/`, put together from parts:
 3. In the device file: set `name`, `friendly_name`, `area` (= room name in Alfred), pick the board.
 4. Connect USB with a cable that carries data (macOS has a driver for the common CH340 chip).
 5. `esphome run voice-panel.yaml`. Port missing: hold BOOT, press RESET, release BOOT. Later updates go over Wi-Fi.
-6. Alfred: Devices → Discovered → ESPHome, paste `api_key`.
+6. Alfred: Devices → Discovered → ESPHome, paste `api_key`, choose what the board does (movement, voice, Bluetooth, other sensors) and its room. Later: the board's device page → What it does.
 7. One device file per board: copy the example under a new file name and `name`.
 
 ## Another board

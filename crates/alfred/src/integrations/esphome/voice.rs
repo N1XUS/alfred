@@ -265,8 +265,11 @@ impl Satellite {
 /// After connecting: register the satellite entity and subscribe.
 pub(super) async fn on_connected(sh: &Arc<Shared>, dev: &proto::DeviceInfoResponse, device_id: Option<String>) -> Result<()> {
     let flags = dev.voice_assistant_feature_flags;
-    if flags & feat::VOICE_ASSISTANT == 0 {
+    if flags & feat::VOICE_ASSISTANT == 0 || !sh.cfg.uses.voice {
         *sh.satellite.lock() = None;
+        if let Some(d) = device_id.filter(|_| !sh.cfg.uses.voice) {
+            super::setup::drop_entities(&sh.hub, &d, |id| !id.starts_with("assist_satellite."));
+        }
         return Ok(());
     }
     if flags & feat::API_AUDIO == 0 {

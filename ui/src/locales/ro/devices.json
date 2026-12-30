@@ -683,5 +683,8 @@
   "replace.done_hint": "Istoricul și automatizările continuă.",
   "replace.not_saved": "Nu s-a putut actualiza: {names}",
   "replace.undone": "Dispozitivul vechi este din nou la locul lui",
-  "replace.undo_failed": "Nu s-a putut anula"
+  "replace.undo_failed": "Nu s-a putut anula",
+  "flow.calibrate_hint": "Detectarea mișcării învață cum este camera goală. Durează un minut, fără nimeni înăuntru.",
+  "flow.calibrate": "Calibrează",
+  "device.features": "Ce face"
 }

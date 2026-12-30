@@ -8,6 +8,7 @@
 pub mod ble_proxy;
 pub mod frame;
 pub mod proto;
+mod setup;
 pub mod voice;
 
 use super::light::color::{kelvin_to_mired, mired_to_kelvin};
@@ -15,6 +16,7 @@ use super::light::LightCmd;
 use super::{Integration, Meta, SetupCtx};
 use crate::core::registry::Device;
 use crate::core::{features, slugify, Attributes, Context, EntityOwner, Hub, ServiceCall, State, STATE_UNAVAILABLE, STATE_UNKNOWN};
+use crate::flows::{FlowCtx, FlowResult};
 use anyhow::{anyhow, bail, Result};
 use async_trait::async_trait;
 use frame::{Codec, FrameReader, FrameWriter};
@@ -769,6 +771,40 @@ struct Config {
     password: Option<String>,
     psk: Option<[u8; 32]>,
     name: Option<String>,
+    /// Room (area id) chosen when the board was added (`Some("")`: none); else the one named in its firmware.
+    /// Only for a board Alfred does not know yet: after that its room is the device's.
+    area: Option<String>,
+    uses: setup::Use,
+}
+
+impl Config {
+    fn from_options(o: &Map<String, Value>) -> Result<Self> {
+        let s = |k: &str| o.get(k).and_then(Value::as_str).map(str::trim).filter(|v| !v.is_empty()).map(str::to_owned);
+        let on = |k: &str| o.get(k).is_none_or(|v| v.as_bool().unwrap_or(false));
+        let host = s("host").ok_or_else(|| anyhow!("host is required"))?;
+        if host.contains('/') {
+            bail!("host must be a hostname or IP");
+        }
+        let port = o.get("port").and_then(|p| p.as_f64().or_else(|| p.as_str()?.parse().ok())).map(|p| p as u16).filter(|p| *p > 0).unwrap_or(6053);
+        Ok(Self {
+            host,
+            port,
+            password: s("password"),
+            psk: s("encryption_key").map(|k| frame::parse_psk(&k)).transpose()?,
+            name: s("name"),
+            area: o.get("area").and_then(Value::as_str).map(str::to_owned),
+            uses: setup::Use { presence: on("presence"), voice: on("voice"), bluetooth: on("bluetooth"), entities: on("entities") },
+        })
+    }
+}
+
+/// What a board is known by: its MAC, or its address when it does not tell one.
+fn board_mac(dev: &DeviceInfoResponse, cfg: &Config) -> String {
+    if dev.mac_address.is_empty() {
+        format!("{}:{}", cfg.host, cfg.port)
+    } else {
+        dev.mac_address.to_lowercase()
+    }
 }
 
 struct Ent {
@@ -785,6 +821,7 @@ struct Inner {
 
 struct Shared {
     hub: Arc<Hub>,
+    entry_id: String,
     cfg: Config,
     inner: Mutex<Inner>,
     writer: tokio::sync::Mutex<Option<FrameWriter<OwnedWriteHalf>>>,
@@ -820,7 +857,7 @@ async fn expect(r: &mut Reader, w: &mut Writer, want: u16) -> Result<Vec<u8>> {
                     let _ = w.send(id::DISCONNECT_RESPONSE, &[]).await;
                     bail!("device closed the connection");
                 }
-                // Not waited for: see `session`.
+                // Not waited for: see `open`.
                 id::CONNECT_RESPONSE if decode::<ConnectResponse>(&d)?.invalid_password => bail!("invalid password"),
                 _ => {}
             }
@@ -831,6 +868,52 @@ async fn expect(r: &mut Reader, w: &mut Writer, want: u16) -> Result<Vec<u8>> {
 
 fn decode<M: Message + Default>(d: &[u8]) -> Result<M> {
     M::decode(d).map_err(|e| anyhow!("decode: {e}"))
+}
+
+/// Connect, sign in and read what the board is and has.
+async fn open(cfg: &Config) -> Result<(Reader, Writer, DeviceInfoResponse, Vec<Info>)> {
+    let mut stream =
+        tokio::time::timeout(Duration::from_secs(10), TcpStream::connect((cfg.host.as_str(), cfg.port))).await.map_err(|_| anyhow!("connect timeout"))??;
+    stream.set_nodelay(true)?;
+    let codec = match &cfg.psk {
+        Some(psk) => {
+            let (ts, _) = tokio::time::timeout(STEP_TIMEOUT, frame::client_handshake(&mut stream, psk)).await.map_err(|_| anyhow!("handshake timeout"))??;
+            Codec::Noise(Arc::new(ts))
+        }
+        None => Codec::Plain,
+    };
+    let (rh, wh) = stream.into_split();
+    let mut r = FrameReader::new(BufReader::new(rh), codec.clone());
+    let mut w = FrameWriter::new(wh, codec);
+
+    w.send(id::HELLO_REQUEST, &enc(&HelloRequest { client_info: "Alfred".into(), api_version_major: API_MAJOR, api_version_minor: API_MINOR })).await?;
+    let hello: HelloResponse = decode(&expect(&mut r, &mut w, id::HELLO_RESPONSE).await?)?;
+    if hello.api_version_major > API_MAJOR {
+        bail!("device API version {}.{} is not supported", hello.api_version_major, hello.api_version_minor);
+    }
+    w.send(id::CONNECT_REQUEST, &enc(&ConnectRequest { password: cfg.password.clone().unwrap_or_default() })).await?;
+    // ESPHome 2026.1 removed the password and ignores this message; older firmware answers it
+    // before anything sent after it, so a wrong password shows up in the next `expect`.
+    w.send(id::DEVICE_INFO_REQUEST, &[]).await?;
+    let dev: DeviceInfoResponse = decode(&expect(&mut r, &mut w, id::DEVICE_INFO_RESPONSE).await?)?;
+    w.send(id::LIST_ENTITIES_REQUEST, &[]).await?;
+    let mut list = vec![];
+    let collect = async {
+        loop {
+            let (t, d) = r.recv().await?;
+            match t {
+                id::LIST_DONE => return Ok::<_, anyhow::Error>(()),
+                id::PING_REQUEST => w.send(id::PING_RESPONSE, &[]).await?,
+                t => match decode_list(t, &d) {
+                    Some(Ok(i)) => list.push(i),
+                    Some(Err(e)) => tracing::debug!("esphome: bad entity description {t}: {e:#}"),
+                    None => {}
+                },
+            }
+        }
+    };
+    tokio::time::timeout(STEP_TIMEOUT, collect).await.map_err(|_| anyhow!("timeout listing entities"))??;
+    Ok((r, w, dev, list))
 }
 
 impl Shared {
@@ -852,7 +935,7 @@ impl Shared {
     /// Register the device and its entities after ListEntities.
     fn register(&self, dev: &DeviceInfoResponse, list: Vec<Info>) {
         let hub = &self.hub;
-        let mac = if dev.mac_address.is_empty() { format!("{}:{}", self.cfg.host, self.cfg.port) } else { dev.mac_address.to_lowercase() };
+        let mac = board_mac(dev, &self.cfg);
         let dev_name = self.cfg.name.clone().or_else(|| Some(dev.friendly_name.clone()).filter(|s| !s.is_empty())).unwrap_or_else(|| dev.name.clone());
         let (manufacturer, model) = match dev.project_name.split_once('.') {
             Some((m, p)) => (m.to_owned(), p.to_owned()),
@@ -862,9 +945,16 @@ impl Shared {
         if !dev.project_version.is_empty() {
             sw = format!("{} ({sw})", dev.project_version);
         }
-        let area_id = Some(dev.suggested_area.clone()).filter(|a| !a.is_empty()).map(|a| hub.registry.ensure_area(&a).id);
+        let device_id = format!("esphome_{}", slugify(&mac));
+        let area_id = match hub.registry.device(&device_id) {
+            Some(known) => known.area_id,
+            None => match &self.cfg.area {
+                Some(id) => hub.registry.area(id).map(|a| a.id),
+                None => Some(&dev.suggested_area).filter(|a| !a.is_empty()).map(|a| hub.registry.ensure_area(a).id),
+            },
+        };
         let device = hub.registry.upsert_device(Device {
-            id: format!("esphome_{}", slugify(&mac)),
+            id: device_id,
             name: dev_name.clone(),
             manufacturer: Some(manufacturer),
             model: Some(model).filter(|m| !m.is_empty()),
@@ -878,7 +968,13 @@ impl Shared {
         let owner: Arc<dyn EntityOwner> = Arc::new(EsphomeOwner(self.me.clone()));
         let mut new_inner = Inner::default();
         let mut derived_ids = HashSet::new();
+        let uses = self.cfg.uses;
+        let presence = setup::Abilities::of(dev, &list).presence;
         for info in list {
+            let wanted = uses.entities || (uses.presence && presence && setup::is_presence(&info));
+            if !wanted {
+                continue;
+            }
             let friendly = if info.name().is_empty() {
                 dev_name.clone()
             } else if info.name().starts_with(&dev_name) {
@@ -912,6 +1008,15 @@ impl Shared {
             let old = std::mem::replace(&mut *inner, new_inner);
             old.by_entity.into_keys().filter(|id| !inner.by_entity.contains_key(id)).collect()
         };
+        if !uses.entities {
+            let inner = self.inner.lock();
+            setup::drop_entities(hub, &device.id, |id| inner.by_entity.contains_key(id) || id.starts_with("assist_satellite."));
+        }
+        if presence && !uses.presence {
+            if let Some(rt) = super::wifi_sensing::runtime() {
+                rt.ignore_device(&device.id);
+            }
+        }
         // Entities removed from the firmware.
         for id in &removed {
             hub.services.remove_owner(id);
@@ -958,55 +1063,17 @@ impl Shared {
     /// connection ends. `Ok` on a device-initiated disconnect.
     async fn session(self: &Arc<Self>) -> Result<()> {
         let cfg = &self.cfg;
-        let mut stream = tokio::time::timeout(Duration::from_secs(10), TcpStream::connect((cfg.host.as_str(), cfg.port)))
-            .await
-            .map_err(|_| anyhow!("connect timeout"))??;
-        stream.set_nodelay(true)?;
-        let codec = match &cfg.psk {
-            Some(psk) => {
-                let (ts, _) =
-                    tokio::time::timeout(STEP_TIMEOUT, frame::client_handshake(&mut stream, psk)).await.map_err(|_| anyhow!("handshake timeout"))??;
-                Codec::Noise(Arc::new(ts))
-            }
-            None => Codec::Plain,
-        };
-        let (rh, wh) = stream.into_split();
-        let mut r = FrameReader::new(BufReader::new(rh), codec.clone());
-        let mut w = FrameWriter::new(wh, codec);
-
-        w.send(id::HELLO_REQUEST, &enc(&HelloRequest { client_info: "Alfred".into(), api_version_major: API_MAJOR, api_version_minor: API_MINOR })).await?;
-        let hello: HelloResponse = decode(&expect(&mut r, &mut w, id::HELLO_RESPONSE).await?)?;
-        if hello.api_version_major > API_MAJOR {
-            bail!("device API version {}.{} is not supported", hello.api_version_major, hello.api_version_minor);
-        }
-        w.send(id::CONNECT_REQUEST, &enc(&ConnectRequest { password: cfg.password.clone().unwrap_or_default() })).await?;
-        // ESPHome 2026.1 removed the password and ignores this message; older firmware answers it
-        // before anything sent after it, so a wrong password shows up in the next `expect`.
-        w.send(id::DEVICE_INFO_REQUEST, &[]).await?;
-        let dev: DeviceInfoResponse = decode(&expect(&mut r, &mut w, id::DEVICE_INFO_RESPONSE).await?)?;
-        w.send(id::LIST_ENTITIES_REQUEST, &[]).await?;
-        let mut list = vec![];
-        let collect = async {
-            loop {
-                let (t, d) = r.recv().await?;
-                match t {
-                    id::LIST_DONE => return Ok::<_, anyhow::Error>(()),
-                    id::PING_REQUEST => w.send(id::PING_RESPONSE, &[]).await?,
-                    t => match decode_list(t, &d) {
-                        Some(Ok(i)) => list.push(i),
-                        Some(Err(e)) => tracing::debug!("esphome: bad entity description {t}: {e:#}"),
-                        None => {}
-                    },
-                }
-            }
-        };
-        tokio::time::timeout(STEP_TIMEOUT, collect).await.map_err(|_| anyhow!("timeout listing entities"))??;
+        let (mut r, mut w, dev, list) = open(cfg).await?;
         tracing::info!("esphome {}: connected to {} ({} entities)", cfg.host, dev.name, list.len());
         self.register(&dev, list);
         w.send(id::SUBSCRIBE_STATES_REQUEST, &[]).await?;
         *self.writer.lock().await = Some(w);
         self.connected.store(true, Ordering::Relaxed);
-        let mac = if dev.mac_address.is_empty() { format!("{}:{}", cfg.host, cfg.port) } else { dev.mac_address.to_lowercase() };
+        let mac = board_mac(&dev, cfg);
+        // Ties the entry to its device (the device page's settings, "already added").
+        if let Err(e) = super::tvcommon::persist_options(&self.hub, &self.entry_id, [("mac".to_owned(), json!(mac))].into_iter().collect()) {
+            tracing::debug!("esphome {}: remembering the board: {e:#}", cfg.host);
+        }
         voice::on_connected(self, &dev, Some(format!("esphome_{}", slugify(&mac)))).await?;
         ble_proxy::on_connected(self, &dev).await?;
 
@@ -1179,6 +1246,7 @@ impl Integration for Esphome {
         }
     }
     fn config_schema(&self) -> Value {
+        // The switches of `setup` are not here: they depend on the board, so the options flow shows them.
         json!({
             "type": "object",
             "required": ["host"],
@@ -1191,17 +1259,21 @@ impl Integration for Esphome {
             }
         })
     }
+    fn config_flow(&self) -> bool {
+        true
+    }
+    fn entry_flows(&self) -> &'static [&'static str] {
+        &["options"]
+    }
+    async fn flow_step(&self, ctx: &mut FlowCtx, step_id: &str, input: Option<Map<String, Value>>) -> Result<FlowResult> {
+        setup::step(&self.config_schema(), ctx, step_id, input).await
+    }
 
     async fn setup(&self, ctx: &mut SetupCtx) -> Result<()> {
-        let host = ctx.opt_str("host").ok_or_else(|| anyhow!("host is required"))?.trim().to_owned();
-        if host.is_empty() || host.contains('/') {
-            bail!("host must be a hostname or IP");
-        }
-        let port = ctx.opt_f64("port").map(|p| p as u16).filter(|p| *p > 0).unwrap_or(6053);
-        let psk = ctx.opt_str("encryption_key").map(|k| frame::parse_psk(&k)).transpose()?;
-        let cfg = Config { host, port, password: ctx.opt_str("password"), psk, name: ctx.opt_str("name") };
+        let cfg = Config::from_options(&ctx.entry.options)?;
         let sh = Arc::new_cyclic(|me| Shared {
             hub: ctx.hub.clone(),
+            entry_id: ctx.entry.entry_id.clone(),
             cfg,
             inner: Mutex::new(Inner::default()),
             writer: tokio::sync::Mutex::new(None),

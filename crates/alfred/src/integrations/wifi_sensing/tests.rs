@@ -296,6 +296,32 @@ fn esphome_node(h: &Arc<crate::core::Hub>, name: &str, area: &str) -> (String, S
 }
 
 #[tokio::test]
+async fn a_board_can_stop_and_resume_and_move() {
+    let (h, _d) = hub();
+    let rt = Runtime::new(h.clone());
+    let (score, _) = esphome_node(&h, "Kitchen CSI", "Kitchen");
+    let device = "esphome_kitchen_csi";
+    assert_eq!(rt.adopt_discovered(), ["kitchen_csi"]);
+
+    rt.ignore_device(device);
+    rt.ignore_device(device);
+    assert!(rt.config().nodes.is_empty());
+    assert_eq!(rt.config().ignored, [score], "listed once");
+    assert!(rt.adopt_discovered().is_empty(), "not taken back by itself");
+
+    rt.allow_device(device);
+    assert_eq!(rt.adopt_discovered(), ["kitchen_csi"]);
+
+    rt.update_config(|c| {
+        c.nodes[0].room = Some("office".into());
+        Ok(())
+    })
+    .unwrap();
+    rt.follow_device_room(device);
+    assert_eq!(rt.node_area(&rt.config().nodes[0]), (Some("kitchen".into()), "device area"));
+}
+
+#[tokio::test]
 async fn hub_flow_adopt_detect_explain_calibrate() {
     let (h, _d) = hub();
     let rt = Runtime::new(h.clone());

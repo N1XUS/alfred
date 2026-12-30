@@ -265,6 +265,54 @@ impl Runtime {
         out
     }
 
+    /// Stop using a device for presence (switched off in its settings).
+    pub fn ignore_device(&self, device_id: &str) {
+        let theirs = self.hub.registry.entities_of_device(device_id);
+        let mine = |n: &NodeCfg| [&n.score_entity, &n.motion_entity].into_iter().flatten().any(|e| theirs.contains(e));
+        let scores: Vec<String> = theirs.iter().filter(|e| e.starts_with("sensor.") && e.contains("movement")).cloned().collect();
+        let cfg = self.cfg.read().clone();
+        if !cfg.nodes.iter().any(mine) && scores.iter().all(|e| cfg.ignored.contains(e)) {
+            return;
+        }
+        if let Err(e) = self.update_config(|c| {
+            c.nodes.retain(|n| !mine(n));
+            c.ignored.extend(scores.iter().filter(|e| !cfg.ignored.contains(e)).cloned());
+            Ok(())
+        }) {
+            tracing::warn!("wifi_sensing: ignoring {device_id}: {e:#}");
+        }
+        self.evaluate(Utc::now());
+    }
+
+    /// Undo [`Self::ignore_device`]; the next tick adopts the node again.
+    pub fn allow_device(&self, device_id: &str) {
+        let theirs = self.hub.registry.entities_of_device(device_id);
+        if !self.cfg.read().ignored.iter().any(|e| theirs.contains(e)) {
+            return;
+        }
+        if let Err(e) = self.update_config(|c| {
+            c.ignored.retain(|e| !theirs.contains(e));
+            Ok(())
+        }) {
+            tracing::warn!("wifi_sensing: using {device_id}: {e:#}");
+        }
+    }
+
+    /// The device moved to another room: its node goes with it, whatever room was set before.
+    pub fn follow_device_room(&self, device_id: &str) {
+        let theirs = self.hub.registry.entities_of_device(device_id);
+        let mine = |n: &NodeCfg| n.room.is_some() && [&n.score_entity, &n.motion_entity].into_iter().flatten().any(|e| theirs.contains(e));
+        if !self.cfg.read().nodes.iter().any(mine) {
+            return;
+        }
+        if let Err(e) = self.update_config(|c| {
+            c.nodes.iter_mut().filter(|n| mine(n)).for_each(|n| n.room = None);
+            Ok(())
+        }) {
+            tracing::warn!("wifi_sensing: moving {device_id}: {e:#}");
+        }
+    }
+
     /// Adopt discovered nodes when auto-adopt is on. Returns the new node ids.
     pub fn adopt_discovered(&self) -> Vec<String> {
         if !self.cfg.read().auto_adopt {

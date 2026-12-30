@@ -116,7 +116,7 @@ bluetooth_proxy:
   active: false        # Alfred makes no GATT connections
 ```
 
-- Add the device in Integrations → ESPHome (host, encryption key). Proxies announce `bluetooth_proxy_feature_flags`; Alfred subscribes to raw advertisements when supported (`raw_advertisements`), else decoded ones.
+- Add the device in Integrations → ESPHome (host, encryption key) and leave **Extend Bluetooth range** on; later: the board's device page → What it does. Proxies announce `bluetooth_proxy_feature_flags`; Alfred subscribes to raw advertisements when supported (`raw_advertisements`), else decoded ones.
 - The panel shows each proxy: state, mode, advertisement count, devices heard, connection slots (if `active: true`), features.
 
 ## Encrypted devices: bindkeys

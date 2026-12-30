@@ -1,0 +1,309 @@
+//! Adding a board: connect to it for real, then ask what Alfred should use it for.
+//!
+//! Steps: `user` (address + key, tested against the board) → `features` (a switch per ability the
+//! board reports, and one room). The options flow shows `features` again for an added board.
+//! An absent switch counts as on, so entries from before this flow keep working as they did.
+
+use super::{open, proto::va_feature, Config, Info};
+use crate::core::{slugify, Hub};
+use crate::flows::{schema_with_defaults, sub_schema, FlowCtx, FlowResult};
+use crate::i18n::Msg;
+use anyhow::{anyhow, bail, Result};
+use serde_json::{json, Map, Value};
+use std::sync::Arc;
+use std::time::Duration;
+
+/// The whole test: a board that answers takes well under a second.
+const PROBE_TIMEOUT: Duration = Duration::from_secs(20);
+
+/// Marks a room that does not exist yet in the room list (area ids have no `:`).
+const NEW_ROOM: &str = "new:";
+
+/// Which abilities Alfred uses (entry options of the same names).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct Use {
+    pub presence: bool,
+    pub voice: bool,
+    pub bluetooth: bool,
+    /// Everything else the board has: sensors, switches, lights…
+    pub entities: bool,
+}
+
+impl Default for Use {
+    fn default() -> Self {
+        Self { presence: true, voice: true, bluetooth: true, entities: true }
+    }
+}
+
+/// What a board can do, from its own description.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub(super) struct Abilities {
+    pub presence: bool,
+    pub voice: bool,
+    pub bluetooth: bool,
+    pub entities: bool,
+}
+
+/// The movement score of a Wi-Fi sensing board (the same rule as `wifi_sensing`'s discovery).
+fn is_movement(i: &Info) -> bool {
+    matches!(i, Info::Sensor(_)) && (i.name().to_lowercase().contains("movement") || i.object_id().contains("movement"))
+}
+
+/// Entities that belong to movement detection: the score, its on/off twin, the calibration button.
+pub(super) fn is_presence(i: &Info) -> bool {
+    let name = i.name().to_lowercase();
+    match i {
+        Info::Sensor(_) => is_movement(i),
+        Info::BinarySensor(_) => name.contains("motion"),
+        Info::Button(_) => name.contains("recalibrate"),
+        _ => false,
+    }
+}
+
+impl Abilities {
+    pub fn of(dev: &super::DeviceInfoResponse, list: &[Info]) -> Self {
+        let presence = list.iter().any(is_movement);
+        let voice = va_feature::VOICE_ASSISTANT | va_feature::API_AUDIO;
+        Self {
+            presence,
+            voice: dev.voice_assistant_feature_flags & voice == voice,
+            bluetooth: dev.bluetooth_proxy_feature_flags & super::ble_proxy::feature::PASSIVE_SCAN != 0,
+            entities: list.iter().any(|i| !(presence && is_presence(i))),
+        }
+    }
+    /// Option names of what the board can do, in the order shown.
+    fn names(self) -> Vec<&'static str> {
+        [("presence", self.presence), ("voice", self.voice), ("bluetooth", self.bluetooth), ("entities", self.entities)]
+            .into_iter()
+            .filter_map(|(n, on)| on.then_some(n))
+            .collect()
+    }
+}
+
+/// The switches and the room.
+fn feature_props() -> Map<String, Value> {
+    let v = json!({
+        "presence": { "type": "boolean", "title": "Detect movement in the room", "description": "Notices people moving by how they disturb Wi-Fi. Not someone sitting still.", "default": true },
+        "voice": { "type": "boolean", "title": "Listen for voice commands", "description": "Uses the board's microphone. It controls only the devices of its room.", "default": true },
+        "bluetooth": { "type": "boolean", "title": "Extend Bluetooth range", "description": "Passes on Bluetooth sensors near the board.", "default": true },
+        "entities": { "type": "boolean", "title": "Use its other sensors and controls", "default": true },
+        "area": { "type": "string", "title": "Room" }
+    });
+    v.as_object().cloned().unwrap_or_default()
+}
+
+/// The board a flow talks to, kept between the steps (`ctx.context.board`).
+struct Board {
+    mac: String,
+    name: String,
+    suggested_area: String,
+    can: Abilities,
+}
+
+impl Board {
+    fn save(&self) -> Value {
+        json!({ "mac": self.mac, "name": self.name, "area": self.suggested_area, "can": self.can.names() })
+    }
+    fn load(ctx: &FlowCtx) -> Result<Self> {
+        let b = ctx.context.get("board").ok_or_else(|| anyhow!("the board was not tested yet"))?;
+        let s = |k: &str| b[k].as_str().unwrap_or_default().to_owned();
+        let has = |n: &str| b["can"].as_array().is_some_and(|l| l.iter().any(|x| x == n));
+        Ok(Self {
+            mac: s("mac"),
+            name: s("name"),
+            suggested_area: s("area"),
+            can: Abilities { presence: has("presence"), voice: has("voice"), bluetooth: has("bluetooth"), entities: has("entities") },
+        })
+    }
+    fn device_id(&self) -> String {
+        format!("esphome_{}", slugify(&self.mac))
+    }
+}
+
+async fn probe(cfg: &Config) -> Result<Board> {
+    let work = async {
+        let (_r, _w, dev, list) = open(cfg).await?;
+        let name = [&dev.friendly_name, &dev.name, &cfg.host].into_iter().find(|n| !n.trim().is_empty()).cloned().unwrap_or_default();
+        Ok(Board { mac: super::board_mac(&dev, cfg), name, can: Abilities::of(&dev, &list), suggested_area: dev.suggested_area })
+    };
+    tokio::time::timeout(PROBE_TIMEOUT, work).await.map_err(|_| anyhow!("no answer"))?
+}
+
+/// The form field and message for a failed test.
+fn explain(e: &anyhow::Error, host: &str) -> (&'static str, Msg) {
+    let text = format!("{e:#}");
+    let has = |s: &str| text.contains(s);
+    if has("requires encryption") {
+        ("encryption_key", Msg::new("flows.esphome.key_needed"))
+    } else if has("base64") {
+        ("encryption_key", Msg::new("flows.esphome.key_format"))
+    } else if has("wrong encryption key") || has("handshake rejected") {
+        ("encryption_key", Msg::new("flows.esphome.key_wrong"))
+    } else if has("does not use encryption") {
+        ("encryption_key", Msg::new("flows.esphome.key_not_used"))
+    } else if has("invalid password") {
+        ("password", Msg::new("flows.esphome.password_wrong"))
+    } else {
+        ("host", Msg::new("flows.esphome.unreachable").p("host", host.to_owned()).p("error", text))
+    }
+}
+
+fn address_form(schema: &Value, values: &Map<String, Value>, password: bool) -> FlowResult {
+    let mut keys = vec!["host".to_owned(), "port".into(), "encryption_key".into()];
+    if password {
+        keys.push("password".into());
+    }
+    let shown: Map<String, Value> =
+        values.iter().filter(|(k, _)| !matches!(k.as_str(), "encryption_key" | "password")).map(|(k, v)| (k.clone(), v.clone())).collect();
+    FlowResult::form("user", schema_with_defaults(&sub_schema(schema, &keys), &shown))
+        .with_title_msg(Msg::new("flows.esphome.connect"))
+        .with_msg(Msg::new("flows.esphome.user"))
+        .steps(2)
+}
+
+/// Switches for what the board can do, and the room. `now`: values of an added board.
+fn features_form(hub: &Hub, board: &Board, step_id: &str, now: Option<&Map<String, Value>>) -> FlowResult {
+    let mut props = Map::new();
+    let all = feature_props();
+    for n in board.can.names() {
+        let mut p = all[n].clone();
+        // A microphone is used only when asked for.
+        let on = now.map_or(n != "voice", |o| o.get(n).and_then(Value::as_bool).unwrap_or(true));
+        p["default"] = json!(on);
+        props.insert(n.into(), p);
+    }
+    let device = hub.registry.device(&board.device_id());
+    // By id: two rooms may have the same name.
+    let mut rooms: Vec<(String, String)> = hub.registry.areas().into_iter().map(|a| (a.id, a.name)).collect();
+    rooms.sort_by_key(|(_, n)| n.to_lowercase());
+    let mut room = device.and_then(|d| d.area_id).filter(|a| rooms.iter().any(|(id, _)| id == a));
+    if room.is_none() && now.is_none() && !board.suggested_area.is_empty() {
+        let id = hub.registry.area_by_name(&board.suggested_area).map(|a| a.id).unwrap_or_else(|| {
+            let id = format!("{NEW_ROOM}{}", board.suggested_area);
+            rooms.insert(0, (id.clone(), board.suggested_area.clone()));
+            id
+        });
+        room = Some(id);
+    }
+    if !rooms.is_empty() {
+        let mut p = all["area"].clone();
+        let (ids, names): (Vec<_>, Vec<_>) = rooms.into_iter().unzip();
+        p["enum"] = json!(ids);
+        p["enumNames"] = json!(names);
+        if let Some(r) = room {
+            p["default"] = json!(r);
+        }
+        props.insert("area".into(), p);
+    }
+    let msg = if board.can == Abilities::default() { "flows.esphome.nothing" } else { "flows.esphome.features" };
+    FlowResult::form(step_id, json!({ "type": "object", "properties": props })).with_msg(Msg::new(msg).p("name", board.name.clone())).last_step()
+}
+
+/// The switches as entry options. An ability the board lacks is left out, so it is used once new
+/// firmware brings it; except the microphone, which always waits for a yes.
+fn chosen(board: &Board, input: &Map<String, Value>) -> Map<String, Value> {
+    let can = board.can.names();
+    let mut out: Map<String, Value> = can.iter().map(|n| ((*n).to_owned(), json!(input.get(*n) == Some(&json!(true))))).collect();
+    out.entry("voice").or_insert(json!(false));
+    out
+}
+
+/// Put a known board in the room `area` (none: no room). A new one gets it when it first connects.
+fn set_room(hub: &Hub, board: &Board, area: Option<String>) {
+    let id = board.device_id();
+    let Some(device) = hub.registry.device(&id) else { return };
+    if device.area_id == area {
+        return;
+    }
+    hub.registry.update_device(&id, |d| d.area_id = area);
+    if let Some(rt) = crate::integrations::wifi_sensing::runtime() {
+        rt.follow_device_room(&id);
+    }
+}
+
+/// Area id of the picked room; the one named in the firmware is created now.
+fn room_of(hub: &Hub, input: &Map<String, Value>) -> Option<String> {
+    let picked = input.get("area").and_then(Value::as_str)?;
+    match picked.strip_prefix(NEW_ROOM) {
+        Some(name) => Some(hub.registry.ensure_area(name).id),
+        None => hub.registry.area(picked).map(|a| a.id),
+    }
+}
+
+pub(super) async fn step(schema: &Value, ctx: &mut FlowCtx, step_id: &str, input: Option<Map<String, Value>>) -> Result<FlowResult> {
+    match (step_id, input) {
+        ("user", None) => Ok(address_form(schema, &ctx.discovery, false)),
+        ("user", Some(input)) => {
+            let has_password = input.contains_key("password");
+            let host = input.get("host").and_then(Value::as_str).map(str::trim).unwrap_or_default().to_owned();
+            let cfg = match Config::from_options(&input) {
+                Ok(c) => c,
+                Err(e) if format!("{e:#}").contains("encryption key") => {
+                    return Ok(address_form(schema, &input, has_password).with_error_msg("encryption_key", Msg::new("flows.esphome.key_format")))
+                }
+                Err(_) => return Ok(address_form(schema, &input, has_password).with_error_msg("host", Msg::new("flows.esphome.host_invalid"))),
+            };
+            let board = match probe(&cfg).await {
+                Ok(b) => b,
+                Err(e) => {
+                    let (field, msg) = explain(&e, &host);
+                    return Ok(address_form(schema, &input, has_password || field == "password").with_error_msg(field, msg));
+                }
+            };
+            if ctx.configured("host", &host) || ctx.configured("mac", &board.mac) {
+                return Ok(FlowResult::abort("already_configured").with_msg(Msg::new("flows.esphome.already_configured").p("name", board.name)));
+            }
+            let form = features_form(&ctx.hub, &board, "features", None).with_title_msg(Msg::new("flows.esphome.what_for")).steps(2);
+            ctx.context.insert("board".into(), board.save());
+            ctx.context.insert("connection".into(), Value::Object(input));
+            Ok(form)
+        }
+        ("features", None) => Ok(features_form(&ctx.hub, &Board::load(ctx)?, "features", None).with_title_msg(Msg::new("flows.esphome.what_for")).steps(2)),
+        ("features", Some(input)) => {
+            let board = Board::load(ctx)?;
+            let mut data = ctx.context.get("connection").and_then(Value::as_object).cloned().ok_or_else(|| anyhow!("the address is missing"))?;
+            data.extend(chosen(&board, &input));
+            data.insert("mac".into(), json!(board.mac));
+            // Always written: empty means "no room", not "the room named in the firmware".
+            let room = room_of(&ctx.hub, &input);
+            data.insert("area".into(), json!(room.clone().unwrap_or_default()));
+            set_room(&ctx.hub, &board, room);
+            Ok(FlowResult::create(board.name, data))
+        }
+        ("options", None) => {
+            let entry = ctx.entry.clone().ok_or_else(|| anyhow!("no entry"))?;
+            let cfg = Config::from_options(&entry.options)?;
+            let board = match probe(&cfg).await {
+                Ok(b) => b,
+                Err(e) => return Ok(FlowResult::abort("cannot_connect").with_msg(explain(&e, &cfg.host).1)),
+            };
+            let form = features_form(&ctx.hub, &board, "options", Some(&entry.options));
+            ctx.context.insert("board".into(), board.save());
+            Ok(form)
+        }
+        ("options", Some(input)) => {
+            let board = Board::load(ctx)?;
+            let data = chosen(&board, &input);
+            set_room(&ctx.hub, &board, room_of(&ctx.hub, &input));
+            if data.get("presence") == Some(&json!(true)) {
+                if let Some(rt) = crate::integrations::wifi_sensing::runtime() {
+                    rt.allow_device(&board.device_id());
+                }
+            }
+            let title = ctx.entry.as_ref().map_or_else(|| board.name.clone(), |e| e.title.clone());
+            Ok(FlowResult::create(title, data))
+        }
+        (s, _) => bail!("unknown step '{s}'"),
+    }
+}
+
+/// Entities of `device` that Alfred no longer uses: gone, not merely unavailable.
+pub(super) fn drop_entities(hub: &Arc<Hub>, device: &str, keep: impl Fn(&str) -> bool) {
+    for id in hub.registry.entities_of_device(device) {
+        if hub.registry.entity(&id).is_some_and(|e| e.platform == "esphome") && !keep(&id) {
+            hub.services.remove_owner(&id);
+            hub.states.remove(&id, crate::core::Context::new());
+            hub.registry.remove_entity(&id);
+        }
+    }
+}

@@ -683,5 +683,8 @@
   "replace.done_hint": "El historial y las automatizaciones continúan.",
   "replace.not_saved": "No se pudo actualizar: {names}",
   "replace.undone": "El dispositivo antiguo vuelve a su sitio",
-  "replace.undo_failed": "No se pudo deshacer"
+  "replace.undo_failed": "No se pudo deshacer",
+  "flow.calibrate_hint": "La detección de movimiento aprende cómo es la habitación vacía. Tarda un minuto, sin nadie dentro.",
+  "flow.calibrate": "Calibrar",
+  "device.features": "Qué hace"
 }

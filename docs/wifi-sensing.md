@@ -16,7 +16,7 @@ Rooms know when someone is there, from how people disturb Wi-Fi between a small 
 2. Install ESPHome (Home Assistant add-on, `pip install esphome`, or web.esphome.io) — ESPHome **2026.11 or newer**.
 3. Copy the template below, change `name`, `area` and Wi-Fi; flash it over USB the first time.
 4. Put the board in the room: 1–1.5 m high, not in a metal cabinet, not right next to the router. Signal between −40 and −70 dBm is ideal.
-5. Add it to Alfred like any ESPHome device (Integrations → ESPHome, or it shows up under Discovered). Alfred picks the node up within 30 s and uses its area as the room.
+5. Add it to Alfred like any ESPHome device (Integrations → ESPHome, or it shows up under Discovered), leave **Detect movement in the room** on, pick the room. Alfred picks the node up within 30 s and uses its area as the room.
 6. Ask Alfred: "calibrate the kitchen sensor". Leave the room empty and still (pets out, fans off) for 60 s. Done.
 7. Optional: "is anyone in the kitchen, and why do you think so?"
 

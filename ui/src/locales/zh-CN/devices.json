@@ -683,5 +683,8 @@
   "replace.done_hint": "历史记录和自动化继续使用。",
   "replace.not_saved": "无法更新：{names}",
   "replace.undone": "旧设备已恢复原位",
-  "replace.undo_failed": "无法撤销"
+  "replace.undo_failed": "无法撤销",
+  "flow.calibrate_hint": "移动检测需要了解房间无人时的状态。需要一分钟，期间房间内不能有人。",
+  "flow.calibrate": "校准",
+  "device.features": "用途"
 }

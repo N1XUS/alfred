@@ -4,6 +4,7 @@
 import { createServer } from "node:http";
 import { randomUUID } from "node:crypto";
 import { WebSocketServer } from "ws";
+import { flowsApi } from "./flows.mjs";
 import { registerVoiceMock, voiceBinary, voiceHttp, voiceRun } from "./voice.mjs";
 import { registerZigbeeMock, zigbeeHttp, zigbeeWs } from "./zigbee.mjs"; // Zigbee2MQTT mock (mock/zigbee.mjs)
 import { registerZwaveMatterMock, zwaveMatterHttp } from "./zwave_matter.mjs"; // Z-Wave JS + Matter panels mock
@@ -86,6 +87,7 @@ let areas = [
 
 const devices = [
   { id: "d1", name: "Hue Bridge", manufacturer: "Signify", model: "BSB002", sw_version: "1.60", area_id: "living_room", platform: "hue", identifiers: [] },
+  { id: "d3", name: "Bedroom board", manufacturer: "Espressif", model: "esp32dev", sw_version: "ESPHome 2026.12.3", area_id: "bedroom", platform: "esphome", identifiers: ["08:3a:f2:00:00:02"] },
   { id: "d2", name: "Thermostat", manufacturer: "Tado", model: "V3+", sw_version: "2.1", area_id: "living_room", platform: "tado", identifiers: [] },
 ];
 
@@ -273,6 +275,7 @@ add(
   },
   "bedroom",
 );
+add("binary_sensor.bedroom_board_motion", "off", { friendly_name: "Bedroom board Motion", device_class: "motion" }, "bedroom", { device_id: "d3", platform: "esphome" });
 add("binary_sensor.bedroom_window", "on", { friendly_name: "Window", device_class: "window" }, "bedroom");
 add("sensor.bedroom_temperature", "18.9", { friendly_name: "Temperature", unit_of_measurement: "°C", device_class: "temperature" }, "bedroom");
 add("light.desk", "on", { friendly_name: "Desk lamp", brightness: 255, supported_features: ["brightness"] }, "office");
@@ -949,6 +952,8 @@ integrations.push(
     name: "ESPHome",
     description: "ESPHome devices via the native API.",
     kind: "builtin",
+    config_flow: true,
+    flows: { reauth: false, reconfigure: false, options: true },
     configured: false,
     config_schema: {
       type: "object",
@@ -959,7 +964,7 @@ integrations.push(
         encryption_key: { type: "string", title: "Encryption key", format: "password" },
       },
     },
-    entries: [],
+    entries: [{ entry_id: "esp1", domain: "esphome", title: "Bedroom board", options: { host: "192.168.1.51", mac: "08:3a:f2:00:00:02", voice: false }, state: "loaded", error: null }],
   },
   {
     domain: "shelly",
@@ -2117,6 +2122,11 @@ const server = createServer(async (req, res) => {
         const { setup_code, setup_uri, controllers, ...pub } = st;
         void setup_code, void setup_uri, void controllers;
         return send(res, 200, pub);
+      }
+      case "flows": {
+        if (!user.is_admin) return fail(res, 403, "admin only", "forbidden");
+        const r = flowsApi(m, seg[1], body ?? {}, { integrations, areas });
+        return r ? send(res, 200, r) : fail(res, 404, "flow not found", "not_found");
       }
       case "integrations":
         if (!seg[1]) return send(res, 200, integrations);

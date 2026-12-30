@@ -683,5 +683,8 @@
   "replace.done_hint": "履歴とオートメーションは継続します。",
   "replace.not_saved": "更新できませんでした: {names}",
   "replace.undone": "古いデバイスに戻しました",
-  "replace.undo_failed": "元に戻せませんでした"
+  "replace.undo_failed": "元に戻せませんでした",
+  "flow.calibrate_hint": "動きの検知は、誰もいない部屋の状態を覚えます。1 分間、部屋を空けてください。",
+  "flow.calibrate": "調整する",
+  "device.features": "使い道"
 }

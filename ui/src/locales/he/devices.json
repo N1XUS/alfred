@@ -683,5 +683,8 @@
   "replace.done_hint": "ההיסטוריה והאוטומציות ממשיכות.",
   "replace.not_saved": "לא ניתן לעדכן: {names}",
   "replace.undone": "המכשיר הישן חזר למקומו",
-  "replace.undo_failed": "לא ניתן לבטל"
+  "replace.undo_failed": "לא ניתן לבטל",
+  "flow.calibrate_hint": "זיהוי התנועה לומד איך החדר נראה כשהוא ריק. זה לוקח דקה, בלי אף אחד בפנים.",
+  "flow.calibrate": "כיול",
+  "device.features": "מה הוא עושה"
 }

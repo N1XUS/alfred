@@ -4,6 +4,7 @@ Newest first. Versions follow [semantic versioning](https://semver.org); before 
 
 ## Unreleased
 
+- **Adding an ESPHome board is one step at a time in one place:** Alfred tests the address and key right away and says what is wrong, then shows what the board can do (detect movement, listen for voice commands, extend Bluetooth range, its other sensors and controls) with a switch for each, and asks for one room used for all of it. The microphone stays off until you switch it on. Change any of it later on the board's device page, under What it does; boards you already added keep working as before
 - **Restarts take seconds again on hubs with a lot of history:** the hub no longer rechecks its whole database after a normal restart or update, which took minutes on a Raspberry Pi and could make an update fail and roll back. After a power cut the check still runs, but the hub now shows a “starting” page with progress instead of not answering
 - **ESPHome boards with current firmware connect again:** boards built with ESPHome 2026.1 or newer never finished connecting and showed no devices. Readings also stay separate on boards that no longer send ids for them, and the log now says why a board cannot be reached
 - **Heating that does not show on your plan:** when a heated room is not matched to a room of the floor plan, Home and Heating say so and let you pick the room; the assistant can find the cause and fix it too, and tells simulated demo heating apart from your own

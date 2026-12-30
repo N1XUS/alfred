@@ -683,5 +683,8 @@
   "replace.done_hint": "Cronologia e automazioni continuano.",
   "replace.not_saved": "Impossibile aggiornare: {names}",
   "replace.undone": "Il vecchio dispositivo è tornato al suo posto",
-  "replace.undo_failed": "Impossibile annullare"
+  "replace.undo_failed": "Impossibile annullare",
+  "flow.calibrate_hint": "Il rilevamento del movimento impara com'è la stanza vuota. Ci vuole un minuto, senza nessuno dentro.",
+  "flow.calibrate": "Calibra",
+  "device.features": "Che cosa fa"
 }

@@ -683,5 +683,8 @@
   "replace.done_hint": "इतिहास और ऑटोमेशन जारी रहेंगे।",
   "replace.not_saved": "अपडेट नहीं हो सका: {names}",
   "replace.undone": "पुराना डिवाइस वापस अपनी जगह पर है",
-  "replace.undo_failed": "पूर्ववत नहीं किया जा सका"
+  "replace.undo_failed": "पूर्ववत नहीं किया जा सका",
+  "flow.calibrate_hint": "हलचल की पहचान खाली कमरे को सीखती है। इसमें एक मिनट लगता है, तब अंदर कोई न हो।",
+  "flow.calibrate": "कैलिब्रेट करें",
+  "device.features": "यह क्या करता है"
 }
