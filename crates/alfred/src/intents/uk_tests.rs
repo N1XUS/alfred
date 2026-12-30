@@ -39,7 +39,7 @@ async fn home() -> (Arc<Hub>, tempfile::TempDir) {
         ("lock", "unlock"),
         ("scene", "turn_on"),
     ] {
-        hub.register_service(d, s, s, s, json!({}), Arc::new(|_, _| Box::pin(async { Ok(Value::Null) })));
+        hub.register_service_access(crate::core::Access::Control, d, s, s, s, json!({}), Arc::new(|_, _| Box::pin(async { Ok(Value::Null) })));
     }
     (hub, d)
 }
@@ -172,4 +172,41 @@ async fn same_gate_as_english() {
     let gate: Gate = Arc::new(|_: &str, _: &str, _: &[String]| Err("assistant control is disabled".into()));
     let r = GATE.scope(gate, handle(&h, "вимкни люстру", Context::new(), None)).await.unwrap();
     assert_eq!(r.reply, "Це не дозволено.");
+}
+
+/// A voice panel says "turn off the lights" and means its room, never its own screen.
+#[tokio::test]
+async fn a_panel_means_its_own_room() {
+    use crate::auth::{Actor, Principal};
+    let (h, _d) = home().await;
+    let room = h.registry.areas().into_iter().find(|a| a.name == "Дитяча").unwrap().id;
+    let board = h
+        .registry
+        .upsert_device(crate::core::registry::Device { id: "board".into(), name: "Панель".into(), area_id: Some(room.clone()), ..Default::default() })
+        .id;
+    for (domain, name) in [("light", "Екран панелі"), ("assist_satellite", "Панель")] {
+        let id = h.register_entity("esphome", Some(name), domain, name, Some(board.clone()), None, None);
+        h.set_state(&id, "on", json!({ "friendly_name": name }).as_object().cloned().unwrap(), Context::new());
+    }
+    let (mine, other) = (name_id(&h, "Нічник", "Дитяча"), name_id(&h, "Нічник", "Спальня"));
+    let who = Principal::satellite(&h, "assist_satellite.panel", Some(room));
+    let cfg = crate::ai::AiConfig { allow_control: true, ..Default::default() };
+    let caller = crate::ai::Caller::user(who.clone());
+    let say = |text: &'static str| {
+        scoped(crate::voice::gate_for(&h, &cfg, &caller), Some(Arc::new(Actor::new(who.clone()))), handle(&h, text, Context::new(), Some("uk")))
+    };
+
+    let r = say("вимкни світло").await.unwrap();
+    assert_eq!((r.intent.as_str(), &r.entities), ("turn_off", &vec![mine.clone()]), "{}", r.reply);
+    assert!(!r.reply.contains("не дозволено"), "{}", r.reply);
+    // Two lamps have this name: the one here.
+    assert_eq!(say("вимкни нічник").await.unwrap().entities, vec![mine]);
+    // Another room is still refused.
+    let r = say("вимкни світло в спальні").await.unwrap();
+    assert_eq!((r.reply.as_str(), &r.entities), ("Це не дозволено.", &vec![other]));
+    // For someone who may control the whole home, it is the whole home, without the panel's screen.
+    let all = handle(&h, "вимкни світло", Context::new(), None).await.unwrap().entities;
+    assert_eq!(all.len(), 4, "{all:?}");
+    // By name the screen can still be switched off.
+    assert_eq!(say("вимкни екран панелі").await.unwrap().entities.len(), 1);
 }
