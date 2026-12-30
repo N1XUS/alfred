@@ -18,6 +18,9 @@ script:
     parameters: { text: string }
     then:
       - logger.log: { format: "Reply: %s", args: [text.c_str()] }
+  - id: show_unknown
+    then:
+      - logger.log: "Alfred: not a known command"
   - id: show_failed
     then:
       - logger.log: "Alfred: that did not work"

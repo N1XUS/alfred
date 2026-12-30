@@ -92,6 +92,45 @@ pub fn resample(input: &[i16], from: u32, to: u32) -> Vec<i16> {
         .collect()
 }
 
+/// Automatic gain for a far or quiet microphone (what an ESPHome board asks for as `auto_gain`):
+/// brings speech peaks towards half of full scale, never by more than `max`.
+pub struct AutoGain {
+    max: f32,
+    peak: f32,
+    gain: f32,
+}
+
+/// More only makes the room's noise louder.
+const MAX_GAIN_DB: f32 = 20.0;
+
+impl AutoGain {
+    /// `None` when nothing is asked for.
+    pub fn new(max_db: f32) -> Option<Self> {
+        (max_db > 0.0).then(|| Self { max: 10f32.powf(max_db.min(MAX_GAIN_DB) / 20.0), peak: 0.0, gain: 1.0 })
+    }
+
+    /// The next piece of 16 kHz s16le audio, louder.
+    pub fn apply(&mut self, pcm: &[u8]) -> Vec<u8> {
+        let mut s = s16_samples(pcm);
+        if s.is_empty() {
+            return pcm.to_vec();
+        }
+        let peak = s.iter().map(|x| f32::from(x.unsigned_abs())).fold(0.0, f32::max);
+        // Falls to a third in about a second, so pauses between words are not pumped up.
+        self.peak = peak.max(self.peak * (-(s.len() as f32) / 16000.0).exp());
+        let want = (16384.0 / self.peak.max(1.0)).clamp(1.0, self.max);
+        // Down at once (no clipping), up gradually within the piece (no clicks).
+        let from = self.gain.min(want);
+        let n = s.len() as f32;
+        for (i, x) in s.iter_mut().enumerate() {
+            let g = from + (want - from) * (i as f32 / n);
+            *x = (f32::from(*x) * g).round().clamp(-32768.0, 32767.0) as i16;
+        }
+        self.gain = want;
+        s16_bytes(&s)
+    }
+}
+
 /// Energy VAD over 16 kHz mono s16: speech starts after 0.12 s above an
 /// adaptive threshold, ends after `silence` of quiet once speech was seen.
 pub struct EnergyVad {
@@ -199,6 +238,26 @@ mod tests {
     fn tone(secs: f64, amp: f64) -> Vec<u8> {
         let n = (16000.0 * secs) as usize;
         s16_bytes(&(0..n).map(|i| (amp * (i as f64 * 0.2).sin()) as i16).collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn quiet_speech_is_raised_and_loud_speech_is_left_alone() {
+        let peak = |b: &[u8]| s16_samples(b).iter().map(|x| x.unsigned_abs()).max().unwrap();
+        let run = |amp: f64, db: f32| {
+            let mut g = AutoGain::new(db).unwrap();
+            let out: Vec<u8> = tone(1.0, amp).chunks(1024).flat_map(|c| g.apply(c)).collect();
+            (out.len(), peak(&out))
+        };
+        assert_eq!(run(6000.0, 31.0).0, tone(1.0, 6000.0).len());
+        assert!((15000..=17000).contains(&run(6000.0, 31.0).1), "raised to half of full scale");
+        assert!(run(100.0, 31.0).1 <= 1001, "never by more than 20 dB");
+        assert!(run(30000.0, 31.0).1 <= 30001);
+        assert!(run(1000.0, 6.0).1 <= 2000, "nor by more than was asked for");
+        // A shout after quiet words does not overflow.
+        let mut g = AutoGain::new(31.0).unwrap();
+        g.apply(&tone(0.5, 500.0));
+        assert!(peak(&g.apply(&tone(0.1, 32000.0))) <= 32000);
+        assert!(AutoGain::new(0.0).is_none());
     }
 
     #[test]

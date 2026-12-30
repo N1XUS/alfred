@@ -2,7 +2,7 @@
 //! contiguous range of them and reports progress as HA assist_pipeline style
 //! events (`run-start`, `stt-vad-start`, `intent-end`, …, `run-end`).
 
-use super::audio::{self, EnergyVad, VadEvent};
+use super::audio::{self, AutoGain, EnergyVad, VadEvent};
 use super::stt::{SttOptions, SttResult};
 use super::wyoming::{self, AudioFmt, Event};
 use super::{Pipeline, TtsOutput, Voice};
@@ -66,6 +66,8 @@ pub struct RunRequest {
     pub sample_rate: u32,
     /// Hub energy VAD ends the utterance (off: the audio stream's end does).
     pub vad: bool,
+    /// Raise quiet speech for the recogniser by up to this many dB (0 = as it is).
+    pub max_gain_db: f32,
     /// Merged into `run-start` data (e.g. the binary handler id).
     pub run_start_extra: Map<String, Value>,
 }
@@ -134,7 +136,7 @@ async fn stages(voice: &Arc<Voice>, req: &mut RunRequest, em: &Emitter, out: &mu
         if req.start == Stage::WakeWord {
             wake_word(voice, &p, &mut audio, rate, em).await?;
         }
-        let r = stt(voice, &p, &mut audio, rate, req.vad, em).await?;
+        let r = stt(voice, &p, &mut audio, rate, (req.vad, req.max_gain_db), em).await?;
         text = r.text.clone();
         closed = voice.provider(&r.engine).is_some_and(|x| x.closed_vocabulary);
         out.stt = Some(r);
@@ -256,7 +258,14 @@ impl Drop for AbortOnDrop {
     }
 }
 
-async fn stt(voice: &Arc<Voice>, p: &Pipeline, audio: &mut mpsc::Receiver<Vec<u8>>, rate: u32, use_vad: bool, em: &Emitter) -> Result<SttResult, Fail> {
+async fn stt(
+    voice: &Arc<Voice>,
+    p: &Pipeline,
+    audio: &mut mpsc::Receiver<Vec<u8>>,
+    rate: u32,
+    (use_vad, max_gain_db): (bool, f32),
+    em: &Emitter,
+) -> Result<SttResult, Fail> {
     let chain = voice.stt_chain(p);
     let first_id = chain.first().cloned().ok_or_else(|| fail_msg("stt-provider-missing", Msg::new("voice.run.no_stt")))?;
     let first = voice.stt(&first_id).map_err(|e| fail("stt-provider-missing", format!("{e:#}")))?;
@@ -265,6 +274,7 @@ async fn stt(voice: &Arc<Voice>, p: &Pipeline, audio: &mut mpsc::Receiver<Vec<u8
     let (vtx, mut vrx) = mpsc::unbounded_channel();
     let mut session = first.start(&opts, vtx).await.map_err(|e| fail("stt-stream-failed", format!("{e:#}")))?;
     let mut hub_vad = EnergyVad::new(16000, SILENCE_SECS);
+    let mut gain = AutoGain::new(max_gain_db);
     let mut buf: Vec<u8> = Vec::new();
     let (mut server_vad, mut vad_open, mut started) = (false, true, false);
     let max = if use_vad { MAX_SPEECH } else { MAX_PTT };
@@ -276,14 +286,16 @@ async fn stt(voice: &Arc<Voice>, p: &Pipeline, audio: &mut mpsc::Receiver<Vec<u8
         tokio::select! {
             c = audio.recv() => {
                 let Some(c) = c else { break };
-                let c = to16k(&c, rate);
+                // The end of speech is found in the sound as it came: raised noise would hide it.
+                let raw = to16k(&c, rate);
+                let c = gain.as_mut().map_or_else(|| raw.clone(), |g| g.apply(&raw));
                 if buf.len() + c.len() <= MAX_BUFFER {
                     buf.extend_from_slice(&c);
                 }
                 session.push(&c).await.map_err(|e| fail("stt-stream-failed", format!("{e:#}")))?;
                 if use_vad && !server_vad {
                     let mut end = false;
-                    for ev in hub_vad.push(&c) {
+                    for ev in hub_vad.push(&raw) {
                         match ev {
                             VadEvent::SpeechStart if !started => {
                                 started = true;

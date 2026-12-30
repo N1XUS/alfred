@@ -1,5 +1,5 @@
 # Ideaspark ESP32 with a built-in 0.96" SSD1306 screen (128×64; the top 16 rows may be yellow).
-# Run on a real board: not yet.
+# Run on a real board: yes.
 
 esp32:
   board: esp32dev

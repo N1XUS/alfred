@@ -7,6 +7,7 @@
 
 pub mod ble_proxy;
 pub mod frame;
+pub mod panel;
 pub mod proto;
 mod setup;
 pub mod voice;
@@ -775,6 +776,10 @@ struct Config {
     /// Only for a board Alfred does not know yet: after that its room is the device's.
     area: Option<String>,
     uses: setup::Use,
+    /// Devices on its screen (entity ids); empty: what its room has.
+    tiles: Vec<String>,
+    /// Its screen stays on while someone is in the room.
+    screen_wake: bool,
 }
 
 impl Config {
@@ -793,7 +798,9 @@ impl Config {
             psk: s("encryption_key").map(|k| frame::parse_psk(&k)).transpose()?,
             name: s("name"),
             area: o.get("area").and_then(Value::as_str).map(str::to_owned),
-            uses: setup::Use { presence: on("presence"), voice: on("voice"), bluetooth: on("bluetooth"), entities: on("entities") },
+            uses: setup::Use { presence: on("presence"), voice: on("voice"), bluetooth: on("bluetooth"), screen: on("screen"), entities: on("entities") },
+            tiles: setup::tiles_of(o),
+            screen_wake: o.get("screen_wake") == Some(&json!(true)),
         })
     }
 }
@@ -829,6 +836,8 @@ struct Shared {
     me: Weak<Shared>,
     /// Voice assistant satellite (devices with the voice_assistant component).
     satellite: Mutex<Option<Arc<voice::Satellite>>>,
+    /// Touch screen with device tiles, while connected.
+    panel: Mutex<Option<Arc<panel::Panel>>>,
     /// Bluetooth proxy: (scanner id, feature flags).
     ble_scanner: Mutex<Option<(String, u32)>>,
 }
@@ -845,7 +854,12 @@ impl Drop for AbortOnDrop {
 type Reader = FrameReader<BufReader<OwnedReadHalf>>;
 type Writer = FrameWriter<OwnedWriteHalf>;
 
-/// Wait for a message of type `want`, answering pings meanwhile.
+fn time_now() -> Vec<u8> {
+    enc(&GetTimeResponse { epoch_seconds: u32::try_from(chrono::Utc::now().timestamp()).unwrap_or(0) })
+}
+
+/// Wait for a message of type `want`, answering pings and questions about the time meanwhile.
+/// (A board asks for the time as soon as it is connected, then only every 15 minutes.)
 async fn expect(r: &mut Reader, w: &mut Writer, want: u16) -> Result<Vec<u8>> {
     let fut = async {
         loop {
@@ -853,6 +867,7 @@ async fn expect(r: &mut Reader, w: &mut Writer, want: u16) -> Result<Vec<u8>> {
             match t {
                 t if t == want => return Ok(d),
                 id::PING_REQUEST => w.send(id::PING_RESPONSE, &[]).await?,
+                id::GET_TIME_REQUEST => w.send(id::GET_TIME_RESPONSE, &time_now()).await?,
                 id::DISCONNECT_REQUEST => {
                     let _ = w.send(id::DISCONNECT_RESPONSE, &[]).await;
                     bail!("device closed the connection");
@@ -870,8 +885,17 @@ fn decode<M: Message + Default>(d: &[u8]) -> Result<M> {
     M::decode(d).map_err(|e| anyhow!("decode: {e}"))
 }
 
+/// A board that answered: the connection, what it is and what it has.
+struct Opened {
+    r: Reader,
+    w: Writer,
+    dev: DeviceInfoResponse,
+    list: Vec<Info>,
+    actions: Vec<ListEntitiesServicesResponse>,
+}
+
 /// Connect, sign in and read what the board is and has.
-async fn open(cfg: &Config) -> Result<(Reader, Writer, DeviceInfoResponse, Vec<Info>)> {
+async fn open(cfg: &Config) -> Result<Opened> {
     let mut stream =
         tokio::time::timeout(Duration::from_secs(10), TcpStream::connect((cfg.host.as_str(), cfg.port))).await.map_err(|_| anyhow!("connect timeout"))??;
     stream.set_nodelay(true)?;
@@ -897,13 +921,15 @@ async fn open(cfg: &Config) -> Result<(Reader, Writer, DeviceInfoResponse, Vec<I
     w.send(id::DEVICE_INFO_REQUEST, &[]).await?;
     let dev: DeviceInfoResponse = decode(&expect(&mut r, &mut w, id::DEVICE_INFO_RESPONSE).await?)?;
     w.send(id::LIST_ENTITIES_REQUEST, &[]).await?;
-    let mut list = vec![];
+    let (mut list, mut actions) = (vec![], vec![]);
     let collect = async {
         loop {
             let (t, d) = r.recv().await?;
             match t {
                 id::LIST_DONE => return Ok::<_, anyhow::Error>(()),
                 id::PING_REQUEST => w.send(id::PING_RESPONSE, &[]).await?,
+                id::GET_TIME_REQUEST => w.send(id::GET_TIME_RESPONSE, &time_now()).await?,
+                id::LIST_SERVICES => actions.push(decode(&d)?),
                 t => match decode_list(t, &d) {
                     Some(Ok(i)) => list.push(i),
                     Some(Err(e)) => tracing::debug!("esphome: bad entity description {t}: {e:#}"),
@@ -913,7 +939,7 @@ async fn open(cfg: &Config) -> Result<(Reader, Writer, DeviceInfoResponse, Vec<I
         }
     };
     tokio::time::timeout(STEP_TIMEOUT, collect).await.map_err(|_| anyhow!("timeout listing entities"))??;
-    Ok((r, w, dev, list))
+    Ok(Opened { r, w, dev, list, actions })
 }
 
 impl Shared {
@@ -969,7 +995,7 @@ impl Shared {
         let mut new_inner = Inner::default();
         let mut derived_ids = HashSet::new();
         let uses = self.cfg.uses;
-        let presence = setup::Abilities::of(dev, &list).presence;
+        let presence = setup::Abilities::of(dev, &list, &[]).presence;
         for info in list {
             let wanted = uses.entities || (uses.presence && presence && setup::is_presence(&info));
             if !wanted {
@@ -1063,7 +1089,7 @@ impl Shared {
     /// connection ends. `Ok` on a device-initiated disconnect.
     async fn session(self: &Arc<Self>) -> Result<()> {
         let cfg = &self.cfg;
-        let (mut r, mut w, dev, list) = open(cfg).await?;
+        let Opened { mut r, mut w, dev, list, actions } = open(cfg).await?;
         tracing::info!("esphome {}: connected to {} ({} entities)", cfg.host, dev.name, list.len());
         self.register(&dev, list);
         w.send(id::SUBSCRIBE_STATES_REQUEST, &[]).await?;
@@ -1074,8 +1100,10 @@ impl Shared {
         if let Err(e) = super::tvcommon::persist_options(&self.hub, &self.entry_id, [("mac".to_owned(), json!(mac))].into_iter().collect()) {
             tracing::debug!("esphome {}: remembering the board: {e:#}", cfg.host);
         }
-        voice::on_connected(self, &dev, Some(format!("esphome_{}", slugify(&mac)))).await?;
+        let device_id = format!("esphome_{}", slugify(&mac));
+        voice::on_connected(self, &dev, Some(device_id.clone())).await?;
         ble_proxy::on_connected(self, &dev).await?;
+        let _panel = panel::on_connected(self, panel::Actions::of(&actions), device_id).await?;
 
         let me = self.clone();
         let _keepalive = AbortOnDrop(tokio::spawn(async move {
@@ -1094,12 +1122,10 @@ impl Shared {
                     let _ = self.send(id::DISCONNECT_RESPONSE, &[]).await;
                     return Ok(());
                 }
-                id::GET_TIME_REQUEST => {
-                    let now = u32::try_from(chrono::Utc::now().timestamp()).unwrap_or(0);
-                    self.send(id::GET_TIME_RESPONSE, &enc(&GetTimeResponse { epoch_seconds: now })).await?;
-                }
+                id::GET_TIME_REQUEST => self.send(id::GET_TIME_RESPONSE, &time_now()).await?,
                 t if voice::handle(self, t, &d).await => {}
                 t if ble_proxy::handle(self, t, &d).await => {}
+                t if panel::handle(self, t, &d) => {}
                 _ => self.handle_state(t, &d),
             }
         }
@@ -1111,6 +1137,7 @@ impl Shared {
         loop {
             let res = self.session().await;
             *self.writer.lock().await = None;
+            *self.panel.lock() = None;
             let was = self.connected.swap(false, Ordering::Relaxed);
             self.mark_unavailable();
             voice::on_disconnected(&self);
@@ -1280,6 +1307,7 @@ impl Integration for Esphome {
             connected: AtomicBool::new(false),
             me: me.clone(),
             satellite: Mutex::new(None),
+            panel: Mutex::new(None),
             ble_scanner: Mutex::new(None),
         });
         let guard = Guard(sh.clone());

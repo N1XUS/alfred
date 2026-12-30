@@ -2,7 +2,7 @@
 import { randomUUID } from "node:crypto";
 
 const flows = new Map();
-const NAMES = ["presence", "voice", "bluetooth", "entities"];
+const NAMES = ["presence", "screen", "voice", "bluetooth", "entities"];
 const field = (n, extra = {}) => ({ type: "boolean", title: n, i18n: { title: `integrations.esphome.field.${n}`, ...(n === "entities" ? {} : { description: `integrations.esphome.field.${n}_hint` }) }, description: n === "entities" ? undefined : n, ...extra });
 
 function address(f, errors = {}, i18nErrors = {}) {
@@ -17,6 +17,10 @@ function address(f, errors = {}, i18nErrors = {}) {
 function features(f, areas, name) {
   const now = f.entry?.options;
   const properties = Object.fromEntries(NAMES.map((n) => [n, field(n, { default: now ? now[n] !== false : n !== "voice" })]));
+  if (f.entry) {
+    properties.tiles = { type: "array", title: "tiles", description: "tiles", format: "entities", "x-domains": ["light", "climate", "switch", "fan", "cover", "scene", "script"], "x-visible": { screen: [true] }, default: now.tiles ?? [], i18n: { title: "integrations.esphome.field.tiles", description: "integrations.esphome.field.tiles_hint" } };
+    properties.screen_wake = field("screen_wake", { default: now.screen_wake === true, "x-visible": { screen: [true] } });
+  }
   properties.area = { type: "string", title: "Room", enum: areas.map((a) => a.id), enumNames: areas.map((a) => a.name), default: now?.area || areas[0]?.id, i18n: { title: "integrations.esphome.field.area" } };
   const own = f.entry ? {} : { title: "What for", step: 2, total_steps: 2, can_go_back: true };
   return { type: "form", step_id: f.entry ? "options" : "features", ...own, last_step: true, description: name, i18n: { title: "flows.esphome.what_for", description: "flows.esphome.features", params: { name } }, schema: { type: "object", properties } };
@@ -45,7 +49,7 @@ export function flowsApi(method, id, body, { integrations, areas }) {
     return view(f, wrong ? address(f, { encryption_key: wrong }, { encryption_key: `flows.esphome.${wrong}` }) : features(f, areas, "Hall board"));
   }
   flows.delete(id);
-  const chosen = { ...Object.fromEntries(NAMES.map((n) => [n, body.input[n] === true])), area: body.input.area ?? "" };
+  const chosen = { ...Object.fromEntries(NAMES.map((n) => [n, body.input[n] === true])), area: body.input.area ?? "", tiles: body.input.tiles ?? [], screen_wake: body.input.screen_wake === true };
   let entry = f.entry;
   if (entry) Object.assign(entry.options, chosen);
   else {

@@ -2,4 +2,17 @@ substitutions:
   text_hint: 'Say "Hey Alfred"'
   text_listening: Listening…
   text_failed: That did not work
+  text_unknown: I did not catch a command
+  text_thinking: Thinking…
+  text_tap_stop: Tap to stop
+  text_tap_close: Tap to close
+  text_no_devices: No devices in this room yet
+  text_on: "On"
+  text_off: "Off"
+  text_open: Open
+  text_closed: Closed
+  text_unavailable: Unavailable
+  text_scene: Scene
+  text_now: Now
+  text_heating: heating
   text_offline: No connection to Alfred

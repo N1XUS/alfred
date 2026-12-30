@@ -16,6 +16,10 @@ struct FakeState {
     pongs: usize,
     /// Movement detection, a microphone and a Bluetooth proxy besides the relay, lamp and sensor.
     able: bool,
+    /// A touch screen with tiles.
+    panel: bool,
+    /// Sent to the hub as soon as there are any.
+    say: Vec<(u16, Vec<u8>)>,
 }
 
 struct Fake {
@@ -91,7 +95,17 @@ async fn serve_conn(mut s: TcpStream, psk: Option<[u8; 32]>, st: Arc<Mutex<FakeS
     let mut r = FrameReader::new(rh, codec.clone());
     let mut w = FrameWriter::new(wh, codec);
     loop {
-        let (t, d) = r.recv().await?;
+        let (t, d) = loop {
+            tokio::select! {
+                m = r.recv() => break m?,
+                () = tokio::time::sleep(Duration::from_millis(20)) => {
+                    let say = std::mem::take(&mut st.lock().say);
+                    for (t, d) in say {
+                        w.send(t, &d).await?;
+                    }
+                }
+            }
+        };
         match t {
             id::HELLO_REQUEST => {
                 let h: HelloRequest = decode(&d)?;
@@ -110,6 +124,8 @@ async fn serve_conn(mut s: TcpStream, psk: Option<[u8; 32]>, st: Arc<Mutex<FakeS
             id::DEVICE_INFO_REQUEST => {
                 // A ping in the middle of setup must be answered.
                 w.send(id::PING_REQUEST, &[]).await?;
+                // Real boards ask for the time as soon as they are connected.
+                w.send(id::GET_TIME_REQUEST, &[]).await?;
                 let able = st.lock().able;
                 let dev = DeviceInfoResponse {
                     voice_assistant_feature_flags: if able { proto::va_feature::VOICE_ASSISTANT | proto::va_feature::API_AUDIO } else { 0 },
@@ -125,6 +141,7 @@ async fn serve_conn(mut s: TcpStream, psk: Option<[u8; 32]>, st: Arc<Mutex<FakeS
                 w.send(id::DEVICE_INFO_RESPONSE, &enc(&dev)).await?;
             }
             id::LIST_ENTITIES_REQUEST => {
+                w.send(id::GET_TIME_REQUEST, &[]).await?;
                 w.send(id::LIST_SWITCH, &enc(&ListEntitiesSwitchResponse { object_id: oid("relay"), key: 1, name: "Relay".into(), ..Default::default() }))
                     .await?;
                 let light = ListEntitiesLightResponse {
@@ -152,6 +169,12 @@ async fn serve_conn(mut s: TcpStream, psk: Option<[u8; 32]>, st: Arc<Mutex<FakeS
                     w.send(id::LIST_SENSOR, &enc(&score)).await?;
                     let motion = ListEntitiesBinarySensorResponse { object_id: oid("motion"), key: 5, name: "Motion".into(), ..Default::default() };
                     w.send(id::LIST_BINARY_SENSOR, &enc(&motion)).await?;
+                }
+                if st.lock().panel {
+                    for (i, (name, args)) in panel::DECLARED.iter().enumerate() {
+                        let args = args.iter().map(|a| ListEntitiesServicesArgument { name: (*a).into(), r#type: 0 }).collect();
+                        w.send(id::LIST_SERVICES, &enc(&ListEntitiesServicesResponse { name: (*name).into(), key: 100 + i as u32, args })).await?;
+                    }
                 }
                 // Unsupported entity type (camera) is ignored.
                 w.send(43, b"\x0a\x03cam").await?;
@@ -229,6 +252,9 @@ async fn full_flow(encrypted: bool, modern: bool) {
     assert_eq!(l.attributes["effect_list"], json!(["None", "Rainbow"]));
     assert!(h.states.all().iter().all(|s| !s.entity_id.contains("cam")));
     assert_eq!(fake.st.lock().pongs, 1, "ping sent during setup must be answered");
+    let times = fake.cmds(id::GET_TIME_RESPONSE);
+    assert_eq!(times.len(), 2, "the time asked for during setup must be answered");
+    assert!(decode::<GetTimeResponse>(&times[0]).unwrap().epoch_seconds > 1_700_000_000);
 
     // Device registry.
     let dev = h.registry.device("esphome_aa_bb_cc_dd_ee_ff").expect("device registered");
@@ -465,6 +491,125 @@ async fn options_switch_abilities_and_room_of_an_added_board() {
     left.sort();
     assert_eq!(left, ["binary_sensor.kitchen_node_motion", MOVEMENT]);
     assert!(h.registry.device(DEVICE).unwrap().area_id.is_none(), "stays without a room after reconnecting");
+    stop(run);
+}
+
+// ---------------------------------------------------------------------------
+// touch panel
+// ---------------------------------------------------------------------------
+
+/// Tiles as last sent: slot → (rev, name, look, value).
+fn tiles(fake: &Fake) -> std::collections::BTreeMap<i32, (i32, String, i32, f32)> {
+    let all = fake.cmds(id::EXECUTE_SERVICE).into_iter().map(|b| decode::<ExecuteServiceRequest>(&b).unwrap());
+    all.filter(|c| c.key == 101).map(|c| (c.args[1].int_, (c.args[0].int_, c.args[3].string_.clone(), c.args[4].int_, c.args[6].float_))).collect()
+}
+
+async fn until(what: &str, f: impl Fn() -> bool) {
+    for _ in 0..250 {
+        if f() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("timeout: {what}");
+}
+
+fn touch(fake: &Fake, service: &str, is_event: bool, rev: i32, slot: i32, what: &str, value: &str) {
+    let kv = |k: &str, v: String| HomeassistantServiceMap { key: k.into(), value: v };
+    let data = vec![kv("rev", rev.to_string()), kv("slot", slot.to_string()), kv("do", what.into()), kv("value", value.into())];
+    fake.st.lock().say.push((id::HOMEASSISTANT_ACTION, enc(&HomeassistantActionRequest { service: service.into(), data, is_event })));
+}
+
+#[tokio::test]
+async fn a_panel_shows_and_controls_its_room_only() {
+    const EV: &str = "esphome.alfred_panel";
+    let fake = able_board().await;
+    fake.st.lock().panel = true;
+    let (h, _d) = hub();
+    let calls: Arc<Mutex<Vec<(String, Value)>>> = Arc::default();
+    struct Lamp(Arc<Mutex<Vec<(String, Value)>>>);
+    #[async_trait]
+    impl EntityOwner for Lamp {
+        fn owner_name(&self) -> String {
+            "lamp".into()
+        }
+        async fn handle_service(&self, hub: Arc<Hub>, c: ServiceCall) -> Result<Value> {
+            self.0.lock().push((format!("{} {}", c.service, c.entity_ids.join(",")), json!(c.data)));
+            for e in &c.entity_ids {
+                let mut a = hub.states.get(e).unwrap().attributes;
+                if let Some(p) = c.data.get("brightness_pct").and_then(Value::as_f64) {
+                    a.insert("brightness".into(), json!((p * 2.55).round()));
+                }
+                hub.set_state(e, "on", a, Context::new());
+            }
+            Ok(Value::Null)
+        }
+    }
+    let owner: Arc<dyn EntityOwner> = Arc::new(Lamp(calls.clone()));
+    let add = |name: &str, domain: &str, room: &str| {
+        let e = h.register_entity("test", Some(&format!("{domain}{name}")), domain, name, None, Some(room), Some(owner.clone()));
+        let room = h.registry.ensure_area(room).id;
+        h.registry.update_entity(&e, |x| x.area_id = Some(room));
+        let a = json!({"friendly_name": name, "supported_color_modes": ["brightness"], "device_class": "garage"});
+        h.set_state(&e, "off", data(a).into_iter().collect(), Context::new());
+        e
+    };
+    let lamp = add("Kitchen Lamp", "light", "Kitchen");
+    let garage = add("Door", "cover", "Kitchen");
+    let lock = add("Lock", "lock", "Kitchen");
+    let other = add("Bed Lamp", "light", "Bedroom");
+
+    let opts = json!({"host": "127.0.0.1", "port": fake.port, "encryption_key": key(PSK)});
+    let run = setup(&h, opts.clone()).await;
+    until("tiles", || !tiles(&fake).is_empty()).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    // Not: the board's own lamp and relay, the garage door, the lock, the other room.
+    let t = tiles(&fake);
+    assert_eq!(t.values().map(|x| (x.1.as_str(), x.2)).collect::<Vec<_>>(), [("Lamp", 0)]);
+    let rev = t[&0].0;
+
+    touch(&fake, EV, true, rev, 0, "set", "40");
+    until("the lamp at 40 %", || tiles(&fake)[&0].3 == 40.0).await;
+    assert_eq!(*calls.lock(), [(format!("turn_on {lamp}"), json!({"brightness_pct": 40.0}))]);
+
+    // Another version of the tiles, a slot that is not there, not our event, a service call.
+    touch(&fake, EV, true, rev + 2, 0, "tap", "");
+    touch(&fake, EV, true, rev, 7, "tap", "");
+    touch(&fake, "esphome.other", true, rev, 0, "tap", "");
+    touch(&fake, "light.turn_off", false, rev, 0, "tap", "");
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(calls.lock().len(), 1);
+
+    // The lamp moves to another room: the tile goes, and a tap that was on its way does nothing.
+    let bedroom = h.registry.area_by_name("Bedroom").map(|a| a.id);
+    h.registry.update_entity(&lamp, |x| x.area_id = bedroom.clone());
+    touch(&fake, EV, true, rev, 0, "tap", "");
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(calls.lock().len(), 1);
+
+    // Choosing devices from elsewhere is refused with their names.
+    let mut ctx = flow_ctx(&h, "options", vec![], Some(run.entry.clone()));
+    let (_, props, _, _) = form(Esphome.flow_step(&mut ctx, "options", None).await.unwrap());
+    assert_eq!((&props["screen"]["default"], &props["tiles"]["default"]), (&json!(true), &json!([])));
+    let kitchen = h.registry.area_by_name("Kitchen").unwrap().id;
+    let pick = |ids: Vec<&String>| data(json!({"screen": true, "entities": true, "area": kitchen, "tiles": ids}));
+    let (_, props, errors, i18n) = form(Esphome.flow_step(&mut ctx, "options", Some(pick(vec![&other, &garage, &lock]))).await.unwrap());
+    assert_eq!((&i18n["errors"]["tiles"], errors.len()), (&json!("flows.esphome.tiles_room"), 1));
+    assert_eq!((&i18n["params"]["names"], &i18n["params"]["name"]), (&json!("Bed Lamp, Door, Lock"), &json!("Kitchen Node")));
+    assert_eq!(props["tiles"]["default"], json!([other, garage, lock]));
+    h.registry.update_entity(&lamp, |x| x.area_id = Some(kitchen.clone()));
+    let FlowResult::CreateEntry { data: d, .. } = Esphome.flow_step(&mut ctx, "options", Some(pick(vec![&lamp]))).await.unwrap() else { panic!() };
+    assert_eq!((&d["screen"], &d["tiles"], &d["screen_wake"]), (&json!(true), &json!([lamp]), &json!(false)));
+    stop(run);
+
+    // Switched off: nothing is sent.
+    let before = fake.cmds(id::EXECUTE_SERVICE).len();
+    let mut off = data(opts);
+    off.insert("screen".into(), json!(false));
+    let run = setup(&h, Value::Object(off)).await;
+    wait_for(&h, SENSOR, |s| s.state == "21.5").await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(fake.cmds(id::EXECUTE_SERVICE).len(), before);
     stop(run);
 }
 
@@ -754,7 +899,17 @@ fn decode_list_and_state_dispatch() {
 #[tokio::test]
 async fn register_maps_project_disabled_and_button_state() {
     let (h, _d) = hub();
-    let cfg = Config { host: "10.0.0.9".into(), port: 6053, password: None, psk: None, name: Some("Porch".into()), area: None, uses: Default::default() };
+    let cfg = Config {
+        host: "10.0.0.9".into(),
+        port: 6053,
+        password: None,
+        psk: None,
+        name: Some("Porch".into()),
+        area: None,
+        tiles: vec![],
+        screen_wake: false,
+        uses: Default::default(),
+    };
     let sh = Arc::new_cyclic(|me| Shared {
         entry_id: "e".into(),
         hub: h.clone(),
@@ -764,6 +919,7 @@ async fn register_maps_project_disabled_and_button_state() {
         connected: AtomicBool::new(false),
         me: me.clone(),
         satellite: Mutex::new(None),
+        panel: Mutex::new(None),
         ble_scanner: Mutex::new(None),
     });
     let dev = DeviceInfoResponse {
@@ -803,7 +959,17 @@ async fn register_maps_project_disabled_and_button_state() {
 #[tokio::test]
 async fn entities_without_object_id_stay_apart() {
     let (h, _d) = hub();
-    let cfg = Config { host: "10.0.0.9".into(), port: 6053, password: None, psk: None, name: Some("Porch".into()), area: None, uses: Default::default() };
+    let cfg = Config {
+        host: "10.0.0.9".into(),
+        port: 6053,
+        password: None,
+        psk: None,
+        name: Some("Porch".into()),
+        area: None,
+        tiles: vec![],
+        screen_wake: false,
+        uses: Default::default(),
+    };
     let sh = Arc::new_cyclic(|me| Shared {
         entry_id: "e".into(),
         hub: h.clone(),
@@ -813,6 +979,7 @@ async fn entities_without_object_id_stay_apart() {
         connected: AtomicBool::new(false),
         me: me.clone(),
         satellite: Mutex::new(None),
+        panel: Mutex::new(None),
         ble_scanner: Mutex::new(None),
     });
     let dev = DeviceInfoResponse {
@@ -842,7 +1009,17 @@ async fn entities_without_object_id_stay_apart() {
 async fn update_entity_state_install_and_skip() {
     use crate::core::firmware::feat;
     let (h, _d) = hub();
-    let cfg = Config { host: "10.0.0.9".into(), port: 6053, password: None, psk: None, name: Some("Porch".into()), area: None, uses: Default::default() };
+    let cfg = Config {
+        host: "10.0.0.9".into(),
+        port: 6053,
+        password: None,
+        psk: None,
+        name: Some("Porch".into()),
+        area: None,
+        tiles: vec![],
+        screen_wake: false,
+        uses: Default::default(),
+    };
     let sh = Arc::new_cyclic(|me| Shared {
         entry_id: "e".into(),
         hub: h.clone(),
@@ -852,6 +1029,7 @@ async fn update_entity_state_install_and_skip() {
         connected: AtomicBool::new(false),
         me: me.clone(),
         satellite: Mutex::new(None),
+        panel: Mutex::new(None),
         ble_scanner: Mutex::new(None),
     });
     let dev = DeviceInfoResponse { name: "porch".into(), mac_address: "01:02:03:04:05:07".into(), esphome_version: "2024.6.0".into(), ..Default::default() };

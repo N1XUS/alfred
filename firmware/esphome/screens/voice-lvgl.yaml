@@ -65,6 +65,9 @@ script:
     parameters: { text: string }
     then:
       - lvgl.label.update: { id: status, text: !lambda return text; }
+  - id: show_unknown
+    then:
+      - lvgl.label.update: { id: status, text: "${text_unknown}" }
   - id: show_failed
     then:
       - lvgl.label.update: { id: status, text: "${text_failed}" }

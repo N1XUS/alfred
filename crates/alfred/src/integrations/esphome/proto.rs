@@ -41,6 +41,10 @@ pub mod id {
     pub const SWITCH_COMMAND: u16 = 33;
     pub const GET_TIME_REQUEST: u16 = 36;
     pub const GET_TIME_RESPONSE: u16 = 37;
+    pub const SUBSCRIBE_HOMEASSISTANT_SERVICES: u16 = 34;
+    pub const HOMEASSISTANT_ACTION: u16 = 35;
+    pub const LIST_SERVICES: u16 = 41;
+    pub const EXECUTE_SERVICE: u16 = 42;
     pub const LIST_CLIMATE: u16 = 46;
     pub const CLIMATE_STATE: u16 = 47;
     pub const CLIMATE_COMMAND: u16 = 48;
@@ -778,6 +782,65 @@ pub struct UpdateCommandRequest {
 pub struct GetTimeResponse {
     #[prost(fixed32, tag = "1")]
     pub epoch_seconds: u32,
+}
+
+/// An action the firmware declares (`api: actions:`).
+#[derive(Clone, PartialEq, Message)]
+pub struct ListEntitiesServicesResponse {
+    #[prost(string, tag = "1")]
+    pub name: String,
+    #[prost(fixed32, tag = "2")]
+    pub key: u32,
+    #[prost(message, repeated, tag = "3")]
+    pub args: Vec<ListEntitiesServicesArgument>,
+}
+
+#[derive(Clone, PartialEq, Message)]
+pub struct ListEntitiesServicesArgument {
+    #[prost(string, tag = "1")]
+    pub name: String,
+    #[prost(int32, tag = "2")]
+    pub r#type: i32,
+}
+
+#[derive(Clone, PartialEq, Message)]
+pub struct ExecuteServiceRequest {
+    #[prost(fixed32, tag = "1")]
+    pub key: u32,
+    #[prost(message, repeated, tag = "2")]
+    pub args: Vec<ExecuteServiceArgument>,
+}
+
+/// One value, in the field of its declared type.
+#[derive(Clone, PartialEq, Message)]
+pub struct ExecuteServiceArgument {
+    #[prost(bool, tag = "1")]
+    pub bool_: bool,
+    #[prost(float, tag = "3")]
+    pub float_: f32,
+    #[prost(string, tag = "4")]
+    pub string_: String,
+    #[prost(sint32, tag = "5")]
+    pub int_: i32,
+}
+
+/// A service call or (`is_event`) an event from the board.
+#[derive(Clone, PartialEq, Message)]
+pub struct HomeassistantActionRequest {
+    #[prost(string, tag = "1")]
+    pub service: String,
+    #[prost(message, repeated, tag = "2")]
+    pub data: Vec<HomeassistantServiceMap>,
+    #[prost(bool, tag = "5")]
+    pub is_event: bool,
+}
+
+#[derive(Clone, PartialEq, Message)]
+pub struct HomeassistantServiceMap {
+    #[prost(string, tag = "1")]
+    pub key: String,
+    #[prost(string, tag = "2")]
+    pub value: String,
 }
 
 /// Encode a message to bytes.
