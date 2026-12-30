@@ -408,7 +408,7 @@ async fn run(dir: PathBuf, cfg: alfred::config::FileConfig, demo: bool) -> Resul
     alfred::core::reset::apply_pending(&dir);
     // Counts this start; after repeated starts that did not last, start without integrations.
     let safe = alfred::keepalive::begin(&dir, std::env::var("ALFRED_SAFE_MODE").is_ok_and(|v| v == "1")).is_some();
-    let storage = Storage::open(&dir.join("alfred.redb")).context("opening database")?;
+    let storage = open_storage(&dir.join("alfred.redb"), &cfg.http)?;
     let first_boot = storage.get::<bool>("core/initialized")?.is_none();
     let hub = Hub::new(storage.clone(), dir.clone())?;
     hub.restore_states();
@@ -547,7 +547,7 @@ async fn run(dir: PathBuf, cfg: alfred::config::FileConfig, demo: bool) -> Resul
         terminal: terminal.clone(),
     }));
     let app = alfred::api::router(state);
-    let listener = bind(&cfg.http.bind, cfg.http.port).await?;
+    let listener = bind_patiently(&cfg.http.bind, cfg.http.port).await?;
     let addr = listener.local_addr()?;
     tracing::info!("listening on http://{addr}");
     // Cloudflare Tunnel origin (#54): loopback only; the one place CF-Connecting-IP is trusted.
@@ -713,6 +713,43 @@ async fn start_https(
         }
     };
     Ok((addr, server))
+}
+
+/// Open the database; while redb checks a file that was not closed cleanly, a page on the hub's
+/// port says so (see [`alfred::starting`]).
+fn open_storage(path: &std::path::Path, http: &alfred::config::HttpConfig) -> Result<Storage> {
+    use alfred::starting::Starting;
+    let (host, port) = (http.bind.clone(), http.port);
+    let page: std::cell::OnceCell<Option<Starting>> = std::cell::OnceCell::new();
+    let storage = Storage::open_with(path, move |p| {
+        let page = page.get_or_init(|| {
+            tracing::warn!("the database was not closed cleanly: checking all of it, this can take minutes");
+            Starting::serve(&host, port).inspect_err(|e| tracing::warn!("no starting page: {e}")).ok()
+        });
+        if let Some(s) = page {
+            s.progress(p);
+        }
+    })
+    .context("opening database")?;
+    Ok(storage)
+}
+
+/// [`bind`], waiting up to 30 s for a port that is still taken (by the starting page, or by the
+/// process this one replaces): giving up would restart the hub, and check the database again.
+async fn bind_patiently(host: &str, port: u16) -> Result<tokio::net::TcpListener> {
+    let mut left = 60;
+    loop {
+        match bind(host, port).await {
+            Err(e) if left > 0 && e.downcast_ref::<std::io::Error>().is_some_and(|e| e.kind() == std::io::ErrorKind::AddrInUse) => {
+                if left == 60 {
+                    tracing::warn!("{e:#}: waiting for the port");
+                }
+                left -= 1;
+                tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+            }
+            r => return r,
+        }
+    }
 }
 
 /// Bind the HTTP listener. `0.0.0.0` (the default) tries dual-stack `[::]`
