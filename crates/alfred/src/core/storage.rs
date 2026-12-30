@@ -32,6 +32,12 @@ fn create_db(path: &Path) -> std::result::Result<Database, redb::DatabaseError> 
     redb::Builder::new().set_cache_size(CACHE_BYTES).create(path)
 }
 
+/// [`create_db`]; `checking` hears the progress (0.0 to 1.0) of the full check redb does when the
+/// file was not closed with [`Storage::sync`].
+fn create_db_with(path: &Path, checking: impl Fn(f64) + 'static) -> std::result::Result<Database, redb::DatabaseError> {
+    redb::Builder::new().set_cache_size(CACHE_BYTES).set_repair_callback(move |s| checking(s.progress())).create(path)
+}
+
 const KV: TableDefinition<&str, &[u8]> = TableDefinition::new("kv");
 const HISTORY: TableDefinition<(&str, i64), &[u8]> = TableDefinition::new("history");
 const LOGBOOK: TableDefinition<(i64, u64), &[u8]> = TableDefinition::new("logbook");
@@ -124,7 +130,13 @@ pub struct LogbookEntry {
 
 impl Storage {
     pub fn open(path: &Path) -> Result<Self> {
-        let db = create_db(path).with_context(|| format!("opening database {}", path.display()))?;
+        Self::open_with(path, |_| {})
+    }
+
+    /// [`Self::open`]; `checking` is called with the progress while the whole file is checked
+    /// (after a power cut; minutes for a large file on a Pi).
+    pub fn open_with(path: &Path, checking: impl Fn(f64) + 'static) -> Result<Self> {
+        let db = create_db_with(path, checking).with_context(|| format!("opening database {}", path.display()))?;
         restrict(path, 0o600);
         let w = db.begin_write()?;
         {
@@ -360,9 +372,12 @@ impl Storage {
         *self.writes.areas.lock().entry(area.to_owned()).or_default() += 1;
     }
 
-    /// Sync whatever bulk commits have not reached the disk yet (clean shutdown).
+    /// Clean shutdown: sync whatever bulk commits have not reached the disk yet, and save what redb
+    /// needs to open the file at once next time. The process exits without dropping the database, so
+    /// nothing else saves it. Not done on every commit: it writes about 1 MB, against 12 KB.
     pub fn sync(&self) -> Result<()> {
-        let w = self.db.begin_write()?;
+        let mut w = self.db.begin_write()?;
+        w.set_quick_repair(true);
         commit(w, &self.writes, Durability::Immediate)
     }
 
@@ -775,6 +790,29 @@ mod tests {
         let path = d.path().join("t.redb");
         drop(s);
         assert_eq!(Storage::open(&path).unwrap().get::<i32>("automations/a").unwrap(), Some(4));
+    }
+
+    #[test]
+    fn only_an_unclean_stop_checks_the_whole_file() {
+        use std::sync::atomic::AtomicBool;
+        let (s, d) = Storage::temp();
+        s.set("a", &1).unwrap();
+        // A copy of the file as it is now: what a process that just exits leaves behind.
+        let checked = |name: &str| {
+            let copy = d.path().join(name);
+            std::fs::copy(d.path().join("t.redb"), &copy).unwrap();
+            let seen = Arc::new(AtomicBool::new(false));
+            let flag = seen.clone();
+            let r = Storage::open_with(&copy, move |_| flag.store(true, Ordering::Relaxed)).unwrap();
+            assert_eq!(r.get::<i32>("a").unwrap(), Some(1));
+            seen.load(Ordering::Relaxed)
+        };
+        assert!(checked("cut.redb"));
+        s.sync().unwrap();
+        assert!(!checked("clean.redb"));
+        // A batch that was not synced does not undo it.
+        s.set_lazy("b", &2).unwrap();
+        assert!(!checked("lazy.redb"));
     }
 
     #[test]

@@ -35,6 +35,7 @@ pub mod savings;
 pub mod serve;
 pub mod smart_charge;
 pub mod smart_mow;
+pub mod starting;
 pub mod template;
 pub mod terminal;
 #[cfg(test)]
