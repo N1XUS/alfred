@@ -14,6 +14,8 @@ struct FakeState {
     cmds: Vec<(u16, Vec<u8>)>,
     switch_on: bool,
     pongs: usize,
+    /// Movement detection, a microphone and a Bluetooth proxy besides the relay, lamp and sensor.
+    able: bool,
 }
 
 struct Fake {
@@ -70,6 +72,17 @@ fn light_state(key: u32, on: bool, bri: f32, rgb: (f32, f32, f32)) -> LightState
 
 async fn serve_conn(mut s: TcpStream, psk: Option<[u8; 32]>, st: Arc<Mutex<FakeState>>, modern: bool) -> Result<()> {
     let oid = |s: &str| if modern { String::new() } else { s.to_owned() };
+    // Real firmware answers a client that speaks the other protocol before it hangs up.
+    let mut first = [0u8; 1];
+    s.peek(&mut first).await?;
+    if (first[0] == 1) != psk.is_some() {
+        let text = b"Bad indicator byte";
+        let mut reply = if psk.is_some() { vec![1, 0, text.len() as u8 + 1, 1] } else { vec![0] };
+        reply.extend(text);
+        tokio::io::AsyncReadExt::read(&mut s, &mut [0u8; 1024]).await?;
+        tokio::io::AsyncWriteExt::write_all(&mut s, &reply).await?;
+        return Ok(());
+    }
     let codec = match psk {
         Some(k) => Codec::Noise(Arc::new(frame::server_handshake(&mut s, &k, "kitchen-node").await?)),
         None => Codec::Plain,
@@ -97,7 +110,10 @@ async fn serve_conn(mut s: TcpStream, psk: Option<[u8; 32]>, st: Arc<Mutex<FakeS
             id::DEVICE_INFO_REQUEST => {
                 // A ping in the middle of setup must be answered.
                 w.send(id::PING_REQUEST, &[]).await?;
+                let able = st.lock().able;
                 let dev = DeviceInfoResponse {
+                    voice_assistant_feature_flags: if able { proto::va_feature::VOICE_ASSISTANT | proto::va_feature::API_AUDIO } else { 0 },
+                    bluetooth_proxy_feature_flags: if able { ble_proxy::feature::PASSIVE_SCAN } else { 0 },
                     name: "kitchen-node".into(),
                     friendly_name: "Kitchen Node".into(),
                     mac_address: "AA:BB:CC:DD:EE:FF".into(),
@@ -131,6 +147,12 @@ async fn serve_conn(mut s: TcpStream, psk: Option<[u8; 32]>, st: Arc<Mutex<FakeS
                     ..Default::default()
                 };
                 w.send(id::LIST_SENSOR, &enc(&sensor)).await?;
+                if st.lock().able {
+                    let score = ListEntitiesSensorResponse { object_id: oid("movement"), key: 4, name: "Movement".into(), ..Default::default() };
+                    w.send(id::LIST_SENSOR, &enc(&score)).await?;
+                    let motion = ListEntitiesBinarySensorResponse { object_id: oid("motion"), key: 5, name: "Motion".into(), ..Default::default() };
+                    w.send(id::LIST_BINARY_SENSOR, &enc(&motion)).await?;
+                }
                 // Unsupported entity type (camera) is ignored.
                 w.send(43, b"\x0a\x03cam").await?;
                 w.send(id::LIST_DONE, &[]).await?;
@@ -305,6 +327,145 @@ async fn setup_validates_config() {
     for t in ctx.tasks {
         t.abort();
     }
+}
+
+// ---------------------------------------------------------------------------
+// adding a board
+// ---------------------------------------------------------------------------
+
+const SATELLITE: &str = "assist_satellite.kitchen_node_assist_satellite";
+const MOVEMENT: &str = "sensor.kitchen_node_movement";
+const DEVICE: &str = "esphome_aa_bb_cc_dd_ee_ff";
+
+fn key(k: [u8; 32]) -> String {
+    base64::engine::general_purpose::STANDARD.encode(k)
+}
+
+fn flow_ctx(h: &Arc<Hub>, source: &str, existing: Vec<ConfigEntry>, entry: Option<ConfigEntry>) -> FlowCtx {
+    FlowCtx {
+        hub: h.clone(),
+        flow_id: "f".into(),
+        domain: "esphome".into(),
+        source: source.into(),
+        context: Map::new(),
+        discovery: Map::new(),
+        existing,
+        entry,
+    }
+}
+
+fn form(r: FlowResult) -> (String, Value, Map<String, Value>, Value) {
+    match r {
+        FlowResult::Form { step_id, schema, errors, i18n, .. } => (step_id, schema["properties"].clone(), errors, i18n.unwrap_or_default()),
+        other => panic!("not a form: {other:?}"),
+    }
+}
+
+async fn able_board() -> Fake {
+    let fake = start_fake_version(Some(PSK), true).await;
+    fake.st.lock().able = true;
+    fake
+}
+
+fn stop(ctx: SetupCtx) {
+    ctx.tasks.into_iter().for_each(|t| t.abort());
+}
+
+#[tokio::test]
+async fn adding_a_board_offers_what_it_can_do() {
+    let fake = able_board().await;
+    let (h, _d) = hub();
+    let hall = h.registry.create_area("Hall", None, None).id;
+    let hall2 = h.registry.create_area("Hall", None, None).id;
+    assert_ne!(hall, hall2);
+    let mut ctx = flow_ctx(&h, "user", vec![], None);
+    let address = data(json!({"host": "127.0.0.1", "port": fake.port, "encryption_key": key(PSK)}));
+
+    let (step, props, errors, _) = form(Esphome.flow_step(&mut ctx, "user", Some(address.clone())).await.unwrap());
+    assert_eq!((step.as_str(), errors.len()), ("features", 0));
+    let on = |k: &str| props[k]["default"].as_bool();
+    assert_eq!((on("presence"), on("bluetooth"), on("entities")), (Some(true), Some(true), Some(true)));
+    assert_eq!(on("voice"), Some(false), "a microphone is off until asked for");
+    assert_eq!((&props["area"]["default"], &props["area"]["enum"]), (&json!("new:Kitchen"), &json!(["new:Kitchen", hall, hall2])));
+    assert_eq!(props["area"]["enumNames"], json!(["Kitchen", "Hall", "Hall"]));
+    assert!(h.registry.area_by_name("Kitchen").is_none());
+    assert!(h.registry.devices().iter().all(|d| d.platform != "esphome"), "nothing is added by looking");
+
+    let picked = data(json!({"presence": true, "voice": false, "bluetooth": true, "entities": true, "area": hall2}));
+    let FlowResult::CreateEntry { title, data: opts, .. } = Esphome.flow_step(&mut ctx, "features", Some(picked)).await.unwrap() else { panic!() };
+    assert_eq!(title, "Kitchen Node");
+    assert_eq!((&opts["mac"], &opts["voice"], &opts["area"]), (&json!("aa:bb:cc:dd:ee:ff"), &json!(false), &json!(hall2)));
+    assert_eq!(opts["encryption_key"], address["encryption_key"]);
+
+    let run = setup(&h, Value::Object(opts.clone())).await;
+    wait_for(&h, SENSOR, |s| s.state == "21.5").await;
+    assert_eq!(h.registry.device(DEVICE).unwrap().area_id, Some(hall2));
+    assert!(h.registry.area_by_name("Kitchen").is_none(), "the room named in the firmware is not created");
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(h.states.get(SATELLITE).is_none());
+    assert!(fake.cmds(id::SUBSCRIBE_VOICE_ASSISTANT_REQUEST).is_empty(), "the microphone is never asked for");
+    stop(run);
+
+    // The same board again, at any address.
+    let added =
+        ConfigEntry { entry_id: "e".into(), domain: "esphome".into(), title, options: data(json!({"host": "10.0.0.9", "mac": opts["mac"]})), enabled: true };
+    let mut again = flow_ctx(&h, "user", vec![added], None);
+    let r = Esphome.flow_step(&mut again, "user", Some(address)).await.unwrap();
+    assert!(matches!(r, FlowResult::Abort { ref reason, .. } if reason == "already_configured"), "{r:?}");
+}
+
+#[tokio::test]
+async fn a_failed_test_says_what_is_wrong() {
+    let (locked, open, old) = (start_fake_version(Some(PSK), true).await, start_fake_version(None, true).await, start_fake(None).await);
+    let (h, _d) = hub();
+    let dead = { std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port() };
+    for (port, k, field, msg) in [
+        (locked.port, key([1; 32]), "encryption_key", "key_wrong"),
+        (locked.port, String::new(), "encryption_key", "key_needed"),
+        (locked.port, "short".into(), "encryption_key", "key_format"),
+        (open.port, key(PSK), "encryption_key", "key_not_used"),
+        (old.port, String::new(), "password", "password_wrong"),
+        (dead, String::new(), "host", "unreachable"),
+    ] {
+        let mut ctx = flow_ctx(&h, "user", vec![], None);
+        let input = data(json!({"host": "127.0.0.1", "port": port, "encryption_key": k}));
+        let (step, props, _, i18n) = form(Esphome.flow_step(&mut ctx, "user", Some(input)).await.unwrap());
+        assert_eq!((step.as_str(), &i18n["errors"][field]), ("user", &json!(format!("flows.esphome.{msg}"))), "{i18n}");
+        assert_eq!(props.get("password").is_some(), field == "password", "the old password is asked for only when needed");
+    }
+}
+
+#[tokio::test]
+async fn options_switch_abilities_and_room_of_an_added_board() {
+    let fake = able_board().await;
+    let (h, _d) = hub();
+    // Added before the switches existed: everything is on.
+    let opts = json!({"host": "127.0.0.1", "port": fake.port, "encryption_key": key(PSK)});
+    let run = setup(&h, opts.clone()).await;
+    wait_for(&h, SATELLITE, |s| s.state == "idle").await;
+    let entry = run.entry.clone();
+    let mut ctx = flow_ctx(&h, "options", vec![], Some(entry));
+    let (step, props, _, _) = form(Esphome.flow_step(&mut ctx, "options", None).await.unwrap());
+    assert_eq!((step.as_str(), &props["voice"]["default"], &props["area"]["default"]), ("options", &json!(true), &json!("kitchen")));
+
+    // Movement only, no room.
+    let picked = data(json!({"presence": true, "voice": false, "bluetooth": false, "entities": false}));
+    let FlowResult::CreateEntry { data: changed, .. } = Esphome.flow_step(&mut ctx, "options", Some(picked)).await.unwrap() else { panic!() };
+    stop(run);
+    let mut all = data(opts);
+    all.extend(changed);
+    let run = setup(&h, Value::Object(all)).await;
+    for _ in 0..250 {
+        if h.states.get(SWITCH).is_none() && h.states.get(SATELLITE).is_none() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let mut left = h.registry.entities_of_device(DEVICE);
+    left.sort();
+    assert_eq!(left, ["binary_sensor.kitchen_node_motion", MOVEMENT]);
+    assert!(h.registry.device(DEVICE).unwrap().area_id.is_none(), "stays without a room after reconnecting");
+    stop(run);
 }
 
 // ---------------------------------------------------------------------------
@@ -593,8 +754,9 @@ fn decode_list_and_state_dispatch() {
 #[tokio::test]
 async fn register_maps_project_disabled_and_button_state() {
     let (h, _d) = hub();
-    let cfg = Config { host: "10.0.0.9".into(), port: 6053, password: None, psk: None, name: Some("Porch".into()) };
+    let cfg = Config { host: "10.0.0.9".into(), port: 6053, password: None, psk: None, name: Some("Porch".into()), area: None, uses: Default::default() };
     let sh = Arc::new_cyclic(|me| Shared {
+        entry_id: "e".into(),
         hub: h.clone(),
         cfg,
         inner: Mutex::new(Inner::default()),
@@ -641,8 +803,9 @@ async fn register_maps_project_disabled_and_button_state() {
 #[tokio::test]
 async fn entities_without_object_id_stay_apart() {
     let (h, _d) = hub();
-    let cfg = Config { host: "10.0.0.9".into(), port: 6053, password: None, psk: None, name: Some("Porch".into()) };
+    let cfg = Config { host: "10.0.0.9".into(), port: 6053, password: None, psk: None, name: Some("Porch".into()), area: None, uses: Default::default() };
     let sh = Arc::new_cyclic(|me| Shared {
+        entry_id: "e".into(),
         hub: h.clone(),
         cfg,
         inner: Mutex::new(Inner::default()),
@@ -679,8 +842,9 @@ async fn entities_without_object_id_stay_apart() {
 async fn update_entity_state_install_and_skip() {
     use crate::core::firmware::feat;
     let (h, _d) = hub();
-    let cfg = Config { host: "10.0.0.9".into(), port: 6053, password: None, psk: None, name: Some("Porch".into()) };
+    let cfg = Config { host: "10.0.0.9".into(), port: 6053, password: None, psk: None, name: Some("Porch".into()), area: None, uses: Default::default() };
     let sh = Arc::new_cyclic(|me| Shared {
+        entry_id: "e".into(),
         hub: h.clone(),
         cfg,
         inner: Mutex::new(Inner::default()),

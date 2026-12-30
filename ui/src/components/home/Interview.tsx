@@ -398,7 +398,7 @@ function Found() {
       const [f, integrations] = await Promise.all([discoveryApi.flow(d.id), api.integrations()]);
       const integration = integrations.find((i) => i.domain === f.domain);
       const values = integration ? schemaDefaults(integration.config_schema, f.options) : {};
-      const ready = !!integration && integration.kind !== "plugin" && !f.entry_id && !needsBindkey(d.properties) && !Object.keys(validateSchema(integration.config_schema, values)).length;
+      const ready = !!integration && integration.kind !== "plugin" && !integration.config_flow && !f.entry_id && !needsBindkey(d.properties) && !Object.keys(validateSchema(integration.config_schema, values)).length;
       if (!ready) {
         await flow.start(d.id, d.name);
         return;

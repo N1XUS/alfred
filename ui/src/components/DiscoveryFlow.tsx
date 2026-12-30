@@ -1,5 +1,6 @@
 // Discovery config flow outside the Integrations page (e.g. "Set up" on the Bluetooth page): POST
 // /api/discovery/{id}/flow → pre-filled integration form → the normal entry (or plugin options) endpoint.
+// Integrations with their own steps (`config_flow`) get those instead (SetupFlow).
 // Also exports BindkeyNotice, shown above the form for devices that encrypt their advertisements (discovery property
 // `encrypted: "yes"`); the Integrations page's own discovery dialog uses it too.
 // i18n: strict
@@ -16,6 +17,7 @@ import type { Dict, Integration } from "../api/types.ts";
 import { t } from "../lib/i18n.ts";
 import { FIELD } from "./common.tsx";
 import { cleanValues, SchemaForm, schemaDefaults, validateSchema } from "./SchemaForm.tsx";
+import { SetupFlow } from "./SetupFlow.tsx";
 
 /** True when a discovery says the device encrypts its advertisements (BTHome / Xiaomi bindkey). */
 export function needsBindkey(properties: Record<string, string> | null | undefined): boolean {
@@ -48,6 +50,8 @@ interface DiscoveryFlowState {
   values: Signal<Dict>;
   errors: Signal<Record<string, string>>;
   saving: Signal<boolean>;
+  /** Values for the integration's own setup steps; null: the plain form. */
+  steps: Signal<Dict | null>;
   /** Fetches the flow and opens the dialog. */
   start: (discoveryId: string, label?: string) => Promise<void>;
 }
@@ -63,6 +67,7 @@ export function createDiscoveryFlow(): DiscoveryFlowState {
     values: signal<Dict>({}),
     errors: signal<Record<string, string>>({}),
     saving: signal(false),
+    steps: signal<Dict | null>(null),
     start: async (discoveryId, label) => {
       const [flow, integrations] = await Promise.all([
         attempt(() => discoveryApi.flow(discoveryId), t("devices.discovery.setup_failed", { name: label ?? discoveryId })),
@@ -81,6 +86,7 @@ export function createDiscoveryFlow(): DiscoveryFlowState {
       state.title.set(flow.title);
       state.values.set(schemaDefaults(integration.config_schema, flow.options));
       state.errors.set({});
+      state.steps.set(integration.config_flow && !flow.entry_id ? flow.options : null);
       state.open.set(true);
     },
   };
@@ -129,9 +135,27 @@ export function DiscoveryFlowDialog(props: { flow: DiscoveryFlowState; onSaved?:
           {f.entryId() ? t("devices.discovery.configure_title", { name: f.integration()?.name ?? "" }) : t("devices.discovery.setup_title", { name: f.integration()?.name ?? "" })}
         </Modal.Heading>
       </Modal.Header>
-      <Modal.Body>
+      {() => {
+        const integration = f.integration();
+        const prefill = f.steps();
+        return integration && prefill && f.open()
+          ? untrack(() => (
+              <SetupFlow
+                handler={integration.domain}
+                prefill={prefill}
+                onDone={(entry) => {
+                  f.open.set(false);
+                  if (!entry) return;
+                  void refreshDiscovered();
+                  props.onSaved?.();
+                }}
+              />
+            ))
+          : null;
+      }}
+      <Modal.Body class={f.steps() ? "hidden" : ""}>
         {() => {
-          const integration = f.integration();
+          const integration = f.steps() ? null : f.integration();
           return integration && f.open()
             ? untrack(() => (
                 <form
@@ -150,7 +174,7 @@ export function DiscoveryFlowDialog(props: { flow: DiscoveryFlowState; onSaved?:
             : null;
         }}
       </Modal.Body>
-      <Modal.Footer>
+      <Modal.Footer class={f.steps() ? "hidden" : ""}>
         <Button slot="close" variant="secondary">
           {t("common.action.cancel")}
         </Button>

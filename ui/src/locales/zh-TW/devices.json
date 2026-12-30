@@ -683,5 +683,8 @@
   "replace.done_hint": "歷史記錄和自動化繼續使用。",
   "replace.not_saved": "無法更新：{names}",
   "replace.undone": "舊裝置已恢復原位",
-  "replace.undo_failed": "無法復原"
+  "replace.undo_failed": "無法復原",
+  "flow.calibrate_hint": "移動偵測需要了解房間無人時的狀態。需要一分鐘，期間房間內不能有人。",
+  "flow.calibrate": "校準",
+  "device.features": "用途"
 }

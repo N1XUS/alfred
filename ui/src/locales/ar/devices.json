@@ -683,5 +683,8 @@
   "replace.done_hint": "السجل والأتمتة مستمران.",
   "replace.not_saved": "تعذّر تحديث: {names}",
   "replace.undone": "عاد الجهاز القديم إلى مكانه",
-  "replace.undo_failed": "تعذّر التراجع"
+  "replace.undo_failed": "تعذّر التراجع",
+  "flow.calibrate_hint": "يتعلم اكتشاف الحركة شكل الغرفة وهي فارغة. يستغرق ذلك دقيقة دون وجود أحد فيها.",
+  "flow.calibrate": "معايرة",
+  "device.features": "ما الذي تفعله"
 }

@@ -196,7 +196,7 @@ fn scanner_state(s: i32) -> &'static str {
 /// After the API handshake: register the scanner and subscribe.
 pub(super) async fn on_connected(sh: &Arc<Shared>, dev: &DeviceInfoResponse) -> Result<()> {
     let flags = dev.bluetooth_proxy_feature_flags;
-    if flags & feature::PASSIVE_SCAN == 0 {
+    if flags & feature::PASSIVE_SCAN == 0 || !sh.cfg.uses.bluetooth {
         return Ok(());
     }
     let mac = if dev.bluetooth_mac_address.is_empty() { dev.mac_address.clone() } else { dev.bluetooth_mac_address.clone() };

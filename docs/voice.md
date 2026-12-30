@@ -219,6 +219,7 @@ tts_url_ttl_secs = 900
 ## ESPHome voice satellites
 
 - Devices with `voice_assistant:` (Voice PE, ATOM Echo, ESP32-S3 boxes) that advertise **API audio** (feature flag 4, current ESPHome). UDP audio (legacy, port-based) is **not** supported.
+- **Listen for voice commands** is asked when the board is added and is off until chosen; later: the board's device page → What it does. Boards added before this question existed stay on. Off: no satellite entity, the board is never asked for audio.
 - On connect, Alfred subscribes with the API_AUDIO flag and creates `assist_satellite.<device>_assist_satellite` (`idle` / `listening` / `processing` / `responding`).
 - Wake word: on-device (microWakeWord). The device sends `VoiceAssistantRequest`, then audio over the API connection, and Alfred runs the preferred pipeline. TTS goes back over the API (`VoiceAssistantAudio`, paced), or as a URL when the device lacks the speaker flag.
 - `assist_satellite.announce {entity_id, message | media_id}`: plays on the satellite.

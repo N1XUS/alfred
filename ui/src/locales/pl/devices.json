@@ -683,5 +683,8 @@
   "replace.done_hint": "Historia i automatyzacje działają dalej.",
   "replace.not_saved": "Nie udało się zaktualizować: {names}",
   "replace.undone": "Stare urządzenie wróciło na miejsce",
-  "replace.undo_failed": "Nie udało się cofnąć"
+  "replace.undo_failed": "Nie udało się cofnąć",
+  "flow.calibrate_hint": "Wykrywanie ruchu uczy się pustego pokoju. Trwa to minutę, nikogo nie może być w środku.",
+  "flow.calibrate": "Kalibruj",
+  "device.features": "Do czego służy"
 }

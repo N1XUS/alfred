@@ -4,12 +4,12 @@
 // (GET /api/diagnostics/device/{id}).
 // i18n: strict
 import { Icon } from "@rivetjs/kit/icon";
-import { computed, signal } from "@rivetjs/reactivity";
+import { computed, signal, untrack } from "@rivetjs/reactivity";
 import { clientEffect, For } from "@rivetjs/runtime/dom";
 import { Button } from "@rivetjs/ui/button";
 import { Modal } from "@rivetjs/ui/modal";
 import { Skeleton } from "@rivetjs/ui/skeleton";
-import { ChevronRight, Cpu, Download, Film, Play, Replace, Workflow } from "lucide";
+import { ChevronRight, Cpu, Download, Film, Play, Replace, SlidersHorizontal, Workflow } from "lucide";
 import { api, errorMessage } from "../api/client.ts";
 import { downloadDeviceDiagnostics } from "../api/flows.ts";
 import { attempt, entityName, isAdmin, registryById } from "../api/store.ts";
@@ -22,20 +22,44 @@ import { canReplace } from "../lib/replace.ts";
 import type { Content } from "@rivetjs/runtime/jsx-runtime";
 import { detailOpen, openEntity, openReplace } from "./entityDialog.ts";
 import { HistoryChart } from "./HistoryChart.tsx";
+import { SetupFlow } from "./SetupFlow.tsx";
 
 export function DeviceDetailBody(props: { deviceId: string }) {
   const data = signal<DeviceRelated | null>(null);
   const error = signal("");
   const downloading = signal(false);
+  /** Bumped to load the device again (after its settings changed). */
+  const loads = signal(0);
   const diagnostics = () =>
     void attempt(() => downloadDeviceDiagnostics(props.deviceId), t("devices.integration.diagnostics_failed"), t("devices.device.diagnostics_downloaded"), downloading);
   clientEffect(() => {
     const id = props.deviceId;
+    loads();
     let live = true;
     api
       .deviceRelated(id)
       .then((d) => live && data.set(d))
       .catch((e) => live && error.set(errorMessage(e)));
+    return () => {
+      live = false;
+    };
+  });
+
+  // An ESPHome board: the entry whose switches (movement, voice, Bluetooth…) and room can be changed here.
+  const board = signal<string | null>(null);
+  const editing = signal(false);
+  clientEffect(() => {
+    const d = data()?.device;
+    board.set(null);
+    if (!d || d.platform !== "esphome" || !isAdmin()) return;
+    let live = true;
+    api
+      .integrations()
+      .then((list) => {
+        const entry = list.find((i) => i.domain === "esphome")?.entries.find((e) => !!e.options.mac && d.identifiers.includes(e.options.mac));
+        if (live) board.set(entry?.entry_id ?? null);
+      })
+      .catch(() => undefined);
     return () => {
       live = false;
     };
@@ -71,7 +95,11 @@ export function DeviceDetailBody(props: { deviceId: string }) {
           </div>
         </div>
       </Modal.Header>
-      <Modal.Body class="pb-2">
+      {() => {
+        const entryId = board();
+        return entryId && editing() ? untrack(() => <SetupFlow handler="esphome" entryId={entryId} source="options" onDone={(entry) => { editing.set(false); if (entry) loads.update((n) => n + 1); }} />) : null;
+      }}
+      <Modal.Body class={editing() ? "hidden" : "pb-2"}>
         {() =>
           error() ? (
             <p class="text-sm text-danger">{error()}</p>
@@ -153,7 +181,13 @@ export function DeviceDetailBody(props: { deviceId: string }) {
           )
         }
       </Modal.Body>
-      <Modal.Footer class="flex-wrap">
+      <Modal.Footer class={editing() ? "hidden" : "flex-wrap"}>
+        {board() && (
+          <Button variant="ghost" onPress={() => editing.set(true)}>
+            <Icon icon={SlidersHorizontal} size={16} />
+            {t("devices.device.features")}
+          </Button>
+        )}
         {isAdmin() && (
           <Button variant="ghost" isPending={downloading()} onPress={diagnostics}>
             <Icon icon={Download} size={16} />

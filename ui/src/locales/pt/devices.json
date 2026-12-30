@@ -683,5 +683,8 @@
   "replace.done_hint": "O histórico e as automações continuam.",
   "replace.not_saved": "Não foi possível atualizar: {names}",
   "replace.undone": "O dispositivo antigo voltou ao seu lugar",
-  "replace.undo_failed": "Não foi possível anular"
+  "replace.undo_failed": "Não foi possível anular",
+  "flow.calibrate_hint": "A deteção de movimento aprende como é a divisão vazia. Demora um minuto, sem ninguém lá dentro.",
+  "flow.calibrate": "Calibrar",
+  "device.features": "O que faz"
 }

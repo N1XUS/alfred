@@ -14,6 +14,7 @@ import { ChevronLeft, ChevronRight, CircleCheck, ExternalLink } from "lucide";
 import { errorMessage } from "../api/client.ts";
 import { flowsApi, type EntryFlowSource, type FlowStep } from "../api/flows.ts";
 import type { ConfigEntry, Dict } from "../api/types.ts";
+import { navigate } from "../router.ts";
 import { hasKey, hubText, t, tOr, type HubI18n } from "../lib/i18n.ts";
 import { FIELD } from "./common.tsx";
 import { cleanValues, SchemaForm, schemaDefaults, validateSchema } from "./SchemaForm.tsx";
@@ -195,6 +196,11 @@ export function SetupFlow(props: {
     props.onDone(s?.type === "create_entry" ? (s.entry ?? null) : null);
   };
 
+  const calibrate = () => {
+    finish();
+    navigate("/wifi-sensing");
+  };
+
   // The provider sent the browser to an address the hub can't be reached at: finish with the pasted URL.
   const finishPasted = () => {
     const s = step();
@@ -341,6 +347,15 @@ export function SetupFlow(props: {
                 <p class="text-sm font-medium text-foreground">
                   {t("devices.flow.done", { title: s.entry?.title ?? s.title, source: s.source })}
                 </p>
+                {/* An ESPHome board that detects movement: the one step left needs an empty room, so it is not part of setup. */}
+                {!bad && !ENTRY_SOURCES.has(s.source) && s.entry?.domain === "esphome" && s.entry.options.presence === true && (
+                  <>
+                    <p class="max-w-sm text-xs text-muted">{t("devices.flow.calibrate_hint")}</p>
+                    <Button size="sm" variant="secondary" onPress={calibrate}>
+                      {t("devices.flow.calibrate")}
+                    </Button>
+                  </>
+                )}
                 {bad && (
                   <p class="text-xs text-danger">
                     {s.entry?.error ?? (s.entry?.state === "reauth_required" ? t("devices.flow.login_rejected") : t("devices.flow.load_failed"))}
