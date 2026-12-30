@@ -36,6 +36,12 @@ const PSK: [u8; 32] = [7u8; 32];
 const RGB_MODE: i32 = cap::ON_OFF | cap::BRIGHTNESS | cap::RGB;
 
 async fn start_fake(psk: Option<[u8; 32]>) -> Fake {
+    start_fake_version(psk, false).await
+}
+
+/// `modern`: ESPHome 2026.1+, which has no password step (never answers `ConnectRequest`) and
+/// sends no `object_id`.
+async fn start_fake_version(psk: Option<[u8; 32]>, modern: bool) -> Fake {
     let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = l.local_addr().unwrap().port();
     let st = Arc::new(Mutex::new(FakeState::default()));
@@ -49,7 +55,7 @@ async fn start_fake(psk: Option<[u8; 32]>) -> Fake {
             kill.mark_unchanged();
             tokio::spawn(async move {
                 tokio::select! {
-                    _ = serve_conn(s, psk, st) => {}
+                    _ = serve_conn(s, psk, st, modern) => {}
                     _ = kill.changed() => {}
                 }
             });
@@ -62,7 +68,8 @@ fn light_state(key: u32, on: bool, bri: f32, rgb: (f32, f32, f32)) -> LightState
     LightStateResponse { key, state: on, brightness: bri, red: rgb.0, green: rgb.1, blue: rgb.2, color_mode: RGB_MODE, ..Default::default() }
 }
 
-async fn serve_conn(mut s: TcpStream, psk: Option<[u8; 32]>, st: Arc<Mutex<FakeState>>) -> Result<()> {
+async fn serve_conn(mut s: TcpStream, psk: Option<[u8; 32]>, st: Arc<Mutex<FakeState>>, modern: bool) -> Result<()> {
+    let oid = |s: &str| if modern { String::new() } else { s.to_owned() };
     let codec = match psk {
         Some(k) => Codec::Noise(Arc::new(frame::server_handshake(&mut s, &k, "kitchen-node").await?)),
         None => Codec::Plain,
@@ -82,6 +89,7 @@ async fn serve_conn(mut s: TcpStream, psk: Option<[u8; 32]>, st: Arc<Mutex<FakeS
                 )
                 .await?;
             }
+            id::CONNECT_REQUEST if modern => {}
             id::CONNECT_REQUEST => {
                 let c: ConnectRequest = decode(&d)?;
                 w.send(id::CONNECT_RESPONSE, &enc(&ConnectResponse { invalid_password: c.password != "pw" })).await?;
@@ -101,10 +109,10 @@ async fn serve_conn(mut s: TcpStream, psk: Option<[u8; 32]>, st: Arc<Mutex<FakeS
                 w.send(id::DEVICE_INFO_RESPONSE, &enc(&dev)).await?;
             }
             id::LIST_ENTITIES_REQUEST => {
-                w.send(id::LIST_SWITCH, &enc(&ListEntitiesSwitchResponse { object_id: "relay".into(), key: 1, name: "Relay".into(), ..Default::default() }))
+                w.send(id::LIST_SWITCH, &enc(&ListEntitiesSwitchResponse { object_id: oid("relay"), key: 1, name: "Relay".into(), ..Default::default() }))
                     .await?;
                 let light = ListEntitiesLightResponse {
-                    object_id: "lamp".into(),
+                    object_id: oid("lamp"),
                     key: 2,
                     name: "Lamp".into(),
                     supported_color_modes: vec![RGB_MODE],
@@ -113,7 +121,7 @@ async fn serve_conn(mut s: TcpStream, psk: Option<[u8; 32]>, st: Arc<Mutex<FakeS
                 };
                 w.send(id::LIST_LIGHT, &enc(&light)).await?;
                 let sensor = ListEntitiesSensorResponse {
-                    object_id: "temp".into(),
+                    object_id: oid("temp"),
                     key: 3,
                     name: "Temperature".into(),
                     unit_of_measurement: "°C".into(),
@@ -179,8 +187,8 @@ const SWITCH: &str = "switch.kitchen_node_relay";
 const LIGHT: &str = "light.kitchen_node_lamp";
 const SENSOR: &str = "sensor.kitchen_node_temperature";
 
-async fn full_flow(encrypted: bool) {
-    let fake = start_fake(encrypted.then_some(PSK)).await;
+async fn full_flow(encrypted: bool, modern: bool) {
+    let fake = start_fake_version(encrypted.then_some(PSK), modern).await;
     let (h, _d) = hub();
     let mut opts = json!({"host": "127.0.0.1", "port": fake.port, "password": "pw"});
     if encrypted {
@@ -252,12 +260,17 @@ async fn full_flow(encrypted: bool) {
 
 #[tokio::test]
 async fn plaintext_device_full_flow() {
-    full_flow(false).await;
+    full_flow(false, false).await;
 }
 
 #[tokio::test]
 async fn noise_device_full_flow() {
-    full_flow(true).await;
+    full_flow(true, false).await;
+}
+
+#[tokio::test]
+async fn device_without_password_step_full_flow() {
+    full_flow(true, true).await;
 }
 
 #[tokio::test]
@@ -623,6 +636,43 @@ async fn register_maps_project_disabled_and_button_state() {
     // Entity removed from the firmware → unavailable.
     sh.register(&dev, list().into_iter().take(1).collect());
     assert_eq!(h.states.get("sensor.porch_uptime").unwrap().state, STATE_UNAVAILABLE);
+}
+
+#[tokio::test]
+async fn entities_without_object_id_stay_apart() {
+    let (h, _d) = hub();
+    let cfg = Config { host: "10.0.0.9".into(), port: 6053, password: None, psk: None, name: Some("Porch".into()) };
+    let sh = Arc::new_cyclic(|me| Shared {
+        hub: h.clone(),
+        cfg,
+        inner: Mutex::new(Inner::default()),
+        writer: tokio::sync::Mutex::new(None),
+        connected: AtomicBool::new(false),
+        me: me.clone(),
+        satellite: Mutex::new(None),
+        ble_scanner: Mutex::new(None),
+    });
+    let dev = DeviceInfoResponse {
+        name: "porch".into(),
+        friendly_name: "Front Porch".into(),
+        mac_address: "01:02:03:04:05:06".into(),
+        esphome_version: "2026.12.3".into(),
+        ..Default::default()
+    };
+    let sensor = |key, object_id: &str, name: &str| {
+        Info::Sensor(ListEntitiesSensorResponse { key, object_id: object_id.into(), name: name.into(), ..Default::default() })
+    };
+    let id = |object_id: &str| h.registry.entity_by_unique_id("esphome", &format!("01:02:03:04:05:06-sensor-{object_id}")).map(|e| e.entity_id);
+
+    // Old firmware sends ids; after an update to one that does not, the entities stay the same.
+    sh.register(&dev, vec![sensor(1, "wi-fi_signal__db_", "Wi-Fi Signal (dB)"), sensor(2, "front_porch", "")]);
+    let (wifi, unnamed) = (id("wi-fi_signal__db_").unwrap(), id("front_porch").unwrap());
+    sh.register(&dev, vec![sensor(11, "", "Wi-Fi Signal (dB)"), sensor(12, "", ""), sensor(13, "", "Рух"), sensor(14, "", "Газ")]);
+    assert_eq!((id("wi-fi_signal__db_").unwrap(), id("front_porch").unwrap()), (wifi, unnamed));
+
+    // Names that reduce to the same id ("Рух", "Газ" → "___") are still two entities.
+    let inner = sh.inner.lock();
+    assert_eq!(inner.by_entity.len(), 4, "{:?}", inner.by_entity);
 }
 
 #[tokio::test]

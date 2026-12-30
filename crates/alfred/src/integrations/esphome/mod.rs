@@ -1,6 +1,7 @@
 //! ESPHome native API (TCP 6053), plaintext or Noise encrypted.
 //!
-//! Flow: Hello → Connect → DeviceInfo → ListEntities → SubscribeStates; pings
+//! Flow: Hello → Connect → DeviceInfo → ListEntities → SubscribeStates (ESPHome
+//! 2026.1+ has no password step and never answers Connect); pings
 //! are answered (and sent every 20 s), reconnects back off 1 → 60 s and
 //! entities are unavailable while disconnected.
 
@@ -22,7 +23,7 @@ use prost::Message;
 use proto::{color_cap as cap, id, *};
 use serde::Serialize;
 use serde_json::{json, Map, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
@@ -95,6 +96,13 @@ pub fn decode_list(ty: u16, data: &[u8]) -> Option<Result<Info>> {
         id::LIST_UPDATE => d(data, Info::Update),
         _ => return None,
     })
+}
+
+/// The `object_id` of an entity whose firmware does not send one (ESPHome 2026+), by ESPHome's own
+/// rule, so that entities keep their identity when a board is updated from older firmware.
+fn derived_object_id(name: &str, dev: &DeviceInfoResponse) -> String {
+    let name = [name, &dev.friendly_name, &dev.name].into_iter().find(|n| !n.is_empty()).unwrap_or_default();
+    name.chars().map(|c| c.to_ascii_lowercase()).map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' }).collect()
 }
 
 fn f32_val(v: f32) -> f64 {
@@ -812,6 +820,8 @@ async fn expect(r: &mut Reader, w: &mut Writer, want: u16) -> Result<Vec<u8>> {
                     let _ = w.send(id::DISCONNECT_RESPONSE, &[]).await;
                     bail!("device closed the connection");
                 }
+                // Not waited for: see `session`.
+                id::CONNECT_RESPONSE if decode::<ConnectResponse>(&d)?.invalid_password => bail!("invalid password"),
                 _ => {}
             }
         }
@@ -867,6 +877,7 @@ impl Shared {
 
         let owner: Arc<dyn EntityOwner> = Arc::new(EsphomeOwner(self.me.clone()));
         let mut new_inner = Inner::default();
+        let mut derived_ids = HashSet::new();
         for info in list {
             let friendly = if info.name().is_empty() {
                 dev_name.clone()
@@ -875,7 +886,14 @@ impl Shared {
             } else {
                 format!("{dev_name} {}", info.name())
             };
-            let uid = format!("{mac}-{}-{}", info.platform(), info.object_id());
+            let mut uid = format!("{mac}-{}-{}", info.platform(), info.object_id());
+            if info.object_id().is_empty() {
+                uid.push_str(&derived_object_id(info.name(), dev));
+                // Different names can reduce to the same id (any non-Latin letter becomes `_`).
+                if !derived_ids.insert(uid.clone()) {
+                    uid = format!("{uid}-{}", info.key());
+                }
+            }
             let is_new = hub.registry.entity_by_unique_id("esphome", &uid).is_none();
             let entity_id = hub.register_entity("esphome", Some(&uid), info.domain(), &friendly, Some(device.id.clone()), None, Some(owner.clone()));
             if is_new && info.disabled_by_default() {
@@ -962,10 +980,8 @@ impl Shared {
             bail!("device API version {}.{} is not supported", hello.api_version_major, hello.api_version_minor);
         }
         w.send(id::CONNECT_REQUEST, &enc(&ConnectRequest { password: cfg.password.clone().unwrap_or_default() })).await?;
-        let c: ConnectResponse = decode(&expect(&mut r, &mut w, id::CONNECT_RESPONSE).await?)?;
-        if c.invalid_password {
-            bail!("invalid password");
-        }
+        // ESPHome 2026.1 removed the password and ignores this message; older firmware answers it
+        // before anything sent after it, so a wrong password shows up in the next `expect`.
         w.send(id::DEVICE_INFO_REQUEST, &[]).await?;
         let dev: DeviceInfoResponse = decode(&expect(&mut r, &mut w, id::DEVICE_INFO_RESPONSE).await?)?;
         w.send(id::LIST_ENTITIES_REQUEST, &[]).await?;
@@ -1024,6 +1040,7 @@ impl Shared {
 
     async fn run(self: Arc<Self>) {
         let mut backoff = 1u64;
+        let mut last_error = String::new();
         loop {
             let res = self.session().await;
             *self.writer.lock().await = None;
@@ -1034,9 +1051,19 @@ impl Shared {
             match res {
                 Ok(()) => tracing::info!("esphome {}: device disconnected", self.cfg.host),
                 Err(e) if was => tracing::warn!("esphome {}: connection lost: {e:#}", self.cfg.host),
-                Err(e) => tracing::debug!("esphome {}: {e:#}", self.cfg.host),
+                Err(e) => {
+                    // Once per reason, not on every retry.
+                    let e = format!("{e:#}");
+                    if e == last_error {
+                        tracing::debug!("esphome {}: {e}", self.cfg.host);
+                    } else {
+                        tracing::warn!("esphome {}: cannot connect: {e}", self.cfg.host);
+                        last_error = e;
+                    }
+                }
             }
             if was {
+                last_error.clear();
                 backoff = 1;
             }
             tokio::time::sleep(Duration::from_secs(backoff)).await;
