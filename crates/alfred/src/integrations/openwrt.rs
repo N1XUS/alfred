@@ -65,8 +65,29 @@ impl std::fmt::Debug for Openwrt {
     }
 }
 
+/// Did the connection fail because the router's certificate was refused?
+fn bad_certificate(e: &(dyn std::error::Error + 'static)) -> bool {
+    let mut next = Some(e);
+    while let Some(e) = next {
+        if matches!(e.downcast_ref(), Some(rustls::Error::InvalidCertificate(_))) {
+            return true;
+        }
+        // `source()` of an I/O error skips the error it wraps.
+        let wrapped = e.downcast_ref::<std::io::Error>().and_then(std::io::Error::get_ref);
+        next = match wrapped {
+            Some(w) => Some(w),
+            None => e.source(),
+        };
+    }
+    false
+}
+
 fn net_err(e: reqwest::Error) -> FetchError {
-    if e.is_timeout() {
+    if bad_certificate(&e) {
+        FetchError::Certificate(
+            "the router's HTTPS certificate could not be verified. If it is self-signed, turn off the certificate check in this integration's settings".into(),
+        )
+    } else if e.is_timeout() {
         FetchError::Unreachable("timed out".into())
     } else if e.is_connect() {
         FetchError::Unreachable("cannot connect".into())
@@ -162,9 +183,9 @@ pub fn parse_leases(v: &Value) -> BTreeMap<String, (Option<String>, Option<Strin
 }
 
 impl Openwrt {
-    pub fn new(url: &str, username: &str, password: &str, timeout: Duration) -> Self {
+    pub fn new(url: &str, username: &str, password: &str, verify_ssl: bool, timeout: Duration) -> Self {
         let http = crate::integrations::http_client(
-            reqwest::Client::builder().timeout(timeout).connect_timeout(timeout.min(Duration::from_secs(5))).danger_accept_invalid_certs(true),
+            reqwest::Client::builder().timeout(timeout).connect_timeout(timeout.min(Duration::from_secs(5))).danger_accept_invalid_certs(!verify_ssl),
             Some(timeout),
         );
         Self {
@@ -351,6 +372,10 @@ impl Integration for OpenwrtIntegration {
         props.insert("username".into(), json!({ "type": "string", "title": "User", "default": "root" }));
         props.insert("password".into(), json!({ "type": "string", "title": "Password", "format": "password" }));
         props.insert("https".into(), json!({ "type": "boolean", "title": "Use HTTPS (LuCI with a certificate)", "default": false }));
+        props.insert(
+            "verify_ssl".into(),
+            json!({ "type": "boolean", "title": "Check the router's HTTPS certificate (turn off for a self-signed one)", "default": true }),
+        );
         rp::common_schema(&mut props);
         json!({ "type": "object", "required": ["password"], "properties": props })
     }
@@ -368,7 +393,7 @@ pub(crate) async fn setup_router(ctx: &mut SetupCtx) -> Result<Arc<Router<Openwr
     let username = ctx.opt_str("username").filter(|u| !u.trim().is_empty()).unwrap_or_else(|| "root".into());
     let scheme = if ctx.opt_bool("https").unwrap_or(false) { "https" } else { "http" };
     let timeout = ctx.opt_secs("timeout", 10.0, 1.0, 30.0);
-    let src = Openwrt::new(&format!("{scheme}://{host}/ubus"), username.trim(), &password, timeout);
+    let src = Openwrt::new(&format!("{scheme}://{host}/ubus"), username.trim(), &password, ctx.opt_bool("verify_ssl").unwrap_or(true), timeout);
     rp::first_login(src.login().await, "openwrt", &host)?;
     Ok(rp::build(ctx, BRAND, host, src, Info { model: Some("OpenWrt".into()), ..Default::default() }))
 }
@@ -502,5 +527,49 @@ mod tests {
         m.lock().stations.clear();
         let r = rt.list_clients("all").await.unwrap();
         assert_eq!(r["total"], 2, "cached list until the next poll");
+    }
+
+    /// The mock router behind HTTPS with a self-signed certificate, like LuCI out of the box.
+    async fn start_https() -> (M, String) {
+        let m = Arc::new(Mutex::new(Mock { iwinfo: true, sid: None, logins: vec![], stations: vec![PHONE], list_filters: false }));
+        let app = axum::Router::new().route("/ubus", axum::routing::post(handle)).with_state(m.clone());
+        #[allow(deprecated)]
+        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let cert = rustls::pki_types::CertificateDer::from(include_bytes!("cast/fixtures/test_cert.der").to_vec());
+        let key = rustls::pki_types::PrivateKeyDer::Pkcs8(include_bytes!("cast/fixtures/test_key.der").to_vec().into());
+        let cfg = rustls::ServerConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_no_client_auth()
+            .with_single_cert(vec![cert], key)
+            .unwrap();
+        let tcp = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let host = tcp.local_addr().unwrap().to_string();
+        let tls = crate::tls::TlsListener::new(tcp, Arc::new(cfg)).unwrap();
+        tokio::spawn(async move { axum::serve(tls, app).await });
+        (m, host)
+    }
+
+    #[tokio::test]
+    async fn https_checks_the_certificate_unless_told_not_to() {
+        let (m, host) = start_https().await;
+        let (h, _d) = hub();
+        let opts = |verify: Option<bool>| {
+            let mut o = json!({"host": host, "password": "fake-pass", "https": true, "track": format!("{PHONE}=Anna")});
+            if let Some(v) = verify {
+                o["verify_ssl"] = json!(v);
+            }
+            o
+        };
+        // Checked by default, and the cause stays visible however often setup is retried.
+        for verify in [None, Some(true), None, None, None] {
+            let e = setup_router(&mut ctx(&h, DOMAIN, opts(verify))).await.err().expect("an unknown certificate is refused").to_string();
+            assert!(e.contains("certificate"), "{e}");
+        }
+        assert!(m.lock().logins.is_empty(), "the password never left the hub");
+        let rt = setup_router(&mut ctx(&h, DOMAIN, opts(Some(false)))).await.unwrap();
+        rt.poll().await.unwrap();
+        assert_eq!(m.lock().logins, vec![true]);
+        assert_eq!(h.states.get("device_tracker.anna").unwrap().state, "home");
     }
 }

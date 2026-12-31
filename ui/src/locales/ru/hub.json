@@ -235,6 +235,7 @@
   "integrations.fritz.field.username": "Имя пользователя (оставьте пустым, если входите только по паролю)",
   "integrations.openwrt.field.https": "Использовать HTTPS (LuCI с сертификатом)",
   "integrations.openwrt.field.username": "Пользователь",
+  "integrations.openwrt.field.verify_ssl": "Проверять HTTPS-сертификат роутера (выключите для самоподписанного)",
   "integrations.ping.field.consider_home": "Считать дома ещё столько после последнего ответа (секунды)",
   "integrations.ping.field.host": "IP-адрес (фиксированный / зарезервированный в роутере)",
   "integrations.ping.field.method": "Проверка",

@@ -36,7 +36,7 @@ UniFi OS consoles (UDM, UDM Pro/SE, UCG, UDR, Cloud Key Gen2+) and the self-host
 
 ## OpenWrt (`openwrt`)
 
-- Setup: router address, user (`root`) + password, `https` if LuCI has a certificate. Needs `/ubus` (uhttpd-mod-ubus; LuCI installs it) and `rpcd-mod-iwinfo` (or hostapd's ubus objects).
+- Setup: router address, user (`root`) + password, `https` if LuCI has a certificate, `verify_ssl` (default on; turn off for a self-signed certificate, then anyone on the LAN who poses as the router can read the password). Needs `/ubus` (uhttpd-mod-ubus; LuCI installs it) and `rpcd-mod-iwinfo` (or hostapd's ubus objects).
 - Sees **Wi-Fi devices on this router's own radios only** (not wired devices, not other access points: add one entry per access point).
 - A non-root user needs LuCI's `luci-mod-status-index-wifi` ACL (and `luci-base-network-status` for names).
 - Protocol: JSON-RPC `POST /ubus`: `call [000…0, session, login, {username, password}]` → `result [0, {ubus_rpc_session}]` (`[6]` = wrong password); error -32002 = expired session or ACL. Stations: `iwinfo devices` → `iwinfo assoclist {device}`, else `list hostapd.*` → `get_clients` (band from `freq`). Names: `luci-rpc getHostHints`, else `getDHCPLeases`. Sources: rpcd, uhttpd, LuCI, python-ubus-rpc.
