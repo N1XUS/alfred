@@ -76,4 +76,4 @@ Not every device has been tried on real hardware. If yours misbehaves, open an i
 
 ## Licence
 
-Apache 2.0, see [LICENSE](LICENSE). Bundled third-party parts keep their own licences.
+Apache 2.0, see [LICENSE](LICENSE). Bundled third-party parts keep their own licences. The sounds of the touch panel are not covered: [firmware/esphome/sounds](firmware/esphome/sounds/README.md).

@@ -120,7 +120,7 @@ Ready-made ESPHome setups in `firmware/esphome/`, put together from parts:
 - Alert plays in quiet hours and with Sounds off. Alfred does not send it yet.
 - Needs a speaker in the board's 2-pin socket, and `full_duplex: true` in the board file: the "listening" sound plays while the microphone already records.
 - Alfred leaves the first 0.7 s out when it looks for the end of a command, or that sound would end it (`CHIME_MS` in `integrations/esphome/voice.rs`). Longer sound: raise both.
-- Own sounds: replace the files in `sounds/`; 16 kHz, 16 bit, mono WAV.
+- Own sounds: replace the files in `sounds/`; 16 kHz, 16 bit, mono WAV. The ones there are made with Suno and are not under the Apache licence: [sounds/README.md](../firmware/esphome/sounds/README.md).
 
 ### Asking Alfred AI
 
