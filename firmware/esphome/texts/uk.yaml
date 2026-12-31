@@ -14,9 +14,16 @@ substitutions:
   text_unavailable: Недоступно
   text_scene: Сцена
   text_now: Зараз
+  text_was: Було
+  text_connecting: Підключаюся…
+  text_decimal: ","
   text_heating: гріє
   text_offline: Немає зв’язку з Alfred
   text_until: до
   text_from: з
   text_days: Нд,Пн,Вт,Ср,Чт,Пт,Сб
   text_sky: "sunny=Ясно|clear-night=Ясно|partlycloudy=Мінлива хмарність|cloudy=Хмарно|fog=Туман|rainy=Дощ|pouring=Злива|snowy=Сніг|snowy-rainy=Мокрий сніг|hail=Град|lightning=Гроза|lightning-rainy=Гроза|windy=Вітер|windy-variant=Вітер"
+  text_settings: Налаштування
+  text_brightness: Яскравість
+  text_volume: Гучність
+  text_sensitivity: Чутливість до голосу

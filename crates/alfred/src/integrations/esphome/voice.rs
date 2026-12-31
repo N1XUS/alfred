@@ -189,8 +189,10 @@ impl Satellite {
             }
         }
         let panel = sh.panel.lock().clone();
-        if let (Some(p), Some(answer)) = (panel, e.data["intent_output"]["response"]["speech"]["plain"]["speech"].as_str()) {
-            p.reply(&sh, answer).await?;
+        match (panel, e.kind.as_str()) {
+            (Some(p), "run-start") => p.listen(&sh.hub),
+            (Some(p), "intent-end") => p.result(&sh, &e.data["intent_output"]["response"]).await?,
+            _ => {}
         }
         if let Some((t, data)) = map_event(e, &self.base_url(&sh)) {
             sh.send(id::VOICE_ASSISTANT_EVENT_RESPONSE, &event_msg(t, data)).await?;

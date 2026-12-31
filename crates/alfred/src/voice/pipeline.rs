@@ -8,6 +8,7 @@ use super::wyoming::{self, AudioFmt, Event};
 use super::{Pipeline, TtsOutput, Voice};
 use crate::ai::Caller;
 use crate::i18n::Msg;
+use crate::intents::Outcome;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::sync::Arc;
@@ -161,10 +162,20 @@ async fn stages(voice: &Arc<Voice>, req: &mut RunRequest, em: &Emitter, out: &mu
             .converse(&text, out.conversation_id.clone(), req.caller.clone().with_language(Some(req.pipeline.language.clone())), offline)
             .await
             .map_err(|e| fail("intent-failed", format!("{e:#}")))?;
+        let (outcome, entities) = &r.outcome;
+        let (kind, data) = match outcome {
+            Outcome::Done => {
+                let success: Vec<Value> = entities.iter().map(|e| json!({ "type": "entity", "id": e })).collect();
+                ("action_done", json!({ "targets": [], "success": success, "failed": [] }))
+            }
+            Outcome::Answer => ("query_answer", json!({})),
+            Outcome::Unknown => ("error", json!({ "code": "no_intent_match" })),
+            Outcome::Failed => ("error", json!({ "code": "failed_to_handle" })),
+        };
         em.emit(
             "intent-end",
             json!({ "intent_output": {
-                "response": { "speech": { "plain": { "speech": r.reply, "extra_data": null } }, "language": p.language, "response_type": "action_done", "data": {} },
+                "response": { "speech": { "plain": { "speech": r.reply, "extra_data": null } }, "language": p.language, "response_type": kind, "data": data },
                 "conversation_id": r.conversation_id,
                 "continue_conversation": false,
             }, "processed_locally": r.local, "sent_to": r.sent_to, "i18n": r.i18n }),

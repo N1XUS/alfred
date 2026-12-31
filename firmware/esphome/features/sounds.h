@@ -17,7 +17,7 @@ struct Player {
   const uint8_t *at = nullptr;
   size_t left = 0;
   uint32_t since = 0;
-  size_t answer = 0;  // letters in the answer on the screen; 0: none, or it is spoken
+  const char *after = nullptr;  // the sound for the answer on the screen; none if it is spoken
 
   void start(const uint8_t *wav, size_t length) {
     if (length <= HEADER) return;
@@ -39,12 +39,6 @@ inline Player player;
 /// Is `hour` in the quiet hours? They may pass midnight; the same hour twice means none.
 inline bool within(int hour, int from, int until) {
   return from <= until ? hour >= from && hour < until : hour >= from || hour < until;
-}
-
-/// Percent to the level of the sound chip: 100 is the recording as it is, 0 silence, and equal
-/// steps sound equal (40 dB in between; the chip counts half decibels, 191 of 255 is 0 dB).
-inline float loudness(float percent) {
-  return percent <= 0 ? 0.0f : (191.0f - 0.8f * (100.0f - percent)) / 255.0f;
 }
 
 inline size_t letters(const std::string &s) {

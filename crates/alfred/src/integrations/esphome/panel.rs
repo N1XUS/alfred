@@ -25,6 +25,7 @@ use std::time::Duration;
 const ROOM: &str = "alfred_room";
 const TILE: &str = "alfred_tile";
 const REPLY: &str = "alfred_reply";
+const RESULT: &str = "alfred_result";
 const LAYOUT: &str = "alfred_layout";
 const SCREEN: &str = "alfred_screen";
 const WEATHER: &str = "alfred_weather";
@@ -35,6 +36,7 @@ const EVENT: &str = "esphome.alfred_panel";
 const ROOM_ARGS: &[&str] = &["rev", "count", "name", "temperature", "present"];
 const TILE_ARGS: &[&str] = &["rev", "slot", "icon", "name", "state", "unit", "value", "low", "high", "step", "now"];
 const REPLY_ARGS: &[&str] = &["words"];
+const RESULT_ARGS: &[&str] = &["kind", "words", "icon", "name", "state", "unit", "value", "before"];
 const LAYOUT_ARGS: &[&str] = &["blocks"];
 const SCREEN_ARGS: &[&str] = &["dim_after", "dim_level", "off_after"];
 const WEATHER_ARGS: &[&str] = &["sky", "temperature", "next", "when", "at", "days"];
@@ -42,13 +44,25 @@ const CURVE_ARGS: &[&str] = &["points", "at", "now", "next", "next_at", "from", 
 
 /// All of it, as the firmware must declare it.
 #[cfg(test)]
-pub const DECLARED: &[(&str, &[&str])] =
-    &[(ROOM, ROOM_ARGS), (TILE, TILE_ARGS), (REPLY, REPLY_ARGS), (LAYOUT, LAYOUT_ARGS), (SCREEN, SCREEN_ARGS), (WEATHER, WEATHER_ARGS), (CURVE, CURVE_ARGS)];
+pub const DECLARED: &[(&str, &[&str])] = &[
+    (ROOM, ROOM_ARGS),
+    (TILE, TILE_ARGS),
+    (REPLY, REPLY_ARGS),
+    (LAYOUT, LAYOUT_ARGS),
+    (SCREEN, SCREEN_ARGS),
+    (WEATHER, WEATHER_ARGS),
+    (CURVE, CURVE_ARGS),
+    (RESULT, RESULT_ARGS),
+];
 
 /// Devices a panel without a layout of its own shows.
 pub const MAX_TILES: usize = 12;
 /// Longest answer sent to a screen, in characters.
 const MAX_REPLY: usize = 600;
+/// A longer reply to a command says more than the device's card would.
+const SHORT_REPLY: usize = 80;
+/// Devices that tell their new state a moment after the command.
+const SLOW_DEVICE: Duration = Duration::from_millis(600);
 /// Several devices often change together (a scene): one round of updates for them.
 const SETTLE: Duration = Duration::from_millis(80);
 /// Rooms, names and new devices have no event of their own here.
@@ -66,6 +80,8 @@ pub struct Actions {
     room: u32,
     tile: u32,
     reply: u32,
+    /// Shows what came of a request, not only the words.
+    result: Option<u32>,
     more: Option<More>,
 }
 
@@ -102,7 +118,7 @@ impl Actions {
                 curve: key(CURVE, CURVE_ARGS)?,
             })
         };
-        Some(Self { room: key(ROOM, ROOM_ARGS)?, tile: key(TILE, TILE_ARGS)?, reply: key(REPLY, REPLY_ARGS)?, more: more() })
+        Some(Self { room: key(ROOM, ROOM_ARGS)?, tile: key(TILE, TILE_ARGS)?, reply: key(REPLY, REPLY_ARGS)?, result: key(RESULT, RESULT_ARGS), more: more() })
     }
 }
 
@@ -419,6 +435,16 @@ pub struct Panel {
     /// The layout on the board now, and a sign that it changed.
     layout: Mutex<Layout>,
     arranged: tokio::sync::Notify,
+    /// The room's devices when somebody began to speak.
+    before: Mutex<Vec<Tile>>,
+}
+
+fn shorten(words: &str) -> String {
+    let words = words.trim();
+    match words.char_indices().nth(MAX_REPLY) {
+        Some((end, _)) => format!("{}…", &words[..end]),
+        None => words.to_owned(),
+    }
 }
 
 fn text(s: &str) -> Arg {
@@ -509,11 +535,67 @@ impl Panel {
 
     /// The answer to a spoken request. Spoken replies carry it too, but need a voice.
     pub(super) async fn reply(&self, sh: &Shared, answer: &str) -> Result<()> {
-        let mut s: String = answer.trim().chars().take(MAX_REPLY).collect();
-        if answer.trim().chars().count() > MAX_REPLY {
-            s.push('…');
+        Self::run_action(sh, self.actions.reply, vec![text(&shorten(answer))]).await
+    }
+
+    /// Somebody begins to speak: how the room's devices are now.
+    pub(super) fn listen(&self, hub: &Hub) {
+        if self.actions.result.is_none() {
+            return;
         }
-        Self::run_action(sh, self.actions.reply, vec![text(&s)]).await
+        let (area, room, in_room) = room_of(hub, &self.device);
+        let who = principal(hub, &self.device, area);
+        *self.before.lock() = in_room.iter().filter(|e| usable(hub, &who, e)).filter_map(|e| hub.states.get(e).map(|s| tile(e, &s, &room))).collect();
+    }
+
+    /// The end of a spoken request (`response` of the pipeline's `intent-end`): what was done and
+    /// to which device, or the words.
+    pub(super) async fn result(&self, sh: &Shared, response: &Value) -> Result<()> {
+        let Some(words) = response["speech"]["plain"]["speech"].as_str() else { return Ok(()) };
+        match self.actions.result {
+            Some(action) => Self::run_action(sh, action, self.told(&sh.hub, response, &shorten(words)).await).await,
+            None => self.reply(sh, words).await,
+        }
+    }
+
+    /// Arguments of [`RESULT`].
+    async fn told(&self, hub: &Hub, response: &Value, words: &str) -> Vec<Arg> {
+        let kind = match (response["response_type"].as_str(), response["data"]["code"].as_str()) {
+            (Some("action_done"), _) => "done",
+            (Some("error"), Some("no_intent_match")) => "unknown",
+            (Some("error"), _) => "failed",
+            _ => "answer",
+        };
+        let ids: Vec<&str> = response["data"]["success"].as_array().into_iter().flatten().filter_map(|e| e["id"].as_str()).collect();
+        let card = match ids[..] {
+            [id] if kind == "done" && words.chars().count() <= SHORT_REPLY => self.card(hub, id).await,
+            _ => None,
+        };
+        let (icon, name, look, unit, value, before) = match &card {
+            Some((t, before)) => (t.icon, t.name.as_str(), t.look as i32, t.unit as i32, t.value, before.unwrap_or(UNKNOWN)),
+            None => ("", "", 0, 0, 0.0, UNKNOWN),
+        };
+        vec![text(kind), text(words), text(icon), text(name), int(look), int(unit), float(value), float(before)]
+    }
+
+    /// The device a command was about, and its number before if that is what changed. `None`: not
+    /// one a panel shows, or it does not (yet) tell anything new; then the words say it better.
+    async fn card(&self, hub: &Hub, id: &str) -> Option<(Tile, Option<f64>)> {
+        let old = self.before.lock().iter().find(|t| t.entity_id == id).cloned()?;
+        let (_, room, _) = room_of(hub, &self.device);
+        let until = tokio::time::Instant::now() + SLOW_DEVICE;
+        loop {
+            let t = tile(id, &hub.states.get(id)?, &room);
+            if t.look == Look::Run || (t.look, t.value) != (old.look, old.value) {
+                let was_on = |t: &Tile| domain_of(id) == "climate" || t.look == Look::On;
+                let number = t.unit != Unit::None && t.unit == old.unit && t.value != old.value && was_on(&old) && was_on(&t);
+                return Some((t, number.then_some(old.value)));
+            }
+            if tokio::time::Instant::now() >= until {
+                return None;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
     }
 
     /// Something was done on the screen.
@@ -560,7 +642,15 @@ impl Panel {
 /// After connecting: show the room, then keep it current for as long as the returned task lives.
 pub(super) async fn on_connected(sh: &Arc<Shared>, actions: Option<Actions>, device: String) -> Result<Option<AbortOnDrop>> {
     let Some(actions) = actions.filter(|_| sh.cfg.uses.screen) else { return Ok(None) };
-    let panel = Arc::new(Panel { actions, device, sent: Mutex::default(), again: Default::default(), layout: Mutex::default(), arranged: Default::default() });
+    let panel = Arc::new(Panel {
+        actions,
+        device,
+        sent: Mutex::default(),
+        again: Default::default(),
+        layout: Mutex::default(),
+        arranged: Default::default(),
+        before: Mutex::default(),
+    });
     *sh.panel.lock() = Some(panel.clone());
     sh.send(id::SUBSCRIBE_HOMEASSISTANT_SERVICES, &[]).await?;
     let mut rx = sh.hub.bus.subscribe();
@@ -705,5 +795,75 @@ mod tests {
         assert_eq!(n("Hallway lamp", "Hall"), "Hallway lamp");
         assert_eq!(n("Лампа", "Vi"), "Лампа");
         assert_eq!(n("Lamp", ""), "Lamp");
+    }
+
+    #[tokio::test]
+    async fn what_came_of_a_request() {
+        let (h, _d) = crate::testkit::hub();
+        let kitchen = h.registry.ensure_area("Kitchen").id;
+        let add = |name: &str, domain: &str, st: &str, a: Value| {
+            let e = h.register_entity("test", Some(&format!("{domain}{name}")), domain, name, None, Some("Kitchen"), None);
+            h.registry.update_entity(&e, |x| x.area_id = Some(kitchen.clone()));
+            h.set_state(&e, st, a.as_object().cloned().unwrap(), Context::new());
+            e
+        };
+        let dims = |b: f64| json!({ "friendly_name": "Kitchen Lamp", "supported_color_modes": ["brightness"], "brightness": b });
+        let lamp = add("Lamp", "light", "off", dims(0.0));
+        let heat = |t: f64| json!({ "friendly_name": "Heating", "temperature": t });
+        let heating = add("Heating", "climate", "heat", heat(20.5));
+        let lock = add("Lock", "lock", "locked", json!({ "friendly_name": "Lock" }));
+        let mut device = crate::core::registry::Device { id: "board".into(), ..Default::default() };
+        device.area_id = Some(kitchen.clone());
+        h.registry.upsert_device(device);
+
+        let actions = Actions { room: 1, tile: 2, reply: 3, result: Some(4), more: None };
+        let panel = Panel {
+            actions,
+            device: "board".into(),
+            sent: Mutex::default(),
+            again: Default::default(),
+            layout: Mutex::default(),
+            arranged: Default::default(),
+            before: Mutex::default(),
+        };
+        let done =
+            |ids: &[&String]| json!({ "response_type": "action_done", "data": { "success": ids.iter().map(|i| json!({ "id": i })).collect::<Vec<_>>() } });
+        let told = async |r: Value, words: &str| {
+            let a = panel.told(&h, &r, words).await;
+            (a[0].string_.clone(), a[1].string_.clone(), a[2].string_.clone(), a[3].string_.clone(), a[4].int_, a[6].float_, a[7].float_)
+        };
+        let words_only = |kind: &str| (kind.to_owned(), "Words".to_owned(), String::new(), String::new(), 0, 0.0, UNKNOWN as f32);
+
+        // Switched on: the device, without a number to compare.
+        panel.listen(&h);
+        h.set_state(&lamp, "on", dims(178.0).as_object().cloned().unwrap(), Context::new());
+        assert_eq!(told(done(&[&lamp]), "Words").await, ("done".into(), "Words".into(), "light".into(), "Lamp".into(), 1, 70.0, UNKNOWN as f32));
+        // Dimmed, and a new temperature: also what it was.
+        panel.listen(&h);
+        h.set_state(&lamp, "on", dims(102.0).as_object().cloned().unwrap(), Context::new());
+        h.set_state(&heating, "heat", heat(22.0).as_object().cloned().unwrap(), Context::new());
+        assert_eq!(told(done(&[&lamp]), "Words").await.6, 70.0);
+        let t = told(done(&[&heating]), "Words").await;
+        assert_eq!((t.2.as_str(), t.5, t.6), ("climate", 22.0, 20.5));
+        // Nothing new to tell, several devices, one a panel does not show, a long reply: the words.
+        panel.listen(&h);
+        assert_eq!(told(done(&[&lamp]), "Words").await, words_only("done"));
+        assert_eq!(told(done(&[&lamp, &heating]), "Words").await, words_only("done"));
+        assert_eq!(told(done(&[&lock]), "Words").await, words_only("done"));
+        h.set_state(&lamp, "off", dims(0.0).as_object().cloned().unwrap(), Context::new());
+        assert_eq!(told(done(&[&lamp]), &"long ".repeat(30)).await.2, "");
+        // The device answers a moment later.
+        panel.listen(&h);
+        let (hub, id, on) = (h.clone(), lamp.clone(), dims(255.0).as_object().cloned().unwrap());
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(150)).await;
+            hub.set_state(&id, "on", on, Context::new());
+        });
+        assert_eq!(told(done(&[&lamp]), "Words").await.4, 1);
+
+        for (code, kind) in [("no_intent_match", "unknown"), ("failed_to_handle", "failed")] {
+            assert_eq!(told(json!({ "response_type": "error", "data": { "code": code } }), "Words").await, words_only(kind));
+        }
+        assert_eq!(told(json!({ "response_type": "query_answer", "data": {} }), "Words").await, words_only("answer"));
     }
 }

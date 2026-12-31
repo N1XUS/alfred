@@ -229,6 +229,8 @@ async fn full_voice_run_controls_device_and_serves_tts() {
     );
     assert_eq!(h.hub.states.get("light.kitchen_light").unwrap().state, "on");
     assert!(out.reply.unwrap().contains("Turned on"));
+    let response = &ev[6].data["intent_output"]["response"];
+    assert_eq!((&response["response_type"], &response["data"]["success"][0]["id"]), (&json!("action_done"), &json!("light.kitchen_light")));
     let tts = out.tts.unwrap();
     assert_eq!(ev[8].data["tts_output"]["url"], json!(tts.url));
     let path = h.voice.tts_cache.resolve(&tts.token).unwrap();

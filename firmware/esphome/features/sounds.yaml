@@ -46,20 +46,6 @@ switch:
 
 number:
   - platform: template
-    id: volume
-    name: Volume                   # spoken answers too
-    icon: mdi:volume-medium
-    entity_category: config
-    unit_of_measurement: "%"
-    min_value: 0
-    max_value: 100
-    step: 5
-    initial_value: 80
-    restore_value: true
-    optimistic: true
-    on_value:
-      - lambda: id(loudspeaker).set_volume(alfred::loudness(x));
-  - platform: template
     id: quiet_from
     name: Quiet from               # the same hour in both: never quiet
     icon: mdi:weather-night
@@ -90,6 +76,7 @@ api:
         condition:
           switch.is_on: connection_sounds_on
         then:
+          - delay: 2s                # the board switches its amplifier on when the microphone runs
           - script.execute: { id: play_sound, sound: connected, always: false }
   actions:
     - action: alfred_sound         # `alert` also plays in quiet hours and with sounds switched off
@@ -105,30 +92,36 @@ voice_assistant:
         then:
           - script.execute: { id: play_sound, sound: offline, always: false }
   on_listening:
-    - lambda: alfred::player.answer = 0;
+    - lambda: alfred::player.after = nullptr;
     - script.execute: { id: play_sound, sound: listening, always: false }
   on_tts_stream_start:             # spoken answers need no sound of their own
-    - lambda: alfred::player.answer = 0;
+    - lambda: alfred::player.after = nullptr;
   on_error:
-    - lambda: alfred::player.answer = 0;
+    - lambda: alfred::player.after = nullptr;
     - script.execute:
         id: play_sound
         sound: !lambda 'return code == "stt-no-text-recognized" ? "unknown" : "failed";'
         always: false
-  on_end:                          # a few words: done; more: something to read
+  on_end:
     - if:
         condition:
-          lambda: return alfred::player.answer > 0;
+          lambda: return alfred::player.after != nullptr;
         then:
           - script.execute:
               id: play_sound
-              sound: !lambda 'return alfred::player.answer > 80 ? "reply" : "done";'
+              sound: !lambda return alfred::player.after;
               always: false
 
 script:
-  - id: !extend show_reply
+  - id: !extend show_reply         # a few words: done; more: something to read
     then:
-      - lambda: alfred::player.answer = alfred::letters(text);
+      - lambda: 'if (!alfred::voice.answered) alfred::player.after = alfred::letters(text) > 80 ? "reply" : "done";'
+  - id: !extend show_result
+    then:
+      - lambda: 'alfred::player.after = kind == "answer" ? "reply" : kind == "unknown" ? "unknown" : kind == "failed" ? "failed" : "done";'
+  - id: !extend volume_changed
+    then:
+      - script.execute: { id: play_sound, sound: done, always: true }
   - id: !extend tile_tapped
     then:
       - if:

@@ -71,13 +71,16 @@ Ready-made ESPHome setups in `firmware/esphome/`, put together from parts:
 - Needs voice commands on: Settings → Voice. Put the panel in a room there; without a room it controls nothing.
 - "Hey Alfred" or a tap starts listening; a tap while listening stops it.
 - Wake word: community model (github.com/TaterTotterson/microWakeWords; trained on English voices, no licence stated, so it is linked and not copied here). Another one: set `wake_word_model` in the device file, for example `hey_jarvis`.
+- Misses you: raise "Wake word sensitivity" (on the board's page; touch panel: gear). Wakes by itself: lower it. Starts at 15 % (`es3c28p-uk`: 50 %); kept over restarts and updates.
+- Percent → how sure the model must be: 5 % = 99 %, 15 % = 97 %, 50 % = 90 %, 100 % = 80 %.
 - Wake word is said in English; the command itself is in the hub's voice language.
 - Reply text and speech need a voice (Piper) in the pipeline. Without one the command runs, the screen shows what was heard.
 - Not there yet: announcements, battery level.
 
 ## Touch panel
 
-- Screen = 4 × 6 cells of blocks; up to 3 room pages (swipe) and one resting screen.
+- Screen = 4 × 6 cells of blocks; up to 3 room pages (swipe) and one resting screen. Below them, always: page dots and a gear.
+- Gear → brightness (25–100 %), volume (plays a sound), voice sensitivity. Same values on the board's page in Alfred. Closes when the screen dims or a voice command starts; on a dimmed screen the first touch only wakes.
 - Arrange: Devices → Integrations → the board → Settings → Screen. Drag moves (blocks in the way trade places or shift), a corner resizes; keyboard: arrows, Shift + arrows, Delete. No reinstall needed.
 - Blocks: devices (light, switch, heating, blinds, fan, scene, music), sliders (brightness, heating, blinds, fan, volume), clock, weather, next days, temperature plan (measured, then what the heating plans), room temperature, microphone.
 - Not arranged: Alfred lays out the room itself and follows its changes, up to 12 devices; scripts and music only when picked.
@@ -88,7 +91,27 @@ Ready-made ESPHome setups in `firmware/esphome/`, put together from parts:
 - The board can be that sensor itself: add `presence: !include features/presence.yaml` to `packages` (docs/wifi-sensing.md; it can also notice people behind a wall).
 - Rights: the panel acts as its room, like its voice commands. No locks, garage doors or alarms; the hub checks every touch. Anyone standing at it can use it.
 - Time zone: that of the computer that built the firmware; set `timezone` under `time:` to change it.
-- How it works: the firmware declares the actions `alfred_room`, `alfred_tile`, `alfred_reply`, `alfred_layout`, `alfred_screen`, `alfred_weather`, `alfred_curve`; touches come back as the event `esphome.alfred_panel` (`rev`, `slot`, `do`, `value`). Code: `integrations/esphome/panel.rs`, `screens/panel.h`. Layouts: `layout.rs`, weather and curve: `outlook.rs`. Both sides must match; firmware with only the first three keeps its fixed tiles until it is installed again.
+- How it works: the firmware declares the actions `alfred_room`, `alfred_tile`, `alfred_reply`, `alfred_layout`, `alfred_screen`, `alfred_weather`, `alfred_curve`, `alfred_result`; touches come back as the event `esphome.alfred_panel` (`rev`, `slot`, `do`, `value`). Code: `integrations/esphome/panel.rs`, `screens/panel.h`. Layouts: `layout.rs`, weather and curve: `outlook.rs`. Both sides must match; firmware with only the first three keeps its fixed tiles until it is installed again.
+
+### Voice screen
+
+- Listening: a ring that moves with the voice. Thinking: it tightens and turns. `screens/orb.h` draws it, 160×160, from tables in internal RAM (64 KB; in PSRAM they slow down the wake word). A result stands still after 1.5 s, for the same reason.
+- Result:
+
+| Case | Shape | Below |
+|---|---|---|
+| done, one device | green check | device and its state |
+| number changed | green ring with the number | device and the number before |
+| done, several devices or a long reply | green check | reply |
+| answer | small ring | text, can be scrolled |
+| not understood | amber triangle | reply |
+| failed | red cross | what failed |
+
+- Alfred sends it as `alfred_result` (`kind`, `words`, `icon`, `name`, `state`, `unit`, `value`, `before`; `before` −999: no number to compare). Device shown only if its state changed within 0.6 s, else the reply.
+- Firmware without `alfred_result` gets `alfred_reply`: the text only.
+- After power-on: turning ring and "Connecting…", from before Wi-Fi starts. No Alfred after 45 s: the offline screen.
+- Wake word starts again 1.5 s after a result (`wake_word_pause`): the ring's last movement needs the board.
+- Only `orb.h` is compiled for speed (`#pragma GCC optimize`). `compiler_optimization: PERF` for the whole firmware made the wake word lose sound about once a second, also at rest. Check after changes: no `Not enough free bytes in ring buffer` in the board's log, at rest and after a command.
 
 ### Sounds
 
@@ -115,7 +138,7 @@ Ready-made ESPHome setups in `firmware/esphome/`, put together from parts:
 | Screen ILI9341V (SPI) | SCLK 12, MOSI 11, MISO 13, CS 10, DC 46, backlight 45; reset shared with the chip |
 | Touch FT6336 (I2C 0x38) | SDA 16, SCL 15, INT 17, RST 18 |
 | Sound ES8311 (I2C 0x18, same bus) | MCLK 4, BCLK 5, LRCLK 7, speaker data 8, microphone data 6 |
-| Amplifier | 1, low = on |
+| Amplifier | 1, low = on; the firmware turns it on once the microphone runs, or the speaker croaks at power-on |
 | RGB LED | 42 |
 | Battery level | 9 |
 | microSD | CLK 38, CMD 40, D0–D3 39 41 48 47 |
