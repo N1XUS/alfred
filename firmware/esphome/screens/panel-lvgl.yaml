@@ -2,16 +2,56 @@
 # over them, a resting screen when nobody uses it.
 # Alfred sends what is where: Devices → Integrations → the board → Settings → Screen.
 #
-# The board file provides the display, the touchscreen, and the scripts `screen_dim` and
-# `screen_bright`.
+# The board file provides the display, the touchscreen, the light `backlight`, and the scripts
+# `screen_dim` and `screen_bright`. It needs features/voice.yaml.
+
+substitutions:
+  wake_word_pause: 1500ms          # as long as a result moves, see `Orb::still`
 
 esphome:
   includes:
     - screens/panel.h
+    - screens/orb.h
+  on_boot:
+    - priority: 380                  # after the screen; before Wi-Fi, which can take a while
+      then:
+        - lambda: |-
+            alfred::orb.begin(esphome::RAMAllocator<uint32_t>(esphome::RAMAllocator<uint32_t>::ALLOC_INTERNAL).allocate(alfred::Orb::TABLES / 4 + 1));
+            alfred::decimal = "${text_decimal}"[0];
+        - script.execute: { id: voice_shows, words: "${text_connecting}", look: !lambda "return alfred::Orb::THINKING;", hint: "" }
+        - delay: 45s
+        - if:
+            condition:
+              not:
+                api.connected:
+            then:
+              - script.execute: show_offline
+
+# The ring moves with your voice.
+microphone:
+  - id: !extend mic
+    on_data:
+      - lambda: if (alfred::voice.shown) alfred::orb.hear(alfred::loud(x));
 
 time:
   - platform: homeassistant        # the clock comes from Alfred
     id: clock_time
+
+number:
+  - platform: template
+    id: volume
+    name: Volume                   # spoken answers too
+    icon: mdi:volume-medium
+    entity_category: config
+    unit_of_measurement: "%"
+    min_value: 0
+    max_value: 100
+    step: 5
+    initial_value: 80
+    restore_value: true
+    optimistic: true
+    on_value:
+      - lambda: id(loudspeaker).set_volume(alfred::loudness(x));
 
 font:
   - file: gfonts://Roboto
@@ -29,6 +69,11 @@ font:
     size: 26
     bpp: 4
     glyphs: "0123456789:.,-–−°% "
+  - file: gfonts://Roboto
+    id: orb_font
+    size: 31
+    bpp: 4
+    glyphs: "0123456789:.,-–−°%"
   - file: gfonts://Roboto
     id: middle_font
     size: 38
@@ -53,7 +98,7 @@ font:
     id: small_icon_font
     size: 20
     bpp: 4
-    glyphs: ["\U0000e429", "\U0000e81a", "\U0000f159", "\U0000f172", "\U0000e818", "\U0000f176", "\U0000e2cd", "\U0000f67f", "\U0000ebdb", "\U0000efd8", "\U0000f15c"]
+    glyphs: ["\U0000e8b8", "\U0000e518", "\U0000e050", "\U0000e023", "\U0000e429", "\U0000e81a", "\U0000f159", "\U0000f172", "\U0000e818", "\U0000f176", "\U0000e2cd", "\U0000f67f", "\U0000ebdb", "\U0000efd8", "\U0000f15c"]
   - file: gfonts://Material Symbols Outlined
     id: big_icon_font
     size: 48
@@ -128,8 +173,26 @@ api:
         - script.execute:
             id: show_reply
             text: !lambda return words;
+    # What came of a spoken request. `kind`: done, answer, unknown, failed. With an icon: the
+    # device it was about, as it is now; `before` is its number before that.
+    - action: alfred_result
+      variables: { kind: string, words: string, icon: string, name: string, state: int, unit: int, value: float, before: float }
+      then:
+        - lambda: |-
+            alfred::voice.about = {icon, name, (int) state, (int) unit, value};
+            alfred::voice.before = before;
+        - script.execute: { id: show_result, kind: !lambda return kind;, text: !lambda return words; }
 
 interval:
+  - interval: 50ms
+    then:
+      - lambda: |-
+          static uint32_t last = 0;
+          if (!alfred::voice.shown || alfred::panel.dark || alfred::orb.still()) return;
+          uint32_t now = millis();
+          alfred::orb.draw(reinterpret_cast<uint16_t *>(lv_canvas_get_draw_buf(id(orb_canvas))->data), (now - last) / 1000.0f);
+          last = now;
+          lv_obj_invalidate(id(orb_canvas));
   - interval: 1s
     then:
       - lambda: |-
@@ -153,6 +216,7 @@ interval:
 
 lvgl:
   bg_color: 0x181410
+  buffer_size: 12%                 # small enough for the fast memory
   style_definitions:
     - id: round_style
       bg_color: 0x2A2623
@@ -297,30 +361,18 @@ lvgl:
             on_short_click:
               - script.execute: voice_tapped
             widgets:
-              - obj:
-                  id: voice_mic
-                  align: TOP_MID
-                  y: 56
-                  width: 96
-                  height: 96
-                  radius: 48
-                  bg_color: 0xB4532A
-                  bg_opa: COVER
-                  border_width: 0
-                  scrollable: false
-                  clickable: false
-                  hidden: true
-                  widgets:
-                    - label: { align: CENTER, text_font: big_icon_font, text_color: 0xFFFFFF, text: "\U0000e029" }
+              - canvas: { id: orb_canvas, align: TOP_MID, y: 48, width: 160, height: 160, hidden: true, clickable: false }
+              - label: { id: orb_value, align: TOP_MID, y: 106, text_font: middle_font, text: "" }
+              - label: { id: orb_unit, text_font: middle_font, text: "" }
               - label: { id: heard, align: TOP_MID, y: 14, width: 212, max_height: 38, long_mode: DOT, text_align: CENTER, text_font: small_font, text_color: 0xB5ABA2, text: "" }
-              - label: { id: status, align: CENTER, y: 30, width: 212, long_mode: WRAP, text_align: CENTER, text_font: text_font, text: "${text_offline}" }
+              - label: { id: status, align: TOP_MID, y: 214, width: 212, max_height: 57, long_mode: DOT, text_align: CENTER, text_font: text_font, text: "${text_connecting}" }
               - obj:               # an answer can be longer than the screen
                   id: answer_box
                   hidden: true
                   x: 0
-                  y: 60
+                  y: 130
                   width: 240
-                  height: 216
+                  height: 138
                   styles: layer_style
                   pad_left: 14
                   pad_right: 14
@@ -329,9 +381,137 @@ lvgl:
                     - script.execute: voice_tapped
                   widgets:
                     - label: { id: answer, width: 212, long_mode: WRAP, text_font: text_font, text: "" }
-              - label: { id: voice_hint, align: BOTTOM_MID, y: -14, text_font: small_font, text_color: 0xB5ABA2, text: "" }
+              - obj:               # the device a command was about
+                  id: result_card
+                  hidden: true
+                  align: BOTTOM_MID
+                  y: -28
+                  width: 212
+                  height: 66
+                  styles: round_style
+                  radius: 20
+                  pad_all: 0
+                  scrollable: false
+                  clickable: false
+                  widgets:
+                    - label: { id: result_icon, align: LEFT_MID, x: 16, text_font: icon_font, text: "" }
+                    - label: { id: result_name, x: 58, y: 12, width: 142, long_mode: DOT, text_font: text_font, text: "" }
+                    - label: { id: result_state, x: 58, y: 35, width: 142, long_mode: DOT, text_font: small_font, text: "" }
+              - label: { id: voice_hint, align: BOTTOM_MID, y: -30, text_font: small_font, text_color: 0xB5ABA2, text: "" }
+
+        - button:                  # on every screen
+            id: settings_button
+            align: BOTTOM_RIGHT
+            width: 48
+            height: 30
+            styles: round_style
+            bg_opa: TRANSP
+            on_click:
+              - if:
+                  condition:
+                    lambda: return alfred::panel.dimmed;
+                  then:            # the first touch only wakes it
+                    - script.execute: wake_rest
+                  else:
+                    - script.execute: open_settings
+            widgets:
+              - label: { align: CENTER, text_font: small_icon_font, text_color: 0xB5ABA2, text: "\U0000e8b8" }
+
+        - obj:                     # the board itself
+            id: settings_layer
+            hidden: true
+            width: 240
+            height: 320
+            styles: layer_style
+            scrollable: false
+            clickable: true
+            gesture_bubble: false  # sliding is not turning the page
+            widgets:
+              - button:
+                  x: 0
+                  y: 0
+                  width: 56
+                  height: 48
+                  styles: round_style
+                  bg_opa: TRANSP
+                  on_click:
+                    - lvgl.widget.hide: settings_layer
+                  widgets:
+                    - label: { align: CENTER, text_font: icon_font, text: "\U0000e5c4" }
+              - label: { x: 58, y: 14, width: 174, long_mode: DOT, text_font: text_font, text: "${text_settings}" }
+              - label: { x: 14, y: 58, text_font: small_icon_font, text_color: 0xB5ABA2, text: "\U0000e518" }
+              - label: { x: 42, y: 59, width: 140, height: 18, long_mode: DOT, text_font: small_font, text: "${text_brightness}" }
+              - label: { id: brightness_value, align: TOP_RIGHT, x: -14, y: 58, text_font: text_font, text: "" }
+              - slider:
+                  id: brightness_slider
+                  align: TOP_MID
+                  y: 94
+                  width: 196
+                  height: 16
+                  min_value: 25
+                  max_value: 100
+                  bg_color: 0x4A433E
+                  bg_opa: COVER
+                  indicator: { bg_color: 0xB4532A, bg_opa: COVER }
+                  knob: { bg_color: 0xF4EFEA, bg_opa: COVER, pad_all: 6 }
+                  on_change:
+                    - lambda: lv_label_set_text(id(brightness_value), alfred::percent(x).c_str());
+                    - light.turn_on: { id: backlight, brightness: !lambda "return alfred::fives(x) / 100.0f;", transition_length: 0s }
+              - label: { x: 14, y: 144, text_font: small_icon_font, text_color: 0xB5ABA2, text: "\U0000e050" }
+              - label: { x: 42, y: 145, width: 140, height: 18, long_mode: DOT, text_font: small_font, text: "${text_volume}" }
+              - label: { id: volume_value, align: TOP_RIGHT, x: -14, y: 144, text_font: text_font, text: "" }
+              - slider:
+                  id: volume_slider
+                  align: TOP_MID
+                  y: 180
+                  width: 196
+                  height: 16
+                  min_value: 0
+                  max_value: 100
+                  bg_color: 0x4A433E
+                  bg_opa: COVER
+                  indicator: { bg_color: 0xB4532A, bg_opa: COVER }
+                  knob: { bg_color: 0xF4EFEA, bg_opa: COVER, pad_all: 6 }
+                  on_change:
+                    - lambda: lv_label_set_text(id(volume_value), alfred::percent(x).c_str());
+                  on_release:
+                    - number.set: { id: volume, value: !lambda "return alfred::fives(x);" }
+                    - script.execute: volume_changed
+              - label: { x: 14, y: 230, text_font: small_icon_font, text_color: 0xB5ABA2, text: "\U0000e023" }
+              - label: { x: 42, y: 231, width: 140, height: 18, long_mode: DOT, text_font: small_font, text: "${text_sensitivity}" }
+              - label: { id: sensitivity_value, align: TOP_RIGHT, x: -14, y: 230, text_font: text_font, text: "" }
+              - slider:
+                  id: sensitivity_slider
+                  align: TOP_MID
+                  y: 266
+                  width: 196
+                  height: 16
+                  min_value: 5
+                  max_value: 100
+                  bg_color: 0x4A433E
+                  bg_opa: COVER
+                  indicator: { bg_color: 0xB4532A, bg_opa: COVER }
+                  knob: { bg_color: 0xF4EFEA, bg_opa: COVER, pad_all: 6 }
+                  on_change:
+                    - lambda: lv_label_set_text(id(sensitivity_value), alfred::percent(x).c_str());
+                  on_release:
+                    - number.set: { id: wake_word_sensitivity, value: !lambda "return alfred::fives(x);" }
 
 script:
+  - id: volume_changed             # features/sounds.yaml plays a sound, to hear how loud it is
+    then: []
+
+  - id: open_settings
+    then:
+      - lvgl.slider.update: { id: brightness_slider, value: !lambda "return alfred::fives(id(backlight).remote_values.get_brightness() * 100);" }
+      - lvgl.slider.update: { id: volume_slider, value: !lambda "return alfred::fives(id(volume).state);" }
+      - lvgl.slider.update: { id: sensitivity_slider, value: !lambda "return alfred::fives(id(wake_word_sensitivity).state);" }
+      - lambda: |-
+          lv_label_set_text(id(brightness_value), alfred::percent(id(backlight).remote_values.get_brightness() * 100).c_str());
+          lv_label_set_text(id(volume_value), alfred::percent(id(volume).state).c_str());
+          lv_label_set_text(id(sensitivity_value), alfred::percent(id(wake_word_sensitivity).state).c_str());
+      - lvgl.widget.show: settings_layer
+
   - id: draw
     then:
       - lambda: |-
@@ -453,6 +633,7 @@ script:
 
   - id: rest                       # nobody uses it and nobody is here
     then:
+      - lvgl.widget.hide: settings_layer
       - lvgl.widget.hide: detail_layer
       - lvgl.widget.show: rest_layer
       - lvgl.widget.show: rest_cover
@@ -487,6 +668,7 @@ script:
 
   - id: wake_screen                # spoken to
     then:
+      - lvgl.widget.hide: settings_layer
       - lvgl.widget.hide: rest_layer
       - script.execute: { id: light_up, always: true }
 
@@ -499,7 +681,7 @@ script:
     then:
       - if:
           condition:
-            lambda: return !lv_obj_has_flag(id(voice_mic), LV_OBJ_FLAG_HIDDEN);
+            lambda: return alfred::voice.shown && alfred::voice.look == alfred::Orb::LISTENING;
           then:
             - script.execute: talk   # stops while it listens
           else:
@@ -509,47 +691,108 @@ script:
                   - script.execute: show_idle
 
   # What features/voice.yaml calls.
-  - id: voice_shows
-    parameters: { words: string, mic: bool, hint: string }
+  - id: voice_shows                # `look`: an alfred::Orb::Look, or -1 for words without the ring
+    parameters: { words: string, look: int, hint: string }
     then:
       - script.execute: wake_screen
       - lambda: |-
+          auto &v = alfred::voice;
+          bool answer = look == alfred::Orb::ANSWER, ring = look >= 0;
+          if (ring) alfred::orb.look((alfred::Orb::Look) look, !v.shown);
+          v.look = look;
+          v.shown = ring;
+          lv_obj_set_y(id(orb_canvas), answer ? 8 : 48);
+          alfred::show(id(orb_canvas), ring);
+          lv_label_set_text(id(orb_value), "");
+          lv_label_set_text(id(orb_unit), "");
           lv_label_set_text(id(status), words.c_str());
+          lv_obj_set_y(id(status), ring ? 214 : 150);
           lv_label_set_text(id(voice_hint), hint.c_str());
-          lv_obj_add_flag(id(answer_box), LV_OBJ_FLAG_HIDDEN);
-          lv_obj_remove_flag(id(status), LV_OBJ_FLAG_HIDDEN);
-          if (mic) lv_obj_remove_flag(id(voice_mic), LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(id(voice_mic), LV_OBJ_FLAG_HIDDEN);
-          lv_obj_remove_flag(id(voice_layer), LV_OBJ_FLAG_HIDDEN);
+          alfred::show(id(status), true);
+          alfred::show(id(answer_box), false);
+          alfred::show(id(result_card), false);
+          alfred::show(id(voice_layer), true);
   - id: show_offline
     then:
       - lvgl.label.update: { id: heard, text: "" }
-      - script.execute: { id: voice_shows, words: "${text_offline}", mic: false, hint: "" }
+      - script.execute: { id: voice_shows, words: "${text_offline}", look: !lambda "return alfred::Orb::UNKNOWN;", hint: "" }
   - id: show_idle
     then:
-      - lambda: lv_display_trigger_activity(nullptr);
+      - lambda: |-
+          lv_display_trigger_activity(nullptr);
+          alfred::voice.shown = false;
       - lvgl.widget.hide: voice_layer
   - id: show_listening
     then:
+      - lambda: alfred::voice.answered = false;
       - lvgl.label.update: { id: heard, text: "" }
-      - script.execute: { id: voice_shows, words: "${text_listening}", mic: true, hint: "${text_tap_stop}" }
+      - script.execute: { id: voice_shows, words: "${text_listening}", look: !lambda "return alfred::Orb::LISTENING;", hint: "${text_tap_stop}" }
   - id: show_heard
     parameters: { text: string }
     then:
       - lvgl.label.update: { id: heard, text: !lambda return text; }
-      - script.execute: { id: voice_shows, words: "${text_thinking}", mic: false, hint: "" }
+      - script.execute: { id: voice_shows, words: "${text_thinking}", look: !lambda "return alfred::Orb::THINKING;", hint: "" }
+  # An answer to read. A spoken one arrives here once more, after `show_result`.
   - id: show_reply
     parameters: { text: string }
     then:
-      - script.execute: { id: voice_shows, words: "", mic: false, hint: "${text_tap_close}" }
       - lambda: |-
+          if (alfred::voice.answered) return;
+          id(voice_shows).execute("", alfred::Orb::ANSWER, "${text_tap_close}");
           id(read_ms) = std::min<int>(60000, 6000 + (int) text.size() * 40);
+          lv_obj_set_style_text_align(id(answer), text.size() > 120 ? LV_TEXT_ALIGN_LEFT : LV_TEXT_ALIGN_CENTER, 0);
           lv_label_set_text(id(answer), text.c_str());
           lv_obj_scroll_to_y(id(answer_box), 0, LV_ANIM_OFF);
-          lv_obj_add_flag(id(status), LV_OBJ_FLAG_HIDDEN);
-          lv_obj_remove_flag(id(answer_box), LV_OBJ_FLAG_HIDDEN);
+          alfred::show(id(status), false);
+          alfred::show(id(answer_box), true);
+  - id: show_result
+    parameters: { kind: string, text: string }
+    then:
+      - lambda: |-
+          auto &v = alfred::voice;
+          if (kind == "answer") {
+            id(show_reply).execute(text);
+            v.answered = true;
+            return;
+          }
+          v.answered = true;
+          if (kind != "done") {
+            id(voice_shows).execute(text, kind == "failed" ? alfred::Orb::FAILED : alfred::Orb::UNKNOWN, "${text_tap_close}");
+            id(read_ms) = std::min<int>(20000, 4000 + (int) text.size() * 40);
+            return;
+          }
+          const auto &t = v.about;
+          bool device = !t.icon.empty(), number = device && v.before > alfred::UNKNOWN;
+          // The ring stays around a number; everything else is a check mark.
+          id(voice_shows).execute(device ? "" : text, number ? alfred::Orb::VALUE : alfred::Orb::DONE, "");
+          id(read_ms) = device ? 4000 : std::min<int>(20000, 3500 + (int) text.size() * 30);
+          if (!device) return;
+          if (number) {
+            // The degree sign is so light that the digits alone must stand in the middle of the ring.
+            bool degrees = t.unit == alfred::DEGREES;
+            std::string words = alfred::number(t.value, alfred::NONE);
+            auto *font = degrees && words.size() <= 2 ? id(middle_font)->get_lv_font() : id(orb_font)->get_lv_font();
+            if (!degrees) words += "%";
+            lv_obj_set_style_text_font(id(orb_value), font, 0);
+            lv_label_set_text(id(orb_value), words.c_str());
+            lv_obj_align(id(orb_value), LV_ALIGN_TOP_MID, degrees ? -3 : 0, 128 - lv_font_get_line_height(font) / 2);
+            lv_obj_set_style_text_font(id(orb_unit), font, 0);
+            lv_label_set_text(id(orb_unit), degrees ? "°" : "");
+            lv_obj_align_to(id(orb_unit), id(orb_value), LV_ALIGN_OUT_RIGHT_TOP, 0, 0);
+          }
+          bool on = t.state == alfred::ON || t.state == alfred::RUN;
+          lv_obj_set_style_bg_color(id(result_card), lv_color_hex(on ? alfred::ACCENT : alfred::CARD), 0);
+          lv_label_set_text(id(result_icon), alfred::symbol(t.icon));
+          lv_label_set_text(id(result_name), t.name.c_str());
+          std::string state = number ? ("${text_was} " + alfred::number(v.before, t.unit)) : alfred::panel.state_text(t);
+          lv_label_set_text(id(result_state), state.c_str());
+          // A name alone stands in the middle of the card.
+          lv_obj_set_y(id(result_name), state.empty() ? 23 : 12);
+          alfred::show(id(status), false);
+          alfred::show(id(result_card), true);
   - id: show_unknown
     then:
-      - script.execute: { id: voice_shows, words: "${text_unknown}", mic: false, hint: "" }
+      - script.execute: { id: voice_shows, words: "${text_unknown}", look: !lambda "return alfred::Orb::UNKNOWN;", hint: "" }
   - id: show_failed
     then:
-      - script.execute: { id: voice_shows, words: "${text_failed}", mic: false, hint: "" }
+      - script.execute: { id: voice_shows, words: "${text_failed}", look: !lambda "return alfred::Orb::FAILED;", hint: "" }

@@ -8,10 +8,12 @@
 # Anything that should start listening (a button, a tap) runs the script `talk`.
 
 substitutions:
-  # Community model, pinned to a version. If it misses you or wakes by itself, adjust the
-  # cutoff (higher = fewer false wake-ups), or use an official one: hey_jarvis, okay_nabu.
+  # Community model, pinned to a version. If it misses you or wakes by itself, change
+  # "Wake word sensitivity" on the board or in Alfred, or use an official one: hey_jarvis, okay_nabu.
   wake_word_model: https://github.com/TaterTotterson/microWakeWords/raw/022fd4bdf98a61570ce8fffa6fe52482e1629e9d/microWakeWords/hey_alfred.json
-  wake_word_cutoff: 97%
+  wake_word_sensitivity: "15"      # percent, until someone changes it; see the number below
+  # A screen that moves when a result comes needs the board for itself for a moment.
+  wake_word_pause: 0ms
 
 globals:
   - id: read_ms
@@ -21,12 +23,28 @@ globals:
 micro_wake_word:
   id: wake_word_detector
   models:
-    - model: ${wake_word_model}
-      probability_cutoff: ${wake_word_cutoff}
+    - id: wake_word_model
+      model: ${wake_word_model}
   vad:                             # ignore sounds that are not speech
   on_wake_word_detected:
     - voice_assistant.start:
         wake_word: !lambda return wake_word;
+
+number:
+  - platform: template
+    id: wake_word_sensitivity
+    name: Wake word sensitivity    # higher: hears you more often, and wakes by itself more often
+    icon: mdi:ear-hearing
+    entity_category: config
+    unit_of_measurement: "%"
+    min_value: 5                   # the model must be 99 % sure
+    max_value: 100                 # 80 % is enough
+    step: 5
+    initial_value: ${wake_word_sensitivity}
+    restore_value: true
+    optimistic: true
+    on_value:
+      - lambda: id(wake_word_model).set_probability_cutoff((uint8_t) ((1.0f - x / 500.0f) * 255));
 
 voice_assistant:
   id: assistant
@@ -36,6 +54,7 @@ voice_assistant:
   noise_suppression_level: 2
   auto_gain: 31dBFS
   on_client_connected:
+    - lambda: id(read_ms) = 500;   # nothing to read
     - script.execute: ready
   on_client_disconnected:
     - micro_wake_word.stop
@@ -87,6 +106,7 @@ script:
               - not:
                   speaker.is_playing: loudspeaker
           timeout: 60s
+      - delay: ${wake_word_pause}
       - if:
           condition:
             not:

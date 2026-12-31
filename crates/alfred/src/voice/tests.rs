@@ -154,6 +154,20 @@ async fn go_paced(
     vad: bool,
     paced: bool,
 ) -> (pipeline::RunOutcome, Vec<PipelineEvent>) {
+    go_after_chime(h, start, end, text, chunks, vad, paced, 0).await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn go_after_chime(
+    h: &H,
+    start: Stage,
+    end: Stage,
+    text: Option<&str>,
+    chunks: Vec<Vec<u8>>,
+    vad: bool,
+    paced: bool,
+    chime_ms: usize,
+) -> (pipeline::RunOutcome, Vec<PipelineEvent>) {
     let (atx, arx) = mpsc::channel(4096);
     if paced {
         tokio::spawn(async move {
@@ -181,6 +195,7 @@ async fn go_paced(
         audio: Some(arx),
         sample_rate: 16000,
         vad,
+        chime_ms,
         max_gain_db: 0.0,
         run_start_extra: Default::default(),
     };
@@ -214,6 +229,8 @@ async fn full_voice_run_controls_device_and_serves_tts() {
     );
     assert_eq!(h.hub.states.get("light.kitchen_light").unwrap().state, "on");
     assert!(out.reply.unwrap().contains("Turned on"));
+    let response = &ev[6].data["intent_output"]["response"];
+    assert_eq!((&response["response_type"], &response["data"]["success"][0]["id"]), (&json!("action_done"), &json!("light.kitchen_light")));
     let tts = out.tts.unwrap();
     assert_eq!(ev[8].data["tts_output"]["url"], json!(tts.url));
     let path = h.voice.tts_cache.resolve(&tts.token).unwrap();
@@ -222,6 +239,29 @@ async fn full_voice_run_controls_device_and_serves_tts() {
     // VAD ended the utterance before the trailing silence was all sent? It must end at ~0.8 s of quiet.
     let end_ms = ev[3].data["timestamp"].as_u64().unwrap();
     assert!((2000..2400).contains(&end_ms), "vad end at {end_ms} ms");
+}
+
+/// A panel plays a sound when it starts to listen and hears it itself. That and the pause after it
+/// are not the command.
+#[tokio::test]
+async fn the_listening_sound_is_not_the_command() {
+    let h = hub().await;
+    let mut f = Fake::new();
+    f.asr = Some(("faster-whisper", "Turn on the kitchen light."));
+    add(&h, f.start().await).await;
+    let tone = |ms: usize, level: f64| -> Vec<Vec<u8>> {
+        let s: Vec<i16> = (0..ms * 16).map(|i| ((i as f64 * 0.3).sin() * level) as i16).collect();
+        s.chunks(640).map(audio::s16_bytes).collect()
+    };
+    // The sound on its way, 0.44 s of it, 1.2 s in which the person thinks, then the command.
+    let sent = || [tone(160, 20.0), tone(440, 6000.0), tone(1200, 20.0), utterance()].concat();
+    let end_ms = |ev: &[PipelineEvent]| ev.iter().find(|e| e.kind == "stt-vad-end").unwrap().data["timestamp"].as_u64().unwrap();
+
+    let (_, ev) = go(&h, Stage::Stt, Stage::Intent, None, sent(), true).await;
+    assert!(end_ms(&ev) < 1800, "without the allowance the sound itself ends the command");
+    let (_, ev) = go_after_chime(&h, Stage::Stt, Stage::Intent, None, sent(), true, false, 700).await;
+    let end = end_ms(&ev);
+    assert!((3600..4100).contains(&end), "the command ended at {end} ms");
 }
 
 #[tokio::test]

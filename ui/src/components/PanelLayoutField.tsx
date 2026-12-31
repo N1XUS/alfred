@@ -6,7 +6,7 @@ import { computed, signal, untrack } from "@rivetjs/reactivity";
 import { For, ref } from "@rivetjs/runtime/dom";
 import { Button } from "@rivetjs/ui/button";
 import { Segment } from "@rivetjs/ui/segment";
-import { Blinds, CalendarDays, ChartSpline, Clock, CloudSun, Fan, House, Lightbulb, Mic, Plus, Sparkles, SunDim, Thermometer, ToggleRight, Trash2, Volume2 } from "lucide";
+import { Blinds, CalendarDays, ChartSpline, Clock, CloudSun, Fan, House, Lightbulb, Mic, Plus, Settings, Sparkles, SunDim, Thermometer, ToggleRight, Trash2, Volume2 } from "lucide";
 import { domainOf, entityAreaId, entityName } from "../api/store.ts";
 import { entity, entityIds } from "../api/ws.ts";
 import { t } from "../lib/i18n.ts";
@@ -205,7 +205,7 @@ export function PanelLayoutField(props: {
         <div class="flex flex-col items-center gap-4 sm:flex-row sm:items-start">
           {/* The panel is not mirrored in right-to-left languages. */}
           <div dir="ltr" class={["w-60 shrink-0 rounded-2xl p-1.5 shadow-md", LOOK.screen]}>
-            <div ref={grid} data-panel-grid class="relative h-[19rem] w-full" onPointerDown={() => selected.set(-1)}>
+            <div ref={grid} data-panel-grid class="relative h-70 w-full" onPointerDown={() => selected.set(-1)}>
               {!blocks().length && <p class="absolute inset-0 flex items-center justify-center p-6 text-center text-sm text-[#a39b92]">{t("devices.panel.empty")}</p>}
               <For each={indexes()} by={(i) => i}>
                 {(i) => {
@@ -245,6 +245,11 @@ export function PanelLayoutField(props: {
                   );
                 }}
               </For>
+            </div>
+            {/* Always there on the panel, below the blocks: which page this is, and its own settings. */}
+            <div data-panel-strip aria-hidden="true" class="relative flex h-7 items-center justify-center gap-1.5 text-[#b5aba2]">
+              {() => screen() !== REST && layout().pages.length > 1 && layout().pages.map((_, i) => <span class={["size-1 rounded-full", String(i) === screen() ? "bg-white" : "bg-[#6a605a]"]} />)}
+              <Icon icon={Settings} size={16} class="absolute right-3" />
             </div>
           </div>
           <div class="flex w-full min-w-0 flex-1 flex-col gap-3">

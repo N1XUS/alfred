@@ -12,7 +12,7 @@ command -v "$esphome" >/dev/null || { echo "ESPHome not found: pip install espho
 src="$(cd "$(dirname "$0")/../firmware/esphome" && pwd)"
 work="${WORK:-$(mktemp -d)}"
 mkdir -p "$work"
-cp -R "$src/boards" "$src/features" "$src/screens" "$src/texts" "$work/"
+cp -R "$src/boards" "$src/features" "$src/screens" "$src/texts" "$src/sounds" "$work/"
 cp "$src/voice-panel.yaml" "$src/presence.yaml" "$src"/shared/*.yaml "$work/"
 printf 'wifi_ssid: "test"\nwifi_password: "made-up-value"\napi_key: "%s"\n' "$(openssl rand -base64 32)" >"$work/secrets.yaml"
 

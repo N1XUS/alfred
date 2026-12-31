@@ -8,6 +8,7 @@ use super::wyoming::{self, AudioFmt, Event};
 use super::{Pipeline, TtsOutput, Voice};
 use crate::ai::Caller;
 use crate::i18n::Msg;
+use crate::intents::Outcome;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::sync::Arc;
@@ -66,6 +67,8 @@ pub struct RunRequest {
     pub sample_rate: u32,
     /// Hub energy VAD ends the utterance (off: the audio stream's end does).
     pub vad: bool,
+    /// The device's own "listening" sound is in this much of the start: recorded, but not taken for speech.
+    pub chime_ms: usize,
     /// Raise quiet speech for the recogniser by up to this many dB (0 = as it is).
     pub max_gain_db: f32,
     /// Merged into `run-start` data (e.g. the binary handler id).
@@ -140,7 +143,7 @@ async fn stages(voice: &Arc<Voice>, req: &mut RunRequest, em: &Emitter, out: &mu
         if req.start == Stage::WakeWord {
             wake_word(voice, &p, &mut audio, rate, em).await?;
         }
-        let r = stt(voice, &p, &mut audio, rate, (req.vad, req.max_gain_db), em).await?;
+        let r = stt(voice, &p, &mut audio, rate, (req.vad, req.chime_ms, req.max_gain_db), em).await?;
         text = r.text.clone();
         closed = voice.provider(&r.engine).is_some_and(|x| x.closed_vocabulary);
         out.stt = Some(r);
@@ -159,10 +162,20 @@ async fn stages(voice: &Arc<Voice>, req: &mut RunRequest, em: &Emitter, out: &mu
             .converse(&text, out.conversation_id.clone(), req.caller.clone().with_language(Some(req.pipeline.language.clone())), offline)
             .await
             .map_err(|e| fail("intent-failed", format!("{e:#}")))?;
+        let (outcome, entities) = &r.outcome;
+        let (kind, data) = match outcome {
+            Outcome::Done => {
+                let success: Vec<Value> = entities.iter().map(|e| json!({ "type": "entity", "id": e })).collect();
+                ("action_done", json!({ "targets": [], "success": success, "failed": [] }))
+            }
+            Outcome::Answer => ("query_answer", json!({})),
+            Outcome::Unknown => ("error", json!({ "code": "no_intent_match" })),
+            Outcome::Failed => ("error", json!({ "code": "failed_to_handle" })),
+        };
         em.emit(
             "intent-end",
             json!({ "intent_output": {
-                "response": { "speech": { "plain": { "speech": r.reply, "extra_data": null } }, "language": p.language, "response_type": "action_done", "data": {} },
+                "response": { "speech": { "plain": { "speech": r.reply, "extra_data": null } }, "language": p.language, "response_type": kind, "data": data },
                 "conversation_id": r.conversation_id,
                 "continue_conversation": false,
             }, "processed_locally": r.local, "sent_to": r.sent_to, "i18n": r.i18n }),
@@ -267,7 +280,7 @@ async fn stt(
     p: &Pipeline,
     audio: &mut mpsc::Receiver<Vec<u8>>,
     rate: u32,
-    (use_vad, max_gain_db): (bool, f32),
+    (use_vad, chime_ms, max_gain_db): (bool, usize, f32),
     em: &Emitter,
 ) -> Result<SttResult, Fail> {
     let chain = voice.stt_chain(p);
@@ -297,7 +310,7 @@ async fn stt(
                     buf.extend_from_slice(&c);
                 }
                 session.push(&c).await.map_err(|e| fail("stt-stream-failed", format!("{e:#}")))?;
-                if use_vad && !server_vad {
+                if use_vad && !server_vad && buf.len() / 32 > chime_ms {
                     let mut end = false;
                     for ev in hub_vad.push(&raw) {
                         match ev {

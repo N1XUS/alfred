@@ -14,9 +14,16 @@ substitutions:
   text_unavailable: Unavailable
   text_scene: Scene
   text_now: Now
+  text_was: Was
+  text_connecting: Connecting…
+  text_decimal: "."
   text_heating: heating
   text_offline: No connection to Alfred
   text_until: until
   text_from: from
   text_days: Sun,Mon,Tue,Wed,Thu,Fri,Sat
   text_sky: "sunny=Sunny|clear-night=Clear|partlycloudy=Partly cloudy|cloudy=Cloudy|fog=Fog|rainy=Rain|pouring=Heavy rain|snowy=Snow|snowy-rainy=Sleet|hail=Hail|lightning=Storm|lightning-rainy=Storm|windy=Windy|windy-variant=Windy"
+  text_settings: Settings
+  text_brightness: Brightness
+  text_volume: Volume
+  text_sensitivity: Voice sensitivity

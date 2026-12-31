@@ -135,6 +135,7 @@ async fn run_text(State(s): State<AppState>, u: CurrentUser, headers: axum::http
         audio: None,
         sample_rate: 16000,
         vad: false,
+        chime_ms: 0,
         max_gain_db: 0.0,
         run_start_extra: Default::default(),
     };
