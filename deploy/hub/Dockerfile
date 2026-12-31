@@ -1,6 +1,6 @@
 # Multi-arch image: docker buildx build --platform linux/arm/v7,linux/arm64,linux/amd64 -f deploy/hub/Dockerfile .
 # Base images are pinned by digest (tag@sha256:…, the multi-arch index); Dependabot updates them.
-FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS ui
+FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS ui
 WORKDIR /src/ui
 COPY ui/package*.json ./
 RUN npm ci --ignore-scripts
