@@ -134,6 +134,7 @@ impl WsVoice {
                     audio,
                     sample_rate,
                     vad: input.get("vad").and_then(Value::as_bool).unwrap_or(true),
+                    chime_ms: 0,
                     max_gain_db: 0.0,
                     run_start_extra: extra,
                 };

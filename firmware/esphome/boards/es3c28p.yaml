@@ -19,6 +19,17 @@ psram:
 logger:
   hardware_uart: USB_SERIAL_JTAG
 
+esphome:
+  on_boot:
+    - priority: -200
+      then:
+        - wait_until:                # the microphone starts the clock both directions share
+            condition:
+              microphone.is_capturing: mic
+            timeout: 60s
+        - delay: 500ms
+        - switch.turn_on: amplifier
+
 spi:
   clk_pin: GPIO12
   mosi_pin: GPIO11
@@ -64,9 +75,10 @@ touchscreen:
     interrupt_pin: GPIO17
     reset_pin: GPIO18
 
-# One sound chip for both directions, so microphone and speaker use the same rate and
-# take turns on the bus.
+# One sound chip for both directions, so microphone and speaker use the same rate. Both can
+# work at the same time.
 i2s_audio:
+  full_duplex: true
   i2s_mclk_pin: GPIO4
   i2s_bclk_pin: GPIO5
   i2s_lrclk_pin: GPIO7
@@ -103,7 +115,7 @@ switch:
     pin:
       number: GPIO1
       inverted: true               # low = on
-    restore_mode: ALWAYS_ON
+    restore_mode: ALWAYS_OFF       # on once the sound chip runs, or the speaker croaks
 
 script:
   - id: screen_dim                 # 0: dark, though Alfred still has it as on
@@ -113,7 +125,12 @@ script:
           condition:
             light.is_on: backlight
           then:
-            - output.set_level: { id: backlight_pwm, level: !lambda "return level;" }
+            - output.set_level:
+                id: backlight_pwm
+                level: !lambda |-
+                  float now;       // someone may like it darker than the resting screen
+                  id(backlight).current_values_as_brightness(&now);
+                  return std::min(level, now);
   - id: screen_bright              # `always`: also when it was switched off in Alfred
     parameters: { always: bool }
     then:

@@ -247,6 +247,9 @@ pub struct Reply {
     /// translated; see docs/i18n.md).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub i18n: Option<Value>,
+    /// What became of the request, and the entities it was about.
+    #[serde(skip)]
+    pub outcome: (crate::intents::Outcome, Vec<String>),
 }
 
 /// Who a conversation runs for; decides which tools are offered and allowed.
@@ -692,16 +695,25 @@ impl Assistant {
                 return Err(crate::i18n::error(m));
             }
             // Commands still work; for anything else say why there is no answer.
-            let r = crate::intents::handle(&self.hub, text, self.intent_ctx(&caller, text), self.intent_language(&caller).as_deref())
-                .await
-                .unwrap_or_else(|| crate::intents::IntentResult { reply: m.en(), intent: "ai_limit".into(), entities: vec![], changed: vec![], msg: Some(m) });
+            let r =
+                crate::intents::handle(&self.hub, text, self.intent_ctx(&caller, text), self.intent_language(&caller).as_deref()).await.unwrap_or_else(|| {
+                    crate::intents::IntentResult {
+                        reply: m.en(),
+                        intent: "ai_limit".into(),
+                        entities: vec![],
+                        changed: vec![],
+                        msg: Some(m),
+                        outcome: crate::intents::Outcome::Failed,
+                    }
+                });
             return self.converse_local(text, conversation_id, &caller, events, Some(r), None).await;
         }
         match self.converse_llm(text, files, conversation_id.clone(), &caller, events.clone()).await {
             Ok((id, reply, traces, sent_to)) => {
                 self.record_check(true);
                 let hints = hints_of(&traces);
-                Ok(Reply { conversation_id: id, reply, tool_calls: traces, local: false, sent_to, hints, i18n: None })
+                let outcome = outcome_of(&traces);
+                Ok(Reply { conversation_id: id, reply, tool_calls: traces, local: false, sent_to, hints, i18n: None, outcome })
             }
             Err(e) if caller.read_only || !files.is_empty() => Err(e),
             Err(e) => {
@@ -757,7 +769,14 @@ impl Assistant {
             return None;
         }
         let (reply, ran) = self.engine.handle_sentence(text, caller.ctx(), None).await?;
-        Some(crate::intents::IntentResult { reply, intent: "automation".into(), entities: ran.clone(), changed: ran, msg: None })
+        Some(crate::intents::IntentResult {
+            reply,
+            intent: "automation".into(),
+            entities: ran.clone(),
+            changed: ran,
+            msg: None,
+            outcome: crate::intents::Outcome::Done,
+        })
     }
 
     async fn converse_local(
@@ -819,7 +838,8 @@ impl Assistant {
                 i18n: i18n.clone(),
             });
         }
-        Ok(Reply { conversation_id: conv.id, reply, tool_calls: traces, local: true, sent_to, hints, i18n })
+        let outcome = r.map_or((crate::intents::Outcome::Unknown, vec![]), |r| (r.outcome, r.entities));
+        Ok(Reply { conversation_id: conv.id, reply, tool_calls: traces, local: true, sent_to, hints, i18n, outcome })
     }
 
     async fn converse_llm(
@@ -1305,6 +1325,34 @@ fn hints_of(traces: &[ToolTrace]) -> Vec<Value> {
     traces.iter().filter_map(|t| t.output.get("ui_hint").cloned()).collect()
 }
 
+/// Did the assistant do something at home, and to what? Its words alone do not tell.
+fn outcome_of(traces: &[ToolTrace]) -> (crate::intents::Outcome, Vec<String>) {
+    use crate::intents::Outcome;
+    let mut ids: Vec<String> = vec![];
+    let mut done = false;
+    for t in traces.iter().filter(|t| t.output["ok"] == json!(true) || t.output["ui_hint"]["kind"] == "entities_changed") {
+        let with = |domain: &str| t.input["id"].as_str().map(|i| format!("{domain}.{}", i.trim_start_matches(&format!("{domain}."))));
+        let named: Vec<String> = match t.name.as_str() {
+            "call_service" => match &t.input["entity_id"] {
+                Value::String(s) => s.split(',').map(|e| e.trim().to_owned()).collect(),
+                Value::Array(a) => a.iter().filter_map(Value::as_str).map(str::to_owned).collect(),
+                // An area or a device: what changed there.
+                _ => t.output["ui_hint"]["entities"].as_array().into_iter().flatten().filter_map(|e| e["entity_id"].as_str()).map(str::to_owned).collect(),
+            },
+            "run_script" => with("script").into_iter().collect(),
+            "activate_scene" => with("scene").into_iter().collect(),
+            _ => continue,
+        };
+        done = true;
+        for id in named {
+            if !ids.contains(&id) {
+                ids.push(id);
+            }
+        }
+    }
+    (if done { Outcome::Done } else { Outcome::Answer }, ids)
+}
+
 /// Tool output for UI traces: capped, but the `ui_hint` always survives.
 fn trace_output(v: &Value) -> Value {
     let c = compact(v);
@@ -1386,6 +1434,24 @@ mod tests {
 
     fn names(t: &[ToolSpec]) -> Vec<&str> {
         t.iter().map(|t| t.name.as_str()).collect()
+    }
+
+    #[test]
+    fn tells_a_command_from_an_answer() {
+        use crate::intents::Outcome;
+        let t = |name: &str, input: Value, output: Value| ToolTrace { name: name.into(), input, output };
+        let read = t("get_state", json!({ "entity_id": "light.a" }), json!({ "state": "on" }));
+        let refused = t("call_service", json!({ "entity_id": "light.a" }), json!({ "error": "no" }));
+        assert_eq!(outcome_of(&[read.clone(), refused.clone()]), (Outcome::Answer, vec![]));
+        let one = t("call_service", json!({ "entity_id": "light.a" }), json!({ "ok": true, "states": [] }));
+        assert_eq!(outcome_of(&[read, refused, one.clone(), one.clone()]), (Outcome::Done, vec!["light.a".to_owned()]));
+        let area = t(
+            "call_service",
+            json!({ "area_id": "hall" }),
+            json!({ "ok": true, "ui_hint": { "kind": "entities_changed", "entities": [{ "entity_id": "light.b" }] } }),
+        );
+        let scene = t("activate_scene", json!({ "id": "scene.movie" }), json!({ "ok": true }));
+        assert_eq!(outcome_of(&[one, area, scene]).1, ["light.a", "light.b", "scene.movie"]);
     }
 
     fn who(id: &str, role: crate::auth::Role) -> crate::auth::Principal {

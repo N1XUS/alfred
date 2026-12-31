@@ -15,7 +15,7 @@ version="$(tr -d '[:space:]' <"$src/VERSION")"
 [ $# -gt 0 ] || set -- $(cd "$src/shared" && ls ./*.yaml | sed 's|^\./||; s|\.yaml$||')
 
 mkdir -p "$out" "$work"
-cp -R "$src/boards" "$src/features" "$src/screens" "$src/texts" "$work/"
+cp -R "$src/boards" "$src/features" "$src/screens" "$src/texts" "$src/sounds" "$work/"
 for id in "$@"; do
   cp "$src/shared/$id.yaml" "$work/"
   echo "building $id $version"

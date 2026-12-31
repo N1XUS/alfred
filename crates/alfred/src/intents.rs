@@ -33,6 +33,18 @@ use serde_json::{json, Map, Value};
 use std::collections::HashSet;
 use std::sync::Arc;
 
+/// What became of a request, for a face that shows it without reading the reply.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Outcome {
+    /// Something to read: an answer, or a question back.
+    #[default]
+    Answer,
+    Done,
+    Failed,
+    /// Nobody understood it, or what it names is not there.
+    Unknown,
+}
+
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct IntentResult {
     pub reply: String,
@@ -44,6 +56,8 @@ pub struct IntentResult {
     /// `reply` is this hub message (translated by the UI; the spoken text is its English).
     #[serde(skip)]
     pub msg: Option<crate::i18n::Msg>,
+    #[serde(skip)]
+    pub outcome: Outcome,
 }
 
 /// Domains a plain "turn on/off" applies to.
@@ -392,7 +406,11 @@ fn join_names(names: &[String], word: &str) -> String {
 }
 
 fn result(intent: &str, reply: String, entities: Vec<String>, changed: Vec<String>) -> Option<IntentResult> {
-    Some(IntentResult { reply, intent: intent.into(), entities, changed, msg: None })
+    Some(IntentResult { reply, intent: intent.into(), entities, changed, msg: None, outcome: Outcome::Answer })
+}
+
+fn failed(intent: &str, reply: String, entities: Vec<String>) -> Option<IntentResult> {
+    result(intent, reply, entities, vec![]).map(|r| IntentResult { outcome: Outcome::Failed, ..r })
 }
 
 fn clarify(hub: &Arc<Hub>, l: &Lang, ids: Vec<String>) -> Option<IntentResult> {
@@ -503,14 +521,14 @@ async fn act(hub: &Arc<Hub>, l: &Lang, ctx: &Context, (ids, label): (Vec<String>
         Ok(changed) => {
             let mut vals = a.vals.to_vec();
             vals.push(("w", &what));
-            result(a.intent, fill(a.reply, &vals), ids, changed)
+            result(a.intent, fill(a.reply, &vals), ids, changed).map(|r| IntentResult { outcome: Outcome::Done, ..r })
         }
         Err(CallError::Denied(Refusal { msg: Some(m), .. })) => {
             let reply = r.hub.iter().find(|(k, _)| *k == m.key).map(|(_, t)| (*t).to_owned()).unwrap_or_else(|| m.en());
-            Some(IntentResult { reply, intent: a.intent.into(), entities: ids, changed: vec![], msg: Some(m) })
+            Some(IntentResult { reply, intent: a.intent.into(), entities: ids, changed: vec![], msg: Some(m), outcome: Outcome::Failed })
         }
-        Err(CallError::Denied(e)) => result(a.intent, fill(r.denied, &[("e", &e.text)]), ids, vec![]),
-        Err(CallError::Failed(e)) => result(a.intent, fill(r.failed, &[("e", &e)]), ids, vec![]),
+        Err(CallError::Denied(e)) => failed(a.intent, fill(r.denied, &[("e", &e.text)]), ids),
+        Err(CallError::Failed(e)) => failed(a.intent, fill(r.failed, &[("e", &e)]), ids),
     }
 }
 
@@ -864,6 +882,12 @@ mod tests {
             ("turn_on", vec!["light.floor_lamp".to_owned()], vec!["light.floor_lamp".to_owned()])
         );
         assert_eq!(r.reply, "Turned on Floor Lamp.");
+        assert_eq!(r.outcome, Outcome::Done);
+        // Already on: done as well. A question gets an answer, a refusal is a failure.
+        assert_eq!(ask(&h, "Turn on the floor lamp!").await.outcome, Outcome::Done);
+        assert_eq!(ask(&h, "is the floor lamp on").await.outcome, Outcome::Answer);
+        let no: Gate = Arc::new(|_, _, _| Err("no".into()));
+        assert_eq!(scoped(no, None, ask(&h, "Turn on the floor lamp!")).await.outcome, Outcome::Failed);
         assert_eq!(h.states.get("light.floor_lamp").unwrap().state, "on");
 
         let r = ask(&h, "switch off all lights in the living room").await;

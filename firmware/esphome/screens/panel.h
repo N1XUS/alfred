@@ -2,13 +2,16 @@
 // and how: every screen is a grid of blocks (4 × 6 cells), made here when a layout arrives.
 #pragma once
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <map>
 #include <string>
 #include <vector>
 #include "esphome/components/lvgl/lvgl_esphome.h"
+#include "orb.h"
 
 namespace alfred {
 
@@ -16,6 +19,7 @@ constexpr int SLOTS = 48;     // devices
 constexpr int PAGES = 3;      // of the room; one more is the resting screen
 constexpr int REST = PAGES;
 constexpr int COLUMNS = 4, ROWS = 6, EDGE = 6, GAP = 6;
+constexpr int GRID = 292;     // the blocks; below them the pages' dots and the settings button
 constexpr float UNKNOWN = -200.0f;  // a temperature below this is not known
 constexpr uint32_t ACCENT = 0xB4532A, CARD = 0x2A2623, GREY = 0x4A433E, PALE = 0xB5ABA2, WHITE = 0xFFFFFF, CURVE = 0xF0997B;
 
@@ -43,7 +47,7 @@ struct Block {
   int left() const { return cell(x, 240); }
   int top() const { return row(y); }
   static int cell(int n, int size) { return EDGE + n * (size - 2 * EDGE + GAP) / COLUMNS; }
-  static int row(int n) { return EDGE + n * (320 - 2 * EDGE + GAP) / ROWS; }
+  static int row(int n) { return EDGE + n * (GRID - 2 * EDGE + GAP) / ROWS; }
   bool upright() const { return h > w; }  // a slider that goes up and down
 };
 
@@ -77,12 +81,26 @@ inline std::vector<std::string> split(const std::string &s, char by) {
   return out;
 }
 
+/// What stands before the tenths, from `texts/`.
+inline char decimal = '.';
+
 inline std::string number(float v, int unit) {
   char b[16];
   bool whole = std::fabs(v - std::round(v)) < 0.05f;
   snprintf(b, sizeof(b), whole ? "%.0f" : "%.1f", v);
+  if (char *point = strchr(b, '.')) *point = decimal;
   return std::string(b) + (unit == DEGREES ? "°" : unit == PERCENT ? " %" : "");
 }
+
+/// Percent to the level of the sound chip: 100 is the recording as it is, 0 silence, and equal
+/// steps sound equal (40 dB in between; the chip counts half decibels, 191 of 255 is 0 dB).
+inline float loudness(float percent) {
+  return percent <= 0 ? 0.0f : (191.0f - 0.8f * (100.0f - percent)) / 255.0f;
+}
+
+/// The board's own settings move in steps of five.
+inline int fives(float v) { return (int) std::round(v / 5) * 5; }
+inline std::string percent(float v) { return number(fives(v), PERCENT); }
 
 inline float snap(const Tile &t, float v) {
   float step = t.step > 0 ? t.step : 1;
@@ -121,6 +139,30 @@ inline void show(lv_obj_t *o, bool on) {
 // Nothing is drawn again unless it changed.
 inline void write(lv_obj_t *label, const std::string &s) {
   if (label != nullptr && s != lv_label_get_text(label)) lv_label_set_text(label, s.c_str());
+}
+
+/// The conversation on the screen.
+struct Voice {
+  std::atomic<bool> shown{false};  // the ring moves
+  int look = -1;                   // alfred::Orb::Look; -1: words only
+  bool answered = false;           // this request has its answer
+  Tile about;                      // the device a command was about
+  float before = UNKNOWN;          // its number before that
+};
+inline Voice voice;
+inline Orb orb;
+
+/// How loud 16-bit sound is, 0 to 1, next to the loudest of the last seconds: microphones differ.
+inline float loud(const std::vector<uint8_t> &sound) {
+  static float loudest = 0;
+  const auto *s = reinterpret_cast<const int16_t *>(sound.data());
+  const size_t n = sound.size() / 2;
+  if (n == 0) return 0;
+  float sum = 0;
+  for (size_t i = 0; i < n; i++) sum += (float) s[i] * s[i];
+  const float level = std::sqrt(sum / n);
+  loudest = std::max({level, loudest * 0.985f, 150.0f});
+  return level / loudest;
 }
 
 struct Panel {
@@ -211,8 +253,8 @@ struct Panel {
       screens[i] = plain(i == REST ? rest_box : room_box, 0, 0, 240, 320);
       lv_obj_remove_flag(screens[i], LV_OBJ_FLAG_CLICKABLE);
     }
-    for (int i = 0, n = pages(); i < PAGES; i++) {  // which page this is, in the margin below
-      dots[i] = plain(room_box, 120 - n * 5 + i * 10 + 3, 315, 4, 4);
+    for (int i = 0, n = pages(); i < PAGES; i++) {  // which page this is, below the blocks
+      dots[i] = plain(room_box, 120 - n * 5 + i * 10 + 3, 303, 4, 4);
       lv_obj_set_style_radius(dots[i], 2, LV_PART_MAIN);
       lv_obj_set_style_bg_opa(dots[i], LV_OPA_COVER, LV_PART_MAIN);
       lv_obj_remove_flag(dots[i], LV_OBJ_FLAG_CLICKABLE);
@@ -231,7 +273,7 @@ struct Panel {
       case 't': {
         lv_obj_set_style_bg_opa(b.box, LV_OPA_COVER, LV_PART_MAIN);
         lv_obj_set_style_pad_hor(b.box, 9, LV_PART_MAIN);
-        lv_obj_set_style_pad_ver(b.box, tall ? 8 : 5, LV_PART_MAIN);
+        lv_obj_set_style_pad_ver(b.box, tall ? 8 : 3, LV_PART_MAIN);
         lv_obj_set_style_opa(b.box, LV_OPA_70, LV_STATE_PRESSED);
         int inner = w - 18;
         if (tall) {

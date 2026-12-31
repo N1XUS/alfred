@@ -10,5 +10,6 @@ packages:
   base: !include features/base.yaml
   board: !include boards/es3c28p.yaml
   feature: !include features/voice.yaml
+  sounds: !include features/sounds.yaml         # needs screens/panel-lvgl; leave out for a silent panel
   screen: !include screens/panel-lvgl.yaml      # words only: voice-lvgl, no screen: voice-none
   texts: !include texts/uk.yaml                 # or texts/en.yaml

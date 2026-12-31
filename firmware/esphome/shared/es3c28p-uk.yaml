@@ -1,11 +1,13 @@
 # ES3C28P: touch panel, voice, movement. Built by scripts/build-firmware.sh, installed by Alfred.
 substitutions:
+  wake_word_sensitivity: "50"      # the model knows English voices; the usual 15 missed some of ours
   firmware: es3c28p-uk
 
 packages:
   base: !include features/shared-base.yaml
   board: !include boards/es3c28p.yaml
   voice: !include features/voice.yaml
+  sounds: !include features/sounds.yaml
   screen: !include screens/panel-lvgl.yaml
   texts: !include texts/uk.yaml
   presence: !include features/presence.yaml
