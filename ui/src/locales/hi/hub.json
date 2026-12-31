@@ -235,6 +235,7 @@
   "integrations.fritz.field.username": "यूज़रनेम (अगर आप केवल पासवर्ड से साइन इन करते हैं तो खाली छोड़ें)",
   "integrations.openwrt.field.https": "HTTPS का उपयोग करें (प्रमाणपत्र के साथ LuCI)",
   "integrations.openwrt.field.username": "यूज़र",
+  "integrations.openwrt.field.verify_ssl": "राउटर का HTTPS प्रमाणपत्र जाँचें (सेल्फ़-साइन्ड के लिए बंद करें)",
   "integrations.ping.field.consider_home": "आख़िरी जवाब के बाद इतनी देर तक घर पर मानें (सेकंड)",
   "integrations.ping.field.host": "IP पता (राउटर में स्थिर / आरक्षित)",
   "integrations.ping.field.method": "जाँच विधि",

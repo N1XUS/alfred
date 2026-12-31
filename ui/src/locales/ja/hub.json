@@ -235,6 +235,7 @@
   "integrations.fritz.field.username": "ユーザー名（パスワードのみでサインインする場合は空欄）",
   "integrations.openwrt.field.https": "HTTPSを使用（証明書付きのLuCI）",
   "integrations.openwrt.field.username": "ユーザー",
+  "integrations.openwrt.field.verify_ssl": "ルーターのHTTPS証明書を確認（自己署名証明書の場合はオフ）",
   "integrations.ping.field.consider_home": "最後の応答後に在宅とみなし続ける時間（秒）",
   "integrations.ping.field.host": "IPアドレス（ルーターで固定 / 予約済み）",
   "integrations.ping.field.method": "プローブ",

@@ -206,6 +206,9 @@ pub enum FetchError {
     Auth(String),
     #[error("login paused after failed attempts (retry in {0} s) to avoid locking the router admin")]
     RateLimited(u64),
+    /// The router's HTTPS certificate was refused: nothing was sent to it.
+    #[error("{0}")]
+    Certificate(String),
     #[error("router unreachable: {0}")]
     Unreachable(String),
     #[error("{0}")]
@@ -213,11 +216,11 @@ pub enum FetchError {
 }
 
 /// Outcome of the first login during setup: rejected credentials (or a login
-/// pause) fail setup; an unreachable router is retried in the background.
+/// pause) and a refused certificate fail setup; an unreachable router is retried in the background.
 pub fn first_login(res: Result<(), FetchError>, domain: &str, host: &str) -> Result<()> {
     match res {
         Ok(()) => {}
-        Err(e @ (FetchError::Auth(_) | FetchError::RateLimited(_))) => bail!("{e}"),
+        Err(e @ (FetchError::Auth(_) | FetchError::RateLimited(_) | FetchError::Certificate(_))) => bail!("{e}"),
         Err(e) => tracing::warn!("{domain} {host}: {e}; retrying in the background"),
     }
     Ok(())

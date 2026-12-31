@@ -235,6 +235,7 @@
   "integrations.fritz.field.username": "User name (leave empty if you sign in with a password only)",
   "integrations.openwrt.field.https": "Use HTTPS (LuCI with a certificate)",
   "integrations.openwrt.field.username": "User",
+  "integrations.openwrt.field.verify_ssl": "Check the router's HTTPS certificate (turn off for a self-signed one)",
   "integrations.ping.field.consider_home": "Keep home this long after the last answer (seconds)",
   "integrations.ping.field.host": "IP address (fixed / reserved in the router)",
   "integrations.ping.field.method": "Probe",

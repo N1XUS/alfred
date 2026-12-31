@@ -235,6 +235,7 @@
   "integrations.fritz.field.username": "اسم المستخدم (اتركه فارغًا إذا كنت تسجّل الدخول بكلمة مرور فقط)",
   "integrations.openwrt.field.https": "استخدام HTTPS (LuCI مع شهادة)",
   "integrations.openwrt.field.username": "المستخدم",
+  "integrations.openwrt.field.verify_ssl": "التحقق من شهادة HTTPS للموجّه (أوقفه للشهادة الموقّعة ذاتيًا)",
   "integrations.ping.field.consider_home": "اعتباره في المنزل لهذه المدة بعد آخر رد (ثوانٍ)",
   "integrations.ping.field.host": "عنوان IP (ثابت / محجوز في الموجّه)",
   "integrations.ping.field.method": "طريقة الفحص",

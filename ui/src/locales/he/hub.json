@@ -235,6 +235,7 @@
   "integrations.fritz.field.username": "שם משתמש (השאירו ריק אם אתם מתחברים עם סיסמה בלבד)",
   "integrations.openwrt.field.https": "שימוש ב־HTTPS (LuCI עם אישור)",
   "integrations.openwrt.field.username": "משתמש",
+  "integrations.openwrt.field.verify_ssl": "בדיקת אישור ה־HTTPS של הנתב (לכבות לאישור בחתימה עצמית)",
   "integrations.ping.field.consider_home": "להחשיב כנמצא בבית זמן זה אחרי התשובה האחרונה (שניות)",
   "integrations.ping.field.host": "כתובת IP (קבועה / שמורה בנתב)",
   "integrations.ping.field.method": "בדיקה",

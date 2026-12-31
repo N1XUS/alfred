@@ -235,6 +235,7 @@
   "integrations.fritz.field.username": "Nume de utilizator (lăsați gol dacă vă autentificați doar cu parola)",
   "integrations.openwrt.field.https": "Folosește HTTPS (LuCI cu certificat)",
   "integrations.openwrt.field.username": "Utilizator",
+  "integrations.openwrt.field.verify_ssl": "Verifică certificatul HTTPS al routerului (dezactivează pentru unul autosemnat)",
   "integrations.ping.field.consider_home": "Consideră acasă încă atât timp după ultimul răspuns (secunde)",
   "integrations.ping.field.host": "Adresă IP (fixă / rezervată în router)",
   "integrations.ping.field.method": "Sondă",

@@ -235,6 +235,7 @@
   "integrations.fritz.field.username": "用户名（如果仅用密码登录，请留空）",
   "integrations.openwrt.field.https": "使用 HTTPS（带证书的 LuCI）",
   "integrations.openwrt.field.username": "用户",
+  "integrations.openwrt.field.verify_ssl": "检查路由器的 HTTPS 证书（自签名证书请关闭）",
   "integrations.ping.field.consider_home": "最后一次应答后仍视为在家的时长（秒）",
   "integrations.ping.field.host": "IP 地址（在路由器中固定 / 保留）",
   "integrations.ping.field.method": "探测方式",
