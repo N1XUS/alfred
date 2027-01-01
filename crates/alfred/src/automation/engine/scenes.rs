@@ -60,30 +60,7 @@ impl Engine {
 
     /// Snapshot current states of `entity_ids` into a new/updated scene.
     pub fn snapshot_scene(&self, id: &str, name: &str, entity_ids: &[String]) -> Result<Scene> {
-        let mut entities = Map::new();
-        for e in entity_ids {
-            if let Some(s) = self.hub.states.get(e) {
-                let mut v = Map::new();
-                v.insert("state".into(), json!(s.state));
-                for k in [
-                    "brightness",
-                    "color_temp_kelvin",
-                    "rgb_color",
-                    "percentage",
-                    "current_position",
-                    "temperature",
-                    "hvac_mode",
-                    "volume_level",
-                    "gradient",
-                    "gradient_mode",
-                ] {
-                    if let Some(a) = s.attributes.get(k) {
-                        v.insert(k.into(), a.clone());
-                    }
-                }
-                entities.insert(e.clone(), Value::Object(v));
-            }
-        }
+        let entities = snapshot(&self.hub, entity_ids);
         self.save_scene(Scene { id: id.to_owned(), name: name.to_owned(), icon: None, entities })
     }
 
@@ -128,6 +105,36 @@ impl Engine {
             }),
         );
     }
+}
+
+/// The current states of `entity_ids` as scene entities.
+pub fn snapshot(hub: &Hub, entity_ids: &[String]) -> Map<String, Value> {
+    const KEPT: [&str; 10] = [
+        "brightness",
+        "color_temp_kelvin",
+        "rgb_color",
+        "percentage",
+        "current_position",
+        "temperature",
+        "hvac_mode",
+        "volume_level",
+        "gradient",
+        "gradient_mode",
+    ];
+    let mut entities = Map::new();
+    for e in entity_ids {
+        if let Some(s) = hub.states.get(e) {
+            let mut v = Map::new();
+            v.insert("state".into(), json!(s.state));
+            for k in KEPT {
+                if let Some(a) = s.attributes.get(k) {
+                    v.insert(k.into(), a.clone());
+                }
+            }
+            entities.insert(e.clone(), Value::Object(v));
+        }
+    }
+    entities
 }
 
 /// One service call of a scene: `(domain, service, entity, data)`.

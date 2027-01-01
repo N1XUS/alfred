@@ -63,10 +63,16 @@ impl Integration for UtilityMeter {
         if !CYCLES.contains(&cycle.as_str()) {
             bail!("unknown cycle '{cycle}'");
         }
-        let offset = match ctx.entry.options.get("offset") {
-            Some(Value::Number(n)) => Duration::milliseconds((n.as_f64().unwrap_or(0.0) * 86_400_000.0) as i64),
-            Some(Value::String(s)) if s.trim().parse::<f64>().is_ok() => Duration::milliseconds((s.trim().parse::<f64>().unwrap_or(0.0) * 86_400_000.0) as i64),
-            _ => opt_duration(ctx, "offset")?.unwrap_or_else(Duration::zero),
+        let days = match ctx.entry.options.get("offset") {
+            Some(Value::Number(n)) => n.as_f64(),
+            Some(Value::String(s)) => s.trim().parse::<f64>().ok(),
+            _ => None,
+        };
+        let offset = match days {
+            // Checked before the conversion: a huge number is out of a `Duration`'s range.
+            Some(d) if !(0.0..28.0).contains(&d) => bail!("offset must be between 0 and 28 days"),
+            Some(d) => Duration::milliseconds((d * 86_400_000.0) as i64),
+            None => opt_duration(ctx, "offset")?.unwrap_or_else(Duration::zero),
         };
         if offset < Duration::zero() || offset >= Duration::days(28) {
             bail!("offset must be between 0 and 28 days");
@@ -538,6 +544,15 @@ mod tests {
         assert_eq!(attr(&h, "sensor.energy_peak", "last_period"), json!("10"));
         assert_eq!(attr(&h, "sensor.energy_offpeak", "last_period"), json!("0.75"));
         assert!(call(&h, "select", "select_option", json!({"entity_id": "select.energy", "option": "nope"})).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn an_impossible_offset_is_refused() {
+        let (h, _d) = hub();
+        for offset in [json!(-1e300), json!(1e300), json!("-1e300"), json!("NaN"), json!(28)] {
+            let opts = json!({"name": "E", "source": "sensor.grid", "cycle": "daily", "offset": offset});
+            assert!(setup(&h, &UtilityMeter, "utility_meter", "u1", opts).await.is_err(), "{offset}");
+        }
     }
 
     #[tokio::test]

@@ -118,6 +118,7 @@ pub async fn handle_checked(m: &Arc<Mobile>, webhook_id: &str, checked: Checked,
         "update_location" => update_location(m, &mut d, &payload, now),
         "update_sensors" => update_sensors(m, &mut d, &payload),
         "get_zones" => Ok(get_zones(m, &d)),
+        "hub_info" => hub_info(m, &d, &user, &payload, remote),
         "register_push" | "update_registration" => update_registration(m, &mut d, &payload),
         "notification_action" => notification_action(m, &mut d, &payload, now, phone_actor(m, &user, remote)),
         _ => {
@@ -430,6 +431,38 @@ pub fn get_zones(m: &Mobile, d: &Device) -> Value {
         })
         .collect();
     json!({ "zones": list, "total": total })
+}
+
+/// Proof of identity for the app, asked before it uses an address (bearer token, web UI): only
+/// the paired hub can seal this reply, and the echoed random `nonce` ties it to this request (a
+/// recorded reply fails). `remote`: how the request reached the hub, so the app notices that a
+/// "home" address was really forwarded through remote access. `registration` is what
+/// `GET /api/mobile/registration` returns: the app takes `remote_url` from here only.
+fn hub_info(m: &Mobile, d: &Device, user: &crate::auth::User, p: &Value, remote: bool) -> Result<Value> {
+    let nonce =
+        p.get("nonce").and_then(Value::as_str).filter(|n| (16..=128).contains(&n.len())).ok_or_else(|| anyhow!("nonce required (16–128 characters)"))?;
+    let mut reg = d.public(Some(user.display_name()));
+    reg["hub_id"] = json!(m.hub_id);
+    reg["settings"] = json!({ "min_accuracy_m": m.settings().min_accuracy_m });
+    reg["remote_url"] = json!(remote_url(m));
+    Ok(json!({ "nonce": nonce, "remote": remote, "registration": reg }))
+}
+
+/// The hub's current remote address without the trailing `/` (same rule as
+/// `Remote::public_url`, read from its stored settings: the phone service has no handle on it).
+fn remote_url(m: &Mobile) -> Option<String> {
+    let stored = |k: &str| m.hub.storage.get::<Value>(k).ok().flatten().unwrap_or_default();
+    let on = |v: &Value| v["enabled"].as_bool().unwrap_or(false);
+    let (relay, tunnel) = (stored("remote/config"), stored("remote/cloudflare"));
+    let text = |v: &Value| v.as_str().filter(|s| !s.is_empty()).map(str::to_owned);
+    let url = match text(&tunnel["public_url"]).filter(|_| !on(&relay) && on(&tunnel)) {
+        Some(u) => u,
+        None => {
+            let base = text(&relay["relay_url"])?;
+            text(&relay["advertised_url"]).unwrap_or_else(|| alfred_tunnel::public_url(&base, relay["hub_id"].as_str().unwrap_or("")))
+        }
+    };
+    Some(url.trim_end_matches('/').to_owned())
 }
 
 fn update_registration(m: &Mobile, d: &mut Device, p: &Value) -> Result<Value> {

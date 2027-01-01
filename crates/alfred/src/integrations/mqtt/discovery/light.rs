@@ -331,7 +331,7 @@ impl Disc {
                                 vars.insert("red".into(), json!(rgb[0]));
                                 vars.insert("green".into(), json!(rgb[1]));
                                 vars.insert("blue".into(), json!(rgb[2]));
-                                crate::template::render(hub, &tpl, &vars)?
+                                crate::template::render_from_device(hub, &tpl, &vars)?
                             }
                             None => format!("{},{},{}", rgb[0], rgb[1], rgb[2]),
                         };

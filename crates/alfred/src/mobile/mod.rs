@@ -253,7 +253,7 @@ const PAIRS_PER_USER: usize = 5;
 /// voice; `Principal::check_call`) for users who are not admins. Automations and scripts
 /// run as the hub and are not gated. Refused: `data.critical` (bypasses Silent / Do Not
 /// Disturb) on any `notify.mobile_*`, and `notify.mobile_<slug>` of someone else's phone.
-/// `notify.mobile_all` without `critical` stays open to members.
+/// `notify.mobile_all` without `critical` or buttons (`data.actions`) stays open to members.
 pub fn sender_check(hub: &Hub, user_id: Option<&str>, domain: &str, service: &str, data: &Map<String, Value>) -> std::result::Result<(), crate::i18n::Msg> {
     if domain != "notify" || !service.starts_with("mobile_") {
         return Ok(());
@@ -263,7 +263,10 @@ pub fn sender_check(hub: &Hub, user_id: Option<&str>, domain: &str, service: &st
         return Err(crate::i18n::Msg::new("mobile.notify.critical_admin_only"));
     }
     if service == "mobile_all" {
-        return Ok(());
+        // A tapped button acts with the rights of whoever taps it: a member must not
+        // word the question on an admin's phone.
+        let buttons = data.get("data").and_then(|d| d.get("actions")).is_some_and(|a| !a.is_null() && a.as_array().is_none_or(|l| !l.is_empty()));
+        return if buttons { Err(crate::i18n::Msg::new("mobile.notify.actions_admin_only")) } else { Ok(()) };
     }
     let owner = hub.storage.scan::<Device>(K_DEVICE).unwrap_or_default().into_iter().map(|(_, d)| d).find(|d| d.notify_service() == service).map(|d| d.user_id);
     match (owner, user_id) {
@@ -570,6 +573,13 @@ impl Mobile {
     /// A one-time pair code for `for_user` (the actor's own phone; admins may add phones for others).
     /// Returns the QR payload.
     pub fn create_pair(&self, actor: &User, for_user: &User, local_url: &str, remote_url: Option<String>) -> Result<Value> {
+        // A phone's token does not expire with the session or the guest link it came from:
+        // children and guests get a phone from an admin.
+        if actor.role <= crate::auth::Role::Restricted {
+            return Err(
+                crate::i18n::error(crate::i18n::Msg::new("mobile.pair.ask_admin")).context(crate::auth::Forbidden("this account cannot pair devices".into()))
+            );
+        }
         if actor.id != for_user.id && !actor.role.is_admin() {
             return Err(crate::i18n::error(crate::i18n::Msg::new("mobile.pair.others_admin_only"))
                 .context(crate::auth::Forbidden("only admins can add a phone for someone else".into())));

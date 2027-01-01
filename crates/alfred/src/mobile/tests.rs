@@ -1,5 +1,5 @@
 //! Crypto round trip and the published test vectors (docs/mobile-api.md › Test vectors);
-//! payload building. The HTTP flows are in `api/tests/mobile.rs`.
+//! payload building; `hub_info` (the hub's proof of identity). The HTTP flows are in `api/tests/mobile.rs`.
 
 use super::crypto::*;
 use super::push::*;
@@ -257,3 +257,76 @@ fn short_code_published_vectors() {
 
 pub const SHORT_LOOKUP_VECTOR: &str = "50e6766da9f353635298aa54b07efeca3158cd2c2322f4372ea046c6b8b56ddc";
 pub const SHORT_CHECK_VECTOR: &str = "179186";
+
+/// A paired phone on a fresh hub: the service, its webhook id and the phone's keys.
+async fn paired_phone() -> (std::sync::Arc<crate::core::Hub>, std::sync::Arc<super::Mobile>, String, Keys, tempfile::TempDir) {
+    let (storage, dir) = crate::core::storage::Storage::temp();
+    let hub = crate::core::Hub::new(storage.clone(), dir.path().to_owned()).unwrap();
+    let auth = std::sync::Arc::new(crate::auth::Auth::new(storage));
+    let m = super::Mobile::init(&hub, crate::integrations::IntegrationManager::with_integrations(hub.clone(), vec![]), auth.clone());
+    let u = auth.create_user("anna", &crate::auth::random_token(), "Anna", true).unwrap();
+    let pair = m.create_pair(&u, &u, "http://alfred.local:8123", None).unwrap();
+    let phone_pub = base64::Engine::encode(&base64::engine::general_purpose::URL_SAFE_NO_PAD, public(PHONE_SECRET));
+    let req = json!({ "pair_code": pair["payload"]["pair_code"], "device_name": "Anna's iPhone", "phone_pub": phone_pub });
+    let r = m.register(serde_json::from_value(req).unwrap()).await.unwrap();
+    let keys = derive(&PHONE_SECRET, &parse_pub(r["hub_pub"].as_str().unwrap()).unwrap()).unwrap();
+    let id = r["webhook_id"].as_str().unwrap().to_owned();
+    (hub, m, id, keys, dir)
+}
+
+/// One `hub_info` call → HTTP status and the decrypted reply (or the plain error body).
+async fn hub_info(m: &std::sync::Arc<super::Mobile>, id: &str, keys: &Keys, counter: u64, payload: Value, remote: bool) -> (u16, Value) {
+    let plain = json!({ "counter": counter, "ts": chrono::Utc::now().timestamp(), "payload": payload }).to_string();
+    let body = json!({ "type": "hub_info", "encrypted": true, "data": seal_b64(&keys.phone_to_hub, &aad(id, "hub_info", false), plain.as_bytes()) });
+    let r = super::handle_webhook(m, id, body.to_string().as_bytes(), "192.168.1.20", remote).await;
+    if r.status != 200 {
+        return (r.status, r.body);
+    }
+    let open = open_b64(&keys.hub_to_phone, &aad(id, "hub_info", true), r.body["data"].as_str().unwrap()).unwrap();
+    (200, serde_json::from_slice(&open).unwrap())
+}
+
+#[tokio::test]
+async fn hub_info_echoes_the_nonce_and_says_how_it_was_reached() {
+    let (_hub, m, id, keys, _dir) = paired_phone().await;
+    let nonce = "q83vEjRWeJCrze8SNFZ4kA";
+    let (st, v) = hub_info(&m, &id, &keys, 1, json!({ "nonce": nonce }), false).await;
+    assert_eq!(st, 200, "{v}");
+    assert_eq!((&v["nonce"], &v["remote"]), (&json!(nonce), &json!(false)));
+    let reg = &v["registration"];
+    assert_eq!((&reg["hub_id"], &reg["name"], &reg["user_name"]), (&json!(m.hub_id), &json!("Anna's iPhone"), &json!("Anna")));
+    assert_eq!(reg["settings"]["min_accuracy_m"], 200.0);
+    assert!(reg.as_object().unwrap().contains_key("remote_url") && reg["remote_url"].is_null(), "null = no remote access: {v}");
+    assert!(reg.get("webhook_id").is_none() && reg.get("phone_pub").is_none() && reg.get("push_token").is_none(), "no secrets: {v}");
+    let (_, v) = hub_info(&m, &id, &keys, 2, json!({ "nonce": nonce }), true).await;
+    assert_eq!(v["remote"], true, "came through remote access");
+    // Without a usable nonce there is nothing to bind the reply to.
+    for (i, bad) in [json!({}), json!({ "nonce": "short" }), json!({ "nonce": "x".repeat(129) }), json!({ "nonce": 7 })].into_iter().enumerate() {
+        let (st, v) = hub_info(&m, &id, &keys, 3 + i as u64, bad, false).await;
+        assert_eq!((st, v["error"].as_str()), (400, Some("invalid")));
+    }
+}
+
+/// `hub_info` reads the stored remote settings itself: it must agree with `Remote::public_url`.
+#[tokio::test]
+async fn hub_info_remote_url_matches_remote_access() {
+    let (hub, m, id, keys, _dir) = paired_phone().await;
+    let relay = |on: bool, adv: Option<&str>| json!({ "enabled": on, "relay_url": "https://relay.example.test/", "hub_id": "ab12", "hub_secret": "s", "advertised_url": adv });
+    let tunnel = |on: bool| json!({ "enabled": on, "public_url": "https://home.example.test" });
+    let none = json!({ "enabled": false, "relay_url": "", "hub_id": "ab12", "hub_secret": "s" });
+    let cases = [
+        (none.clone(), tunnel(true), Some("https://home.example.test")),
+        (none, tunnel(false), None),
+        (relay(true, None), tunnel(true), Some("https://relay.example.test/h/ab12")),
+        (relay(true, Some("https://ab12.relay.example.test/")), tunnel(true), Some("https://ab12.relay.example.test")),
+        (relay(false, None), tunnel(true), Some("https://home.example.test")),
+    ];
+    for (i, (r, t, want)) in cases.into_iter().enumerate() {
+        hub.storage.set("remote/config", &r).unwrap();
+        hub.storage.set("remote/cloudflare", &t).unwrap();
+        let (_, v) = hub_info(&m, &id, &keys, 1 + i as u64, json!({ "nonce": "q83vEjRWeJCrze8SNFZ4kA" }), false).await;
+        assert_eq!(v["registration"]["remote_url"].as_str(), want, "case {i}");
+        let public = crate::remote::Remote::new(hub.clone(), 0).public_url();
+        assert_eq!(public.as_deref().map(|u| u.trim_end_matches('/')), want, "case {i}: Remote::public_url");
+    }
+}

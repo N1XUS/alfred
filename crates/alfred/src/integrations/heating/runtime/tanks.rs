@@ -619,6 +619,10 @@ impl Runtime {
 
     /// Drive one 3-point relay for `secs` (the other one off first, never both on).
     fn pulse(&self, on: &str, other: &str, secs: f64) {
+        if let Some(e) = [on, other].into_iter().find(|e| !crate::integrations::heat_source(e)) {
+            tracing::warn!("heating: {e} is not a device heating may switch");
+            return;
+        }
         let (hub, ctx, on, other) = (self.hub.clone(), self.ctx(), on.to_owned(), other.to_owned());
         tokio::spawn(async move {
             let dom = |e: &str| e.split('.').next().unwrap_or("switch").to_owned();
@@ -628,7 +632,7 @@ impl Runtime {
                 return;
             }
             if hub.call_service(&d_on, "turn_on", Target::entities([on.as_str()]), Map::new(), ctx.clone()).await.is_ok() {
-                tokio::time::sleep(std::time::Duration::from_secs_f64(secs)).await;
+                tokio::time::sleep(crate::integrations::secs_clamped(secs, 0.0, 3600.0)).await;
             }
             let _ = hub.call_service(&d_on, "turn_off", Target::entities([on.as_str()]), Map::new(), ctx).await;
         });

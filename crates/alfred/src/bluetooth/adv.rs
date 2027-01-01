@@ -15,6 +15,10 @@ pub fn uuid16(u: u16) -> String {
 pub fn normalize_uuid(s: &str) -> String {
     let s = s.trim().to_ascii_lowercase();
     let s = s.strip_prefix("0x").unwrap_or(&s).to_owned();
+    // Sent by any device in range: only slice what is known to be ASCII hex.
+    if !s.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return s;
+    }
     match s.len() {
         4 => format!("0000{s}{BASE_SUFFIX}"),
         8 => format!("{s}{BASE_SUFFIX}"),

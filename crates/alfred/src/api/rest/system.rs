@@ -182,12 +182,44 @@ pub(super) struct ImportReq {
     dry_run: bool,
 }
 
-pub(super) async fn import_ha(State(s): State<AppState>, _a: Admin, Json(r): Json<ImportReq>) -> ApiResult<Json<Value>> {
-    use crate::automation::import::{import, import_config_dir, BlueprintFile};
-    if let Some(dir) = r.config_dir.as_deref().filter(|d| !d.trim().is_empty()) {
-        let rep = import_config_dir(&s.engine, &s.hub, std::path::Path::new(dir.trim()), r.dry_run)?;
-        return Ok(Json(json!(rep)));
+pub(super) async fn import_ha(State(s): State<AppState>, Admin(u): Admin, req: ReqCtx, Json(r): Json<ImportReq>) -> Result<Json<Value>, Response> {
+    let bad = |e: ApiError| e.into_response();
+    let job = import_job(r).map_err(bad)?;
+    if job.dry_run {
+        return Ok(Json(json!(job.run(&s, true).map_err(bad)?)));
     }
+    // A later trigger runs imported steps with nobody there: everything is checked
+    // before anything is saved.
+    if crate::api::needs_step_up(&s, req.relay, req.token.as_deref()) {
+        let plan = job.run(&s, true).map_err(bad)?;
+        crate::api::security::saving_gate(&s, &u, &req, |_| plan.step_up)?;
+    }
+    Ok(Json(json!(job.run(&s, false).map_err(bad)?)))
+}
+
+/// A parsed import request.
+struct ImportJob {
+    config_dir: Option<std::path::PathBuf>,
+    files: Vec<crate::automation::import::BlueprintFile>,
+    automations: Option<String>,
+    scripts: Option<String>,
+    scenes: Option<String>,
+    dry_run: bool,
+}
+
+impl ImportJob {
+    fn run(&self, s: &AppState, dry_run: bool) -> ApiResult<crate::automation::import::Report> {
+        use crate::automation::import::{import, import_config_dir};
+        Ok(match &self.config_dir {
+            Some(dir) => import_config_dir(&s.engine, &s.hub, dir, dry_run)?,
+            None => import(&s.engine, &s.hub, &self.files, self.automations.as_deref(), self.scripts.as_deref(), self.scenes.as_deref(), dry_run)?,
+        })
+    }
+}
+
+fn import_job(r: ImportReq) -> ApiResult<ImportJob> {
+    use crate::automation::import::BlueprintFile;
+    let config_dir = r.config_dir.as_deref().map(str::trim).filter(|d| !d.is_empty()).map(Into::into);
     let mut files = vec![];
     for (k, yaml) in r.blueprints {
         let (domain, path) = k
@@ -197,8 +229,7 @@ pub(super) async fn import_ha(State(s): State<AppState>, _a: Admin, Json(r): Jso
         files.push(BlueprintFile { domain: domain.to_owned(), path: path.to_owned(), yaml });
     }
     files.sort_by(|a, b| (&a.domain, &a.path).cmp(&(&b.domain, &b.path)));
-    let rep = import(&s.engine, &s.hub, &files, r.automations.as_deref(), r.scripts.as_deref(), r.scenes.as_deref(), r.dry_run)?;
-    Ok(Json(json!(rep)))
+    Ok(ImportJob { config_dir, files, automations: r.automations, scripts: r.scripts, scenes: r.scenes, dry_run: r.dry_run })
 }
 
 pub(super) fn tempfile_path(dir: &std::path::Path) -> std::path::PathBuf {

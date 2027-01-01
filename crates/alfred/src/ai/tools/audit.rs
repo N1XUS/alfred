@@ -189,6 +189,7 @@ mod tests {
             call_ctx: None,
             request: None,
             who: None,
+            step_up_ok: false,
         };
         let took = std::time::Duration::from_millis(1);
         log.record(&g, "manage_area", &serde_json::json!({ "action": "create" }), &Outcome::Done(Value::Null), took);

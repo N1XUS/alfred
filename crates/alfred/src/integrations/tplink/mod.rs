@@ -300,9 +300,10 @@ impl Integration for Tplink {
             "required": ["host"],
             "properties": {
                 "host": {"type": "string", "title": "Host / IP (ip:port = HTTP port for KLAP/AES)", "examples": ["192.168.1.60"]},
-                "username": {"type": "string", "title": "TP-Link account e-mail (KLAP / Tapo; only used to derive the local auth hash)"},
+                "username": {"type": "string", "title": "TP-Link account e-mail (KLAP / Tapo)"},
                 "password": {"type": "string", "title": "TP-Link account password", "format": "password"},
-                "protocol": {"type": "string", "title": "Protocol", "enum": ["auto", "xor", "klap", "aes"], "default": "auto"},
+                "protocol": {"type": "string", "title": "Protocol", "enum": ["auto", "xor", "klap", "aes"], "default": "auto",
+                    "description": "aes is only for Tapo devices with old firmware: the device then receives your TP-Link password."},
                 "name": {"type": "string", "title": "Device name (default: from the device)"},
                 "port": {"type": "integer", "title": "Legacy Kasa TCP port", "default": 9999},
                 "scan_interval": {"type": "number", "title": "Poll interval (seconds)", "minimum": 0.1}
@@ -459,12 +460,10 @@ fn parse_reply(from: SocketAddr, data: &[u8], tdp: bool) -> Option<ScanFound> {
     let mut f =
         ScanFound::new(format!("{model} ({ip})"), host).model(Some(model.clone())).mac(r["mac"].as_str().map(str::to_owned)).option("model", json!(model));
     f.host = ip;
-    if let Some(p) = match enc.to_uppercase().as_str() {
-        "KLAP" => Some("klap"),
-        "AES" => Some("aes"),
-        _ => None,
-    } {
-        f = f.option("protocol", json!(p));
+    // "AES" is not taken over: that protocol hands the device the account password, and
+    // anyone on the network can send this reply.
+    if enc.eq_ignore_ascii_case("KLAP") {
+        f = f.option("protocol", json!("klap"));
     }
     if let Some(t) = r["device_type"].as_str() {
         f = f.option("device_type", json!(t));

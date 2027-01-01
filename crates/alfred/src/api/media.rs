@@ -42,6 +42,13 @@ async fn browse(State(s): State<AppState>, CurrentUser(u): CurrentUser, Query(q)
             return Err(super::not_found("media player"));
         }
     }
+    // Media sources (the hub's files, spoken messages, library servers) belong to the whole
+    // home: not for someone whose access ends at a few entities.
+    let id = q.media_content_id.as_deref().unwrap_or("").trim();
+    let sources = q.entity_id.as_deref().is_none_or(str::is_empty) || id.starts_with(crate::integrations::media_source::PREFIX);
+    if sources && !s.principal(&u).all_scope() {
+        return Err(super::ApiError(StatusCode::FORBIDDEN, "media sources need access to the whole home".into()));
+    }
     let node =
         crate::integrations::media_source::browse(&s.hub, q.entity_id.as_deref(), q.media_content_id.as_deref(), q.media_content_type.as_deref()).await?;
     Ok(Json(node.to_value()))

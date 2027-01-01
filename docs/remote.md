@@ -34,13 +34,21 @@ The hub UI keeps its login token in `localStorage` of the page's origin. Browser
 | Flag (env) | Default | Effect |
 |---|---|---|
 | `--registration-token` (`ALFRED_RELAY_REGISTRATION_TOKEN`) | none | claiming a new hub id requires header `X-Alfred-Registration-Token`; known hubs reconnect with their secret only. Hub: `PUT /api/remote {"registration_token"}` |
-| `--registrations-per-hour` | 10 | new hub-id claims per client IP per hour (429) |
+| `--registrations-per-hour` | 10 | new hub-id claims per client address per hour (429) |
 | `--max-hubs` | 10000 | total registered hub ids (503) |
 | — | 1 h | claimed ids whose hub never completed a tunnel session are released |
 | `--max-body` | 4 MiB | request body forwarded to a hub (≤ 16 MiB) |
-| `--max-streams-per-ip` | 32 | concurrent requests + websockets per client IP (429) |
-| `--inflight-budget` | 256 MiB | global budget of buffered request bodies (503) |
+| `--body-timeout` (`ALFRED_RELAY_BODY_TIMEOUT`) | 30 s | time for the whole request body to arrive (408); 4 MiB in 30 s needs ≈ 1.2 Mbit/s, so raise it along with `--max-body` |
+| `--max-streams-per-ip` | 32 | concurrent requests + websockets per client address (429) |
+| `--inflight-budget` | 256 MiB | global budget of buffered request bodies (503), taken as bytes arrive; one hub can hold ¼ of it, one client address 1/16 (each at least one `--max-body`) |
 | `--trusted-proxy` (`ALFRED_RELAY_TRUSTED_PROXIES`, comma separated) | none | proxies (e.g. Caddy on `127.0.0.1`) whose `X-Forwarded-For` last hop is used as the client IP; set it when the relay runs behind a reverse proxy, otherwise all clients share the proxy's IP for the limits above |
+
+- WebSocket messages from a client: at most 4 MiB (the hub's own limit), larger ones close that socket; from 64 KiB on they count against `--inflight-budget` too.
+- A hub's slot is free again as soon as the hub has sent its answer; a client that reads slowly only keeps its own address's stream. One that takes nothing for 60 s is disconnected (not with `--tls-cert`).
+- A download the client reads much more slowly than the hub sends is cut off once 512 chunks wait for it (128 MiB at most).
+- Client address: IPv4 address, or the /64 network of an IPv6 address.
+- Slow request headers: 30 s for a request's headers, then the connection is closed; the same for connections idle between requests (not WebSockets or running answers). A reverse proxy should keep idle connections to the relay for less than that (`keepalive 20s` in the sample `deploy/relay/Caddyfile`, which also limits slow headers from clients).
+  - With `--tls-cert/--tls-key` this covers HTTP/1.1 connections; HTTP/2 ones (offered only there) have no such limit. Prefer a reverse proxy on a public relay.
 
 `hubs.json` is written asynchronously (debounced) and flushed on shutdown.
 
@@ -84,9 +92,9 @@ Hub → relay:
 ```
 Hub sends `res` when the local response has a content-length ≤ 1 MiB, otherwise (SSE, chunked, large) `res_start`/`res_chunk`/`res_end`. There is no `ws_open` ack: the relay upgrades the client immediately; hub answers `ws_close` if the local socket can't be opened. Unknown `t` values are ignored (forward compat). Tunnel WebSocket frames may be up to 64 MiB (a 16 MiB body base64'd).
 
-`path` is the path **after** the `/h/<hub_id>` prefix, always starting with `/`. Hop-by-hop headers (connection, upgrade, keep-alive, transfer-encoding, host) stripped both ways. Relay drops client-supplied `X-Forwarded-*`/`Forwarded`/`X-Real-IP` and adds `X-Forwarded-For: <client ip>` (single value: TCP peer, or last hop of a `--trusted-proxy`), `X-Forwarded-Proto`, `X-Forwarded-Prefix: /h/<hub_id>` (path mode).
+`path` is the path **after** the `/h/<hub_id>` prefix, always starting with `/` (the hub refuses anything else, and any path that would change the local host or port: HTTP 400, WebSocket `ws_close`; it never follows redirects). Hop-by-hop headers (connection, upgrade, keep-alive, transfer-encoding, host) stripped both ways. Relay drops client-supplied `X-Forwarded-*`/`Forwarded`/`X-Real-IP` and adds `X-Forwarded-For: <client ip>` (single value: TCP peer, or last hop of a `--trusted-proxy`), `X-Forwarded-Proto`, `X-Forwarded-Prefix: /h/<hub_id>` (path mode).
 
-Relay errors: missing auth headers 401, bad hub id/secret format 400, offline hub 502, > 64 concurrent requests or websockets per hub or > `--max-streams-per-ip` per client 429, body too large 413, in-flight body budget exhausted 503, no first response frame in 60 s 504. `/h/<hub_id>` redirects (308) to `/h/<hub_id>/` (or to the subdomain with `--domain`). Hub ids must be valid DNS labels (`[a-z0-9-]`, ≤ 63).
+Relay errors: missing auth headers 401, bad hub id/secret format 400, offline hub 502, > 64 concurrent requests or websockets per hub or > `--max-streams-per-ip` per client 429, body too large 413, body not complete within `--body-timeout` 408, in-flight body budget (or the hub's / client's share of it) exhausted 503, request not taken by the hub, or no first response frame, in 60 s 504. `/h/<hub_id>` redirects (308) to `/h/<hub_id>/` (or to the subdomain with `--domain`). Hub ids must be valid DNS labels (`[a-z0-9-]`, ≤ 63).
 
 Limits: request body ≤ 4 MiB by default (`--max-body`, protocol max 16 MiB); request timeout 60 s for the first response frame (streaming responses then have no timeout; client disconnect sends `cancel`); ping every 20 s, connection dropped after 60 s silence. Hub reconnects with exponential backoff (1 s → 60 s).
 

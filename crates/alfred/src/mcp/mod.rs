@@ -443,6 +443,7 @@ pub fn grant_for(user: &User, who: Option<crate::auth::Principal>, info: &TokenI
         call_ctx: None,
         request: None,
         who,
+        step_up_ok: false,
     }
 }
 
@@ -858,7 +859,8 @@ async fn tools_call(cx: &Cx, params: &Value, out: Option<&mpsc::UnboundedSender<
     let o = tb.call(&cx.grant, &name, args, opts).await;
     let o = match o {
         Outcome::Unknown(e) => return Err(RpcError::params(e)),
-        // Requested from away: no elicitation, the user approves in the app (with step-up).
+        // Requested from away, or a new credential: no elicitation, the user approves in
+        // the app (with step-up).
         Outcome::Confirm(p) if p.app_only => Outcome::Confirm(p),
         Outcome::Confirm(p) => {
             let modern_elicit = cx.era == Era::Modern && cx.caps.get("elicitation").is_some_and(Value::is_object);

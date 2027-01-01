@@ -969,6 +969,11 @@ impl Runtime {
         let key = self.device_key(key).ok_or_else(|| anyhow::anyhow!("unknown device '{key}'"))?;
         let is_device = self.hub.registry.device(&key).is_some();
         let ents = if is_device { self.hub.registry.entities_of_device(&key) } else { vec![key.clone()] };
+        use crate::auth::perm::{opener_device_into_area, opener_into_area};
+        let opens = if is_device { opener_device_into_area(&self.hub, &key, Some(area)) } else { opener_into_area(&self.hub, &key, Some(area)) };
+        if let Some(what) = opens {
+            anyhow::bail!("{what}: change the room in the device's settings");
+        }
         if is_device {
             self.hub.registry.update_device(&key, |d| d.area_id = Some(area.to_owned()));
         } else {

@@ -980,6 +980,13 @@ async fn members_push_only_own_phones_and_never_critical() {
     assert_eq!(st, StatusCode::OK, "{v}");
     assert_eq!(sent(), 3);
 
+    // Buttons on everyone's phones would be answered with each person's own rights.
+    let button = json!({ "message": "Dinner?", "data": { "actions": [{ "id": "UNLOCK", "title": "OK" }] } });
+    let (st, v) = call(&t, "POST", "/api/services/notify/mobile_all", Some(&t.user), Some(button.clone()), None).await;
+    assert_eq!((st, v["i18n"]["message"].as_str()), (StatusCode::FORBIDDEN, Some("mobile.notify.actions_admin_only")), "{v}");
+    assert_eq!(sent(), 3);
+    assert!(crate::mobile::sender_check(&t.state.hub, Some("x"), "notify", "mobile_all", button.as_object().unwrap()).is_err());
+
     // Admin: anything.
     let (st, v) = call(&t, "POST", &svc(&bob), Some(&t.admin), Some(critical.clone()), None).await;
     assert_eq!(st, StatusCode::OK, "{v}");

@@ -112,6 +112,34 @@ pub fn needs_step_up(app: &App, relay: bool, token: Option<&str>) -> bool {
     relay && app.auth.security().step_up && token.is_none_or(|t| !app.auth.step_up_fresh(t))
 }
 
+/// From away without a fresh step-up, saving steps that unlock, disarm or open an entry
+/// is refused like running them (a later trigger would run them with nobody there).
+/// `find` names the first such action.
+pub fn saving_gate(app: &App, user: &User, req: &ReqCtx, find: impl FnOnce(&crate::automation::Engine) -> Option<String>) -> Result<(), Response> {
+    if !needs_step_up(app, req.relay, req.token.as_deref()) {
+        return Ok(());
+    }
+    match find(&app.engine) {
+        Some(action) => Err(step_up_challenge(app, user, action).into_response()),
+        None => Ok(()),
+    }
+}
+
+/// Integrations that run commands ([`crate::integrations::RUNS_CODE`]): owner only, with a
+/// fresh step-up (at home too).
+pub fn check_runs_code(app: &App, user: &User, req: &ReqCtx, domain: &str) -> Result<(), Response> {
+    if !crate::integrations::RUNS_CODE.contains(&domain) {
+        return Ok(());
+    }
+    if user.role != crate::auth::Role::Owner {
+        return Err(ApiError(StatusCode::FORBIDDEN, format!("{domain} runs commands on the hub: owner only")).into_response());
+    }
+    if req.token.as_deref().is_none_or(|t| !app.auth.step_up_fresh(t)) {
+        return Err(step_up_challenge(app, user, "Commands on the hub".into()).into_response());
+    }
+    Ok(())
+}
+
 /// The request's caller as the actor of what it starts (scripts, scenes, manual
 /// automation runs): their permissions, and from away without a fresh step-up the
 /// challenge that step-up actions get ([`crate::auth::Actor`]).
@@ -173,7 +201,7 @@ pub fn gate_call(
         app.auth.audit.record_limited(&format!("{}|svc|{svc}", user.id), e);
         return Err(Gate::Forbidden(d.0));
     }
-    let step = crate::auth::perm::step_up_targets(&app.hub, domain, service, target);
+    let step = crate::auth::perm::step_up_targets(&app.hub, domain, service, target, data);
     if !step.is_empty() && needs_step_up(app, req.relay, req.token.as_deref()) {
         app.auth.audit.record_limited(
             &format!("{}|stepup|{svc}", user.id),

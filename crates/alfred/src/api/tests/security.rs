@@ -166,11 +166,13 @@ async fn step_up_needed_for_unlock_from_away_not_at_home() {
     t.state.auth.backdate_step_up(&t.admin, 6);
     let (st, _) = call_relay(&t, "POST", "/api/services/lock/unlock", Some(&t.admin), Some(unlock.clone())).await;
     assert_eq!(st, StatusCode::UNAUTHORIZED);
-    // Off in Settings › Security: no step-up.
+    // Off in Settings › Security (itself behind the password): no step-up.
+    t.state.auth.mark_step_up(&t.admin);
     let (_, mut sec) = call(&t, "GET", "/api/security", Some(&t.admin), None, None).await;
     sec["step_up"] = json!(false);
     let (st, r) = call(&t, "PUT", "/api/security", Some(&t.admin), Some(sec), None).await;
     assert_eq!(st, StatusCode::OK, "{r}");
+    t.state.auth.backdate_step_up(&t.admin, 600);
     let (st, _) = call_relay(&t, "POST", "/api/services/lock/unlock", Some(&t.admin), Some(unlock)).await;
     assert_eq!(st, StatusCode::OK);
     // Logged: the challenge, the failed and the good step-up, the settings change.

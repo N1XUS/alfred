@@ -2,11 +2,12 @@
 //! flows: reauth / reconfigure / options), plugin config entries, and
 //! diagnostics of plugins and config entries. Contract: docs/api.md § Setup flows.
 
-use super::{redact_options, Admin, ApiResult, AppState};
+use super::security::check_runs_code;
+use super::{redact_options, Admin, ApiError, ApiResult, AppState, ReqCtx};
 use crate::flows::{FlowView, StartReq, StepInput};
 use axum::extract::{Path, Query, State};
 use axum::http::header;
-use axum::response::IntoResponse;
+use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use serde::Deserialize;
@@ -30,8 +31,14 @@ fn redacted(s: &AppState, mut v: FlowView) -> Json<Value> {
     Json(json!(v))
 }
 
-async fn start(State(s): State<AppState>, _a: Admin, Json(r): Json<StartReq>) -> ApiResult<Json<Value>> {
-    let v = s.flows.start_with(r).await?;
+/// Flows create and change entries: integrations that run commands ask for the same as
+/// the entry endpoints (owner, fresh password).
+async fn start(State(s): State<AppState>, Admin(u): Admin, req: ReqCtx, Json(r): Json<StartReq>) -> Result<Json<Value>, Response> {
+    let of_entry = r.entry_id.as_deref().and_then(|id| s.flows.entry_domain(id));
+    for domain in [Some(r.handler.trim()), of_entry.as_deref()].into_iter().flatten() {
+        check_runs_code(&s, &u, &req, domain)?;
+    }
+    let v = s.flows.start_with(r).await.map_err(|e| ApiError::from(e).into_response())?;
     Ok(redacted(&s, v))
 }
 
@@ -39,8 +46,16 @@ async fn current(State(s): State<AppState>, _a: Admin, Path(id): Path<String>) -
     Ok(redacted(&s, s.flows.get(&id).await?))
 }
 
-async fn step(State(s): State<AppState>, _a: Admin, Path(id): Path<String>, Json(body): Json<StepInput>) -> ApiResult<Json<Value>> {
-    Ok(redacted(&s, s.flows.step(&id, body).await?))
+async fn step(State(s): State<AppState>, Admin(u): Admin, req: ReqCtx, Path(id): Path<String>, Json(body): Json<StepInput>) -> Result<Json<Value>, Response> {
+    if let Some(domain) = s.flows.flow_domain(&id).await {
+        check_runs_code(&s, &u, &req, &domain)?;
+        if domain == "group" {
+            let before = s.flows.flow_entry_options(&id).await.unwrap_or_default();
+            let input = json!(body.input);
+            super::saving_gate(&s, &u, &req, |_| crate::auth::perm::opener_into_group(&s.hub, &before, &input))?;
+        }
+    }
+    Ok(redacted(&s, s.flows.step(&id, body).await.map_err(|e| ApiError::from(e).into_response())?))
 }
 
 async fn abort(State(s): State<AppState>, _a: Admin, Path(id): Path<String>) -> Json<Value> {

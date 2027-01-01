@@ -159,7 +159,7 @@ AI SSE stream errors: `event: error`, data `{ "message" }`.
 | GET | `/api/dashboards/:id/raw` (admin) | – | `{id, yaml}` (raw config editor, docs/dashboards.md) |
 | PUT | `/api/dashboards/:id/raw` (admin) | `{yaml}` (YAML or JSON; HA dashboards map) | `Dashboard`; 400 `{error, message, i18n?, path?, line?, column?}` |
 | GET | `/api/dashboard_resources` | – | `{safe_mode, disabled, max_bytes, resources:[{id,name,url,enabled,source:"upload"\|"plugin",plugin?,size?,created_at?,updated_at?}]}` (members: enabled only, no size/dates) |
-| POST | `/api/dashboard_resources` (owner, step-up from away) | `{name, content, enabled? = true}` (JS module text ≤ 1 MiB; 413 above) | same + `added` |
+| POST | `/api/dashboard_resources` (owner, fresh step-up at home too, no phone tokens) | `{name, content, enabled? = true}` (JS module text ≤ 1 MiB; 413 above) | same + `added` |
 | PUT/DELETE | `/api/dashboard_resources/:id` (owner) | `{name?, enabled?, content?}` (plugin modules: `enabled` only; not deletable) | same |
 | PUT | `/api/dashboard_resources/settings` (owner) | `{disabled}` (load no custom cards) | same |
 | GET | `/api/dashboard_resources/files/:id.js`, `/api/dashboard_resources/plugins/:plugin/cards/…` | – (no auth; enabled resources only, 404 in safe mode) | JS module (docs/custom-cards.md) |
@@ -610,7 +610,7 @@ Unlocking (`lock.*` except `lock.lock`), disarming (`alarm_control_panel.*` exce
 - Without a fresh step-up, REST `POST /api/services/…` → 401 `{ "error": "step_up_required", "code": "step_up_required", "message", "step_up": { "action": "lock.unlock", "window_minutes", "methods" } }`; WS `call_service` → error code `step_up_required` with the same `step_up` object. Nothing runs. Retry after `POST /api/auth/step_up`.
 - Scripts, scenes and manual automation runs (`/api/scripts/:id/run`, `script.*` / `scene.*` / `automation.trigger` services, AI / MCP tools): checked before the first step — any sensitive step inside (also in called scripts / scenes) → same 401, nothing runs.
 - Bound to the session token, kept in memory (a hub restart asks again).
-- Assistant / MCP: such an action requested from away (in-app chat through the relay, or an MCP client through the relay) is always held for approval, even for tokens allowed to act without confirmation; the `confirm_action` echo token and MCP elicitation are refused for it (result `approve_in_app: true`). Approving it in the app from away (`POST /api/mcp/confirmations/{id}/approve`) needs a fresh step-up (401 `step_up_required`; the item stays pending).
+- Assistant / MCP: such an action requested from away (in-app chat through the relay, or an MCP client through the relay) is always held for approval, even for tokens allowed to act without confirmation; the `confirm_action` echo token and MCP elicitation are refused for it (result `approve_in_app: true`). Approving it in the app from away (`POST /api/mcp/confirmations/{id}/approve`) needs a fresh step-up (401 `step_up_required`; the item stays pending). New tokens and users (`create_token`, `create_user`) are held the same way from anywhere.
 
 ### Temporary access
 

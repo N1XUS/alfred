@@ -119,11 +119,14 @@ This page: threat model, who may do what, and how the hub enforces it. Design no
 - Sensitive steps from away (lock unlock, alarm disarm, opening entry covers / valves): checked before the first step (`automation/stepup.rs` walks steps, called scripts, scenes, device actions) → 401 `step_up_required` with the sensitive action; scenes checked whole before anything applies
 - AI / MCP: same walker drives the confirmation / in-app approval gate for `run_script`, `activate_scene`, `trigger_automation`, `call_service`
   - Human approval only (`confirm::Pending.human_only`): in-app assistant (any sensitive action) and unlock / disarm / open entry (any source, also `allow_sensitive`, also at home) get no echo token; `confirm_action` refuses them. Approve = app card / Inbox or MCP elicitation
+  - A target or service given by a template counts as unlock / disarm / open whenever it could be one; so do steps that start such an automation (`automation.trigger` / `turn_on`, an event it listens for) or apply such a scene (`automation/stepup.rs`)
+  - Every key of a step is judged, device actions by the entity or device they act on, groups by their members; replacing a blueprint, undoing a change, and moving a lock / garage door into another room or a group count too; placing one on the house plan leaves its room as it is
+  - Second line: an agent's run carries the step-up need until a person approved it (`Grant::step_up_ok`), so a step the check missed is refused when it runs
   - Summaries: all targets counted, names cleaned (`tools::clean_name`), wrapped in `<alfred_data>` for the model
 - Event steps: admins only, except `tag_scanned` (`script.event_not_allowed`)
 - `tag_scanned` over REST / WS: members and admins only (restricted / guests 403); automations it triggers run as the reporter (`api::api_event` → `Event::actor`), step-up from away checked before the first step; `tag_id` / `tag_ids` masked for non-admins, trace description without the id
 - Groups and switch_as_x fan out as the caller: each member entity checked on its own (a garage door in a "Doors" cover group still needs the garage grant / step-up)
-- Saving or enabling automations / scripts with unlock / disarm / open-entry steps: from away needs a fresh step-up (REST); AI / MCP `create_automation`, `save_script`, `use_blueprint`, `set_automation_enabled` with such steps wait for a person in the app (no echo token), also with `allow_sensitive`
+- Saving or enabling automations / scripts with unlock / disarm / open-entry steps: from away needs a fresh step-up (REST); AI / MCP `create_automation`, `save_script`, `save_scene`, `use_blueprint`, `set_automation_enabled` with such steps wait for a person in the app (no echo token), also with `allow_sensitive`
 - Reads inside a run (templates, conditions) still see the whole home; only effects are checked
 - Triggered, scheduled and system runs stay hub runs (no actor); a caller's runs are not resumed after a restart
 - Saving automations / scripts / scenes: admin only (REST, WS, AI) — unchanged, covered by tests
@@ -137,7 +140,7 @@ This page: threat model, who may do what, and how the hub enforces it. Design no
 
 ## Assistant / MCP
 - Agents act as their user: MCP token scope capped by the role at use time (owner / admin ≤ admin, members ≤ control) and intersected with the user's scope; allowlisted tokens never admin (`mcp::grant_for`). Guest-link sessions and phone tokens never reach `/api/mcp`
-- `allow_sensitive` (MCP token or OAuth consent; `ai.allow_sensitive` for the in-app assistant and voice): sensitive actions run without asking. Still held for a person: unlock / disarm / open entry (any source, also at home; from away only the in-app approval with step-up runs it), blueprint fetches from unlisted hosts. Never widens what the user may do (`ai::tools::Toolbox::call`)
+- `allow_sensitive` (MCP token or OAuth consent; `ai.allow_sensitive` for the in-app assistant and voice): sensitive actions run without asking. Still held for a person: unlock / disarm / open entry (any source, also at home; from away only the in-app approval with step-up runs it), blueprint fetches from unlisted hosts, a new outside address on a dashboard (`save_dashboard`), a changed address of an integration that keeps a stored password / token, or a new one outside the home network (`add_integration`, `update_integration`, `configure_discovered`; the approval names the address), a new notification target. Never widens what the user may do (`ai::tools::Toolbox::call`)
 - Who approves a held action (`confirm::may_decide`): the user it acts for, or an owner / admin; it runs with the requester's rights, checked again when it runs. Approving unlock / disarm / open from away needs a fresh step-up
 - `run_script` / `call_service` on scripts: entities in variables count as targets (allowlist + scope)
 - Learned context (house state, occupied rooms, next arrival) only for callers who may see `sensor.learned_house_state`; anomalies / suggestions admin only
@@ -167,15 +170,17 @@ This page: threat model, who may do what, and how the hub enforces it. Design no
 - Every password / PIN / code check (sign-in, two-factor, step-up, own password, terminal re-entry, guest-link PIN, setup code) counts as a failure from the moment it starts, under one lock, and is taken back only when it matched: parallel bursts get no more tries than sequential ones
 - Password hashing (argon2, ~19 MiB each): at most 2 hashes / checks at once hub-wide; over → refused at once with 429 ("too many sign-in checks at once"), not counted as a failure
 - Guest-link sessions and phone tokens cannot reach `/api/auth/{password,mfa,tokens,revoke_all}`, `/api/oauth/`, `/api/mcp/tokens`, `/api/mobile/pair` (`api::mints_credential`): nothing that outlives the link / the phone
-- Account changes (`api::account_change`): create / edit users, temporary grants, invites, guest links, tokens (`/api/auth/tokens`, `/api/mcp/tokens`), phone / remote pairing, two-factor on, resetting someone else's two-factor
+- Account changes (`api::account_change`): create / edit users, ownership transfer, security settings, trusted networks, temporary grants, invites, guest links, tokens (`/api/auth/tokens`, `/api/mcp/tokens`), phone / remote pairing, two-factor on, resetting someone else's two-factor
   - Members and above: fresh step-up needed (password / authenticator code within `step_up_minutes`), at home too; 401 `step_up_required`. Password sign-in counts as fresh
   - Phone tokens: refused (403)
 - Sign-in links (`#token=` from a pairing QR): the fragment is stripped before anything runs. Signed out: the link signs in. Signed in already: the UI looks up whose token it is and asks "Sign in as …?"; the current session stays unless the person agrees (a link someone sends cannot swap the session silently)
 - Sign-out: the session is revoked on the hub (one retry); if the hub cannot be reached the device still signs out and a warning says the session may still be valid there (Settings › Account & tokens › Sessions)
 - Without sign-in, `/api/health` and the WebSocket `auth_required` message carry no version or uptime (health: `status` + opaque per-process `boot_id`); signed-in callers get version and uptime. The relay's status page shows no version
 - Own account: password only via `/api/auth/password` (current password); own two-factor off only via `DELETE /api/auth/mfa` (password); admins cannot lift their own home-only rule or end date (owner can)
+- OAuth consent for an app (`/api/oauth/…` approve): fresh step-up, never a phone token
+- Restricted users and guests do not pair phones themselves; an admin does it for them
 - Phone tokens: no MCP (`/api/mcp` 401)
-- Agent credentials (`create_token`, `create_user`, `ai::tools::CREDENTIAL_TOOLS`): always a person's approval (no echo token); approving needs a fresh step-up, never a phone token. New token ≤ caller (no `allow_sensitive` unless the caller has it). `revoke_token`: same rule as managing the token's user
+- Agent credentials (`create_token`, `create_user`, `ai::tools::CREDENTIAL_TOOLS`): always a person's approval in the app (no echo token, no MCP elicitation); approving needs a fresh step-up, never a phone token. New token ≤ caller (no `allow_sensitive` unless the caller has it). `revoke_token`: same rule as managing the token's user
 - OAuth refresh tokens: single use (`Auth::claim_refresh`); a reused one revokes its whole family
 - Admins cannot revoke tokens of users they cannot manage (owner)
 
@@ -232,6 +237,7 @@ This page: threat model, who may do what, and how the hub enforces it. Design no
 - `command_line` integration entries (run shell commands; `integrations::RUNS_CODE`): create / edit owner only with a fresh step-up; the assistant and MCP refuse `add_integration` / `update_integration` for them
 
 ## Templates
+- From a device's own message (MQTT discovery, `template::render_from_device`): only the message and the time; every entity is missing, strict limits. `entity_picture` from a device: hub paths only
 - User-supplied (`/api/template`, WS, AI): source ≤32 KiB, ≤2 concurrent renders (slot held until a timed-out render really ends), 5 s timeout, fuel + 256 KiB output cap
 - Memory / stack (#45): bytecode rewritten so `*` `+` `~`, captures, namespace stores and growing filters are size-checked; 1 MiB per string, 100 k items, 16 MiB built per render, nesting ≤64, recursion 150 (hub templates: 4 MiB / 64 MiB); literal-only operations checked before minijinja folds them; table in docs/templates.md
 - Rendered as the caller: hidden entities = missing; location privacy applied (admins too); automations render as the hub

@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 // Wire types of docs/mobile-api.md. Field names follow the hub (snake_case).
@@ -32,7 +33,7 @@ struct RegisterResponse: Decodable, Sendable {
     let notify_service: String?
 }
 
-/// `GET /api/mobile/registration` (fields the app uses).
+/// This phone's record on the hub, from the sealed `hub_info` reply (fields the app uses).
 struct RegistrationInfo: Decodable, Sendable {
     struct Settings: Decodable, Sendable {
         let min_accuracy_m: Double?
@@ -59,7 +60,11 @@ enum RemoteUpdate: Equatable, Sendable {
     case set(URL)
 
     static func parse(_ data: Data) -> RemoteUpdate {
-        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let v = obj["remote_url"] else { return .unchanged }
+        parse((try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:])
+    }
+
+    static func parse(_ registration: [String: Any]) -> RemoteUpdate {
+        guard let v = registration["remote_url"] else { return .unchanged }
         if v is NSNull { return .cleared }
         // Same rule as pairing: remote must be https (it crosses the internet).
         guard let s = v as? String, let u = URL(string: s), u.scheme?.lowercased() == "https", u.host != nil else { return .unchanged }
@@ -73,6 +78,38 @@ enum RemoteUpdate: Equatable, Sendable {
         case .cleared: nil
         case .set(let u): u
         }
+    }
+}
+
+/// `hub_info` payload: a fresh random nonce per request, echoed in the sealed reply.
+struct HubInfoRequest: Encodable, Sendable {
+    let nonce: String
+
+    static func fresh() -> HubInfoRequest {
+        HubInfoRequest(nonce: Base64URL.encode(SymmetricKey(size: .bits128).withUnsafeBytes { Data($0) }))
+    }
+}
+
+/// `hub_info` reply (docs/mobile-api.md › Webhook › `hub_info`).
+struct HubInfo: Sendable {
+    let nonce: String
+    /// The request reached the hub from away (tunnel, relay, public address).
+    let remote: Bool
+    let registration: RegistrationInfo
+
+    private struct Wire: Decodable {
+        let nonce: String
+        let remote: Bool
+        let registration: RegistrationInfo
+    }
+
+    static func parse(_ plain: Data) -> HubInfo? {
+        guard let w = try? JSONDecoder().decode(Wire.self, from: plain),
+              let obj = try? JSONSerialization.jsonObject(with: plain) as? [String: Any],
+              let reg = obj["registration"] as? [String: Any] else { return nil }
+        var r = w.registration
+        r.remote = RemoteUpdate.parse(reg)
+        return HubInfo(nonce: w.nonce, remote: w.remote, registration: r)
     }
 }
 

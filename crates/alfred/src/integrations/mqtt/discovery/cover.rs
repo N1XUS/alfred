@@ -146,7 +146,7 @@ impl Disc {
                         let mut vars = Map::new();
                         vars.insert("value".into(), json!(raw as i64));
                         vars.insert("tilt_position".into(), json!(raw as i64));
-                        crate::template::render(hub, &tpl, &vars)?
+                        crate::template::render_from_device(hub, &tpl, &vars)?
                     }
                     None => (raw as i64).to_string(),
                 };

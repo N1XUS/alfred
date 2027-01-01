@@ -1,6 +1,7 @@
 //! Undo for agent configuration writes: each admin tool snapshots what it is about to
 //! change; `undo_change` restores it. The last [`KEEP`] changes are kept.
 
+use crate::auth::perm::{opener_device_into_area, opener_into_area, opener_into_group};
 use crate::automation::{Automation, Engine, Scene, Script};
 use crate::core::registry::{Area, Device, EntityEntry};
 use crate::core::storage::Storage;
@@ -109,6 +110,22 @@ impl UndoLog {
         let c = v.remove(i);
         self.storage.set(K_UNDO, &v)?;
         Ok(c)
+    }
+
+    /// The first step needing step-up in what undoing this change (default: the newest)
+    /// would bring back.
+    pub fn step_up(&self, engine: &Engine, id: Option<&str>) -> Option<String> {
+        let c = self.list().into_iter().find(|c| id.is_none_or(|id| c.id == id))?;
+        match c.snapshot {
+            Snapshot::Automation { before: Some(a), .. } => engine.first_step_up(&engine.resolve(&a).map_or(a.actions, |r| r.actions)),
+            Snapshot::Script { before: Some(s), .. } => engine.first_step_up(&engine.resolve_script(&s).map_or(s.sequence, |r| r.sequence)),
+            Snapshot::Scene { before: Some(s), .. } => engine.entities_step_up(&s.entities),
+            Snapshot::Entity { id, before: Some(b) } => opener_into_area(&engine.hub, &id, b.area_id.as_deref()),
+            Snapshot::Device { id, before: Some(b) } => opener_device_into_area(&engine.hub, &id, b.area_id.as_deref()),
+            Snapshot::Entry { before: Some(b), .. } if b.domain == "group" => opener_into_group(&engine.hub, &Default::default(), &json!(b.options)),
+            Snapshot::Replace(r) => r.opens(&engine.hub),
+            _ => None,
+        }
     }
 
     /// Undo a change: restore the snapshot.

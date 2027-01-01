@@ -197,7 +197,10 @@ async fn datetime_service(hub: Arc<Hub>, call: ServiceCall) -> Result<Value> {
         let (hd, ht) = (s.attributes.get("has_date") == Some(&json!(true)), s.attributes.get("has_time") == Some(&json!(true)));
         let cur = parse_datetime_value(&s.state).unwrap_or_default();
         let dt = if let Some(ts) = call.get_f64("timestamp") {
-            let t = chrono::DateTime::from_timestamp(ts as i64, 0).ok_or_else(|| anyhow::anyhow!("invalid timestamp"))?;
+            let t = chrono::DateTime::from_timestamp(ts as i64, 0)
+                // Further out, the local time may not exist (chrono panics).
+                .filter(|t| (1..=9999).contains(&chrono::Datelike::year(t)))
+                .ok_or_else(|| anyhow::anyhow!("invalid timestamp"))?;
             t.with_timezone(&tz).naive_local()
         } else if let Some(v) = call.get_str("datetime") {
             match chrono::DateTime::parse_from_rfc3339(v) {

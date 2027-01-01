@@ -113,6 +113,11 @@ pub struct Replaced {
 }
 
 impl Replaced {
+    /// Swapping back is a replacement too: does it concern something that opens?
+    pub fn opens(&self, hub: &Hub) -> Option<String> {
+        let data = json!({ "old_device_id": self.new_device_id, "new_device_id": self.old_device_id });
+        crate::auth::perm::replaced_entries(hub, "device", "replace", data.as_object()?).into_iter().next().map(|e| format!("device.replace {e}"))
+    }
     fn there(&self) -> Swap<'_> {
         Swap { from: &self.old_device_id, to: &self.new_device_id, stay: &self.old_stay }
     }

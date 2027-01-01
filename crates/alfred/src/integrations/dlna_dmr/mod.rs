@@ -212,7 +212,12 @@ impl Player {
         let num = |k: &str| data.get(k).and_then(|v| v.as_f64().or_else(|| v.as_str()?.parse().ok()));
         match service {
             "browse_media" => {
-                let node = super::media_source::browse_source(&self.hub, data.get("media_content_id").and_then(Value::as_str)).await?;
+                let id = data.get("media_content_id").and_then(Value::as_str).unwrap_or("").trim();
+                // Spelled in full: that is what access to media sources is checked by.
+                if !id.is_empty() && !id.starts_with(super::media_source::PREFIX) {
+                    bail!("unknown media id");
+                }
+                let node = super::media_source::browse_source(&self.hub, Some(id)).await?;
                 return Ok(super::media_source::browse_response(&self.entity_id, &node));
             }
             "play_media" => self.play_media(data).await?,

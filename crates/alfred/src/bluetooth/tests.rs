@@ -892,3 +892,62 @@ async fn fake_proxy_server() {
     println!("fake ESPHome Bluetooth proxy on 127.0.0.1:{}", p.port);
     tokio::time::sleep(Duration::from_secs(secs)).await;
 }
+
+/// Anyone in radio range can send any bytes: no parser may panic on them.
+#[test]
+fn no_parser_panics_on_short_or_odd_data() {
+    let domains = ["bthome", "xiaomi_ble", "govee_ble", "switchbot", "ibeacon", "inkbird", "thermobeacon"];
+    let uuids = [0xfe95u16, 0xfcd2, 0x181a, 0xfd3d, 0x0d00];
+    let mfrs = [0x0001u16, 0x8801, 0xec88, 0x004c, 0x0969, 0x0010, 0x0011, 0x0015, 0x0018, 0x001b];
+    let keys = [None, Some(vec![7u8; 16]), Some(vec![7u8; 12])];
+    let mut seed = 0x2545_f491_4f6c_dd1du64;
+    let mut next = || {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        seed as u8
+    };
+    let try_all = |data: &[u8]| {
+        let mut a = Advertisement::new("A4:C1:38:8D:18:B2", -60, "test");
+        for u in uuids {
+            a.service_data.insert(uuid16(u), data.to_vec());
+        }
+        for m in mfrs {
+            a.manufacturer_data.insert(m, data.to_vec());
+        }
+        for d in domains {
+            for k in &keys {
+                let _ = parsers::parse(d, &a, &parsers::ParseCtx { bindkey: k.clone() });
+            }
+            let _ = parsers::describe(d, &a);
+        }
+        // The atc format is only tried without the Xiaomi one.
+        a.service_data.remove(&uuid16(0xfe95));
+        let _ = parsers::describe("xiaomi_ble", &a);
+    };
+    // Every pair of first bytes (the flags) at every short length.
+    for len in 0..=20usize {
+        for lo in 0..=255u8 {
+            for hi in [0x00u8, 0x10, 0x20, 0x30, 0x40, 0x50, 0x58, 0xff] {
+                let mut data: Vec<u8> = (0..len).map(|_| next()).collect();
+                for (i, v) in [lo, hi].into_iter().enumerate() {
+                    if let Some(x) = data.get_mut(i) {
+                        *x = v;
+                    }
+                }
+                try_all(&data);
+            }
+        }
+    }
+    // The two packets from the review.
+    try_all(&h("10505b0501"));
+    try_all(&h("60505b050120"));
+}
+
+#[test]
+fn a_malformed_uuid_is_kept_as_it_is() {
+    let bad = format!("1234567\u{e9}{}", "a".repeat(23));
+    assert_eq!(bad.len(), 32);
+    assert_eq!(adv::normalize_uuid(&bad), bad);
+    assert_eq!(adv::normalize_uuid("0000FE95"), uuid16(0xfe95));
+}

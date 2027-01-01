@@ -210,6 +210,7 @@ fn chat(text: &str) -> crate::ai::tools::Grant {
         call_ctx: Some(Context::user("u1")),
         request: Some(text.into()),
         who: None,
+        step_up_ok: false,
     }
 }
 

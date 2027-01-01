@@ -71,6 +71,10 @@ fn frame(data: &[u8]) -> Result<Frame<'_>, ParseError> {
             i += 1;
         }
     }
+    // The flags may announce more header than the packet holds.
+    if i > data.len() {
+        return Err(ParseError::Unsupported);
+    }
     Ok(Frame { frctrl, device_id: u16::from_le_bytes([data[2], data[3]]), packet_id: data[4], i, data, version })
 }
 

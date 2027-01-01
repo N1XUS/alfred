@@ -182,7 +182,7 @@ pub async fn run(d: Arc<Discovery>) {
     }
 }
 
-async fn handle(
+pub(super) async fn handle(
     d: &Discovery,
     http: &reqwest::Client,
     cache: &mut HashMap<String, BTreeMap<String, String>>,

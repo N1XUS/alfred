@@ -280,7 +280,7 @@ impl SetupCtx {
         })
     }
     pub fn opt_f64(&self, key: &str) -> Option<f64> {
-        self.opt_value(key).and_then(|v| v.as_f64().or_else(|| v.as_str()?.parse().ok()))
+        self.opt_value(key).and_then(|v| v.as_f64().or_else(|| v.as_str()?.parse().ok())).filter(|v| v.is_finite())
     }
     /// A seconds option as a `Duration`, clamped to `[min, max]` (a missing,
     /// non-finite or out-of-range value can never overflow `Duration`).
@@ -853,6 +853,15 @@ pub fn entry_state(enabled: bool, loaded: bool, error: Option<&str>, revoked: bo
     } else {
         "not_loaded"
     }
+}
+
+/// Heating and thermostats switch what they are told to on their own, as the hub: devices
+/// only, never something that runs steps, unlocks or opens a way in.
+pub(crate) fn heat_source(entity_id: &str) -> bool {
+    !matches!(
+        crate::core::split_entity_id(entity_id).map(|x| x.0),
+        None | Some("script" | "scene" | "automation" | "lock" | "alarm_control_panel" | "cover" | "button" | "input_button")
+    )
 }
 
 /// Secret option values (to mask wherever they show up in diagnostics).

@@ -196,3 +196,10 @@ fn tokens_stored_before_client_pinning_still_load() {
     store_token(&h, "e2", &Token { access_token: "a".into(), ..Default::default() }).unwrap();
     assert!(h.storage.get::<Value>("oauth2/tokens/e2").unwrap().unwrap().get("client_id").is_none());
 }
+
+/// A provider's answer with an absurd lifetime must not stop the hub.
+#[test]
+fn a_huge_token_lifetime_is_harmless() {
+    let t: TokenResponse = serde_json::from_value(serde_json::json!({ "access_token": "a", "expires_in": i64::MAX })).unwrap();
+    assert_eq!(to_token(t, None).expires_at, i64::MAX);
+}

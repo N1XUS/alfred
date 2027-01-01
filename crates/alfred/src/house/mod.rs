@@ -478,7 +478,12 @@ pub fn describe(plan: &HousePlan, d: &Derived) -> String {
 // ------------------------------------------------------------------ services
 
 fn data_value(call: &crate::core::ServiceCall) -> Value {
-    Value::Object(call.data.clone())
+    let mut data = call.data.clone();
+    // The hub takes `entity_id` out of the data as the call's target; here it is a field.
+    if let [one] = call.entity_ids.as_slice() {
+        data.entry("entity_id").or_insert_with(|| json!(one));
+    }
+    Value::Object(data)
 }
 
 fn sel_object(desc: &str, required: bool) -> Value {

@@ -2,13 +2,19 @@ import CryptoKit
 import Foundation
 
 /// Talks to the paired hub: address selection, encrypted webhook, phone-token REST calls.
+///
+/// An address is used for the token (here, and by the web UI) only after it proved to be the
+/// paired hub: whoever answers at `alfred.local` on another network must not get it.
 actor HubClient {
     private(set) var credentials: Credentials
     private let codec: WebhookCodec
     private let counter: MessageCounter
     private let session: URLSession
     private let log: DebugLog
-    private var choice: EndpointSelector.Choice?
+    private var last = Check()
+    private var checking: Task<Check, Never>?
+    /// Changes when the running round must not count any more (`forgetProof`).
+    private var round = 0
     private var checkedAt = Date.distantPast
     /// Re-check which address to use after this long (moving between home and away).
     private let recheck: TimeInterval = 120
@@ -25,18 +31,114 @@ actor HubClient {
 
     // MARK: address
 
-    /// The address in use (probing when stale or forced); nil = offline.
-    func endpoint(force: Bool = false) async -> EndpointSelector.Choice? {
-        if !force, let choice, Date().timeIntervalSince(checkedAt) < recheck { return choice }
-        let s = session
-        let c = await EndpointSelector.choose(local: credentials.localURL, remote: credentials.remoteURL) { url, kind in
-            await EndpointSelector.probe(url, kind: kind, session: s)
+    /// What the known addresses answered when asked for proof.
+    struct Check: Sendable {
+        /// The address that proved to be the paired hub; nil = none did.
+        var choice: EndpointSelector.Choice?
+        /// This phone's record, from the sealed proof.
+        var registration: RegistrationInfo?
+        /// No proof, but an address answers like a hub too old for `hub_info`. Good for sealed
+        /// webhook calls only, never for the token or the web UI.
+        var outdated: URL?
+        /// No proof, but an address says this phone is unknown.
+        var removed = false
+
+        fileprivate var error: HubError {
+            if outdated != nil { return .hubOutdated }
+            return removed ? .http(status: 404, code: "not_found", message: nil) : .offline
         }
-        if c?.kind != choice?.kind { log.add("hub address: \(c?.kind.rawValue ?? "unreachable")") }
-        choice = c
-        checkedAt = Date()
+    }
+
+    private enum Proof {
+        case proved(RegistrationInfo), outdated, removed, refused
+    }
+
+    /// The proved address in use (asking again when stale or forced); nil = none.
+    func endpoint(force: Bool = false) async -> EndpointSelector.Choice? {
+        await check(force: force).choice
+    }
+
+    /// Asks the home address, then the remote one, for proof. Concurrent callers share one round.
+    func check(force: Bool = false) async -> Check {
+        if !force, last.choice != nil || last.outdated != nil, Date().timeIntervalSince(checkedAt) < recheck { return last }
+        if let checking { return await checking.value }
+        let mine = round
+        let t = Task {
+            let c = await askAll()
+            guard mine == round else { return Check() }
+            if c.choice?.kind != last.choice?.kind { log.add("hub address: \(c.choice?.kind.rawValue ?? "unreachable")") }
+            last = c
+            checkedAt = Date()
+            checking = nil
+            return c
+        }
+        checking = t
+        return await t.value
+    }
+
+    /// Another network: nothing proved so far counts, also not a round still running.
+    func forgetProof() {
+        checking = nil
+        round += 1
+        last = Check()
+        checkedAt = .distantPast
+    }
+
+    private func askAll() async -> Check {
+        var c = Check()
+        var addresses: [EndpointSelector.Choice] = []
+        if let u = credentials.localURL { addresses.append(.init(url: u, kind: .local)) }
+        if let u = credentials.remoteURL, u != credentials.localURL { addresses.append(.init(url: u, kind: .remote)) }
+        for a in addresses {
+            switch await prove(a) {
+            case let .proved(r): return Check(choice: a, registration: r)
+            case .outdated: c.outdated = c.outdated ?? a.url
+            case .removed: c.removed = true
+            case .refused: break
+            }
+        }
         return c
     }
+
+    /// Proof = a `hub_info` reply that opens with the key pinned at pairing and echoes this
+    /// request's random nonce (so a recorded reply fails). Redirects are not followed: the address
+    /// itself must be the hub.
+    private func prove(_ a: EndpointSelector.Choice) async -> Proof {
+        for attempt in 0..<2 {
+            let ask = HubInfoRequest.fresh()
+            guard let n = try? counter.next(),
+                  let body = try? codec.requestBody(type: .hubInfo, payload: ask, counter: n, timestamp: Int64(Date().timeIntervalSince1970)) else { return .refused }
+            let req = HubHTTP.jsonRequest(webhookURL(a.url), body: body, timeout: EndpointSelector.timeout(for: a.kind))
+            guard let (data, resp) = try? await session.data(for: req, delegate: NoRedirects()) else { return .refused }
+            do {
+                let plain = try codec.openReply(type: .hubInfo, status: (resp as? HTTPURLResponse)?.statusCode ?? 0, body: data)
+                guard let info = HubInfo.parse(plain), info.nonce == ask.nonce else {
+                    log.add("\(a.kind.rawValue) address: reply is not for this request")
+                    return .refused
+                }
+                // Plain http, yet the hub was reached from away: someone here forwards to its remote
+                // address. Use that address directly (https).
+                if a.url.scheme?.lowercased() != "https", info.remote, info.registration.remote != .cleared {
+                    log.add("\(a.kind.rawValue) address: forwarded through remote access, not used")
+                    return .refused
+                }
+                return .proved(info.registration)
+            } catch HubError.http(409, "replay", _) where attempt == 0 {
+                continue // another call with a higher counter got there first
+            } catch HubError.http(400, "unknown_type", _) {
+                log.add("\(a.kind.rawValue) address: hub too old to prove itself")
+                return .outdated
+            } catch HubError.http(404, "not_found", _) {
+                return .removed
+            } catch {
+                log.add("\(a.kind.rawValue) address: no proof (\((error as? HubError).map(Self.describe) ?? "error"))")
+                return .refused
+            }
+        }
+        return .refused
+    }
+
+    private func webhookURL(_ base: URL) -> URL { base.appending(path: "api/mobile/webhook/\(credentials.webhookID)") }
 
     // MARK: webhook
 
@@ -44,12 +146,13 @@ actor HubClient {
     func send<P: Encodable & Sendable, R: Decodable & Sendable>(_ type: WebhookType, _ payload: P, as _: R.Type) async throws -> R {
         precondition(type != .registerPush || PushSupport.enabled, "push is off in this build")
         for attempt in 0..<2 {
-            guard let base = await endpoint(force: attempt > 0)?.url else { throw HubError.offline }
+            let c = await check(force: attempt > 0)
+            guard let base = c.choice?.url ?? c.outdated else { throw c.error }
             let n = try counter.next()
             let body = try codec.requestBody(type: type, payload: payload, counter: n, timestamp: Int64(Date().timeIntervalSince1970))
-            let req = HubHTTP.jsonRequest(base.appending(path: "api/mobile/webhook/\(credentials.webhookID)"), body: body)
+            let req = HubHTTP.jsonRequest(webhookURL(base), body: body)
             do {
-                let (data, resp) = try await session.data(for: req)
+                let (data, resp) = try await session.data(for: req, delegate: NoRedirects())
                 let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
                 do {
                     let r = try codec.decodeReply(R.self, type: type, status: status, body: data)
@@ -57,6 +160,8 @@ actor HubClient {
                     return r
                 } catch let e as HubError {
                     log.add("\(type.rawValue): \(Self.describe(e))")
+                    // Overtaken by a call with a higher counter: not processed, send it again.
+                    if attempt == 0, case .http(409, "replay", _) = e { continue }
                     throw e
                 }
             } catch let e as URLError {
@@ -71,11 +176,11 @@ actor HubClient {
 
     // MARK: REST (phone token)
 
+    /// This phone's record (settings, remote address). Comes with the sealed proof, so only the
+    /// paired hub can change the remote address; no token is sent for it.
     func registration() async throws -> RegistrationInfo {
-        let (data, status) = try await rest("GET", "api/mobile/registration")
-        guard status == 200 else { throw HubError.http(status: status, code: nil, message: nil) }
-        guard var r = try? JSONDecoder().decode(RegistrationInfo.self, from: data) else { throw HubError.badReply }
-        r.remote = RemoteUpdate.parse(data)
+        let c = await check()
+        guard let r = c.registration else { throw c.error }
         return r
     }
 
@@ -83,7 +188,7 @@ actor HubClient {
     func updateRemoteURL(_ url: URL?) {
         guard url != credentials.remoteURL else { return }
         credentials.remoteURL = url
-        choice = nil // re-probe on the next request
+        checkedAt = .distantPast // ask again on the next request
         log.add(url == nil ? "remote access removed on the hub" : "remote address updated")
     }
 
@@ -94,12 +199,14 @@ actor HubClient {
     }
 
     private func rest(_ method: String, _ path: String) async throws -> (Data, Int) {
-        guard let base = await endpoint()?.url else { throw HubError.offline }
+        // The token goes out: proof right before, never a remembered one.
+        let c = await check(force: true)
+        guard let base = c.choice?.url else { throw c.error }
         var req = URLRequest(url: base.appending(path: path))
         req.httpMethod = method
         req.setValue("Bearer \(credentials.token)", forHTTPHeaderField: "Authorization")
         do {
-            let (data, resp) = try await session.data(for: req)
+            let (data, resp) = try await session.data(for: req, delegate: NoRedirects())
             return (data, (resp as? HTTPURLResponse)?.statusCode ?? 0)
         } catch {
             // The caller went away: not a sign that the hub is unreachable.
@@ -116,9 +223,15 @@ actor HubClient {
         case let .http(status, code, _): return "HTTP \(status) \(code ?? "")"
         case .badReply: return "unreadable reply"
         case .hubKeyMismatch: return "hub key mismatch"
+        case .hubOutdated: return "hub too old, update it"
         case let .tooManyAttempts(s, _): return "too many attempts (\(s) s)"
         }
     }
+}
+
+/// A redirect answer stays an answer: the next hop has proved nothing.
+private final class NoRedirects: NSObject, URLSessionTaskDelegate {
+    func urlSession(_: URLSession, task _: URLSessionTask, willPerformHTTPRedirection _: HTTPURLResponse, newRequest _: URLRequest) async -> URLRequest? { nil }
 }
 
 // MARK: - HTTP helpers

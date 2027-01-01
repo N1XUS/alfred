@@ -262,9 +262,10 @@ async fn post(url: &str, body: Vec<u8>, cookie: Option<&str>, json: bool) -> Res
     Ok(Reply { status, body, cookie: ck, timeout })
 }
 
-fn expiry(timeout: Option<u64>) -> Instant {
-    // Renew 20 min before the device's session timeout (default 24 h).
-    Instant::now() + Duration::from_secs(timeout.unwrap_or(86400).saturating_sub(1200).max(60))
+pub(super) fn expiry(timeout: Option<u64>) -> Instant {
+    // Renew 20 min before the device's session timeout (default and most 24 h: the
+    // number is the device's, and a huge one would overflow the clock).
+    Instant::now() + Duration::from_secs(timeout.unwrap_or(86400).min(86400).saturating_sub(1200).max(60))
 }
 
 // ---------------------------------------------------------------- transport
@@ -308,8 +309,9 @@ impl Transport {
         Self { proto, addr, creds, good: Default::default(), session: tokio::sync::Mutex::new(Session::None) }
     }
 
-    /// Detect the protocol: XOR on `xor_addr` (unless skipped), then KLAP
-    /// handshake1 on `http_addr`, then the AES handshake.
+    /// Detect the protocol: XOR on `xor_addr` (unless skipped), then KLAP on `http_addr`.
+    /// Never AES: whatever answers there would get the account password, and answering
+    /// "no KLAP here" is all it takes to ask for it.
     pub async fn detect(xor_addr: Option<String>, http_addr: String, creds: Vec<Creds>) -> Result<Self> {
         if let Some(x) = xor_addr {
             match xor_query(&x, &json!({"system": {"get_sysinfo": {}}})).await {
@@ -318,16 +320,13 @@ impl Transport {
                 Err(e) => tracing::debug!("tplink {x}: no XOR protocol: {e:#}"),
             }
         }
-        let t = Self::new(Proto::Klap, http_addr.clone(), creds.clone());
-        let mut s = t.session.lock().await;
-        if let Some(sess) = t.klap_handshake().await? {
-            *s = sess;
-            drop(s);
-            return Ok(t);
-        }
-        drop(s);
-        let t = Self::new(Proto::Aes, http_addr, creds);
-        let sess = t.aes_handshake().await?;
+        let t = Self::new(Proto::Klap, http_addr, creds);
+        let Some(sess) = t.klap_handshake().await? else {
+            bail!(
+                "no KLAP sign-in there. A Tapo device with old firmware needs its firmware updated, or the protocol \"aes\": \
+                 it then receives your TP-Link password, so choose that only for a device you know"
+            )
+        };
         *t.session.lock().await = sess;
         Ok(t)
     }
@@ -431,22 +430,24 @@ impl Transport {
         let v: Value = serde_json::from_slice(&r.body).context("AES handshake reply")?;
         let k = v.pointer("/result/key").and_then(Value::as_str).ok_or_else(|| anyhow!("{}: AES handshake error {}", self.addr, v["error_code"]))?;
         let s = AesSession::from_key_iv(&key.decrypt(&B64.decode(k)?)?)?;
-        let mut tries: Vec<Creds> = self.good.lock().clone().map(|g| g.0).into_iter().collect();
-        tries.extend(self.creds.iter().cloned());
-        for c in tries {
-            for v2 in [false, true] {
-                let mut p = json!({"username": b64(sha1_hex(&c.user).as_bytes())});
-                if v2 {
-                    p["password2"] = json!(b64(sha1_hex(&c.pass).as_bytes()));
-                } else {
-                    p["password"] = json!(b64(c.pass.as_bytes()));
-                }
-                let req = json!({"method": "login_device", "params": p, "request_time_milis": now_ms()});
-                let resp = aes_passthrough(&url, &s, r.cookie.as_deref(), &req).await?;
-                if let Some(token) = resp.pointer("/result/token").and_then(Value::as_str) {
-                    *self.good.lock() = Some((c, v2));
-                    return Ok(Session::Aes { s, cookie: r.cookie, token: token.into(), until: expiry(r.timeout) });
-                }
+        // What worked before, nothing else; at first the hashed form, then the password itself.
+        let good = self.good.lock().clone();
+        let tries: Vec<(Creds, bool)> = match good {
+            Some(g) => vec![g],
+            None => [true, false].into_iter().flat_map(|v2| self.creds.iter().map(move |c| (c.clone(), v2))).collect(),
+        };
+        for (c, v2) in tries {
+            let mut p = json!({"username": b64(sha1_hex(&c.user).as_bytes())});
+            if v2 {
+                p["password2"] = json!(b64(sha1_hex(&c.pass).as_bytes()));
+            } else {
+                p["password"] = json!(b64(c.pass.as_bytes()));
+            }
+            let req = json!({"method": "login_device", "params": p, "request_time_milis": now_ms()});
+            let resp = aes_passthrough(&url, &s, r.cookie.as_deref(), &req).await?;
+            if let Some(token) = resp.pointer("/result/token").and_then(Value::as_str) {
+                *self.good.lock() = Some((c, v2));
+                return Ok(Session::Aes { s, cookie: r.cookie, token: token.into(), until: expiry(r.timeout) });
             }
         }
         bail!("{}: authentication failed (check the TP-Link account e-mail / password)", self.addr)

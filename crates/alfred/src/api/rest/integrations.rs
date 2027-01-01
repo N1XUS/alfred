@@ -1,4 +1,5 @@
 use super::*;
+use crate::auth::perm::opener_into_group;
 
 // ------------------------------------------------------------------ integrations & plugins
 
@@ -80,22 +81,6 @@ pub(super) struct EntryReq {
     enabled: Option<bool>,
 }
 
-/// Integrations that run commands ([`crate::integrations::RUNS_CODE`]): owner only, with a
-/// fresh step-up (at home too).
-fn check_runs_code(s: &AppState, u: &crate::auth::User, req: &crate::api::ReqCtx, domain: &str) -> Result<(), axum::response::Response> {
-    use axum::response::IntoResponse as _;
-    if !crate::integrations::RUNS_CODE.contains(&domain) {
-        return Ok(());
-    }
-    if u.role != crate::auth::Role::Owner {
-        return Err(ApiError(StatusCode::FORBIDDEN, format!("{domain} runs commands on the hub: owner only")).into_response());
-    }
-    if req.token.as_deref().is_none_or(|t| !s.auth.step_up_fresh(t)) {
-        return Err(crate::api::step_up_challenge(s, u, "Commands on the hub".into()).into_response());
-    }
-    Ok(())
-}
-
 pub(super) async fn create_entry(
     State(s): State<AppState>,
     Admin(a): Admin,
@@ -103,7 +88,9 @@ pub(super) async fn create_entry(
     Path(domain): Path<String>,
     Json(r): Json<EntryReq>,
 ) -> Result<Json<Value>, axum::response::Response> {
-    check_runs_code(&s, &a, &req, &domain)?;
+    crate::api::security::check_runs_code(&s, &a, &req, &domain)?;
+    let members = (domain == "group").then(|| json!(r.options));
+    crate::api::saving_gate(&s, &a, &req, |_| opener_into_group(&s.hub, &Map::new(), &members?))?;
     create_entry_inner(&s, domain, r).await.map_err(axum::response::IntoResponse::into_response)
 }
 
@@ -121,7 +108,9 @@ pub(super) async fn update_entry(
     Json(r): Json<EntryReq>,
 ) -> Result<Json<Value>, axum::response::Response> {
     if let Some(e) = s.integrations.entries().into_iter().find(|e| e.entry_id == id) {
-        check_runs_code(&s, &a, &req, &e.domain)?;
+        crate::api::security::check_runs_code(&s, &a, &req, &e.domain)?;
+        let members = (e.domain == "group").then(|| json!(r.options));
+        crate::api::saving_gate(&s, &a, &req, |_| opener_into_group(&s.hub, &e.options, &members?))?;
     }
     update_entry_inner(&s, id, r).await.map_err(axum::response::IntoResponse::into_response)
 }

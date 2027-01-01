@@ -33,6 +33,10 @@ pub struct Report {
     pub warnings: Vec<String>,
     /// The same warnings with message keys (`{ text, i18n }`, see [`crate::i18n::item`]).
     pub warning_items: Vec<Value>,
+    /// The first imported step that unlocks, disarms or opens an entry (also in a dry
+    /// run): importing it from away needs a fresh step-up.
+    #[serde(skip)]
+    pub step_up: Option<String>,
 }
 
 /// Warnings by English text (sorted, no duplicates) with their message.
@@ -290,10 +294,15 @@ pub fn import(
             let resolved = match engine.resolve(&a).and_then(|x| validate(&x).map(|_| x)) {
                 Ok(x) => x,
                 Err(e) => {
+                    // A dry run cannot see through a blueprint that is not stored yet.
+                    if dry_run && a.use_blueprint.is_some() {
+                        r.step_up.get_or_insert_with(|| format!("automation {}", a.id));
+                    }
                     r.automations.errors.push(json!({ "index": i, "alias": alias, "error": format!("{e:#}") }));
                     continue;
                 }
             };
+            r.step_up = r.step_up.take().or_else(|| engine.first_step_up(&resolved.actions));
             let checked = if a.use_blueprint.is_some() { serde_json::to_value(&resolved).unwrap_or_default() } else { item.clone() };
             check_refs(hub, "automation", &a.alias, &checked, &mut warnings);
             if !dry_run {
@@ -331,9 +340,15 @@ pub fn import(
                 r.scripts.skipped.push(skipped(&id, &alias, "script"));
                 continue;
             }
-            if let Err(e) = engine.resolve_script(&s).and_then(|x| validate_actions(&x.sequence, "step")) {
-                r.scripts.errors.push(json!({ "index": i, "alias": alias, "error": format!("{e:#}") }));
-                continue;
+            match engine.resolve_script(&s).and_then(|x| validate_actions(&x.sequence, "step").map(|_| x)) {
+                Ok(x) => r.step_up = r.step_up.take().or_else(|| engine.first_step_up(&x.sequence)),
+                Err(e) => {
+                    if dry_run && s.use_blueprint.is_some() {
+                        r.step_up.get_or_insert_with(|| format!("script {id}"));
+                    }
+                    r.scripts.errors.push(json!({ "index": i, "alias": alias, "error": format!("{e:#}") }));
+                    continue;
+                }
             }
             check_refs(hub, "script", &alias, &body, &mut warnings);
             if dry_run {
@@ -378,6 +393,7 @@ pub fn import(
                 r.scenes.skipped.push(skipped(&s.id, &name, "scene"));
                 continue;
             }
+            r.step_up = r.step_up.take().or_else(|| engine.entities_step_up(&s.entities));
             check_refs(hub, "scene", &name, &json!({ "entity_id": s.entities.keys().collect::<Vec<_>>() }), &mut warnings);
             if dry_run {
                 r.scenes.imported.push(s.id);

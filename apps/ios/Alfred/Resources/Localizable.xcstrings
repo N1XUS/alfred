@@ -2051,6 +2051,88 @@
         }
       }
     },
+    "Update your hub": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "حدّث الموزّع"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Actualiza el hub"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "עדכן את הרכזת"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "अपना हब अपडेट करें"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aggiorna l'hub"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ハブを更新してください"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zaktualizuj hub"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atualize o hub"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Actualizează hubul"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Обновите хаб"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Оновіть хаб"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请更新中枢"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請更新中樞"
+          }
+        }
+      }
+    },
     "Ignored (inaccurate)": {
       "localizations": {
         "ar": {
@@ -8689,6 +8771,88 @@
           "stringUnit": {
             "state": "translated",
             "value": "هذا الموزّع لا يدعم الرموز القصيرة بعد. حدّث الموزّع، أو امسح رمز QR."
+          }
+        }
+      }
+    },
+    "This version of the app needs a newer Alfred on your hub to open it safely. Location updates are still sent.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يحتاج هذا الإصدار من التطبيق إلى إصدار أحدث من Alfred على الموزّع لفتحه بأمان. لا تزال تحديثات الموقع تُرسَل."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta versión de la app necesita un Alfred más reciente en el hub para abrirlo de forma segura. Las ubicaciones se siguen enviando."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "גרסה זו של האפליקציה דורשת גרסה חדשה יותר של Alfred ברכזת כדי לפתוח אותה בבטחה. עדכוני המיקום עדיין נשלחים."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "हब को सुरक्षित रूप से खोलने के लिए ऐप के इस संस्करण को हब पर नया Alfred चाहिए। लोकेशन अपडेट अब भी भेजे जा रहे हैं।"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questa versione dell'app richiede un Alfred più recente sull'hub per aprirlo in sicurezza. Gli aggiornamenti di posizione vengono ancora inviati."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このバージョンのアプリでハブを安全に開くには、ハブの Alfred を新しくする必要があります。位置情報の更新は引き続き送信されます。"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ta wersja aplikacji wymaga nowszego Alfreda na hubie, aby bezpiecznie go otworzyć. Aktualizacje lokalizacji są nadal wysyłane."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta versão da app precisa de um Alfred mais recente no hub para o abrir em segurança. As atualizações de localização continuam a ser enviadas."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Această versiune a aplicației are nevoie de un Alfred mai nou pe hub pentru a-l deschide în siguranță. Actualizările de locație se trimit în continuare."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Этой версии приложения нужна более новая версия Alfred на хабе, чтобы безопасно его открыть. Данные о местоположении по-прежнему отправляются."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Цій версії застосунку потрібна новіша версія Alfred на хабі, щоб безпечно його відкрити. Дані про місцезнаходження й далі надсилаються."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此版本的应用需要中枢上更新版本的 Alfred 才能安全打开。位置更新仍会发送。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此版本的 App 需要中樞上較新版本的 Alfred 才能安全開啟。位置更新仍會傳送。"
           }
         }
       }

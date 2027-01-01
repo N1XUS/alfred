@@ -29,7 +29,7 @@ Local protocols only (except Spotify Web API / plex.tv PIN login). All players a
 ## Media sources
 
 - Ids: `media-source://<provider>/<path>`
-- `media_source/local`: folder `<data dir>/media` (config entry option `folder`); files → token URLs
+- `media_source/local`: folder `<data dir>/media` (config entry option `folder`: `media` or a folder inside it; anything else, links included, falls back to `media`); only audio, video and image files → token URLs
 - `tts`: TTS cache (newest first) → `/api/tts_proxy/…`
 - `dlna_dms/<server>`, `jellyfin/<server>`, `plex/<server>`: registered by those entries, dropped on unload
 - `resolve()`: media-source id / http URL → URL reachable from the target player (hub LAN address chosen toward the player IP)

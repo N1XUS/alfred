@@ -450,7 +450,8 @@ impl Runner {
                 Some(d) => template::render_json(hub, d, vars)?,
                 None => json!({}),
             };
-            hub.bus.fire(crate::core::Event::new(ev, data, self.context.child()));
+            // Automations listening for it run as this caller too.
+            hub.bus.fire(crate::core::Event::new(ev, data, self.context.child()).with_actor(self.actor.clone()));
             self.step(p, json!({ "event": ev }), None);
             return Ok(Flow::Continue);
         }

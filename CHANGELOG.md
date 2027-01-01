@@ -4,6 +4,21 @@ Newest first. Versions follow [semantic versioning](https://semver.org); before 
 
 ## Unreleased
 
+- **Security update, please install:** a review of the whole hub closed gaps in who may do what, in what the assistant and AI apps can do without you, in the iPhone app, the relay and several integrations. What you may notice:
+  - Security settings, ownership, connecting an AI app, backups and dashboard cards ask for your password again, at home too
+  - Imports, scenes and blueprints that unlock, disarm or open something ask for it from away
+  - The assistant and AI apps wait for you before they save such a scene, point an integration with a stored password at another address, connect one to an address outside your home, add a place notifications are sent to, or put an outside address on a dashboard; new users and tokens can only be approved in Alfred
+  - Children and guests no longer add a phone themselves; an admin adds it for them
+  - The local media folder must be `media` or a folder inside it
+  - Tapo devices with old firmware may need their firmware updated, or the protocol set to `aes` in their settings: Alfred no longer hands them the TP-Link password by itself
+  - Placing a lock or garage door on the house plan no longer changes its room
+  - Moving a lock or garage door into another room or a group from away asks for your password
+  - A thermostat, heating or "show a switch as" no longer runs a script, scene, lock or door: give it a switch
+  - An ESP32 board you erased and add again gets a new key, after you confirm it
+  - The iPhone app opens your home only at an address that proves to be your hub. Update the hub first, then the app
+
+- **House plan:** the assistant can place and move devices on the plan again; it always failed with "entity_id required"
+
 - **Add an ESP32 board from the browser:** plug it into your computer and open Add device. Alfred recognizes the board, saves what is on it to a file if you want, installs its own firmware, connects it to Wi-Fi and pairs with it, without a command line or a key to copy. Needs Chrome or Edge and Alfred's secure address
 - **Updates for those boards over Wi-Fi:** the board's page shows when a newer firmware is there; nothing installs by itself. A board that cannot reach Alfred with the new firmware goes back to the old one
 - **The small 0.96″ screen is useful now:** clock, room and outside temperature, and a dot when something moves
@@ -15,6 +30,7 @@ Newest first. Versions follow [semantic versioning](https://semver.org); before 
 - **The touch panel shows what came of a voice command:** a glowing ring listens and thinks with you, then turns into a check mark, the new number, a warning or a cross, with the device below it
 - **Settings on the touch panel itself:** a gear on every screen opens brightness, volume and how readily the panel hears “Hey Alfred”. The blocks are a little lower to make room for it, and the arranging screen in Alfred shows the same
 - **Restarts take seconds again on hubs with a lot of history:** the hub no longer rechecks its whole database after a normal restart or update, which took minutes on a Raspberry Pi and could make an update fail and roll back. After a power cut the check still runs, but the hub now shows a “starting” page with progress instead of not answering
+- **No long database check after a normal restart or update:** a last write during shutdown could still cause one now and then. The installer also says when Alfred is checking its data and waits, instead of reporting it as running
 - **ESPHome boards with current firmware connect again:** boards built with ESPHome 2026.1 or newer never finished connecting and showed no devices. Readings also stay separate on boards that no longer send ids for them, and the log now says why a board cannot be reached
 - **Heating that does not show on your plan:** when a heated room is not matched to a room of the floor plan, Home and Heating say so and let you pick the room; the assistant can find the cause and fix it too, and tells simulated demo heating apart from your own
 - **More consistent screens:** settings and other panels share one header style (title, short description, buttons on the right that wrap under the title on phones); empty lists, loading states, status dots and “show more” sections look the same everywhere; mode, preset, effect and weekday pickers are proper button groups you can move through with the arrow keys

@@ -1,4 +1,5 @@
 import CoreLocation
+import Network
 import Observation
 import UIKit
 
@@ -13,8 +14,20 @@ final class AppModel {
 
     private(set) var credentials: Credentials?
     private(set) var connection: Connection = .unknown
-    private(set) var baseURL: URL?
+    /// The address the web UI (and its token) may use: proved to be the paired hub on this network.
+    private(set) var baseURL: URL? {
+        didSet {
+            guard baseURL != oldValue else { return }
+            // Right away: SwiftUI removes views late or not at all in the background.
+            webPage.close()
+            webPageID += 1
+        }
+    }
+    /// A new web view per accepted address.
+    private(set) var webPageID = 0
     private(set) var needsRepair = false
+    /// The hub answers but is too old to prove itself: the web UI stays off until it is updated.
+    private(set) var hubOutdated = false
     private(set) var authorization: CLAuthorizationStatus = .notDetermined
     private(set) var zoneCount = 0
     private(set) var queueCount = 0
@@ -26,6 +39,8 @@ final class AppModel {
     private(set) var isLoaded = false
 
     @ObservationIgnored let log: DebugLog
+    /// The open web view, if any (closed whenever `baseURL` changes).
+    @ObservationIgnored let webPage = HubWebView.Page()
     /// Keychain / file I/O, off the main actor.
     @ObservationIgnored private let persistence: Persistence
     /// One counter for the app's lifetime: every `HubClient` (old and new across re-pairing) and
@@ -45,6 +60,11 @@ final class AppModel {
     @ObservationIgnored private var lastQueued: LocationPayload?
     @ObservationIgnored private var zoneList: [Zone] = []
     @ObservationIgnored private let defaults = UserDefaults.standard
+    @ObservationIgnored private let network = NWPathMonitor()
+    /// The network the phone was last seen on (`networkChanged`).
+    @ObservationIgnored private var networkID: String?
+    /// Counts network changes: a proof from before the last one does not count.
+    @ObservationIgnored private var networkEpoch = 0
 
     /// Foreground fixes closer than this in time and distance to the previous one are skipped.
     static let throttleSeconds: TimeInterval = 30
@@ -68,7 +88,41 @@ final class AppModel {
             guard let self else { return }
             Task { await self.sendSensors(s) }
         }
+        network.pathUpdateHandler = { [weak self] path in
+            let id = Self.networkID(path)
+            Task { @MainActor in await self?.networkChanged(to: id) }
+        }
+        network.start(queue: .main)
+        // UIKit's notice, not the scene phase: it arrives before the app is suspended.
+        NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.closePlainWebUI() }
+        }
         Task { await restore() }
+    }
+
+    nonisolated static func networkID(_ path: NWPath) -> String {
+        "\(path.status) \(path.availableInterfaces.map(\.name)) \(path.gateways.map { "\($0)" })"
+    }
+
+    /// Another network: the same http address may be someone else's device there. The web UI goes
+    /// at once (its page would reconnect with the token), and comes back after a new proof.
+    private func networkChanged(to id: String) async {
+        let old = networkID
+        networkID = id
+        guard let old, old != id else { return }
+        networkEpoch += 1
+        guard isPaired else { return }
+        closePlainWebUI()
+        await client?.forgetProof()
+        if UIApplication.shared.applicationState != .background { await refreshConnection() }
+    }
+
+    /// Plain http proves nothing by itself, so its web UI lives only as long as the proof is good
+    /// (same network, app in front). https keeps checking the server's certificate: it stays.
+    private func closePlainWebUI() {
+        guard let u = baseURL, u.scheme?.lowercased() != "https" else { return }
+        baseURL = nil
+        connection = .unknown
     }
 
     /// Reads the saved pairing and queue off the main actor, then starts as before.
@@ -147,6 +201,7 @@ final class AppModel {
         client = nil
         credentials = nil
         baseURL = nil
+        hubOutdated = false
         connection = .unknown
         lastSentAt = nil
         lastResult = nil
@@ -179,9 +234,18 @@ final class AppModel {
     func refreshConnection() async {
         guard let client else { return }
         connection = .checking
-        let c = await client.endpoint(force: true)
-        baseURL = c?.url
-        connection = switch c?.kind { case .local: .local; case .remote: .remote; case nil: .offline }
+        let epoch = networkEpoch
+        let c = await client.check(force: true)
+        // The network changed meanwhile: `networkChanged` asks again.
+        guard epoch == networkEpoch else { return }
+        // Signed out or re-paired meanwhile.
+        guard self.client === client else { return }
+        baseURL = c.choice?.url
+        connection = switch c.choice?.kind { case .local: .local; case .remote: .remote; case nil: .offline }
+        hubOutdated = c.choice == nil && c.outdated != nil
+        // Only the paired hub can clear this; anyone can claim it, so it is asked again each time.
+        needsRepair = c.choice == nil && c.outdated == nil && c.removed
+        if UIApplication.shared.applicationState == .background { closePlainWebUI() }
     }
 
     func refreshRegistration() async {

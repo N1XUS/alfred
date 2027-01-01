@@ -413,7 +413,7 @@ async fn run(dir: PathBuf, cfg: alfred::config::FileConfig, demo: bool) -> Resul
     let hub = Hub::new(storage.clone(), dir.clone())?;
     hub.restore_states();
 
-    recorder::spawn(
+    let recording = recorder::spawn(
         hub.clone(),
         recorder::RecorderConfig {
             keep_days: cfg.recorder.keep_days,
@@ -639,12 +639,16 @@ async fn run(dir: PathBuf, cfg: alfred::config::FileConfig, demo: bool) -> Resul
     voice.engine.shutdown().await;
     integrations.shutdown();
     hub.snapshot_states();
-    // Give the recorder a moment to flush.
-    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    // The recorder's last batch takes a while on a slow SD card; the others get a moment.
+    let (_, recorded) =
+        tokio::join!(tokio::time::sleep(std::time::Duration::from_millis(300)), tokio::time::timeout(std::time::Duration::from_secs(10), recording),);
+    if recorded.is_err() {
+        tracing::warn!("the recorder is still writing: the last seconds of history may be missing");
+    }
     // Buffered access-log entries, then history batches (they skip the disk sync).
     audit_auth.audit.flush();
-    if let Err(e) = hub.storage.sync() {
-        tracing::warn!("final database sync failed: {e:#}");
+    if let Err(e) = hub.storage.close() {
+        tracing::warn!("closing the database failed: {e:#}");
     }
     // A clean stop is not a failed start.
     alfred::keepalive::started_ok();

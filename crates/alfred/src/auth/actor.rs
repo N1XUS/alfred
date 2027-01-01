@@ -103,7 +103,7 @@ impl Actor {
             }
         }
         if let Some(n) = &self.step_up {
-            if !perm::step_up_targets(hub, domain, service, target).is_empty() {
+            if !perm::step_up_targets(hub, domain, service, target, data).is_empty() {
                 return Err(self.step_up_error(n, format!("{domain}.{service}")));
             }
         }

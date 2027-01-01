@@ -857,6 +857,11 @@ impl Disc {
         let mut a = rt.json_attrs.clone();
         a.extend(self.static_attrs());
         a.extend(rt.attrs.clone());
+        // Loaded by everyone who sees the entity: an outside address would tell its owner
+        // who looks, and when.
+        if a.get("entity_picture").is_some_and(|p| !p.as_str().is_some_and(on_the_hub)) {
+            a.remove("entity_picture");
+        }
         if self.component == "light" && rt.state.as_deref() != Some("on") {
             a.remove("brightness");
         }
@@ -889,7 +894,7 @@ impl Disc {
                 for (k, v) in extra {
                     vars.insert((*k).into(), v.clone());
                 }
-                crate::template::render(hub, &t, &vars)
+                crate::template::render_from_device(hub, &t, &vars)
             }
             None => Ok(plain),
         }
@@ -973,6 +978,11 @@ pub fn payload_matches(v: &str, expected: &str) -> bool {
     v == expected || (matches!(expected, "True" | "False") && v.eq_ignore_ascii_case(expected))
 }
 
+/// A path on the hub itself, not an address that leads elsewhere.
+fn on_the_hub(url: &str) -> bool {
+    url.starts_with('/') && !url.starts_with("//") && !url.contains('\\') && !url.contains(char::is_control)
+}
+
 /// Render a template with `value` and `value_json` (when the payload is JSON).
 pub fn render_value(hub: &Arc<Hub>, template: &str, payload: &str) -> Result<String> {
     Payload::new(payload).render(hub, template)
@@ -1004,7 +1014,7 @@ impl<'a> Payload<'a> {
 
     /// Render `template` with `value` / `value_json`.
     pub fn render(&self, hub: &Arc<Hub>, template: &str) -> Result<String> {
-        crate::template::render(hub, template, self.vars())
+        crate::template::render_from_device(hub, template, self.vars())
     }
 
     /// The parsed JSON payload, if it is JSON.

@@ -16,7 +16,7 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -54,6 +54,8 @@ pub struct Storage {
     seq: Arc<AtomicU64>,
     path: std::path::PathBuf,
     writes: Arc<Writes>,
+    /// Set by [`Self::close`]: every later write is refused.
+    closed: Arc<AtomicBool>,
 }
 
 /// Write counters (Settings → System → disk writes), to spot what wears the SD card.
@@ -147,7 +149,15 @@ impl Storage {
             w.open_table(STATS_SHORT)?;
         }
         w.commit()?;
-        Ok(Self { db: Arc::new(db), seq: Arc::new(AtomicU64::new(0)), path: path.to_owned(), writes: Arc::new(Writes::new()) })
+        Ok(Self { db: Arc::new(db), seq: Arc::new(AtomicU64::new(0)), path: path.to_owned(), writes: Arc::new(Writes::new()), closed: Arc::default() })
+    }
+
+    /// Every write starts here: one at a time, and none once [`Self::close`] has begun its own.
+    fn begin_write(&self) -> Result<redb::WriteTransaction> {
+        let w = self.db.begin_write()?;
+        // Checked while holding the write lock: a write that waited behind `close` sees it.
+        anyhow::ensure!(!self.closed.load(Ordering::Acquire), "the database is closed: Alfred is shutting down");
+        Ok(w)
     }
 
     /// In-memory-ish storage for tests (temp file).
@@ -214,7 +224,7 @@ impl Storage {
 
     pub fn set<T: Serialize + ?Sized>(&self, key: &str, value: &T) -> Result<()> {
         let bytes = serde_json::to_vec(value)?;
-        let w = self.db.begin_write()?;
+        let w = self.begin_write()?;
         {
             let mut t = w.open_table(KV)?;
             t.insert(key, bytes.as_slice())?;
@@ -230,7 +240,7 @@ impl Storage {
     /// or [`Self::sync`] at shutdown; a power cut may lose it.
     pub fn set_lazy<T: Serialize + ?Sized>(&self, key: &str, value: &T) -> Result<()> {
         let bytes = serde_json::to_vec(value)?;
-        let w = self.db.begin_write()?;
+        let w = self.begin_write()?;
         {
             let mut t = w.open_table(KV)?;
             t.insert(key, bytes.as_slice())?;
@@ -241,7 +251,7 @@ impl Storage {
     }
 
     pub fn delete(&self, key: &str) -> Result<bool> {
-        let w = self.db.begin_write()?;
+        let w = self.begin_write()?;
         let existed = {
             let mut t = w.open_table(KV)?;
             let r = t.remove(key)?.is_some();
@@ -273,7 +283,7 @@ impl Storage {
 
     /// Write several kv entries in one synced transaction: all of them or none.
     pub fn set_many(&self, items: &[(&str, Value)]) -> Result<()> {
-        let w = self.db.begin_write()?;
+        let w = self.begin_write()?;
         {
             let mut t = w.open_table(KV)?;
             for (k, v) in items {
@@ -293,7 +303,7 @@ impl Storage {
         if items.is_empty() {
             return Ok(());
         }
-        let w = self.db.begin_write()?;
+        let w = self.begin_write()?;
         {
             let mut t = w.open_table(KV)?;
             for (k, v) in items {
@@ -310,7 +320,7 @@ impl Storage {
         if keys.is_empty() {
             return Ok(0);
         }
-        let w = self.db.begin_write()?;
+        let w = self.begin_write()?;
         let mut n = 0;
         {
             let mut t = w.open_table(KV)?;
@@ -372,11 +382,23 @@ impl Storage {
         *self.writes.areas.lock().entry(area.to_owned()).or_default() += 1;
     }
 
-    /// Clean shutdown: sync whatever bulk commits have not reached the disk yet, and save what redb
-    /// needs to open the file at once next time. The process exits without dropping the database, so
-    /// nothing else saves it. Not done on every commit: it writes about 1 MB, against 12 KB.
+    /// Sync whatever bulk commits have not reached the disk yet, and save what redb needs to open
+    /// the file at once next time. The process exits without dropping the database, so nothing else
+    /// saves it. Not done on every commit: it writes about 1 MB, against 12 KB. Any later synced
+    /// write undoes the second part: a shutdown uses [`Self::close`].
     pub fn sync(&self) -> Result<()> {
-        let mut w = self.db.begin_write()?;
+        self.finish(self.begin_write()?)
+    }
+
+    /// Clean shutdown: [`Self::sync`], then refuse every write. Background tasks may still be
+    /// writing, and one synced commit after this would make the next start check the whole file.
+    pub fn close(&self) -> Result<()> {
+        let w = self.begin_write()?;
+        self.closed.store(true, Ordering::Release);
+        self.finish(w).inspect_err(|_| self.closed.store(false, Ordering::Release))
+    }
+
+    fn finish(&self, mut w: redb::WriteTransaction) -> Result<()> {
         w.set_quick_repair(true);
         commit(w, &self.writes, Durability::Immediate)
     }
@@ -408,7 +430,7 @@ impl Storage {
         if points.is_empty() {
             return Ok(());
         }
-        let w = self.db.begin_write()?;
+        let w = self.begin_write()?;
         {
             let mut t = w.open_table(HISTORY)?;
             for (entity_id, p) in points {
@@ -454,7 +476,7 @@ impl Storage {
         if entries.is_empty() {
             return Ok(());
         }
-        let w = self.db.begin_write()?;
+        let w = self.begin_write()?;
         {
             let mut t = w.open_table(LOGBOOK)?;
             for e in entries {
@@ -516,7 +538,7 @@ impl Storage {
     /// Drop short-term rows that start before `before_ms`. Seeks entity by entity
     /// (no full scan of the table). Returns rows removed.
     pub fn stats_short_purge(&self, before_ms: i64) -> Result<usize> {
-        let w = self.db.begin_write()?;
+        let w = self.begin_write()?;
         let removed = purge_per_entity(&mut w.open_table(STATS_SHORT)?, before_ms)?;
         if removed == 0 {
             w.abort()?;
@@ -530,7 +552,7 @@ impl Storage {
         if rows.is_empty() {
             return Ok(());
         }
-        let w = self.db.begin_write()?;
+        let w = self.begin_write()?;
         {
             let mut t = w.open_table(table)?;
             for (e, ts, v) in rows {
@@ -616,7 +638,7 @@ impl Storage {
     /// `bulk`. Returns (keys copied, keys dropped). Nothing reaches `dest` if it fails.
     pub fn copy_filtered_into(&self, dest: &Storage, bulk: bool, mut keep: impl FnMut(&str, &[u8]) -> Option<Vec<u8>>) -> Result<(usize, usize)> {
         let r = self.db.begin_read()?;
-        let w = dest.db.begin_write()?;
+        let w = dest.begin_write()?;
         let (mut kept, mut dropped) = (0, 0);
         {
             let src = r.open_table(KV)?;
@@ -662,7 +684,7 @@ impl Storage {
     /// or (with `strip`) kept without those attributes (e.g. coordinates). Returns rows touched.
     pub fn history_prune_entity(&self, entity_id: &str, before: DateTime<Utc>, strip: Option<&[&str]>) -> Result<usize> {
         let cutoff = before.timestamp_millis();
-        let w = self.db.begin_write()?;
+        let w = self.begin_write()?;
         let mut n = 0;
         {
             let mut t = w.open_table(HISTORY)?;
@@ -695,7 +717,7 @@ impl Storage {
     pub fn purge(&self, before: DateTime<Utc>) -> Result<usize> {
         use redb::ReadableTableMetadata;
         let cutoff = before.timestamp_millis();
-        let w = self.db.begin_write()?;
+        let w = self.begin_write()?;
         let mut removed = purge_per_entity(&mut w.open_table(HISTORY)?, cutoff)?;
         {
             let mut l = w.open_table(LOGBOOK)?;
@@ -794,7 +816,6 @@ mod tests {
 
     #[test]
     fn only_an_unclean_stop_checks_the_whole_file() {
-        use std::sync::atomic::AtomicBool;
         let (s, d) = Storage::temp();
         s.set("a", &1).unwrap();
         // A copy of the file as it is now: what a process that just exits leaves behind.
@@ -813,6 +834,35 @@ mod tests {
         // A batch that was not synced does not undo it.
         s.set_lazy("b", &2).unwrap();
         assert!(!checked("lazy.redb"));
+    }
+
+    #[test]
+    fn a_late_write_does_not_undo_a_clean_close() {
+        let (s, d) = Storage::temp();
+        s.set("a", &1).unwrap();
+        // A task that is still writing while the hub closes the database.
+        let (late, stop) = (s.clone(), Arc::new(AtomicBool::new(false)));
+        let stopped = stop.clone();
+        let writer = std::thread::spawn(move || {
+            while !stopped.load(Ordering::Relaxed) {
+                let _ = late.set("late", &1);
+            }
+        });
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        s.close().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        stop.store(true, Ordering::Relaxed);
+        writer.join().unwrap();
+        assert!(s.set("a", &2).is_err());
+        assert_eq!(s.get::<i32>("a").unwrap(), Some(1), "reading still works");
+
+        let copy = d.path().join("copy.redb");
+        std::fs::copy(d.path().join("t.redb"), &copy).unwrap();
+        let checked = Arc::new(AtomicBool::new(false));
+        let flag = checked.clone();
+        let r = Storage::open_with(&copy, move |_| flag.store(true, Ordering::Relaxed)).unwrap();
+        assert!(!checked.load(Ordering::Relaxed), "the next start checks the whole file");
+        r.set("a", &3).unwrap();
     }
 
     #[test]

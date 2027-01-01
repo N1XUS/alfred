@@ -83,7 +83,7 @@ pub fn parse_device(m: &Map<String, Value>) -> Result<DeviceConfig> {
         name: sv(m, "name").unwrap_or_else(|| format!("Tuya {id}")),
         model: sv(m, "product_name").or_else(|| sv(m, "product_id")).or_else(|| sv(m, "category")),
         device22: m.get("device22").and_then(Value::as_bool).unwrap_or(false),
-        poll: m.get("poll_interval").and_then(Value::as_f64).filter(|s| *s >= 1.0).map(Duration::from_secs_f64),
+        poll: m.get("poll_interval").and_then(Value::as_f64).filter(|s| *s >= 1.0).map(|s| crate::integrations::secs_clamped(s, 1.0, 86_400.0)),
         id,
         local_key,
         ip,

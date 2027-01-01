@@ -1,10 +1,12 @@
 //! Blueprint endpoints: list / get / import (YAML or URL) / re-import / delete / validate.
 
-use super::{Admin, ApiError, ApiResult, AppState, CurrentUser};
+use super::security::saving_gate;
+use super::{Admin, ApiError, ApiResult, AppState, CurrentUser, ReqCtx};
 use crate::automation::blueprint::{self, Blueprint, UseBlueprint};
 use crate::automation::{Automation, Script};
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
+use axum::response::{IntoResponse as _, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::Deserialize;
@@ -64,9 +66,10 @@ struct ImportReq {
     dry_run: bool,
 }
 
-async fn import(State(s): State<AppState>, _a: Admin, Json(r): Json<ImportReq>) -> ApiResult<Json<Value>> {
+/// The blueprint an import request names (fetched or parsed, not saved).
+async fn requested(s: &AppState, r: &ImportReq) -> ApiResult<Blueprint> {
     let allow_private = s.cfg.blueprints.allow_private_hosts;
-    let bp = match (r.url.as_deref().map(str::trim).filter(|u| !u.is_empty()), r.yaml.as_deref().filter(|y| !y.trim().is_empty())) {
+    Ok(match (r.url.as_deref().map(str::trim).filter(|u| !u.is_empty()), r.yaml.as_deref().filter(|y| !y.trim().is_empty())) {
         (Some(url), None) => blueprint::fetch_blueprint(url, r.path.as_deref(), allow_private).await?,
         (None, Some(yaml)) => {
             // Parse once with a placeholder path to learn the name for the default path.
@@ -75,17 +78,27 @@ async fn import(State(s): State<AppState>, _a: Admin, Json(r): Json<ImportReq>) 
             blueprint::parse(yaml, &path)?
         }
         _ => return Err(ApiError(StatusCode::BAD_REQUEST, "give either url or yaml".into())),
-    };
+    })
+}
+
+async fn import(State(s): State<AppState>, Admin(u): Admin, req: ReqCtx, Json(r): Json<ImportReq>) -> Result<Json<Value>, Response> {
+    let bp = requested(&s, &r).await.map_err(|e| e.into_response())?;
     let exists = s.engine.blueprints.get(&bp.domain, &bp.path).is_some();
     if r.dry_run {
         let mut v = bp.details();
         v["exists"] = json!(exists);
         return Ok(Json(json!({ "blueprint": v, "saved": false })));
     }
-    let saved = s.engine.blueprints.save(&bp, r.overwrite)?;
-    let errors = if exists { s.engine.reload_blueprint_users(&saved.domain, &saved.path) } else { vec![] };
+    replace(&s, &u, &req, &bp, r.overwrite)
+}
+
+/// Store a blueprint and re-instantiate its users: their new steps are judged like saving them.
+fn replace(s: &AppState, u: &crate::auth::User, req: &ReqCtx, bp: &Blueprint, overwrite: bool) -> Result<Json<Value>, Response> {
+    saving_gate(s, u, req, |e| e.blueprint_step_up(bp))?;
+    let saved = s.engine.blueprints.save(bp, overwrite).map_err(|e| ApiError::from(e).into_response())?;
+    let errors = s.engine.reload_blueprint_users(&saved.domain, &saved.path);
     Ok(Json(
-        json!({ "blueprint": with_users(&s, &saved, true), "saved": true, "errors": errors.into_iter().map(|(id, e)| json!({ "id": id, "error": e })).collect::<Vec<_>>() }),
+        json!({ "blueprint": with_users(s, &saved, true), "saved": true, "errors": errors.into_iter().map(|(id, e)| json!({ "id": id, "error": e })).collect::<Vec<_>>() }),
     ))
 }
 
@@ -96,7 +109,12 @@ struct RefReq {
 }
 
 /// Re-fetch a blueprint from its `source_url` and re-instantiate its users.
-async fn reimport(State(s): State<AppState>, _a: Admin, Json(r): Json<RefReq>) -> ApiResult<Json<Value>> {
+async fn reimport(State(s): State<AppState>, Admin(u): Admin, req: ReqCtx, Json(r): Json<RefReq>) -> Result<Json<Value>, Response> {
+    let bp = refetched(&s, &r).await.map_err(|e| e.into_response())?;
+    replace(&s, &u, &req, &bp, true)
+}
+
+async fn refetched(s: &AppState, r: &RefReq) -> ApiResult<Blueprint> {
     check_domain(&r.domain)?;
     let cur = s.engine.blueprints.get(&r.domain, &r.path).ok_or_else(|| super::not_found("blueprint"))?;
     let url = cur.source_url.clone().ok_or_else(|| ApiError(StatusCode::BAD_REQUEST, "this blueprint has no source_url".into()))?;
@@ -104,11 +122,7 @@ async fn reimport(State(s): State<AppState>, _a: Admin, Json(r): Json<RefReq>) -
     if bp.domain != r.domain {
         return Err(ApiError(StatusCode::BAD_REQUEST, format!("the source is now a {} blueprint", bp.domain)));
     }
-    let saved = s.engine.blueprints.save(&bp, true)?;
-    let errors = s.engine.reload_blueprint_users(&saved.domain, &saved.path);
-    Ok(Json(
-        json!({ "blueprint": with_users(&s, &saved, true), "saved": true, "errors": errors.into_iter().map(|(id, e)| json!({ "id": id, "error": e })).collect::<Vec<_>>() }),
-    ))
+    Ok(bp)
 }
 
 async fn delete(State(s): State<AppState>, _a: Admin, Path((domain, path)): Path<(String, String)>) -> ApiResult<Json<Value>> {

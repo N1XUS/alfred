@@ -231,7 +231,7 @@ pub struct Advert {
     pub fw_ver: String,
     pub name: String,
     pub support: Vec<String>,
-    /// `Cache-Control: max-age=N` seconds.
+    /// `Cache-Control: max-age=N` seconds (at most a day: anyone on the network can send one).
     pub max_age: Option<u64>,
 }
 
@@ -258,7 +258,7 @@ pub fn parse_advert(text: &str) -> Option<Advert> {
             "fw_ver" => a.fw_ver = v.to_owned(),
             "name" => a.name = v.to_owned(),
             "support" => a.support = v.split_whitespace().map(str::to_owned).collect(),
-            "cache-control" => a.max_age = v.split(',').find_map(|p| p.trim().strip_prefix("max-age=")?.trim().parse().ok()),
+            "cache-control" => a.max_age = v.split(',').find_map(|p| p.trim().strip_prefix("max-age=")?.trim().parse().ok()).map(|s: u64| s.min(86_400)),
             _ => {}
         }
     }

@@ -196,6 +196,18 @@ fn address_form(schema: &Value, values: &Map<String, Value>, old_login: bool) ->
         .steps(2)
 }
 
+/// "Did you erase it?", before a board that is already added gets a new key.
+fn repair_form(name: &str) -> FlowResult {
+    FlowResult::form("repair", json!({ "type": "object", "properties": {} }))
+        .with_title_msg(Msg::new("flows.esphome.repair_title"))
+        .with_msg(Msg::new("flows.esphome.repair").p("name", name.to_owned()))
+        .last_step()
+}
+
+fn impostor(name: &str) -> FlowResult {
+    FlowResult::abort("already_configured").with_msg(Msg::new("flows.esphome.impostor").p("name", name.to_owned()))
+}
+
 /// Switches for what the board can do, and the room. `now`: values of an added board.
 fn features_form(hub: &Hub, board: &Board, step_id: &str, now: Option<&Map<String, Value>>) -> FlowResult {
     let mut props = Map::new();
@@ -368,13 +380,20 @@ pub(super) async fn step(schema: &Value, ctx: &mut FlowCtx, step_id: &str, input
                     return Ok(address_form(schema, &input, old_login || field == "password").with_error_msg(field, msg));
                 }
             };
-            // One of ours, erased and installed again: it gets the key its entry has, and works as before.
-            let before = ctx.existing.iter().find(|e| board.takes_key && e.options.get("mac").and_then(Value::as_str) == Some(board.mac.as_str()));
-            if let Some(key) = before.and_then(|e| e.options.get("encryption_key")).and_then(Value::as_str).filter(|k| !k.is_empty()) {
-                if let Err(e) = pairing::pair(&ctx.hub, &cfg, &board.mac, Some(key.to_owned())).await {
-                    let msg = Msg::new("flows.esphome.pairing").p("error", format!("{e:#}"));
-                    return Ok(address_form(schema, &input, old_login).with_error_msg("host", msg));
+            // One of ours, erased and installed again? Or something that says so: ask first.
+            let before = ctx.existing.iter().find(|e| {
+                let has = |k: &str| e.options.get(k).and_then(Value::as_str).filter(|v| !v.is_empty());
+                board.takes_key && has("mac") == Some(board.mac.as_str()) && has("encryption_key").is_some()
+            });
+            if let Some(e) = before {
+                let (id, title) = (e.entry_id.clone(), e.title.clone());
+                if pairing::answers(&e.options, &board.mac).await {
+                    return Ok(impostor(&title));
                 }
+                ctx.context.insert("board".into(), board.save());
+                ctx.context.insert("connection".into(), Value::Object(input));
+                ctx.context.insert("repair".into(), json!(id));
+                return Ok(repair_form(&title));
             }
             if ctx.configured("host", &host) || ctx.configured("mac", &board.mac) {
                 return Ok(FlowResult::abort("already_configured").with_msg(Msg::new("flows.esphome.already_configured").p("name", board.name)));
@@ -388,12 +407,35 @@ pub(super) async fn step(schema: &Value, ctx: &mut FlowCtx, step_id: &str, input
             ctx.context.insert("connection".into(), Value::Object(input));
             Ok(form)
         }
+        ("repair", input) => {
+            let id = ctx.ctx_str("repair").ok_or_else(|| anyhow!("no board to pair"))?;
+            let entry = ctx.existing.iter().find(|e| e.entry_id == id).cloned().ok_or_else(|| anyhow!("the entry was deleted"))?;
+            if input.is_none() {
+                return Ok(repair_form(&entry.title));
+            }
+            let board = Board::load(ctx)?;
+            let mut data = ctx.context.get("connection").and_then(Value::as_object).cloned().ok_or_else(|| anyhow!("the address is missing"))?;
+            if pairing::answers(&entry.options, &board.mac).await {
+                return Ok(impostor(&entry.title));
+            }
+            match pairing::pair(&ctx.hub, &Config::from_options(&data)?, &board.mac).await {
+                Ok(key) => {
+                    data.retain(|k, _| matches!(k.as_str(), "host" | "port"));
+                    data.insert("encryption_key".into(), json!(key));
+                    let title = entry.title.clone();
+                    // The result changes this entry instead of adding one.
+                    ctx.entry = Some(entry);
+                    Ok(FlowResult::create(title, data))
+                }
+                Err(e) => Ok(repair_form(&entry.title).with_error_msg("base", Msg::new("flows.esphome.pairing").p("error", format!("{e:#}")))),
+            }
+        }
         ("features", None) => Ok(features_form(&ctx.hub, &Board::load(ctx)?, "features", None).with_title_msg(Msg::new("flows.esphome.what_for")).steps(2)),
         ("features", Some(input)) => {
             let board = Board::load(ctx)?;
             let mut data = ctx.context.get("connection").and_then(Value::as_object).cloned().ok_or_else(|| anyhow!("the address is missing"))?;
             if board.takes_key && data.get("encryption_key").and_then(Value::as_str).is_none_or(str::is_empty) {
-                match pairing::pair(&ctx.hub, &Config::from_options(&data)?, &board.mac, None).await {
+                match pairing::pair(&ctx.hub, &Config::from_options(&data)?, &board.mac).await {
                     Ok(key) => data.insert("encryption_key".into(), json!(key)),
                     Err(e) => {
                         let msg = Msg::new("flows.esphome.pairing").p("error", format!("{e:#}"));

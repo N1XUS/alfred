@@ -23,6 +23,7 @@ fn grant(level: Level) -> Grant {
         call_ctx: None,
         request: None,
         who: None,
+        step_up_ok: false,
     }
 }
 
@@ -713,6 +714,7 @@ async fn script_steps_stay_inside_the_token_allowlist() {
     let held = t.call(&g, "run_script", json!({ "id": "goodnight" }), CallOpts::default()).await;
     assert!(matches!(&held, Outcome::Confirm(p) if p.human_only), "{held:?}");
     // Approved by a person, the steps still run as the caller: the lock is outside the allowlist.
+    g.step_up_ok = true;
     let out = t.call(&g, "run_script", json!({ "id": "goodnight" }), CallOpts { confirmed: true, progress: None }).await;
     assert!(matches!(&out, Outcome::Failed(_, m) if m.contains("lock.front is outside this token's allowlist")), "{out:?}");
     // `script.turn_on` starts the run in the background: it stops at the same step.
@@ -790,4 +792,102 @@ async fn blueprint_import_from_unknown_hosts_waits_for_a_person() {
     }
     // Pasted YAML fetches nothing.
     assert!(!unlisted_blueprint_fetch("import_blueprint", &json!({ "yaml": "blueprint: {}" })));
+}
+
+/// Steps that look harmless but unlock or open something: the runner goes by what a step
+/// does, so both checks must too.
+#[tokio::test]
+async fn disguised_steps_are_seen_through() {
+    let (t, _d) = toolbox();
+    let set = |e: &str, a: Value| t.hub.states.set(e, "off", serde_json::from_value(a).unwrap(), false, Context::new());
+    set("lock.front", json!({}));
+    set("light.hall", json!({}));
+    set("cover.garage", json!({ "device_class": "garage" }));
+    set("cover.blind", json!({ "device_class": "blind" }));
+    set("cover.all", json!({ "device_class": "blind", "entity_id": ["cover.blind", "cover.garage"] }));
+    let reg = &t.hub.registry;
+    reg.get_or_create_entity("test", None, "lock.front", Some("door".into()), None);
+    reg.get_or_create_entity("test", None, "light.hall", Some("lamp".into()), None);
+    let unlock = json!({ "action": "lock.unlock", "target": { "entity_id": "lock.front" } });
+    t.engine.save_script(serde_json::from_value(json!({ "id": "door", "alias": "Door", "sequence": [unlock] })).unwrap()).unwrap();
+    t.engine.save_scene(serde_json::from_value(json!({ "id": "movie", "name": "Movie", "entities": { "light.hall": "on" } })).unwrap()).unwrap();
+    t.engine.save_scene(serde_json::from_value(json!({ "id": "leave", "name": "Leave", "entities": { "script.door": "on" } })).unwrap()).unwrap();
+    for step in [
+        json!({ "device_id": "door", "domain": "light", "entity_id": "lock.front", "type": "unlock" }),
+        json!({ "device_id": "door", "domain": "light", "type": "turn_on" }),
+        json!({ "device_id": "door", "domain": "light", "type": "toggle" }),
+        json!({ "scene": "scene.movie", "sequence": [unlock] }),
+        json!({ "event": "nobody_listens", "then": [unlock] }),
+        json!({ "action": "light.turn_on", "target": { "entity_id": "light.hall" }, "sequence": [unlock] }),
+        json!({ "choose": { "conditions": [], "sequence": [unlock] } }),
+        json!({ "scene": "scene.leave" }),
+        json!({ "action": "scene.apply", "data": { "entities": { "scene.leave": "on" } } }),
+        json!({ "action": "cover.open_cover", "target": { "entity_id": "cover.all" } }),
+    ] {
+        assert!(t.engine.first_step_up(std::slice::from_ref(&step)).is_some(), "step-up: {step}");
+        assert!(sensitive_step(&t.engine, std::slice::from_ref(&step)).is_some(), "sensitive: {step}");
+    }
+    let entities = json!({ "script.door": "on" });
+    assert!(t.engine.entities_step_up(entities.as_object().unwrap()).is_some());
+    for step in [
+        json!({ "device_id": "lamp", "domain": "light", "type": "turn_on" }),
+        json!({ "device_id": "lamp", "domain": "light", "entity_id": "light.hall", "type": "turn_on" }),
+        json!({ "scene": "scene.movie" }),
+        json!({ "action": "cover.open_cover", "target": { "entity_id": "cover.blind" } }),
+        // "All off" in a room with a lock locks it.
+        json!({ "action": "homeassistant.turn_off", "target": { "entity_id": ["light.hall", "lock.front", "cover.garage"] } }),
+        json!({ "device_id": "door", "domain": "light", "type": "turn_off" }),
+    ] {
+        assert_eq!(t.engine.first_step_up(std::slice::from_ref(&step)), None, "{step}");
+    }
+    // An automation listening for every event hears this one too.
+    let any = json!({ "id": "any", "alias": "Any", "triggers": [{ "platform": "event", "event_type": "*" }], "actions": [unlock] });
+    t.engine.save(serde_json::from_value(any).unwrap()).unwrap();
+    assert!(t.engine.first_step_up(&[json!({ "event": "nobody_listens" })]).is_some());
+}
+
+/// Undoing a change that took an unlock away brings it back.
+#[tokio::test]
+async fn undo_that_restores_an_unlock_waits_for_a_person() {
+    let (t, _d) = toolbox();
+    t.hub.states.set("lock.front", "locked", Default::default(), false, Context::new());
+    let g = Grant { allow_sensitive: true, ..grant(Level::Admin) };
+    let door = json!({ "id": "door", "alias": "Door", "sequence": [{ "action": "lock.unlock", "target": { "entity_id": "lock.front" } }] });
+    let before = Some(serde_json::from_value(door).unwrap());
+    t.undo.push(None, "delete_script", "Deleted".into(), undo::Snapshot::Script { id: "door".into(), before });
+    let out = t.call(&g, "undo_change", json!({}), CallOpts::default()).await;
+    assert!(matches!(out, Outcome::Confirm(_)), "{out:?}");
+    assert!(t.engine.scripts().is_empty());
+}
+
+/// What an automation acts on can also change after it was saved.
+#[tokio::test]
+async fn moving_a_lock_into_another_room_waits_for_a_person() {
+    let (t, _d) = toolbox();
+    let g = Grant { allow_sensitive: true, ..grant(Level::Admin) };
+    for e in ["lock.front", "light.hall"] {
+        t.hub.states.set(e, "off", Default::default(), false, Context::new());
+        t.hub.registry.get_or_create_entity("test", None, e, Some(format!("dev_{}", &e[..4])), None);
+    }
+    let room = t.hub.registry.create_area("Hall", None, None).id;
+    let out = t.call(&g, "update_entity", json!({ "entity_id": "lock.front", "area_id": room }), CallOpts::default()).await;
+    assert!(matches!(out, Outcome::Confirm(_)), "{out:?}");
+    for args in [json!({ "entity_id": "light.hall", "area_id": room }), json!({ "entity_id": "lock.front", "name": "Front door" })] {
+        let out = t.call(&g, "update_entity", args, CallOpts::default()).await;
+        assert!(!matches!(out, Outcome::Confirm(_)), "{out:?}");
+    }
+    assert_ne!(t.hub.registry.entity_area("lock.front"), Some(room.clone()));
+    // Clearing its own room puts it in its device's.
+    t.hub.registry.update_entity("lock.front", |e| e.area_id = Some("outside".into()));
+    let device = crate::core::registry::Device { id: "dev_lock".into(), name: "Door".into(), area_id: Some(room.clone()), ..Default::default() };
+    t.hub.registry.upsert_device(device);
+    let out = t.call(&g, "update_entity", json!({ "entity_id": "lock.front", "area_id": null }), CallOpts::default()).await;
+    assert!(matches!(out, Outcome::Confirm(_)), "{out:?}");
+    // A harmless-looking group with a garage door in it counts as one.
+    let set = |e: &str, a: Value| t.hub.states.set(e, "closed", serde_json::from_value(a).unwrap(), false, Context::new());
+    set("cover.garage", json!({ "device_class": "garage" }));
+    set("cover.doors", json!({ "device_class": "blind", "entity_id": ["cover.garage"] }));
+    set("cover.blinds", json!({ "device_class": "blind" }));
+    assert!(crate::auth::perm::opener(&t.hub, "cover.doors"));
+    assert!(!crate::auth::perm::opener(&t.hub, "cover.blinds"));
 }

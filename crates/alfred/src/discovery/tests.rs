@@ -454,3 +454,32 @@ async fn changes_fire_a_debounced_event() {
     assert_eq!(ev.data["count"], 5, "burst coalesced into one event with the final count");
     d.shutdown();
 }
+
+/// A lifetime from the network must never overflow the clock: one such packet would stop the hub.
+#[test]
+fn a_huge_lifetime_is_capped() {
+    for age in ["18446744073709551615", "9223372036854775807", "99999999999"] {
+        let notify = HUE_NOTIFY.replace("max-age=100", &format!("max-age={age}"));
+        let (_, h) = parse(notify.as_bytes()).unwrap();
+        let rec = SsdpRecord { host: "192.168.1.30".into(), headers: h, description: BTreeMap::new() };
+        assert!(rec.max_age().unwrap() <= 86_400, "{age}");
+    }
+    let mut s = Store::default();
+    let now = Instant::now();
+    assert!(s.upsert(found("hue", "a", "h", Source::Ssdp, Some(Duration::MAX)), now));
+    // Still expires some day.
+    assert!(s.get("hue:a").unwrap().sources[&Source::Ssdp].is_some());
+}
+
+#[tokio::test]
+async fn a_hostile_ssdp_packet_is_survived() {
+    let (storage, dir) = Storage::temp();
+    let hub = Hub::new(storage, dir.path().to_owned()).unwrap();
+    let d =
+        Discovery::new(hub.clone(), IntegrationManager::new(hub.clone()), PluginManager::new(hub), DiscoveryConfig { enabled: false, ..Default::default() });
+    let notify = HUE_NOTIFY.replace("max-age=100", "max-age=18446744073709551615");
+    let (mut descs, mut keys) = (HashMap::new(), HashMap::new());
+    let from = "192.168.1.30:1900".parse().unwrap();
+    super::ssdp::handle(&d, &reqwest::Client::new(), &mut descs, &mut keys, notify.as_bytes(), from, Duration::from_secs(60)).await;
+    assert_eq!(d.store.lock().items().count(), 1, "the bridge is still found");
+}

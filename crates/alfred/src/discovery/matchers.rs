@@ -217,13 +217,17 @@ impl SsdpRecord {
         let loc = url::Url::parse(self.header("location")?).ok()?;
         loc.port_or_known_default()
     }
-    /// max-age from CACHE-CONTROL.
+    /// max-age from CACHE-CONTROL, at most a day: the number is the sender's, and a huge
+    /// one would overflow the clock.
     pub fn max_age(&self) -> Option<u64> {
         let cc = self.header("cache-control")?.to_ascii_lowercase();
         let i = cc.find("max-age")?;
-        cc[i + 7..].trim_start().trim_start_matches('=').trim().split(|c: char| !c.is_ascii_digit()).next()?.parse().ok()
+        cc[i + 7..].trim_start().trim_start_matches('=').trim().split(|c: char| !c.is_ascii_digit()).next()?.parse().ok().map(|s: u64| s.min(MAX_AGE_S))
     }
 }
+
+/// Longest lifetime taken from an SSDP advertisement (seconds).
+const MAX_AGE_S: u64 = 86_400;
 
 /// Expand a template: literal text plus `{a|b|c}` groups (first non-empty var).
 pub fn render(tpl: &str, var: &dyn Fn(&str) -> Option<String>) -> String {

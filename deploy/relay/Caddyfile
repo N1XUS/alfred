@@ -8,11 +8,23 @@
 # Caddy proxies WebSockets (hub tunnels at /_tunnel, tunneled /api/websocket) automatically.
 # Keep flush_interval -1 so SSE streams are not buffered.
 
+# Cut off clients that send their request headers very slowly (the relay limits slow bodies).
+{
+	servers {
+		timeouts {
+			read_header 30s
+		}
+	}
+}
+
 # --- Relay itself (tunnels at /_tunnel; path mode https://relay.example.com/h/<hub_id>/ when
 #     single-tenant, otherwise redirects to the hub's subdomain) -------------------------
 relay.example.com {
 	reverse_proxy 127.0.0.1:8443 {
 		flush_interval -1
+		transport http {
+			keepalive 20s # below the relay's own 30 s limit for idle connections
+		}
 	}
 }
 
@@ -26,5 +38,8 @@ relay.example.com {
 	}
 	reverse_proxy 127.0.0.1:8443 {
 		flush_interval -1
+		transport http {
+			keepalive 20s # below the relay's own 30 s limit for idle connections
+		}
 	}
 }

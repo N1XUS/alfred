@@ -1,4 +1,6 @@
 use super::*;
+use crate::auth::perm::{opener_device_into_area, opener_into_area};
+use axum::response::{IntoResponse, Response};
 
 // ------------------------------------------------------------------ registry
 
@@ -97,7 +99,19 @@ pub(super) fn double_option<'de, D: serde::Deserializer<'de>, T: Deserialize<'de
     Option::<T>::deserialize(d).map(Some)
 }
 
-pub(super) async fn patch_device(State(s): State<AppState>, _a: Admin, Path(id): Path<String>, Json(r): Json<DevicePatch>) -> ApiResult<Json<Value>> {
+pub(super) async fn patch_device(
+    State(s): State<AppState>,
+    Admin(a): Admin,
+    req: crate::api::ReqCtx,
+    Path(id): Path<String>,
+    Json(r): Json<DevicePatch>,
+) -> Result<Json<Value>, Response> {
+    let area = r.area_id.clone();
+    crate::api::saving_gate(&s, &a, &req, |_| opener_device_into_area(&s.hub, &id, area?.as_deref()))?;
+    patch_device_inner(&s, id, r).map_err(IntoResponse::into_response)
+}
+
+fn patch_device_inner(s: &AppState, id: String, r: DevicePatch) -> ApiResult<Json<Value>> {
     let d = s
         .hub
         .registry
@@ -152,7 +166,19 @@ pub(super) struct EntityPatch {
     options: Option<Map<String, Value>>,
 }
 
-pub(super) async fn patch_entity(State(s): State<AppState>, _a: Admin, Path(id): Path<String>, Json(r): Json<EntityPatch>) -> ApiResult<Json<Value>> {
+pub(super) async fn patch_entity(
+    State(s): State<AppState>,
+    Admin(a): Admin,
+    req: crate::api::ReqCtx,
+    Path(id): Path<String>,
+    Json(r): Json<EntityPatch>,
+) -> Result<Json<Value>, Response> {
+    let area = r.area_id.clone();
+    crate::api::saving_gate(&s, &a, &req, |_| opener_into_area(&s.hub, &id, area?.as_deref()))?;
+    patch_entity_inner(&s, id, r).map_err(IntoResponse::into_response)
+}
+
+fn patch_entity_inner(s: &AppState, id: String, r: EntityPatch) -> ApiResult<Json<Value>> {
     if s.hub.registry.entity(&id).is_none() && s.hub.states.get(&id).is_none() {
         return Err(not_found("entity"));
     }

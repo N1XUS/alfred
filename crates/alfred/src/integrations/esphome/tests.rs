@@ -1247,13 +1247,37 @@ async fn a_board_without_a_key_gets_one() {
     let (step, ..) = form(Esphome.flow_step(&mut again, "user", Some(address.clone())).await.unwrap());
     assert_eq!(step, "features");
     assert_eq!(again.context["connection"]["encryption_key"], json!(base64::engine::general_purpose::STANDARD.encode(key)));
-    // Erased and installed again while its entry is still there: the same key, nothing to add.
+    // Erased, removed and added again: a key it once had is not sent, it gets a new one.
     fake.st.lock().key = None;
-    let options = json!({ "host": "10.0.0.9", "mac": "aa:bb:cc:dd:ee:ff", "encryption_key": base64::engine::general_purpose::STANDARD.encode(PSK) });
-    let added = ConfigEntry { entry_id: "e".into(), domain: "esphome".into(), title, options: options.as_object().cloned().unwrap(), enabled: true };
-    let mut erased = flow_ctx(&h, "user", vec![added], None);
-    let FlowResult::Abort { reason, .. } = Esphome.flow_step(&mut erased, "user", Some(address.clone())).await.unwrap() else { panic!() };
-    assert_eq!((reason.as_str(), fake.st.lock().key), ("already_configured", Some(PSK)));
+    let mut fresh = flow_ctx(&h, "user", vec![], None);
+    form(Esphome.flow_step(&mut fresh, "user", Some(address.clone())).await.unwrap());
+    Esphome.flow_step(&mut fresh, "features", Some(Map::new())).await.unwrap();
+    assert!(fake.st.lock().key.is_some_and(|k| k != key));
+    // Erased and installed again while its entry is still there: asks first, then a new key
+    // for the same entry.
+    fake.st.lock().key = None;
+    let old = base64::engine::general_purpose::STANDARD.encode(PSK);
+    let entry = |port: u16| {
+        let options = json!({ "host": "127.0.0.1", "port": port, "mac": "aa:bb:cc:dd:ee:ff", "encryption_key": old, "name": "Door" });
+        ConfigEntry { entry_id: "e".into(), domain: "esphome".into(), title: title.clone(), options: options.as_object().cloned().unwrap(), enabled: true }
+    };
+    let mut erased = flow_ctx(&h, "user", vec![entry(1)], None);
+    let (step, _, _, i18n) = form(Esphome.flow_step(&mut erased, "user", Some(address.clone())).await.unwrap());
+    assert_eq!((step.as_str(), &i18n["description"]), ("repair", &json!("flows.esphome.repair")));
+    assert!(fake.st.lock().key.is_none(), "nothing sent before the answer");
+    let FlowResult::CreateEntry { data, .. } = Esphome.flow_step(&mut erased, "repair", Some(Map::new())).await.unwrap() else { panic!() };
+    let given = fake.st.lock().key.unwrap();
+    assert_ne!(given, PSK);
+    assert_eq!(frame::parse_psk(data["encryption_key"].as_str().unwrap()).unwrap(), given);
+    assert_eq!((data["port"].as_u64(), data.get("name")), (Some(u64::from(fake.port)), None));
+    assert_eq!(erased.entry.as_ref().map(|e| e.entry_id.as_str()), Some("e"));
+    // The board of that entry still answers with its key: this one only claims to be it.
+    fake.st.lock().key = None;
+    let real = start_fake_version(Some(PSK), true).await;
+    let mut posing = flow_ctx(&h, "user", vec![entry(real.port)], None);
+    let FlowResult::Abort { reason, i18n, .. } = Esphome.flow_step(&mut posing, "user", Some(address.clone())).await.unwrap() else { panic!() };
+    assert_eq!((reason.as_str(), &i18n.unwrap()["description"]), ("already_configured", &json!("flows.esphome.impostor")));
+    assert!(fake.st.lock().key.is_none());
     // A stranger's key: the usual question for it.
     fake.st.lock().key = Some([5; 32]);
     let mut other = flow_ctx(&h, "user", vec![], None);

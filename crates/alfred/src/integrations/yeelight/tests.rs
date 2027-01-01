@@ -271,3 +271,11 @@ async fn scan_local_responder() {
     assert_eq!((r[0].name.as_str(), r[0].host.as_str(), r[0].model.as_deref()), ("my_bulb", "127.0.0.1", Some("color")));
     assert_eq!((r[0].options["host"].clone(), r[0].options["device_id"].clone()), (json!("127.0.0.1"), json!("0x000000000015243f")));
 }
+
+#[test]
+fn a_huge_advert_lifetime_is_capped() {
+    for age in ["18446744073709551615", "9223372036854775807"] {
+        let a = parse_advert(&NOTIFY.replace("max-age=3600", &format!("max-age={age}"))).unwrap();
+        assert!(found(&a).ttl.unwrap() <= Duration::from_secs(2 * 86_400), "{age}");
+    }
+}

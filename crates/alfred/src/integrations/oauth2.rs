@@ -229,7 +229,7 @@ fn to_token(t: TokenResponse, old_refresh: Option<String>) -> Token {
     Token {
         access_token: t.access_token,
         refresh_token: t.refresh_token.filter(|r| !r.is_empty()).or(old_refresh),
-        expires_at: t.expires_in.filter(|s| *s > 0).map(|s| now() + s).unwrap_or(0),
+        expires_at: t.expires_in.filter(|s| *s > 0).map(|s| now().saturating_add(s)).unwrap_or(0),
         scope: t.scope,
         reauth: false,
         client_id: None,

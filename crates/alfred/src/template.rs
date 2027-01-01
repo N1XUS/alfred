@@ -50,6 +50,17 @@ pub fn render_as(hub: &Arc<Hub>, template: &str, vars: &Map<String, serde_json::
     render_limited(hub, template, vars, viewer, limits::HUB)
 }
 
+/// A template that came with a device's own message (MQTT discovery): only `vars` and the
+/// time are there, every entity is missing, and the strict limits apply.
+pub fn render_from_device(hub: &Arc<Hub>, template: &str, vars: &Map<String, serde_json::Value>) -> Result<String> {
+    use crate::auth::perm::{Permissions, Role, Scope};
+    static NOBODY: Lazy<Arc<Principal>> = Lazy::new(|| {
+        let perms = Permissions::compile(Role::Guest, &Scope::default(), None);
+        Arc::new(Principal::new(None, "device".into(), Role::Guest, Arc::new(perms)))
+    });
+    render_limited(hub, template, vars, Some(NOBODY.clone()), limits::UNTRUSTED)
+}
+
 /// [`render_as`] within `lim` (see [`limits`]).
 pub fn render_limited(hub: &Arc<Hub>, template: &str, vars: &Map<String, serde_json::Value>, viewer: Option<Arc<Principal>>, lim: Limits) -> Result<String> {
     use minijinja::machinery::{parse, CodeGenerator, Vm, WhitespaceConfig};
@@ -454,13 +465,27 @@ impl Object for DateTimeObj {
             "timestamp" => Ok((self.0.timestamp() as f64).into()),
             "strftime" => {
                 let fmt = args.first().and_then(|v| v.as_str()).unwrap_or("%Y-%m-%d %H:%M:%S");
-                Ok(self.0.format(fmt).to_string().into())
+                Ok(formatted(&self.0, fmt)?.into())
             }
             _ => Err(Error::new(ErrorKind::UnknownMethod, method.to_owned())),
         }
     }
     fn render(self: &Arc<Self>, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}", self.0.format("%Y-%m-%d %H:%M:%S%.6f%:z"))
+    }
+}
+
+/// `d` in a template's own format. `DelayedFormat::to_string` panics on a format chrono does
+/// not know (`%Q`), so the error is caught here.
+fn formatted<Tz: chrono::TimeZone>(d: &DateTime<Tz>, format: &str) -> Result<String, Error>
+where
+    Tz::Offset: fmt::Display,
+{
+    use std::fmt::Write as _;
+    let mut out = String::new();
+    match write!(out, "{}", d.format(format)) {
+        Ok(()) => Ok(out),
+        Err(_) => Err(Error::new(ErrorKind::InvalidOperation, format!("invalid time format '{format}'"))),
     }
 }
 
@@ -505,8 +530,15 @@ fn build_env() -> Environment<'static> {
         Ok(o.0.registry.entities_in_area(&id).into_iter().filter(|e| o.visible(e)).collect())
     });
     env.add_function("area_name", |state: &State, id: String| -> Result<Value, Error> {
-        let hub = hub_of(state)?;
-        let area = hub.registry.entity_area(&id).or(Some(id)).and_then(|a| hub.registry.area(&a));
+        let o = states_of(state)?;
+        let reg = &o.0.registry;
+        let area = match reg.entity_area(&id) {
+            Some(a) => o.visible(&id).then_some(a),
+            None => Some(id),
+        };
+        // Someone who sees only part of the home knows only the rooms of what they see.
+        let knows = |a: &str| o.1.as_ref().is_none_or(|p| p.all_scope()) || reg.entities_in_area(a).iter().any(|e| o.visible(e));
+        let area = area.and_then(|a| reg.area(&a)).filter(|a| knows(&a.id));
         Ok(area.map(|a| Value::from(a.name)).unwrap_or(Value::from(())))
     });
     env.add_function("iif", |cond: Value, a: Option<Value>, b: Option<Value>| -> Value {
@@ -561,7 +593,7 @@ fn build_env() -> Environment<'static> {
         let ts = f64::try_from(v)?;
         let _ = kw.get::<Option<bool>>("local");
         let d = DateTime::from_timestamp(ts as i64, 0).unwrap_or_default();
-        Ok(d.format(fmt.as_deref().unwrap_or("%Y-%m-%d %H:%M:%S")).to_string())
+        formatted(&d, fmt.as_deref().unwrap_or("%Y-%m-%d %H:%M:%S"))
     });
     env.add_filter("multiply", |v: Value, m: f64| -> Result<f64, Error> { Ok(f64::try_from(v)? * m) });
     env.add_filter("is_defined", |v: Value| -> bool { !v.is_undefined() });
@@ -572,6 +604,25 @@ fn build_env() -> Environment<'static> {
 mod tests {
     use super::*;
     use crate::core::Context;
+
+    #[test]
+    fn an_unknown_time_format_is_an_error() {
+        let (h, _d) = crate::testkit::hub();
+        for t in ["{{ now().strftime('%Q') }}", "{{ now().strftime('%') }}", "{{ 0 | timestamp_custom('%Q') }}"] {
+            assert!(render(&h, t, &Map::new()).is_err(), "{t}");
+            assert!(render_from_device(&h, t, &Map::new()).is_err(), "{t}");
+        }
+        assert_eq!(render(&h, "{{ 0 | timestamp_custom('%Y') }}", &Map::new()).unwrap(), "1970");
+    }
+
+    #[test]
+    fn device_templates_do_not_learn_rooms() {
+        let (h, _d) = crate::testkit::hub();
+        let area = h.registry.create_area("Kitchen", None, None);
+        let t = format!("{{{{ area_name('{}') }}}}", area.id);
+        assert_eq!(render(&h, &t, &Map::new()).unwrap(), "Kitchen");
+        assert_ne!(render_from_device(&h, &t, &Map::new()).unwrap(), "Kitchen");
+    }
 
     #[test]
     fn compiled_templates_are_cached_and_limits_still_apply() {

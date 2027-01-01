@@ -27,6 +27,8 @@ tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 futures = { workspace = true }
 axum = { workspace = true }
+# Already in the tree via axum; direct for the header-read timeout (axum::serve has none).
+hyper-util = { version = "0.1", default-features = false, features = ["server", "http1", "service", "tokio"] }
 sha2 = { workspace = true }
 hex = { workspace = true }
 clap = { version = "4", features = ["derive", "env"] }

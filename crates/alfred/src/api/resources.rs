@@ -9,10 +9,11 @@
 //! - The UI loads enabled modules after sign-in, unless the hub is in safe mode, the owner switch
 //!   "don't load custom cards" is on, or the page was opened with `?safe=1`.
 //!
-//! A module runs in the page with the viewing user's session: adding or enabling one is owner-only, asks
-//! for a step-up from away, and is written to the access log.
+//! A module runs in the page with the viewing user's session: adding or enabling one is owner-only, needs
+//! a fresh password or authenticator code (at home too, [`super::owner_code_change`]; phone tokens are refused),
+//! and is written to the access log.
 
-use super::security::{needs_step_up, step_up_challenge, ReqCtx};
+use super::security::ReqCtx;
 use super::{ApiError, AppState, CurrentUser, Owner};
 use crate::auth::audit::{kind, Outcome};
 use axum::extract::{DefaultBodyLimit, Path, Query, State};
@@ -155,14 +156,6 @@ fn internal(e: impl std::fmt::Display) -> Response {
     err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
 }
 
-/// Adding / enabling code from away (through the relay) needs a fresh password or code.
-fn step_up(s: &AppState, req: &ReqCtx, a: &Owner, action: &str) -> Result<(), Response> {
-    if needs_step_up(s, req.relay, req.token.as_deref()) {
-        return Err(step_up_challenge(s, &a.0, action.into()).into_response());
-    }
-    Ok(())
-}
-
 fn audit(s: &AppState, req: &ReqCtx, a: &Owner, what: String) {
     s.auth.audit.record(req.entry(kind::SETTINGS, Outcome::Ok).user(&a.0).action(what));
 }
@@ -213,7 +206,6 @@ fn yes() -> bool {
 }
 
 async fn create(State(s): State<AppState>, a: Owner, req: ReqCtx, Json(body): Json<CreateReq>) -> Res {
-    step_up(&s, &req, &a, "dashboard_resources.add")?;
     let name = check_name(&body.name)?;
     check_content(&body.content)?;
     let id = ulid::Ulid::new().to_string().to_ascii_lowercase();
@@ -244,9 +236,6 @@ struct UpdateReq {
 }
 
 async fn update(State(s): State<AppState>, a: Owner, req: ReqCtx, Path(id): Path<String>, Json(body): Json<UpdateReq>) -> Res {
-    if body.enabled == Some(true) || body.content.is_some() {
-        step_up(&s, &req, &a, "dashboard_resources.enable")?;
-    }
     if let Some(card) = plugin_cards(&s).into_iter().find(|c| c.id == id) {
         if body.name.is_some() || body.content.is_some() {
             return Err(err(StatusCode::BAD_REQUEST, "plugin card modules come from the plugin: only enabled can change"));
@@ -308,9 +297,6 @@ struct SettingsReq {
 }
 
 async fn settings(State(s): State<AppState>, a: Owner, req: ReqCtx, Json(body): Json<SettingsReq>) -> Res {
-    if !body.disabled {
-        step_up(&s, &req, &a, "dashboard_resources.enable")?;
-    }
     let mut set = load_settings(&s);
     if set.disabled != body.disabled {
         set.disabled = body.disabled;
