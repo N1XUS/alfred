@@ -69,6 +69,26 @@ async fn setup_flows_do_not_run_commands_for_admins() {
     assert_eq!(st, StatusCode::OK, "{r}");
 }
 
+/// A group operates its members: a lock put into one from away, through the setup form, asks
+/// for the password.
+#[tokio::test]
+async fn setup_form_asks_before_a_lock_joins_a_group_from_away() {
+    let t = setup();
+    for e in ["lock.front", "switch.lamp"] {
+        t.state.hub.states.set(e, "off", Default::default(), false, crate::core::Context::default());
+    }
+    t.state.auth.backdate_step_up(&t.admin, 600);
+    let id = t.state.flows.start("group", "user", Default::default()).await.unwrap().flow_id;
+    let url = format!("/api/flows/{id}");
+    let form = |member: &str| Some(json!({ "input": { "group_type": "switch", "name": "Both", "entities": [member] } }));
+    let groups = || t.state.integrations.entries().iter().filter(|e| e.domain == "group").count();
+    assert!(asks_password(&away(&t, "POST", &url, &t.admin, form("lock.front")).await));
+    assert_eq!(groups(), 0);
+    let (st, r) = away(&t, "POST", &url, &t.admin, form("switch.lamp")).await;
+    assert_eq!(st, StatusCode::OK, "{r}");
+    assert_eq!(groups(), 1);
+}
+
 /// Turning the password question off, or handing the home over, asks for the password.
 #[tokio::test]
 async fn security_settings_and_ownership_need_a_fresh_password() {
