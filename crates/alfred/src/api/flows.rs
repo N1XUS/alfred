@@ -46,15 +46,15 @@ async fn current(State(s): State<AppState>, _a: Admin, Path(id): Path<String>) -
     Ok(redacted(&s, s.flows.get(&id).await?))
 }
 
-async fn step(State(s): State<AppState>, Admin(u): Admin, req: ReqCtx, Path(id): Path<String>, Json(input): Json<Value>) -> Result<Json<Value>, Response> {
+async fn step(State(s): State<AppState>, Admin(u): Admin, req: ReqCtx, Path(id): Path<String>, Json(body): Json<StepInput>) -> Result<Json<Value>, Response> {
     if let Some(domain) = s.flows.flow_domain(&id).await {
         check_runs_code(&s, &u, &req, &domain)?;
         if domain == "group" {
             let before = s.flows.flow_entry_options(&id).await.unwrap_or_default();
+            let input = json!(body.input);
             super::saving_gate(&s, &u, &req, |_| crate::auth::perm::opener_into_group(&s.hub, &before, &input))?;
         }
     }
-    let body: StepInput = serde_json::from_value(input).map_err(|e| ApiError(axum::http::StatusCode::UNPROCESSABLE_ENTITY, e.to_string()).into_response())?;
     Ok(redacted(&s, s.flows.step(&id, body).await.map_err(|e| ApiError::from(e).into_response())?))
 }
 

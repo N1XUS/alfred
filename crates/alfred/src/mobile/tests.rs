@@ -264,7 +264,7 @@ async fn paired_phone() -> (std::sync::Arc<crate::core::Hub>, std::sync::Arc<sup
     let hub = crate::core::Hub::new(storage.clone(), dir.path().to_owned()).unwrap();
     let auth = std::sync::Arc::new(crate::auth::Auth::new(storage));
     let m = super::Mobile::init(&hub, crate::integrations::IntegrationManager::with_integrations(hub.clone(), vec![]), auth.clone());
-    let u = auth.create_user("anna", "password123", "Anna", true).unwrap();
+    let u = auth.create_user("anna", &crate::auth::random_token(), "Anna", true).unwrap();
     let pair = m.create_pair(&u, &u, "http://alfred.local:8123", None).unwrap();
     let phone_pub = base64::Engine::encode(&base64::engine::general_purpose::URL_SAFE_NO_PAD, public(PHONE_SECRET));
     let req = json!({ "pair_code": pair["payload"]["pair_code"], "device_name": "Anna's iPhone", "phone_pub": phone_pub });

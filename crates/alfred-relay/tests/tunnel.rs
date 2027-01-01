@@ -123,7 +123,12 @@ async fn start_relay(domain: Option<&str>) -> (SocketAddr, Arc<Relay>) {
 }
 
 async fn start_relay_with(domain: Option<&str>, f: impl FnOnce(&mut RelayConfig)) -> (SocketAddr, Arc<Relay>) {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    // Accepted connections inherit it. Linux otherwise grows the buffer to megabytes, and an
+    // answer nobody reads would count as sent.
+    let socket = tokio::net::TcpSocket::new_v4().unwrap();
+    socket.set_send_buffer_size(64 * 1024).unwrap();
+    socket.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    let listener = socket.listen(1024).unwrap();
     let addr = listener.local_addr().unwrap();
     let mut cfg = RelayConfig::new(format!("https://relay.test:{}", addr.port()), temp_dir());
     cfg.domain = domain.map(str::to_string);
