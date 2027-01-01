@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, bail, Context as _};
 use futures::{SinkExt as _, StreamExt as _};
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{mpsc, watch, OwnedSemaphorePermit, Semaphore};
 use tokio::task::AbortHandle;
 use tokio_tungstenite::tungstenite::{
     self,
@@ -40,6 +40,24 @@ const TUNNEL_MAX_MESSAGE: usize = 64 * 1024 * 1024;
 /// Messages buffered per tunneled WebSocket towards the local socket; a stream that
 /// falls further behind is closed instead of buffering without bound.
 const WS_BUFFER: usize = 256;
+/// The same in KiB: room for two messages of the largest size.
+const WS_BUFFER_KIB: usize = 8 * 1024;
+
+/// A tunneled WebSocket's queue towards the local socket, limited by count and by size.
+#[derive(Clone)]
+struct WsQueue {
+    tx: mpsc::Sender<(Message, OwnedSemaphorePermit)>,
+    room: Arc<Semaphore>,
+}
+
+impl WsQueue {
+    /// False when the local socket cannot keep up.
+    fn push(&self, m: Message) -> bool {
+        let Ok(kib) = u32::try_from(m.len().div_ceil(1024)) else { return false };
+        let Ok(held) = self.room.clone().try_acquire_many_owned(kib) else { return false };
+        !matches!(self.tx.try_send((m, held)), Err(mpsc::error::TrySendError::Full(_)))
+    }
+}
 
 #[derive(Clone, Debug)]
 pub struct TunnelConfig {
@@ -106,6 +124,22 @@ fn local_ws_base(local_base: &str) -> String {
     }
 }
 
+/// URL of a path from the relay on the hub's own listener (`base`, without a trailing
+/// slash). The relay chooses only the path: one that would lead to another scheme, host or
+/// port (`@other-host/…` turns `base` into user info) is refused.
+fn local_url(base: &str, path: &str) -> anyhow::Result<reqwest::Url> {
+    if !path.starts_with('/') {
+        bail!("path does not start with '/'");
+    }
+    let own = reqwest::Url::parse(base).context("invalid local address")?;
+    let url = reqwest::Url::parse(&format!("{base}{path}")).context("invalid path")?;
+    let target = |u: &reqwest::Url| (u.scheme().to_string(), u.host_str().map(str::to_string), u.port_or_known_default());
+    if target(&url) != target(&own) {
+        bail!("path leads away from the hub");
+    }
+    Ok(url)
+}
+
 /// Runs forever, reconnecting with exponential backoff (1 s → 60 s) and publishing
 /// the connection state on `status`. Cancel by aborting/dropping the task.
 pub async fn run(cfg: TunnelConfig, status: watch::Sender<TunnelStatus>) {
@@ -147,7 +181,7 @@ struct Ctx {
     /// In-flight request / ws tasks by stream id (for `cancel` and session teardown).
     tasks: Mutex<HashMap<u64, AbortHandle>>,
     /// Open tunneled WebSockets: messages from the relay to the local socket (bounded).
-    ws: Mutex<HashMap<u64, mpsc::Sender<Message>>>,
+    ws: Mutex<HashMap<u64, WsQueue>>,
 }
 
 impl Ctx {
@@ -275,7 +309,7 @@ async fn handle_frame(ctx: &Arc<Ctx>, f: Frame) {
         }
         Frame::WsOpen { id, path, headers } => {
             let (wtx, wrx) = mpsc::channel(WS_BUFFER);
-            ctx.ws.lock().unwrap().insert(id, wtx);
+            ctx.ws.lock().unwrap().insert(id, WsQueue { tx: wtx, room: Arc::new(Semaphore::new(WS_BUFFER_KIB)) });
             let c = ctx.clone();
             let mut tasks = ctx.tasks.lock().unwrap();
             let h = tokio::spawn(async move {
@@ -295,8 +329,8 @@ async fn handle_frame(ctx: &Arc<Ctx>, f: Frame) {
             };
             let overflow = {
                 let mut ws = ctx.ws.lock().unwrap();
-                match ws.get(&id).map(|s| s.try_send(msg)) {
-                    Some(Err(mpsc::error::TrySendError::Full(_))) => {
+                match ws.get(&id).map(|q| q.push(msg)) {
+                    Some(false) => {
                         // Local socket can't keep up: close it rather than buffer unboundedly.
                         ws.remove(&id);
                         true
@@ -336,10 +370,14 @@ async fn http_request(ctx: &Ctx, id: u64, method: String, path: String, headers:
         ctx.send(error_res(id, 400, "invalid method")).await;
         return;
     };
-    if !path.starts_with('/') {
-        ctx.send(error_res(id, 400, "invalid path")).await;
-        return;
-    }
+    let url = match local_url(&ctx.local_base, &path) {
+        Ok(u) => u,
+        Err(e) => {
+            tracing::warn!(error = %e, ?path, "tunneled request refused");
+            ctx.send(error_res(id, 400, "invalid path")).await;
+            return;
+        }
+    };
     let body = match body.as_deref().map(b64_decode).transpose() {
         Ok(b) => b.unwrap_or_default(),
         Err(_) => {
@@ -357,7 +395,6 @@ async fn http_request(ctx: &Ctx, id: u64, method: String, path: String, headers:
         }
     }
     hm.insert(proto::VIA_HEADER, HeaderValue::from_static(proto::VIA_RELAY));
-    let url = format!("{}{}", ctx.local_base, path);
     let res = match ctx.client.request(method, url).headers(hm).body(body).send().await {
         Ok(r) => r,
         Err(e) => {
@@ -406,9 +443,9 @@ async fn http_request(ctx: &Ctx, id: u64, method: String, path: String, headers:
     ctx.send(Frame::ResEnd { id }).await;
 }
 
-async fn ws_stream(ctx: &Ctx, id: u64, path: String, headers: Headers, mut from_relay: mpsc::Receiver<Message>) {
-    let url = format!("{}{}", local_ws_base(&ctx.local_base), path);
+async fn ws_stream(ctx: &Ctx, id: u64, path: String, headers: Headers, mut from_relay: mpsc::Receiver<(Message, OwnedSemaphorePermit)>) {
     let local = async {
+        let url = local_url(&local_ws_base(&ctx.local_base), &path)?;
         let mut req = url.as_str().into_client_request()?;
         for (k, v) in &headers {
             if is_hop_by_hop(k) || is_ws_handshake(k) || k.eq_ignore_ascii_case(proto::VIA_HEADER) {
@@ -419,13 +456,13 @@ async fn ws_stream(ctx: &Ctx, id: u64, path: String, headers: Headers, mut from_
             }
         }
         req.headers_mut().insert(proto::VIA_HEADER, HeaderValue::from_static(proto::VIA_RELAY));
-        tokio_tungstenite::connect_async(req).await.map(|(ws, _)| ws)
+        tokio_tungstenite::connect_async(req).await.map(|(ws, _)| ws).map_err(anyhow::Error::from)
     }
     .await;
     let ws = match local {
         Ok(ws) => ws,
         Err(e) => {
-            tracing::warn!(error = %e, %path, "tunneled websocket: local connect failed");
+            tracing::warn!(error = %e, ?path, "tunneled websocket: local connect failed");
             ctx.ws.lock().unwrap().remove(&id);
             ctx.send(Frame::WsClose { id }).await;
             return;
@@ -436,7 +473,7 @@ async fn ws_stream(ctx: &Ctx, id: u64, path: String, headers: Headers, mut from_
     loop {
         tokio::select! {
             cmd = from_relay.recv() => match cmd {
-                Some(m) => {
+                Some((m, _room)) => {
                     if lsink.send(m).await.is_err() {
                         break;
                     }
@@ -474,6 +511,17 @@ async fn ws_stream(ctx: &Ctx, id: u64, path: String, headers: Headers, mut from_
 mod tests {
     use super::*;
 
+    #[tokio::test]
+    async fn websocket_queue_is_limited_by_size_too() {
+        let (tx, mut rx) = mpsc::channel(WS_BUFFER);
+        let q = WsQueue { tx, room: Arc::new(Semaphore::new(WS_BUFFER_KIB)) };
+        let big = || Message::binary(vec![0u8; 4 * 1024 * 1024]);
+        assert!(q.push(big()) && q.push(big()));
+        assert!(!q.push(big()));
+        drop(rx.recv().await);
+        assert!(q.push(big()), "room again after one was written");
+    }
+
     #[test]
     fn urls() {
         assert_eq!(public_url("https://relay.example.com/", "abcd"), "https://relay.example.com/h/abcd/");
@@ -484,11 +532,88 @@ mod tests {
     }
 
     #[test]
+    fn local_urls_stay_on_the_hub() {
+        for base in ["http://127.0.0.1:8123", "ws://127.0.0.1:8123", "http://[::1]:8123", "http://localhost"] {
+            for path in ["/", "/api/states?x=@1", "//192.168.1.20:8080/api", "/@192.168.1.20/", "/\\192.168.1.20/"] {
+                let url = local_url(base, path).unwrap();
+                assert!(url.as_str().starts_with(&format!("{base}/")), "{base}{path}: {url}");
+            }
+            for path in ["", "api", "@192.168.1.20:8080/api", ":x@192.168.1.20/", "0/", ".evil.test/", "\t/@192.168.1.20/"] {
+                assert!(local_url(base, path).is_err(), "{base}{path}");
+            }
+        }
+    }
+
+    #[test]
     fn credentials_shape() {
         let (id, secret) = generate_credentials();
         assert_eq!(id.len(), 16);
         assert_eq!(secret.len(), 64);
         assert!(id.chars().chain(secret.chars()).all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()));
         assert_ne!(generate_credentials().0, id);
+    }
+
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+    use tokio::net::{TcpListener, TcpStream};
+
+    type RelaySocket = tokio_tungstenite::WebSocketStream<TcpStream>;
+
+    /// A fake relay with the hub's tunnel connected to it.
+    async fn fake_relay(local_base: String) -> (RelaySocket, tokio::task::JoinHandle<()>) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let (hub_id, hub_secret) = generate_credentials();
+        let relay_url = format!("http://{}", listener.local_addr().unwrap());
+        let cfg = TunnelConfig { relay_url, hub_id, hub_secret, local_base, registration_token: None };
+        let task = tokio::spawn(run(cfg, watch::channel(TunnelStatus::Disabled).0));
+        let (sock, _) = listener.accept().await.unwrap();
+        (tokio_tungstenite::accept_async(sock).await.unwrap(), task)
+    }
+
+    /// Sends `f` and returns the hub's answer; panics when the hub connects to `other`.
+    async fn ask(relay: &mut RelaySocket, f: Frame, other: &TcpListener) -> Frame {
+        relay.send(Message::text(f.to_json())).await.unwrap();
+        let answer = async {
+            tokio::select! {
+                m = relay.next() => Frame::from_json(m.unwrap().unwrap().to_text().unwrap()).unwrap(),
+                _ = other.accept() => panic!("the hub connected to another host"),
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(5), answer).await.expect("no answer from the hub")
+    }
+
+    #[tokio::test]
+    async fn relay_path_cannot_change_the_host() {
+        let hub = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let other = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let to = other.local_addr().unwrap();
+        let (mut relay, _task) = fake_relay(format!("http://{}", hub.local_addr().unwrap())).await;
+        for (id, path) in [format!("@{to}/api"), format!(":x@{to}/"), String::new(), "api".into()].into_iter().enumerate() {
+            let id = id as u64;
+            let got = ask(&mut relay, Frame::WsOpen { id, path: path.clone(), headers: vec![] }, &other).await;
+            assert!(matches!(got, Frame::WsClose { id: i } if i == id), "{path}: {got:?}");
+            let req = Frame::Req { id, method: "GET".into(), path: path.clone(), headers: vec![], body: None };
+            let got = ask(&mut relay, req, &other).await;
+            assert!(matches!(got, Frame::Res { status: 400, .. }), "{path}: {got:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn redirects_are_not_followed() {
+        let hub = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let other = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let to = other.local_addr().unwrap();
+        let base = format!("http://{}", hub.local_addr().unwrap());
+        tokio::spawn(async move {
+            while let Ok((mut s, _)) = hub.accept().await {
+                let _ = s.read(&mut [0u8; 4096]).await;
+                let res = format!("HTTP/1.1 302 Found\r\nlocation: http://{to}/\r\ncontent-length: 0\r\nconnection: close\r\n\r\n");
+                let _ = s.write_all(res.as_bytes()).await;
+            }
+        });
+        let (mut relay, _task) = fake_relay(base).await;
+        let got = ask(&mut relay, Frame::Req { id: 1, method: "GET".into(), path: "/a".into(), headers: vec![], body: None }, &other).await;
+        assert!(matches!(got, Frame::Res { status: 302, .. }), "{got:?}");
+        let got = ask(&mut relay, Frame::WsOpen { id: 2, path: "/a".into(), headers: vec![] }, &other).await;
+        assert!(matches!(got, Frame::WsClose { id: 2 }), "{got:?}");
     }
 }

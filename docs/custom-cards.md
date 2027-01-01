@@ -5,7 +5,7 @@ Home Assistant style custom cards: a JavaScript module defines a web component; 
 ## Security model
 
 - A module runs in the app page with the **viewing user's session**: reads all they can see, calls services as them. Same as HA. Upload or enable only code you trust.
-- Owner-only: upload, replace, enable, delete (`Owner` extractor; a module runs in every viewer's session, the owner's included, so admins cannot add one); step-up (password / code) when done from away (relay, Cloudflare Tunnel, other outside access); every change in the access log (`security_settings`).
+- Owner-only: upload, replace, enable, delete (`Owner` extractor; a module runs in every viewer's session, the owner's included, so admins cannot add one); fresh password / code for upload and every change (on / off included), at home too, never with a phone token; every change in the access log (`security_settings`).
 - UI asks before adding / replacing / enabling, with the warning above.
 - Hub-served only: modules come from `/api/dashboard_resources/…` on the hub itself. No external URLs (the UI refuses anything else).
 - Loaded only after sign-in, only when a dashboard shows a `custom:` card or the card picker opens.

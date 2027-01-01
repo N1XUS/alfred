@@ -69,6 +69,9 @@ impl Integration for GenericThermostat {
         if split_entity_id(&heater).is_none() || split_entity_id(&sensor).is_none() {
             bail!("heater and target_sensor must be entity ids");
         }
+        if !crate::integrations::heat_source(&heater) {
+            bail!("{heater} cannot be a heater: use a switch or another device that turns on and off");
+        }
         let ac = ctx.opt_bool("ac_mode").unwrap_or(false);
         let (min, max) = (ctx.opt_f64("min_temp").unwrap_or(7.0), ctx.opt_f64("max_temp").unwrap_or(35.0));
         if min >= max {
@@ -393,6 +396,15 @@ mod tests {
         let mut o = json!({"name": "Office", "heater": "switch.heater", "target_sensor": "sensor.office_t", "target_temp": 20, "initial_hvac_mode": "heat", "eco_temp": 16, "away_temp": 12});
         o.as_object_mut().unwrap().extend(extra.as_object().cloned().unwrap_or_default());
         setup(h, &GenericThermostat, "generic_thermostat", "g1", o).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn only_devices_that_switch_can_be_heaters() {
+        let (h, _d) = hub();
+        for heater in ["script.unlock_door", "scene.leave", "automation.open", "lock.front", "cover.garage", "alarm_control_panel.home"] {
+            let o = json!({"name": "X", "heater": heater, "target_sensor": "sensor.t"});
+            assert!(setup(&h, &GenericThermostat, "generic_thermostat", "g9", o).await.is_err(), "{heater}");
+        }
     }
 
     #[tokio::test]

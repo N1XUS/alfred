@@ -1,4 +1,5 @@
 use super::*;
+use crate::api::security::saving_gate;
 
 // ------------------------------------------------------------------ automations
 
@@ -16,18 +17,6 @@ pub(super) async fn list_automations(State(s): State<AppState>, u: CurrentUser) 
     Json(Value::Array(l.iter().map(|a| crate::automation::redact::config_for_viewer(json!(a))).collect()))
 }
 
-/// From away without a fresh step-up, saving steps that unlock, disarm or open an entry
-/// is refused like running them (a later trigger would run them with nobody there).
-fn saving_step_up(s: &AppState, u: &crate::auth::User, req: &crate::api::ReqCtx, actions: &[Value]) -> Result<(), Response> {
-    if !crate::api::security::needs_step_up(s, req.relay, req.token.as_deref()) {
-        return Ok(());
-    }
-    match s.engine.first_step_up(actions) {
-        Some(action) => Err(crate::api::step_up_challenge(s, u, action).into_response()),
-        None => Ok(()),
-    }
-}
-
 fn automation_steps(s: &AppState, a: &Automation) -> Vec<Value> {
     s.engine.resolve(a).map(|r| r.actions).unwrap_or_else(|_| a.actions.clone())
 }
@@ -42,7 +31,7 @@ pub(super) async fn create_automation(
     req: crate::api::ReqCtx,
     Json(a): Json<Automation>,
 ) -> Result<Json<Value>, Response> {
-    saving_step_up(&s, &u, &req, &automation_steps(&s, &a))?;
+    saving_gate(&s, &u, &req, |e| e.first_step_up(&automation_steps(&s, &a)))?;
     crate::automation::check::saving(&s.engine, &a).map_err(|e| ApiError::from(e).into_response())?;
     Ok(Json(json!(s.engine.save(a).map_err(|e| ApiError::from(e).into_response())?)))
 }
@@ -61,7 +50,7 @@ pub(super) async fn put_automation(
     Json(mut a): Json<Automation>,
 ) -> Result<Json<Value>, Response> {
     a.id = id;
-    saving_step_up(&s, &u, &req, &automation_steps(&s, &a))?;
+    saving_gate(&s, &u, &req, |e| e.first_step_up(&automation_steps(&s, &a)))?;
     crate::automation::check::saving(&s.engine, &a).map_err(|e| ApiError::from(e).into_response())?;
     Ok(Json(json!(s.engine.save(a).map_err(|e| ApiError::from(e).into_response())?)))
 }
@@ -112,7 +101,7 @@ pub(super) async fn list_scripts(State(s): State<AppState>, u: CurrentUser) -> J
 }
 
 pub(super) async fn save_script(State(s): State<AppState>, Admin(u): Admin, req: crate::api::ReqCtx, Json(sc): Json<Script>) -> Result<Json<Value>, Response> {
-    saving_step_up(&s, &u, &req, &script_steps(&s, &sc))?;
+    saving_gate(&s, &u, &req, |e| e.first_step_up(&script_steps(&s, &sc)))?;
     crate::automation::check::saving_script(&s.engine, &sc).map_err(|e| ApiError::from(e).into_response())?;
     Ok(Json(json!(s.engine.save_script(sc).map_err(|e| ApiError::from(e).into_response())?)))
 }
@@ -125,7 +114,7 @@ pub(super) async fn put_script(
     Json(mut sc): Json<Script>,
 ) -> Result<Json<Value>, Response> {
     sc.id = id;
-    saving_step_up(&s, &u, &req, &script_steps(&s, &sc))?;
+    saving_gate(&s, &u, &req, |e| e.first_step_up(&script_steps(&s, &sc)))?;
     crate::automation::check::saving_script(&s.engine, &sc).map_err(|e| ApiError::from(e).into_response())?;
     Ok(Json(json!(s.engine.save_script(sc).map_err(|e| ApiError::from(e).into_response())?)))
 }
@@ -162,13 +151,14 @@ pub(super) async fn list_scenes(State(s): State<AppState>, u: CurrentUser) -> Js
     Json(json!(l))
 }
 
-pub(super) async fn save_scene(State(s): State<AppState>, _a: Admin, Json(sc): Json<Scene>) -> ApiResult<Json<Value>> {
-    Ok(Json(json!(s.engine.save_scene(sc)?)))
+pub(super) async fn save_scene(State(s): State<AppState>, Admin(u): Admin, req: ReqCtx, Json(sc): Json<Scene>) -> Result<Json<Value>, Response> {
+    saving_gate(&s, &u, &req, |e| e.entities_step_up(&sc.entities))?;
+    Ok(Json(json!(s.engine.save_scene(sc).map_err(|e| ApiError::from(e).into_response())?)))
 }
 
-pub(super) async fn put_scene(State(s): State<AppState>, _a: Admin, Path(id): Path<String>, Json(mut sc): Json<Scene>) -> ApiResult<Json<Value>> {
+pub(super) async fn put_scene(s: State<AppState>, u: Admin, req: ReqCtx, Path(id): Path<String>, Json(mut sc): Json<Scene>) -> Result<Json<Value>, Response> {
     sc.id = id;
-    Ok(Json(json!(s.engine.save_scene(sc)?)))
+    save_scene(s, u, req, Json(sc)).await
 }
 
 pub(super) async fn delete_scene(State(s): State<AppState>, _a: Admin, Path(id): Path<String>) -> ApiResult<Json<Value>> {

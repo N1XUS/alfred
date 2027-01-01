@@ -660,10 +660,10 @@ pub fn validate_actions(actions: &[Value], path: &str) -> Result<()> {
         if o.contains_key("condition") {
             validate_condition(a).map_err(|e| anyhow!("{p}: {e}"))?;
         }
-        if let Some(ch) = o.get("choose").and_then(Value::as_array) {
-            for (j, opt) in ch.iter().enumerate() {
-                if let Some(seq) = opt.get("sequence").and_then(Value::as_array) {
-                    validate_actions(seq, &format!("{p} choose {}", j + 1))?;
+        if let Some(ch) = o.get("choose") {
+            for (j, opt) in list(ch).iter().enumerate() {
+                if let Some(seq) = opt.get("sequence") {
+                    validate_actions(&list(seq), &format!("{p} choose {}", j + 1))?;
                 }
             }
         }

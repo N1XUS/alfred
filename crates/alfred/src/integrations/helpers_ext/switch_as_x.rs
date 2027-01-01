@@ -37,7 +37,11 @@ impl Integration for SwitchAsX {
 
     async fn setup(&self, ctx: &mut SetupCtx) -> Result<()> {
         let source = ctx.opt_str("entity_id").ok_or_else(|| anyhow!("entity_id is required"))?;
-        let Some((_, object)) = split_entity_id(&source) else { bail!("invalid entity id '{source}'") };
+        let Some((domain, object)) = split_entity_id(&source) else { bail!("invalid entity id '{source}'") };
+        // A script shown as a light would run for whoever may only switch lights.
+        if !matches!(domain, "switch" | "input_boolean") {
+            bail!("{source} is not a switch");
+        }
         let target = ctx.opt_str("target_domain").unwrap_or_else(|| "light".into());
         if !TARGETS.contains(&target.as_str()) {
             bail!("target_domain must be one of {}", TARGETS.join(", "));
@@ -155,6 +159,7 @@ mod tests {
         set(&h, "switch.water", "unavailable");
         wait_for(|| state(&h, "valve.water") == "unavailable", "mirrors unavailable").await;
         assert!(setup(&h, &SwitchAsX, "switch_as_x", "x3", json!({"entity_id": "switch.water", "target_domain": "climate"})).await.is_err());
+        assert!(setup(&h, &SwitchAsX, "switch_as_x", "x4", json!({"entity_id": "script.unlock_door", "target_domain": "light"})).await.is_err());
     }
 
     #[test]

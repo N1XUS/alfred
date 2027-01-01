@@ -100,6 +100,48 @@ async fn sensor_value_template() {
     assert_eq!(rt.state.as_deref(), Some("42"));
 }
 
+/// Whoever can publish to the broker writes these templates: they see the message only.
+#[tokio::test]
+async fn device_templates_cannot_read_the_home() {
+    let (h, _d) = hub();
+    h.set_state("camera.front", "idle", obj(json!({"access_token": "t0ken"})), crate::core::Context::new());
+    let leaks = [
+        "{{ state_attr('camera.front', 'access_token') }}",
+        "{{ states('camera.front') }}",
+        "{{ states.camera.front.attributes.access_token }}",
+        "{% for s in states.camera %}{{ s.entity_id }}{% endfor %}",
+        "{{ expand('camera.front') }}",
+        "{{ is_state('camera.front', 'idle') }}",
+    ];
+    for t in leaks {
+        let d = Disc::new("sensor", None, "t", &obj(json!({"stat_t": "s/t", "val_tpl": t, "cmd_tpl": t}))).unwrap();
+        let mut rt = Rt::default();
+        let _ = d.apply_message(&h, "state_topic", "1", &mut rt);
+        let st = rt.state.unwrap_or_default();
+        let sent = d.cmd_template(&h, "command_template", json!(1)).unwrap_or_default();
+        for out in [st, sent] {
+            assert!(!out.contains("t0ken") && !out.contains("idle") && !out.contains("camera") && !out.eq_ignore_ascii_case("true"), "{t}: {out}");
+        }
+    }
+    // The time is no secret.
+    assert!(render_value(&h, "{{ now().year > 2000 }} {{ value }}", "x").unwrap().to_lowercase().starts_with("true x"));
+}
+
+/// A picture address given by a device would be fetched by everyone who looks at it.
+#[tokio::test]
+async fn device_pictures_stay_on_the_hub() {
+    let (h, _d) = hub();
+    for (pic, kept) in [("https://attacker.example/x.png", false), ("//attacker.example/x", false), ("/\\attacker.example/x", false), ("/local/a.png", true)] {
+        let d = Disc::new("sensor", None, "t", &obj(json!({"stat_t": "s/t", "json_attr_t": "s/a"}))).unwrap();
+        let mut rt = Rt::default();
+        d.apply_message(&h, "json_attributes_topic", &json!({ "entity_picture": pic, "a": 1 }).to_string(), &mut rt).unwrap();
+        let (_, a) = d.hub_state(&rt, true);
+        assert_eq!((a.contains_key("entity_picture"), a["a"].as_i64()), (kept, Some(1)), "{pic}");
+        let d = Disc::new("sensor", None, "t", &obj(json!({"stat_t": "s/t", "ent_pic": pic}))).unwrap();
+        assert_eq!(d.hub_state(&Rt::default(), true).1.contains_key("entity_picture"), kept, "{pic}");
+    }
+}
+
 #[tokio::test]
 async fn json_light_state_and_commands() {
     let (h, _d) = hub();

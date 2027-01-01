@@ -395,7 +395,8 @@ pub struct FlowCtx {
     /// Existing entries of this domain (duplicate checks; an entry flow's own
     /// entry is left out).
     pub existing: Vec<ConfigEntry>,
-    /// The entry an entry flow (`reauth` / `reconfigure` / `options`) changes.
+    /// The entry an entry flow (`reauth` / `reconfigure` / `options`) changes. A built-in
+    /// `user` flow sets it to change that one of `existing` instead of adding an entry.
     pub entry: Option<ConfigEntry>,
 }
 
@@ -788,6 +789,25 @@ impl FlowManager {
         self.integrations.entry(entry_id).or_else(|| self.plugins.entry(entry_id))
     }
 
+    /// The integration / plugin domain of an entry.
+    pub fn entry_domain(&self, entry_id: &str) -> Option<String> {
+        self.find_entry(entry_id).map(|e| e.domain)
+    }
+
+    /// The integration / plugin domain a flow in progress sets up.
+    pub async fn flow_domain(&self, flow_id: &str) -> Option<String> {
+        let f = self.flows.lock().get(flow_id).cloned()?;
+        let f = f.lock().await;
+        Some(f.domain.clone())
+    }
+
+    /// Options now of the entry a flow in progress changes (none: it makes a new one).
+    pub async fn flow_entry_options(&self, flow_id: &str) -> Option<Map<String, Value>> {
+        let f = self.flows.lock().get(flow_id).cloned()?;
+        let f = f.lock().await;
+        f.entry.as_ref().map(|e| e.options.clone())
+    }
+
     /// Flows in progress (admin overview / tests).
     pub fn in_progress(&self) -> Vec<String> {
         self.sweep();
@@ -1016,6 +1036,10 @@ impl FlowManager {
             Handler::Plugin(pid) => self.plugins.flow_step(pid, &mut ctx, step_id, input, first).await,
         };
         flow.context = ctx.context;
+        // A built-in "add" flow may end up changing an entry it found instead of adding one.
+        if matches!(flow.handler, Handler::Builtin(_)) {
+            flow.entry = ctx.entry;
+        }
         r
     }
 

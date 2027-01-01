@@ -28,7 +28,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/ai/undo", post(undo))
 }
 
-fn user_grant(u: &crate::auth::User, who: crate::auth::Principal) -> Grant {
+pub(super) fn user_grant(u: &crate::auth::User, who: crate::auth::Principal) -> Grant {
     Grant {
         user_id: Some(u.id.clone()),
         user_name: Some(u.username.clone()),
@@ -41,6 +41,7 @@ fn user_grant(u: &crate::auth::User, who: crate::auth::Principal) -> Grant {
         call_ctx: None,
         request: None,
         who: Some(who),
+        step_up_ok: true,
     }
 }
 
@@ -204,7 +205,9 @@ struct UndoBody {
     undo_id: Option<String>,
 }
 
-async fn undo(State(st): State<AppState>, _a: Admin, Json(b): Json<UndoBody>) -> ApiResult<Json<Value>> {
-    let r = st.ai.undo(b.undo_id.as_deref()).await?;
+async fn undo(State(st): State<AppState>, Admin(u): Admin, req: ReqCtx, Json(b): Json<UndoBody>) -> Result<Json<Value>, Response> {
+    let id = b.undo_id.as_deref();
+    crate::api::saving_gate(&st, &u, &req, |e| st.ai.toolbox.undo.step_up(e, id))?;
+    let r = st.ai.undo(id).await.map_err(|e| ApiError::from(e).into_response())?;
     Ok(Json(json!({ "ok": true, "summary": r.get("summary").cloned().unwrap_or(Value::Null), "ui_hint": r.get("ui_hint").cloned().unwrap_or(Value::Null) })))
 }

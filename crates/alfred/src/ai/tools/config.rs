@@ -88,6 +88,279 @@ pub(super) fn planned_actions(engine: &crate::automation::Engine, name: &str, ar
     }
 }
 
+/// The entities a `save_scene` call would store (given or a snapshot).
+pub(super) fn planned_scene(hub: &crate::core::Hub, args: &Value) -> Option<Map<String, Value>> {
+    match args.get("snapshot_entities").and_then(Value::as_array) {
+        Some(ids) => {
+            let ids: Vec<String> = ids.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect();
+            Some(crate::automation::engine::snapshot(hub, &ids))
+        }
+        None => args.get("scene")?.get("entities")?.as_object().cloned(),
+    }
+}
+
+/// The options an `update_integration` call would store.
+fn planned_options(before: &crate::integrations::ConfigEntry, args: &Value) -> Option<Map<String, Value>> {
+    let o = args.get("options").and_then(Value::as_object).cloned()?;
+    let replace = args.get("replace").and_then(Value::as_bool) == Some(true);
+    let mut o = if replace { merge_options(&Map::new(), o) } else { merge_options(&before.options, o) };
+    // Redacted keys echoed back inside device lists keep the stored ones.
+    crate::api::keep_nested_secrets(&mut o, &before.options);
+    Some(o)
+}
+
+/// The first step needing step-up in the automations / scripts using the blueprint an
+/// `import_blueprint` call replaces.
+pub(super) fn replaced_blueprint_step_up(engine: &crate::automation::Engine, args: &Value) -> Option<String> {
+    let Some(yaml) = str_arg(args, "yaml") else { return Some("a replaced blueprint".into()) };
+    let probe = blueprint::parse(&yaml, "custom/probe.yaml").ok()?;
+    let path = str_arg(args, "path").unwrap_or_else(|| blueprint::suggested_path(&probe.name, probe.author.as_deref()));
+    engine.blueprint_step_up(&blueprint::parse(&yaml, &path).ok()?)
+}
+
+/// What a call that sets up or changes an integration would store.
+struct Planned {
+    /// Title and options now; none: a new one.
+    before: Option<(String, Map<String, Value>)>,
+    domain: String,
+    after: Map<String, Value>,
+    schema: Option<Value>,
+}
+
+fn planned_entry(ext: &super::Ext, name: &str, args: &Value) -> Option<Planned> {
+    let im = &ext.integrations;
+    let schema = |domain: &str| im.get(domain).map(|i| i.config_schema());
+    let entry = |id: &str| im.entries().into_iter().find(|e| e.entry_id == id);
+    let change = |before: crate::integrations::ConfigEntry, args: &Value| {
+        let after = planned_options(&before, args)?;
+        Some(Planned { schema: schema(&before.domain), domain: before.domain, before: Some((before.title, before.options)), after })
+    };
+    match name {
+        "create_helper" => Some(Planned { before: None, domain: str_arg(args, "type")?, after: obj_arg(args, "options"), schema: None }),
+        "add_integration" => {
+            let domain = str_arg(args, "domain")?;
+            Some(Planned { before: None, schema: schema(&domain), domain, after: obj_arg(args, "options") })
+        }
+        "configure_discovered" if args.get("dry_run").and_then(Value::as_bool) != Some(true) => {
+            let flow = ext.discovery.flow(&str_arg(args, "id")?).ok()?;
+            let options = merge_options(&flow.options, obj_arg(args, "options"));
+            if let Some(before) = flow.entry_id.as_deref().and_then(entry) {
+                return change(before, &json!({ "options": options, "replace": true }));
+            }
+            // A found plugin is installed already and keeps its options.
+            let plugin = ext.plugins.info(&flow.domain);
+            let schema = plugin.as_ref().and_then(|p| p.config_schema.clone()).or_else(|| schema(&flow.domain));
+            Some(Planned { before: plugin.map(|p| (p.name, p.options)), domain: flow.domain, after: options, schema })
+        }
+        "update_integration" | "update_helper" => change(entry(args.get("entry_id").and_then(Value::as_str)?.trim())?, args),
+        _ => None,
+    }
+}
+
+/// A group that would get a lock, garage door, … as a new member.
+pub(super) fn grown_group(ext: &super::Ext, hub: &crate::core::Hub, name: &str, args: &Value) -> Option<String> {
+    let p = planned_entry(ext, name, args).filter(|p| p.domain == "group")?;
+    crate::auth::perm::opener_into_group(hub, &p.before.unwrap_or_default().1, &Value::Object(p.after))
+}
+
+/// An integration call that sends a stored password to another address, or connects the hub
+/// to an address outside the home (which can carry home data out): what the person approves.
+pub(super) fn new_address(ext: &super::Ext, name: &str, args: &Value) -> Option<String> {
+    let im = &ext.integrations;
+    let Planned { before, domain, after, schema } = planned_entry(ext, name, args)?;
+    let mut shown = after.clone();
+    crate::api::redact_options(&mut shown, schema.as_ref());
+    let (title, old) = before.clone().unwrap_or_default();
+    // Every notification of the home goes to each of these; the service itself is outside.
+    if domain == "notify" && after.contains_key("kind") && after.iter().any(|(k, v)| !matches!(k.as_str(), "name" | "title") && old.get(k) != Some(v)) {
+        let to: Vec<String> = ["kind", "url", "topic", "chat_id"].iter().filter_map(|k| Some(format!("{k} {}", plain(shown.get(*k)?)))).collect();
+        return Some(format!("send the home's notifications to {}", to.join(", ")));
+    }
+    if before.is_some() {
+        // Signed-in accounts keep their tokens outside the options.
+        let secret = shown != after || im.get(&domain).is_some_and(|i| i.oauth2().is_some());
+        let keys: std::collections::BTreeSet<&String> = old.keys().chain(after.keys()).collect();
+        let moved: Vec<String> = keys
+            .into_iter()
+            .filter(|k| old.get(*k) != after.get(*k))
+            .filter(|k| address_key(k, &ADDRESS_WORDS) || [old.get(*k), after.get(*k)].into_iter().flatten().any(holds_url))
+            .map(|k| format!("{k} → {}", shown.get(k).map_or_else(|| "(removed)".to_owned(), plain)))
+            .collect();
+        if secret && !moved.is_empty() {
+            return Some(format!("change {} of \"{}\", which sends its stored password there", moved.join(", "), super::clean_name(&title)));
+        }
+    }
+    let known = outside_addresses(&old);
+    let (at, shown_at) = (outside_addresses(&after), outside_addresses(&shown));
+    let i = at.iter().position(|a| !known.contains(a))?;
+    let what = shown_at.get(i).filter(|_| at.len() == shown_at.len()).map_or_else(|| "an address outside the home".to_owned(), |a| plain(&json!(a)));
+    Some(format!("connect {domain} to {what}"))
+}
+
+/// One line for an approval: no control characters, limited length.
+fn plain(v: &Value) -> String {
+    let s = v.as_str().map_or_else(|| v.to_string(), str::to_owned);
+    s.chars().filter(|c| !c.is_control()).take(200).collect()
+}
+
+/// Words in the names of options that say where an integration connects, and how safely.
+const ADDRESS_WORDS: [&str; 20] = [
+    "host",
+    "hostname",
+    "hosts",
+    "url",
+    "urls",
+    "uri",
+    "broker",
+    "server",
+    "servers",
+    "addr",
+    "address",
+    "addresses",
+    "endpoint",
+    "proxy",
+    "ip",
+    "port",
+    "tls",
+    "ssl",
+    "source",
+    "stream",
+];
+/// The ones whose value is a host name even without a scheme.
+const HOST_WORDS: [&str; 15] =
+    ["host", "hostname", "hosts", "url", "urls", "uri", "broker", "server", "servers", "addr", "address", "addresses", "endpoint", "proxy", "ip"];
+
+/// Is one of `words` a word of this option's name (`mqtt_host`, `serverUrl`, `baseurl`)?
+fn address_key(key: &str, words: &[&str]) -> bool {
+    let mut split = String::new();
+    let mut lower = false;
+    for c in key.chars() {
+        if c.is_ascii_uppercase() && lower {
+            split.push('_');
+        }
+        lower = c.is_ascii_lowercase();
+        split.push(c.to_ascii_lowercase());
+    }
+    split == "device" || split.split(|c: char| !c.is_ascii_alphanumeric()).any(|w| words.contains(&w) || ["url", "uri", "host"].iter().any(|s| w.ends_with(s)))
+}
+
+fn holds_url(v: &Value) -> bool {
+    match v {
+        Value::String(s) => !url_hosts(s).is_empty(),
+        Value::Array(a) => a.iter().any(holds_url),
+        Value::Object(o) => o.values().any(holds_url),
+        _ => false,
+    }
+}
+
+/// Hosts of the URLs in a text, read as the clients do (`https:host`, `\\` for `/`, …).
+/// What looks like a URL but cannot be read stays as it is.
+fn url_hosts(s: &str) -> Vec<String> {
+    if let Some(h) = url::Url::parse(s).ok().and_then(|u| u.host_str().map(str::to_owned)) {
+        return vec![h];
+    }
+    s.match_indices("//")
+        .filter_map(|(i, _)| {
+            let rest = s[i..].split(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '<' | '>')).next().unwrap_or("");
+            match url::Url::parse(&format!("http:{rest}")) {
+                Ok(u) => u.host_str().map(str::to_owned),
+                Err(_) => s[..i].ends_with(':').then(|| rest.to_owned()),
+            }
+        })
+        .collect()
+}
+
+/// URLs and host names in `options` that are not on the home network, in order.
+fn outside_addresses(options: &Map<String, Value>) -> Vec<String> {
+    fn walk(key: &str, v: &Value, out: &mut Vec<String>) {
+        match v {
+            Value::String(s) => {
+                let mut hosts = url_hosts(s);
+                if hosts.is_empty() && address_key(key, &HOST_WORDS) {
+                    hosts.push(s.clone());
+                }
+                if hosts.iter().any(|h| outside(h)) {
+                    out.push(s.clone());
+                }
+            }
+            Value::Array(a) => a.iter().for_each(|x| walk(key, x, out)),
+            Value::Object(o) => o.iter().for_each(|(k, x)| walk(k, x, out)),
+            _ => {}
+        }
+    }
+    let mut out = vec![];
+    options.iter().for_each(|(k, v)| walk(k, v, &mut out));
+    out
+}
+
+/// Is this host (`name`, `name:port`, an IP address) outside the home network? Names count
+/// as inside only when they are ones a home router or mDNS answers.
+fn outside(host: &str) -> bool {
+    let host = host.trim();
+    if host.is_empty() {
+        return false;
+    }
+    if host.contains('{') {
+        return true;
+    }
+    // A URL's host is normalized: numbers, escapes and look-alike dots become what is dialled.
+    let bare = if host.matches(':').count() > 1 && !host.starts_with('[') { format!("[{host}]") } else { host.to_owned() };
+    let Ok(u) = url::Url::parse(&format!("http://{bare}")) else { return true };
+    match u.host() {
+        Some(url::Host::Ipv4(v)) => {
+            let tailnet = v.octets()[0] == 100 && v.octets()[1] & 0xc0 == 64;
+            !tailnet && !crate::automation::webhook::is_local_ip(&v.to_string())
+        }
+        Some(url::Host::Ipv6(v)) => !crate::automation::webhook::is_local_ip(&v.to_string()),
+        Some(url::Host::Domain(d)) => {
+            let name = d.trim_end_matches('.');
+            let home = ["local", "lan", "home", "home.arpa", "internal", "localdomain", "localhost", "fritz.box"];
+            name.contains('.') && !home.iter().any(|s| name == *s || name.strip_suffix(s).is_some_and(|n| n.ends_with('.')))
+        }
+        None => true,
+    }
+}
+
+/// The dashboard a `save_dashboard` call would store.
+fn planned_dashboard(id: &str, before: Option<&Value>, args: &Value) -> Result<Value> {
+    Ok(match (args.get("dashboard").filter(|v| v.is_object()), args.get("add_cards").and_then(Value::as_array)) {
+        (Some(d), _) => d.clone(),
+        (None, Some(cards)) => {
+            let mut d = before.cloned().unwrap_or_else(|| json!({ "title": id, "icon": null, "views": [{ "title": "Home", "cards": [] }] }));
+            append_cards(&mut d, cards, args.get("view"))?;
+            d
+        }
+        _ => bail!("dashboard or add_cards required"),
+    })
+}
+
+/// The first text with an outside address (`//host`, `https://host`) that a
+/// `save_dashboard` call adds to the stored dashboard.
+pub(super) fn new_outside_address(hub: &crate::core::Hub, args: &Value) -> Option<String> {
+    fn walk<'a>(v: &'a Value, out: &mut Vec<&'a str>) {
+        match v {
+            Value::String(s) if s.contains("//") || s.contains("\\\\") => out.push(s),
+            Value::Array(a) => a.iter().for_each(|x| walk(x, out)),
+            Value::Object(o) => o.values().for_each(|x| walk(x, out)),
+            _ => {}
+        }
+    }
+    let id = str_arg(args, "id")?;
+    let before: Option<Value> = hub.storage.get(&format!("dashboards/{id}")).ok().flatten();
+    let after = planned_dashboard(&id, before.as_ref(), args).ok()?;
+    let (mut old, mut new) = (vec![], vec![]);
+    before.iter().for_each(|b| walk(b, &mut old));
+    walk(&after, &mut new);
+    let added = new.into_iter().find(|s| !old.contains(s))?;
+    // From the address on: that is what the person decides about.
+    let at = added.find("//").or_else(|| added.find("\\\\")).unwrap_or(0);
+    let start = added[..at]
+        .rfind(|c: char| c.is_whitespace() || matches!(c, '(' | '"' | '\'' | '<'))
+        .map_or(0, |i| i + added[i..].chars().next().map_or(1, char::len_utf8));
+    let shown: String = added[start..].chars().filter(|c| !c.is_control()).take(200).collect();
+    Some(shown)
+}
+
 /// Parse an automation/script from `key` (object) or `yaml` (text).
 fn parse_def<T: serde::de::DeserializeOwned>(args: &Value, key: &str) -> Result<T> {
     if let Some(v) = args.get(key).filter(|v| v.is_object()) {
@@ -390,12 +663,7 @@ pub async fn run(t: &Arc<Toolbox>, grant: &Grant, name: &str, args: &Value, ctx:
             if crate::integrations::RUNS_CODE.contains(&before.domain.as_str()) {
                 bail!("{} runs commands on the hub: only the owner changes it, in the app", before.domain);
             }
-            let options = args.get("options").and_then(Value::as_object).cloned().map(|o| {
-                let mut o = if b("replace") == Some(true) { merge_options(&Map::new(), o) } else { merge_options(&before.options, o) };
-                // Redacted keys echoed back inside device lists keep the stored ones.
-                crate::api::keep_nested_secrets(&mut o, &before.options);
-                o
-            });
+            let options = planned_options(&before, args);
             let e = im.update_entry(&id, s("title"), options, b("enabled")).await?;
             let summary = format!("Updated integration entry \"{}\"", e.title);
             let undo = changed(t, grant, name, summary.clone(), Snapshot::Entry { id: id.clone(), before: Some(before) });
@@ -510,6 +778,11 @@ pub async fn run(t: &Arc<Toolbox>, grant: &Grant, name: &str, args: &Value, ctx:
             Box::pin(run(t, grant, "add_integration", &a, ctx, opts)).await
         }
         "update_helper" => {
+            let id = s("entry_id").unwrap_or_default();
+            let helper = |e: &crate::integrations::ConfigEntry| e.domain == "helpers" || helper_domains().contains(&e.domain);
+            if !t.ext()?.integrations.entries().iter().any(|e| e.entry_id == id && helper(e)) {
+                bail!("{id} is not a helper; use update_integration");
+            }
             let mut a = json!({ "entry_id": s("entry_id"), "options": args.get("options").cloned().unwrap_or(json!({})) });
             if let Some(n) = s("name") {
                 a["title"] = json!(n);
@@ -689,15 +962,7 @@ pub async fn run(t: &Arc<Toolbox>, grant: &Grant, name: &str, args: &Value, ctx:
             }
             let key = format!("dashboards/{id}");
             let before: Option<Value> = hub.storage.get(&key)?;
-            let mut d = match (args.get("dashboard").filter(|v| v.is_object()), args.get("add_cards").and_then(Value::as_array)) {
-                (Some(d), _) => d.clone(),
-                (None, Some(cards)) => {
-                    let mut d = before.clone().unwrap_or_else(|| json!({ "title": id, "icon": null, "views": [{ "title": "Home", "cards": [] }] }));
-                    append_cards(&mut d, cards, args.get("view"))?;
-                    d
-                }
-                _ => bail!("dashboard or add_cards required"),
-            };
+            let mut d = planned_dashboard(&id, before.as_ref(), args)?;
             crate::core::dashboards::validate(&d)?;
             d["id"] = json!(id);
             hub.storage.set(&key, &d)?;
@@ -1005,5 +1270,50 @@ mod tests {
         let s = super::redact_log("auth with Bearer abcdef123 token=xyz password: hunter2 id 0123456789abcdef0123456789abcdef ok");
         assert!(!s.contains("abcdef123") && !s.contains("xyz") && !s.contains("hunter2") && !s.contains("0123456789abcdef0123456789abcdef"), "{s}");
         assert!(s.contains("ok"));
+    }
+}
+
+#[cfg(test)]
+mod address_tests {
+    use super::*;
+
+    #[test]
+    fn outside_addresses_are_read_as_clients_read_them() {
+        let found = |k: &str, v: &str| !outside_addresses(json!({ k: v }).as_object().unwrap()).is_empty();
+        for url in [
+            "https://attacker.example/?d=1",
+            "https:attacker.example/?d=1",
+            "https:\\\\attacker.example/",
+            " https://attacker.example",
+            "http://134744072/",
+            "mqtt://134744072",
+            "http://attacker%2Eexample/",
+            "http://attacker。example/",
+            "http://192.168.1.1@attacker.example/",
+            "//attacker.example/x",
+            "ffmpeg:https://attacker.example/x#video=copy",
+            "rtsp://[2001:db8::1]/live",
+        ] {
+            assert!(found("resource", url), "{url}");
+        }
+        for host in ["attacker.example", "attacker.example:1883", "8.8.8.8", "134744072", "2001:db8::1", "{{ x }}"] {
+            assert!(found("mqtt_host", host), "{host}");
+        }
+        for home in ["192.168.1.5", "192.168.1.5:1883", "broker", "broker.local:1883", "fritz.box", "nas.lan", "100.100.1.2", "::1", "fd00::5", ""] {
+            assert!(!found("host", home), "{home}");
+        }
+        for text in ["http://nas.local/x", "rtsp://user:p4ss@192.168.1.20/live", "{{ states('sensor.a') | int // 2 }}", "garage"] {
+            assert!(!found("value", text), "{text}");
+        }
+    }
+
+    #[test]
+    fn address_options_are_known_by_their_words() {
+        for k in ["host", "mqtt_host", "serverUrl", "baseurl", "stream_source", "port", "verify_ssl", "ip_address", "device"] {
+            assert!(address_key(k, &ADDRESS_WORDS), "{k}");
+        }
+        for k in ["device_class", "supported", "report", "resource_class", "name", "zip", "transport"] {
+            assert!(!address_key(k, &ADDRESS_WORDS), "{k}");
+        }
     }
 }

@@ -496,17 +496,36 @@ struct Decision {
     allow_sensitive: bool,
 }
 
-async fn decide(CurrentUser(user): CurrentUser, Path(id): Path<String>, req: Request) -> ApiResult<Json<Value>> {
-    may_consent(&user)?;
+/// Approving mints tokens that outlive the session: like creating a token, it needs the
+/// password (or an authenticator code) re-entered recently, at home too. The request
+/// stays open meanwhile; declining is always free.
+async fn decide(
+    State(st): State<AppState>,
+    CurrentUser(user): CurrentUser,
+    ctx: crate::api::ReqCtx,
+    Path(id): Path<String>,
+    req: Request,
+) -> Result<Json<Value>, Response> {
     let (parts, body) = req.into_parts();
-    let bytes = axum::body::to_bytes(body, 16 * 1024).await.map_err(|_| ApiError(StatusCode::BAD_REQUEST, "body too large".into()))?;
-    let d: Decision = serde_json::from_slice(&bytes)?;
-    let m = mcp(&parts);
+    let read = async {
+        may_consent(&user)?;
+        let bytes = axum::body::to_bytes(body, 16 * 1024).await.map_err(|_| ApiError(StatusCode::BAD_REQUEST, "body too large".into()))?;
+        Ok::<Decision, ApiError>(serde_json::from_slice(&bytes)?)
+    };
+    let d = read.await.map_err(|e| e.into_response())?;
+    if d.approve && ctx.token.as_deref().is_none_or(|t| !st.auth.step_up_fresh(t)) {
+        return Err(crate::api::step_up_challenge(&st, &user, "Changing accounts and access".into()).into_response());
+    }
+    decided(&user, &id, &parts, d).map_err(|e| e.into_response())
+}
+
+fn decided(user: &crate::auth::User, id: &str, parts: &Parts, d: Decision) -> ApiResult<Json<Value>> {
+    let m = mcp(parts);
     let r = m
         .oauth
         .requests
         .lock()
-        .remove(&id)
+        .remove(id)
         .filter(|r| Utc::now() - r.created < Duration::minutes(REQUEST_TTL_MIN))
         .ok_or_else(|| crate::api::not_found("authorization request"))?;
     if !d.approve {
@@ -517,7 +536,7 @@ async fn decide(CurrentUser(user): CurrentUser, Path(id): Path<String>, req: Req
         return Ok(Json(json!({ "redirect_to": with_params(&r.redirect_uri, &p) })));
     }
     let wanted = d.scope.as_deref().and_then(Level::parse).unwrap_or(r.scope);
-    if wanted > max_scope(&user) {
+    if wanted > max_scope(user) {
         return Err(ApiError(StatusCode::FORBIDDEN, "scope exceeds your role".into()));
     }
     let code = crate::auth::random_token();

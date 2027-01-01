@@ -327,8 +327,9 @@ pub struct ServiceCall {
 }
 
 impl ServiceCall {
+    /// A number, also as text; never NaN or infinite ("NaN" parses, and would pass `clamp`).
     pub fn get_f64(&self, key: &str) -> Option<f64> {
-        self.data.get(key).and_then(|v| v.as_f64().or_else(|| v.as_str()?.parse().ok()))
+        self.data.get(key).and_then(|v| v.as_f64().or_else(|| v.as_str()?.parse().ok())).filter(|v| v.is_finite())
     }
     pub fn get_str(&self, key: &str) -> Option<&str> {
         self.data.get(key).and_then(Value::as_str)

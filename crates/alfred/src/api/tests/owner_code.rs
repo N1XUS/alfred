@@ -22,6 +22,10 @@ async fn installing_restoring_and_downloading_need_a_fresh_password() {
     let (oid, tok) = owner(&t);
     let tries: Vec<(&str, String, Option<Value>)> = vec![
         ("GET", format!("/api/backups/{NAME}"), None),
+        ("GET", "/api/backup".into(), None),
+        ("POST", "/api/dashboard_resources".into(), Some(json!({ "name": "Card", "content": "export {};" }))),
+        ("PUT", "/api/dashboard_resources/settings".into(), Some(json!({ "disabled": false }))),
+        ("PUT", "/api/dashboard_resources/none".into(), Some(json!({ "enabled": true }))),
         ("POST", format!("/api/backups/{NAME}/restore"), Some(json!({}))),
         ("PUT", "/api/backups/config".into(), Some(json!({ "keep": 3 }))),
         ("POST", "/api/system/update/install".into(), None),

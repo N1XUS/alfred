@@ -596,6 +596,13 @@ impl Principal {
         if access == Access::Home && !self.perms.all {
             return Err(Deny(format!("{domain}.{service} acts on the whole home")));
         }
+        // Media sources (the hub's files, library servers) belong to the whole home.
+        if (domain, service) == ("media_player", "browse_media") && !self.perms.all {
+            let id = data.get("media_content_id").and_then(Value::as_str).unwrap_or("").trim();
+            if id.starts_with(crate::integrations::media_source::PREFIX) {
+                return Err(Deny("media sources need access to the whole home".into()));
+            }
+        }
         // Phone pushes: no critical alerts, only one's own phones (#53).
         crate::mobile::sender_check(hub, self.user_id.as_deref(), domain, service, data).map_err(|m| Deny(m.en()))?;
         if !self.perms.all && target.entity_id.iter().any(|e| e == "all") {
@@ -632,8 +639,84 @@ impl Principal {
 }
 
 /// The entities of a call that need step-up from away ([`step_up_action`]).
-pub fn step_up_targets(hub: &Hub, domain: &str, service: &str, target: &Target) -> Vec<String> {
-    call_targets(hub, domain, service, target).into_iter().filter(|e| step_up_action(e, service, hub.states.get(e).as_ref())).collect()
+pub fn step_up_targets(hub: &Hub, domain: &str, service: &str, target: &Target, data: &Map<String, Value>) -> Vec<String> {
+    let mut out: Vec<String> = call_targets(hub, domain, service, target)
+        .into_iter()
+        .filter(|e| step_up_action(e, acting_service(domain, service, e), hub.states.get(e).as_ref()))
+        .collect();
+    out.extend(replaced_entries(hub, domain, service, data));
+    out
+}
+
+/// `device.replace` with a lock, alarm panel or entry on either side: what already operates
+/// the one device will operate the other. The entities concerned.
+pub fn replaced_entries(hub: &Hub, domain: &str, service: &str, data: &Map<String, Value>) -> Vec<String> {
+    if (domain, service) != ("device", "replace") || data.get("dry_run").and_then(Value::as_bool) == Some(true) {
+        return vec![];
+    }
+    let ids = ["old_device_id", "new_device_id"].iter().filter_map(|k| data.get(*k)?.as_str().map(str::to_owned)).collect();
+    hub.resolve_target(&Target { device_id: ids, ..Default::default() }).into_iter().filter(|e| opener(hub, e)).collect()
+}
+
+/// `ids` and the members of the groups among them (at any depth): a group's services fan
+/// out to its members, whatever the group itself looks like.
+pub fn with_members(hub: &Hub, ids: &[String]) -> Vec<String> {
+    let mut all = ids.to_vec();
+    let mut i = 0;
+    while let Some(e) = all.get(i).cloned() {
+        let members = hub.states.get(&e).and_then(|s| s.attributes.get("entity_id").map(crate::core::value_to_list)).unwrap_or_default();
+        for m in members.into_iter().filter(|m| domain_of(m) == domain_of(&e) || domain_of(&e) == "group") {
+            if !all.contains(&m) {
+                all.push(m);
+            }
+        }
+        i += 1;
+    }
+    all
+}
+
+/// Can some service of this entity (or of a group's member) unlock, disarm or open a way in
+/// (or a valve)?
+pub fn opener(hub: &Hub, entity_id: &str) -> bool {
+    with_members(hub, &[entity_id.to_owned()]).iter().any(|e| {
+        let st = hub.states.get(e);
+        ["unlock", "disarm", "open_cover", "open_valve"].iter().any(|s| step_up_action(e, s, st.as_ref()))
+    })
+}
+
+/// `entity_id` can open something and would be new in a room when its own area becomes
+/// `area` (none: its device's): automations that act on the whole room would operate it.
+pub fn opener_into_area(hub: &Hub, entity_id: &str, area: Option<&str>) -> Option<String> {
+    let e = hub.registry.entity(entity_id);
+    let device = || e.as_ref().and_then(|e| hub.registry.device(e.device_id.as_deref()?)?.area_id);
+    let new = area.filter(|a| !a.is_empty()).map(str::to_owned).or_else(device)?;
+    (hub.registry.entity_area(entity_id) != Some(new) && opener(hub, entity_id)).then(|| format!("{entity_id} in another room"))
+}
+
+/// The same for a device and its entities that have no area of their own.
+pub fn opener_device_into_area(hub: &Hub, device_id: &str, area: Option<&str>) -> Option<String> {
+    let area = area.filter(|a| !a.is_empty())?;
+    let follows = |e: &String| hub.registry.entity(e).is_none_or(|e| e.area_id.is_none());
+    hub.registry.entities_of_device(device_id).iter().filter(|e| follows(e)).find_map(|e| opener_into_area(hub, e, Some(area)))
+}
+
+/// The first entity named in the options of a group that can open something and is not in
+/// `before`: whatever operates the group operates it too.
+pub fn opener_into_group(hub: &Hub, before: &Map<String, Value>, after: &Value) -> Option<String> {
+    let (mut old, mut new) = (vec![], vec![]);
+    before.values().for_each(|v| entity_values(hub, v, &mut old));
+    entity_values(hub, after, &mut new);
+    new.into_iter().find(|e| !old.contains(e) && opener(hub, e)).map(|e| format!("{e} in a group"))
+}
+
+/// What `homeassistant.turn_on` / `turn_off` amounts to for this entity (`lock.lock`,
+/// `cover.close_cover`, …); other services as they are.
+pub fn acting_service<'a>(domain: &str, service: &'a str, entity_id: &str) -> &'a str {
+    match (domain, service, crate::core::services::on_off_services(domain_of(entity_id))) {
+        ("homeassistant", "turn_on", Some((on, _))) => on,
+        ("homeassistant", "turn_off", Some((_, off))) => off,
+        _ => service,
+    }
 }
 
 /// The entities of a call recorded in the access log ([`audited_action`]).

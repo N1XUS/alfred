@@ -2,8 +2,10 @@
 //! forwards HTTP requests and WebSocket sessions for `/h/<hub_id>/…` (or
 //! `<hub_id>.<domain>` in subdomain mode) through it. Protocol: `docs/remote.md`.
 
+mod stall;
+
 use std::collections::{BTreeMap, HashMap};
-use std::net::{IpAddr, SocketAddr};
+use std::net::{IpAddr, Ipv6Addr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -15,8 +17,11 @@ use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{ConnectInfo, FromRequestParts, Request, State};
 use axum::http::{header, request::Parts, HeaderMap, StatusCode};
 use axum::response::{Html, IntoResponse, Redirect, Response};
-use axum::Router;
+use axum::{Extension, Router};
 use futures::{SinkExt as _, StreamExt as _};
+use hyper_util::rt::{TokioExecutor, TokioIo, TokioTimer};
+use hyper_util::server::conn::auto::Builder;
+use hyper_util::service::TowerToHyperService;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tokio::sync::{mpsc, watch, Notify, OwnedSemaphorePermit, Semaphore};
@@ -26,10 +31,21 @@ pub const TUNNEL_MAX_MESSAGE: usize = 64 * 1024 * 1024;
 const PENDING_CAPACITY: usize = 512;
 const STORE_FILE: &str = "hubs.json";
 /// Default max request body forwarded to a hub.
+/// Largest WebSocket message taken from a client: the hub's own limit. Base64 or JSON
+/// escapes included, it stays below what the hub accepts in one tunnel message.
+const WS_MAX_MESSAGE: usize = 4 * 1024 * 1024;
+/// Bytes of an answer a connection holds besides its body (also the limit for headers).
+const WRITE_BUFFER: usize = 64 * 1024;
+/// WebSocket messages from this size on count against the body budget.
+const WS_COUNTED: usize = 64 * 1024;
 pub const DEFAULT_MAX_BODY: usize = 4 * 1024 * 1024;
+/// Default time for a whole request body to arrive (as on the hub).
+pub const DEFAULT_BODY_TIMEOUT: Duration = Duration::from_secs(30);
 /// Claimed ids whose hub never completed a tunnel session are released after this long.
 const UNCONNECTED_TTL: Duration = Duration::from_secs(3600);
 const REGISTRATION_WINDOW: Duration = Duration::from_secs(3600);
+/// One hub, and one client address, may hold this fraction (1/n) of the body budget.
+const BODY_BUDGET_SHARE: usize = 4;
 
 #[derive(Clone, Debug)]
 pub struct RelayConfig {
@@ -42,6 +58,14 @@ pub struct RelayConfig {
     pub max_body: usize,
     /// Time to wait for the first response frame from the hub.
     pub request_timeout: Duration,
+    /// Time a client has to send a request's headers when the relay serves itself; also
+    /// closes connections idle for this long between requests.
+    pub header_timeout: Duration,
+    /// A connection whose client takes nothing for this long while an answer waits is
+    /// closed, when the relay serves itself.
+    pub write_timeout: Duration,
+    /// Time for a whole request body to arrive (else 408).
+    pub body_timeout: Duration,
     pub ping_interval: Duration,
     /// Tunnel is dropped after this long without any frame from the hub.
     pub silence_timeout: Duration,
@@ -62,11 +86,12 @@ pub struct RelayConfig {
     pub registration_token: Option<String>,
     /// Max claimed hub ids (new claims beyond it get 503).
     pub max_hubs: usize,
-    /// Max new hub-id claims per client IP per hour.
+    /// Max new hub-id claims per client IP (IPv6: per /64) per hour.
     pub registrations_per_ip_per_hour: u32,
-    /// Max concurrent forwarded requests + websockets per client IP (excess gets 429).
+    /// Max concurrent forwarded requests + websockets per client IP (IPv6: per /64; excess gets 429).
     pub max_streams_per_ip: usize,
-    /// Global budget for buffered request bodies in flight (bytes; excess gets 503).
+    /// Global budget for buffered request bodies in flight (bytes; excess gets 503). One hub
+    /// and one client address can each hold a quarter of it (at least one `max_body`).
     pub inflight_body_budget: usize,
 }
 
@@ -78,6 +103,9 @@ impl RelayConfig {
             domain: None,
             max_body: DEFAULT_MAX_BODY,
             request_timeout: Duration::from_secs(60),
+            header_timeout: Duration::from_secs(30),
+            write_timeout: Duration::from_secs(60),
+            body_timeout: DEFAULT_BODY_TIMEOUT,
             ping_interval: Duration::from_secs(20),
             silence_timeout: Duration::from_secs(60),
             max_concurrent_requests: 64,
@@ -150,10 +178,17 @@ pub struct Relay {
     async_persist: bool,
     /// New claims per client IP in the current window.
     registrations: Mutex<HashMap<IpAddr, (u32, Instant)>>,
-    /// Open forwarded streams per client IP.
-    ip_streams: Mutex<HashMap<IpAddr, usize>>,
+    /// Open forwarded streams per client (see [`client_key`]).
+    ip_streams: Mutex<HashMap<IpAddr, IpUse>>,
     /// Global in-flight request-body budget, in KiB.
     inflight: Arc<Semaphore>,
+}
+
+/// What one client address is using right now.
+struct IpUse {
+    streams: usize,
+    /// The address's share of the body budget, in KiB.
+    bodies: Arc<Semaphore>,
 }
 
 #[derive(Debug)]
@@ -182,7 +217,7 @@ impl Relay {
                 store.hubs.len()
             );
         }
-        let budget_kib = u32::try_from((cfg.inflight_body_budget / 1024).max(1)).unwrap_or(u32::MAX);
+        let budget_kib = (cfg.inflight_body_budget / 1024).clamp(1, u32::MAX as usize);
         let async_persist = tokio::runtime::Handle::try_current().is_ok();
         let relay = Arc::new(Self {
             cfg,
@@ -193,7 +228,7 @@ impl Relay {
             async_persist,
             registrations: Mutex::new(HashMap::new()),
             ip_streams: Mutex::new(HashMap::new()),
-            inflight: Arc::new(Semaphore::new(budget_kib as usize)),
+            inflight: Arc::new(Semaphore::new(budget_kib)),
         });
         if async_persist {
             tokio::spawn(persister(Arc::downgrade(&relay), relay.dirty.clone()));
@@ -203,6 +238,22 @@ impl Relay {
 
     pub fn config(&self) -> &RelayConfig {
         &self.cfg
+    }
+
+    /// Body budget of one hub.
+    fn hub_bodies(&self) -> Arc<Semaphore> {
+        self.body_share(BODY_BUDGET_SHARE)
+    }
+
+    /// Body budget of one client address: a part of a hub's, so that one address cannot use
+    /// up what a hub has.
+    fn client_bodies(&self) -> Arc<Semaphore> {
+        self.body_share(BODY_BUDGET_SHARE * BODY_BUDGET_SHARE)
+    }
+
+    fn body_share(&self, part: usize) -> Arc<Semaphore> {
+        let bytes = (self.cfg.inflight_body_budget / part).max(self.cfg.max_body);
+        Arc::new(Semaphore::new(bytes.div_ceil(1024).clamp(1, u32::MAX as usize)))
     }
 
     pub fn connected_hubs(&self) -> usize {
@@ -246,7 +297,7 @@ impl Relay {
         {
             let mut regs = self.registrations.lock().unwrap();
             regs.retain(|_, (_, since)| since.elapsed() < REGISTRATION_WINDOW);
-            let e = regs.entry(client).or_insert((0, Instant::now()));
+            let e = regs.entry(client_key(client)).or_insert((0, Instant::now()));
             if e.0 >= self.cfg.registrations_per_ip_per_hour {
                 drop(regs);
                 if changed {
@@ -315,14 +366,23 @@ impl Relay {
     }
 
     fn acquire_ip_slot(self: &Arc<Self>, ip: Option<IpAddr>) -> Result<Option<IpSlot>, ()> {
-        let Some(ip) = ip else { return Ok(None) };
+        let Some(ip) = ip.map(client_key) else { return Ok(None) };
         let mut m = self.ip_streams.lock().unwrap();
-        let n = m.entry(ip).or_insert(0);
-        if *n >= self.cfg.max_streams_per_ip {
+        let used = m.entry(ip).or_insert_with(|| IpUse { streams: 0, bodies: self.client_bodies() });
+        if used.streams >= self.cfg.max_streams_per_ip {
             return Err(());
         }
-        *n += 1;
-        Ok(Some(IpSlot { relay: self.clone(), ip }))
+        used.streams += 1;
+        Ok(Some(IpSlot { relay: self.clone(), ip, bodies: used.bodies.clone() }))
+    }
+}
+
+/// The address a client is counted by in the limits: IPv6 clients usually own a whole /64,
+/// so all of it counts as one.
+fn client_key(ip: IpAddr) -> IpAddr {
+    match ip {
+        IpAddr::V6(v6) => Ipv6Addr::from_bits(v6.to_bits() & !u128::from(u64::MAX)).into(),
+        v4 => v4,
     }
 }
 
@@ -330,14 +390,15 @@ impl Relay {
 struct IpSlot {
     relay: Arc<Relay>,
     ip: IpAddr,
+    bodies: Arc<Semaphore>,
 }
 
 impl Drop for IpSlot {
     fn drop(&mut self) {
         let mut m = self.relay.ip_streams.lock().unwrap();
-        if let Some(n) = m.get_mut(&self.ip) {
-            *n -= 1;
-            if *n == 0 {
+        if let Some(used) = m.get_mut(&self.ip) {
+            used.streams -= 1;
+            if used.streams == 0 {
                 m.remove(&self.ip);
             }
         }
@@ -383,24 +444,33 @@ fn valid_hub_id(id: &str) -> bool {
 /// One live tunnel.
 struct HubConn {
     conn_id: u64,
-    tx: mpsc::Sender<Message>,
-    /// Streams waiting for hub frames, by stream id.
-    pending: Mutex<HashMap<u64, mpsc::Sender<Frame>>>,
+    /// Messages to the hub, with the budget they hold until they are written.
+    tx: mpsc::Sender<(Message, Option<BodyBudget>)>,
+    /// Streams waiting for hub frames, by stream id, with the hub's slot each one takes:
+    /// free again once the hub is done, however slowly the client reads.
+    pending: Mutex<HashMap<u64, (mpsc::Sender<Frame>, OwnedSemaphorePermit)>>,
     next_id: AtomicU64,
     http_slots: Arc<Semaphore>,
     ws_slots: Arc<Semaphore>,
+    /// The hub's share of the body budget, in KiB.
+    bodies: Arc<Semaphore>,
     shutdown: watch::Sender<bool>,
 }
 
 impl HubConn {
-    async fn send(&self, f: Frame) -> bool {
-        self.tx.send(Message::Text(f.to_json().into())).await.is_ok()
+    async fn send(&self, f: Frame, budget: Option<BodyBudget>) -> bool {
+        self.tx.send((Message::Text(f.to_json().into()), budget)).await.is_ok()
     }
 
-    fn register(self: &Arc<Self>) -> (Pending, mpsc::Receiver<Frame>) {
+    /// Queues a small control frame, unless the queue is full.
+    fn try_send(&self, f: Frame) {
+        let _ = self.tx.try_send((Message::Text(f.to_json().into()), None));
+    }
+
+    fn register(self: &Arc<Self>, slot: OwnedSemaphorePermit) -> (Pending, mpsc::Receiver<Frame>) {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = mpsc::channel(PENDING_CAPACITY);
-        self.pending.lock().unwrap().insert(id, tx);
+        self.pending.lock().unwrap().insert(id, (tx, slot));
         (Pending { hub: self.clone(), id, on_drop: Some(Frame::Cancel { id }) }, rx)
     }
 
@@ -408,7 +478,7 @@ impl HubConn {
     /// letting one stream stall the whole tunnel.
     fn dispatch(&self, id: u64, f: Frame, last: bool) {
         let mut pending = self.pending.lock().unwrap();
-        let Some(s) = pending.get(&id) else { return };
+        let Some((s, _)) = pending.get(&id) else { return };
         match s.try_send(f) {
             Ok(()) if last => {
                 pending.remove(&id);
@@ -417,7 +487,7 @@ impl HubConn {
             Err(mpsc::error::TrySendError::Full(_)) => {
                 pending.remove(&id);
                 tracing::warn!(id, "stream consumer too slow; cancelling");
-                let _ = self.tx.try_send(Message::Text(Frame::Cancel { id }.to_json().into()));
+                self.try_send(Frame::Cancel { id });
             }
             Err(mpsc::error::TrySendError::Closed(_)) => {
                 pending.remove(&id);
@@ -444,7 +514,7 @@ impl Drop for Pending {
     fn drop(&mut self) {
         self.hub.pending.lock().unwrap().remove(&self.id);
         if let Some(f) = self.on_drop.take() {
-            let _ = self.hub.tx.try_send(Message::Text(f.to_json().into()));
+            self.hub.try_send(f);
         }
     }
 }
@@ -454,8 +524,22 @@ pub fn router(relay: Arc<Relay>) -> Router {
 }
 
 /// Serves the relay on `listener` (plain HTTP; use a reverse proxy or the `tls` feature for TLS).
-pub async fn serve(listener: tokio::net::TcpListener, relay: Arc<Relay>) -> std::io::Result<()> {
-    axum::serve(listener, router(relay).into_make_service_with_connect_info::<SocketAddr>()).await
+/// Like `axum::serve`, plus the header-read timeout (`RelayConfig::header_timeout`).
+pub async fn serve(mut listener: tokio::net::TcpListener, relay: Arc<Relay>) -> std::io::Result<()> {
+    let mut builder = Builder::new(TokioExecutor::new());
+    builder.http1().timer(TokioTimer::new()).header_read_timeout(relay.cfg.header_timeout).max_buf_size(WRITE_BUFFER);
+    let write_timeout = relay.cfg.write_timeout;
+    let app = router(relay);
+    loop {
+        let (io, peer) = axum::serve::Listener::accept(&mut listener).await;
+        let service = TowerToHyperService::new(app.clone().layer(Extension(ConnectInfo(peer))));
+        let builder = builder.clone();
+        tokio::spawn(async move {
+            if let Err(e) = builder.serve_connection_with_upgrades(TokioIo::new(stall::StallGuard::new(io, write_timeout)), service).await {
+                tracing::trace!(%peer, error = %e, "connection ended");
+            }
+        });
+    }
 }
 
 fn request_host(req: &Request) -> Option<String> {
@@ -605,7 +689,7 @@ async fn tunnel_endpoint(relay: Arc<Relay>, req: Request, peer: Option<SocketAdd
 
 async fn hub_session(relay: Arc<Relay>, hub_id: String, sock: WebSocket) {
     let (mut sink, mut stream) = sock.split();
-    let (tx, mut rx) = mpsc::channel::<Message>(256);
+    let (tx, mut rx) = mpsc::channel::<(Message, Option<BodyBudget>)>(256);
     let (shutdown, mut shutdown_rx) = watch::channel(false);
     let conn = Arc::new(HubConn {
         conn_id: relay.next_conn.fetch_add(1, Ordering::Relaxed),
@@ -614,6 +698,7 @@ async fn hub_session(relay: Arc<Relay>, hub_id: String, sock: WebSocket) {
         next_id: AtomicU64::new(1),
         http_slots: Arc::new(Semaphore::new(relay.cfg.max_concurrent_requests)),
         ws_slots: Arc::new(Semaphore::new(relay.cfg.max_websockets)),
+        bodies: relay.hub_bodies(),
         shutdown,
     });
     if let Some(old) = relay.hubs.lock().unwrap().insert(hub_id.clone(), conn.clone()) {
@@ -624,7 +709,7 @@ async fn hub_session(relay: Arc<Relay>, hub_id: String, sock: WebSocket) {
     tracing::info!(%hub_id, conn = conn.conn_id, "hub connected");
 
     let writer = tokio::spawn(async move {
-        while let Some(m) = rx.recv().await {
+        while let Some((m, _budget)) = rx.recv().await {
             if sink.send(m).await.is_err() {
                 break;
             }
@@ -639,7 +724,7 @@ async fn hub_session(relay: Arc<Relay>, hub_id: String, sock: WebSocket) {
         tokio::select! {
             _ = shutdown_rx.changed() => break "replaced by newer connection",
             _ = ping.tick() => {
-                let _ = conn.tx.try_send(Message::Text(Frame::Ping.to_json().into()));
+                conn.try_send(Frame::Ping);
             }
             _ = tokio::time::sleep_until(deadline) => break "silence timeout",
             m = stream.next() => {
@@ -730,6 +815,56 @@ enum Mode {
     Subdomain,
 }
 
+/// Memory reserved for one request body, from every pool it counts against (the relay's
+/// budget, the hub's and the client's share); released on drop.
+struct BodyBudget {
+    pools: Vec<(Arc<Semaphore>, Option<OwnedSemaphorePermit>)>,
+    kib: usize,
+}
+
+impl BodyBudget {
+    fn new(pools: Vec<Arc<Semaphore>>) -> Self {
+        Self { pools: pools.into_iter().map(|p| (p, None)).collect(), kib: 0 }
+    }
+
+    /// Grows the reservation to `bytes`; false when a pool is used up.
+    fn grow_to(&mut self, bytes: usize) -> bool {
+        let want = bytes.div_ceil(1024);
+        let Ok(extra) = u32::try_from(want.saturating_sub(self.kib)) else { return false };
+        if extra == 0 {
+            return true;
+        }
+        for (pool, held) in &mut self.pools {
+            let Ok(p) = pool.clone().try_acquire_many_owned(extra) else { return false };
+            match held {
+                Some(h) => h.merge(p),
+                None => *held = Some(p),
+            }
+        }
+        self.kib = want;
+        true
+    }
+}
+
+/// Buffers a request body, reserving budget as its bytes arrive: a body that is only
+/// announced, or absent, holds none.
+async fn read_body(body: Body, max: usize, budget: &mut BodyBudget) -> Result<Vec<u8>, Response> {
+    let mut stream = body.into_data_stream();
+    let mut out = Vec::new();
+    while let Some(chunk) = stream.next().await {
+        let chunk = chunk.map_err(|_| error(StatusCode::BAD_REQUEST, "cannot read the request body"))?;
+        let len = out.len() + chunk.len();
+        if len > max {
+            return Err(error(StatusCode::PAYLOAD_TOO_LARGE, "request body too large"));
+        }
+        if !budget.grow_to(len) {
+            return Err(error(StatusCode::SERVICE_UNAVAILABLE, "relay is busy, retry later"));
+        }
+        out.extend_from_slice(&chunk);
+    }
+    Ok(out)
+}
+
 async fn forward(relay: Arc<Relay>, hub_id: String, prefix: String, path: String, req: Request, peer: Option<SocketAddr>, mode: Mode) -> Response {
     let Some(hub) = relay.hub(&hub_id) else {
         return error(StatusCode::BAD_GATEWAY, "hub is not connected to this relay");
@@ -743,39 +878,33 @@ async fn forward(relay: Arc<Relay>, hub_id: String, prefix: String, path: String
         return error(StatusCode::TOO_MANY_REQUESTS, "too many concurrent requests from this address");
     };
 
+    let mut pools = vec![relay.inflight.clone(), hub.bodies.clone()];
+    pools.extend(ip_slot.as_ref().map(|s| s.bodies.clone()));
     if is_ws_upgrade(&parts.headers) {
-        return forward_ws(hub, &mut parts, path, headers, ip_slot).await;
+        return forward_ws(hub, &mut parts, path, headers, ip_slot, pools).await;
     }
 
-    let Ok(permit) = hub.http_slots.clone().try_acquire_owned() else {
-        return error(StatusCode::TOO_MANY_REQUESTS, "too many concurrent requests for this hub");
-    };
-    // Reserve the body's size (declared, or the maximum) from the global budget before
-    // buffering it, so many concurrent uploads cannot exhaust memory.
     let declared = parts.headers.get(header::CONTENT_LENGTH).and_then(|v| v.to_str().ok()).and_then(|v| v.parse::<usize>().ok());
     if declared.is_some_and(|l| l > relay.cfg.max_body) {
         return error(StatusCode::PAYLOAD_TOO_LARGE, "request body too large");
     }
-    let reserve = declared.unwrap_or(relay.cfg.max_body).min(relay.cfg.max_body);
-    let kib = u32::try_from(reserve.div_ceil(1024)).unwrap_or(u32::MAX);
-    let budget = if kib == 0 {
-        None
-    } else {
-        match relay.inflight.clone().try_acquire_many_owned(kib) {
-            Ok(p) => Some(p),
-            Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, "relay is busy, retry later"),
-        }
+    let mut budget = BodyBudget::new(pools);
+    let body = match tokio::time::timeout(relay.cfg.body_timeout, read_body(body, relay.cfg.max_body, &mut budget)).await {
+        Ok(Ok(b)) => b,
+        Ok(Err(res)) => return res,
+        Err(_) => return error(StatusCode::REQUEST_TIMEOUT, "request body took too long"),
     };
-    let body = match axum::body::to_bytes(body, reserve).await {
-        Ok(b) => b,
-        Err(_) => return error(StatusCode::PAYLOAD_TOO_LARGE, "request body too large"),
+    // Taken only now, so that stalled uploads cannot use up the hub's slots.
+    let Ok(permit) = hub.http_slots.clone().try_acquire_owned() else {
+        return error(StatusCode::TOO_MANY_REQUESTS, "too many concurrent requests for this hub");
     };
-    let (mut pending, mut rx) = hub.register();
+    let (mut pending, mut rx) = hub.register(permit);
     let frame = Frame::Req { id: pending.id, method: parts.method.as_str().to_string(), path, headers, body: (!body.is_empty()).then(|| b64_encode(&body)) };
-    if !hub.send(frame).await {
-        return error(StatusCode::BAD_GATEWAY, "hub disconnected");
+    match tokio::time::timeout(relay.cfg.request_timeout, hub.send(frame, Some(budget))).await {
+        Err(_) => return error(StatusCode::GATEWAY_TIMEOUT, "hub did not take the request in time"),
+        Ok(false) => return error(StatusCode::BAD_GATEWAY, "hub disconnected"),
+        Ok(true) => {}
     }
-    drop(budget);
     let first = match tokio::time::timeout(relay.cfg.request_timeout, rx.recv()).await {
         Err(_) => return error(StatusCode::GATEWAY_TIMEOUT, "hub did not respond in time"),
         Ok(None) => return error(StatusCode::BAD_GATEWAY, "hub disconnected"),
@@ -788,10 +917,10 @@ async fn forward(relay: Arc<Relay>, hub_id: String, prefix: String, path: String
                 Ok(b) => b.unwrap_or_default(),
                 Err(_) => return error(StatusCode::BAD_GATEWAY, "invalid body from hub"),
             };
-            build_response(status, headers, Body::from(body), mode)
+            build_response(status, headers, held_body(body, ip_slot), mode)
         }
         Frame::ResStart { status, headers, .. } => {
-            let st = StreamState { rx, pending, _permit: permit, _ip_slot: ip_slot, done: false };
+            let st = StreamState { rx, pending, _ip_slot: ip_slot, done: false };
             let stream = futures::stream::unfold(st, |mut st| async move {
                 if st.done {
                     return None;
@@ -820,10 +949,24 @@ async fn forward(relay: Arc<Relay>, hub_id: String, prefix: String, path: String
     }
 }
 
+/// An answer that keeps its address's slot until the client has taken it.
+fn held_body(body: Vec<u8>, slot: Option<IpSlot>) -> Body {
+    if body.len() <= WRITE_BUFFER {
+        return Body::from(body);
+    }
+    let parts = futures::stream::unfold((Bytes::from(body), slot), |(mut rest, slot)| async move {
+        if rest.is_empty() {
+            return None;
+        }
+        let part = rest.split_to(rest.len().min(WRITE_BUFFER));
+        Some((Ok::<_, std::io::Error>(part), (rest, slot)))
+    });
+    Body::from_stream(parts)
+}
+
 struct StreamState {
     rx: mpsc::Receiver<Frame>,
     pending: Pending,
-    _permit: OwnedSemaphorePermit,
     _ip_slot: Option<IpSlot>,
     done: bool,
 }
@@ -856,7 +999,7 @@ fn build_response(status: u16, headers: Headers, body: Body, mode: Mode) -> Resp
     res
 }
 
-async fn forward_ws(hub: Arc<HubConn>, parts: &mut Parts, path: String, headers: Headers, ip_slot: Option<IpSlot>) -> Response {
+async fn forward_ws(hub: Arc<HubConn>, parts: &mut Parts, path: String, headers: Headers, ip_slot: Option<IpSlot>, pools: Vec<Arc<Semaphore>>) -> Response {
     let Ok(permit) = hub.ws_slots.clone().try_acquire_owned() else {
         return error(StatusCode::TOO_MANY_REQUESTS, "too many websockets for this hub");
     };
@@ -873,14 +1016,28 @@ async fn forward_ws(hub: Arc<HubConn>, parts: &mut Parts, path: String, headers:
         .into_iter()
         .collect();
     let headers: Headers = headers.into_iter().filter(|(k, _)| !is_ws_handshake(k)).collect();
-    ws.protocols(protocols).on_upgrade(move |sock| ws_session(hub, path, headers, sock, (permit, ip_slot)))
+    let ws = ws.protocols(protocols).max_message_size(WS_MAX_MESSAGE).max_frame_size(WS_MAX_MESSAGE);
+    ws.on_upgrade(move |sock| ws_session(hub, path, headers, sock, permit, ip_slot, pools))
 }
 
-async fn ws_session(hub: Arc<HubConn>, path: String, headers: Headers, sock: WebSocket, _slots: (OwnedSemaphorePermit, Option<IpSlot>)) {
-    let (mut pending, mut rx) = hub.register();
+async fn ws_session(
+    hub: Arc<HubConn>,
+    path: String,
+    headers: Headers,
+    sock: WebSocket,
+    permit: OwnedSemaphorePermit,
+    _ip_slot: Option<IpSlot>,
+    pools: Vec<Arc<Semaphore>>,
+) {
+    // `None`: the budget is used up.
+    let budget = |len: usize| {
+        let mut b = BodyBudget::new(if len < WS_COUNTED { vec![] } else { pools.clone() });
+        b.grow_to(len).then_some(b)
+    };
+    let (mut pending, mut rx) = hub.register(permit);
     let id = pending.id;
     pending.on_drop = Some(Frame::WsClose { id });
-    if !hub.send(Frame::WsOpen { id, path, headers }).await {
+    if !hub.send(Frame::WsOpen { id, path, headers }, None).await {
         return;
     }
     let (mut csink, mut cstream) = sock.split();
@@ -904,10 +1061,12 @@ async fn ws_session(hub: Arc<HubConn>, path: String, headers: Headers, sock: Web
             },
             m = cstream.next() => match m {
                 Some(Ok(Message::Text(t))) => {
-                    if !hub.send(Frame::WsMsg { id, text: Some(t.as_str().to_string()), bin: None }).await { break; }
+                    let Some(held) = budget(t.len()) else { break };
+                    if !hub.send(Frame::WsMsg { id, text: Some(t.as_str().to_string()), bin: None }, Some(held)).await { break; }
                 }
                 Some(Ok(Message::Binary(b))) => {
-                    if !hub.send(Frame::WsMsg { id, text: None, bin: Some(b64_encode(&b)) }).await { break; }
+                    let Some(held) = budget(b.len()) else { break };
+                    if !hub.send(Frame::WsMsg { id, text: None, bin: Some(b64_encode(&b)) }, Some(held)).await { break; }
                 }
                 Some(Ok(Message::Close(_))) | Some(Err(_)) | None => break,
                 Some(Ok(_)) => {}
@@ -930,8 +1089,11 @@ mod tests {
     }
 
     fn tmp() -> PathBuf {
+        // The clock alone is too coarse: tests running in parallel got the same directory.
+        static SEQ: AtomicU64 = AtomicU64::new(0);
+        let seq = SEQ.fetch_add(1, Ordering::Relaxed);
         let n = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
-        std::env::temp_dir().join(format!("alfred-relay-unit-{}-{n}", std::process::id()))
+        std::env::temp_dir().join(format!("alfred-relay-unit-{}-{n}-{seq}", std::process::id()))
     }
 
     #[test]
@@ -965,6 +1127,42 @@ mod tests {
         r.authorize("c1", &s, None, "10.0.0.3".parse().unwrap()).unwrap();
         let ids: Vec<String> = r.store.lock().unwrap().hubs.keys().cloned().collect();
         assert_eq!(ids, vec!["a1".to_string(), "c1".to_string()]);
+    }
+
+    #[test]
+    fn registrations_count_ipv6_by_64() {
+        let mut cfg = RelayConfig::new("https://r.test", tmp());
+        cfg.allow_path_mode = true;
+        cfg.registrations_per_ip_per_hour = 1;
+        let r = Relay::new(cfg).unwrap();
+        let s = "s".repeat(32);
+        r.authorize("a1", &s, None, "2001:db8:1:2::a".parse().unwrap()).unwrap();
+        assert!(matches!(r.authorize("a2", &s, None, "2001:db8:1:2:ffff::b".parse().unwrap()), Err(AuthError::RateLimited)));
+        r.authorize("a3", &s, None, "2001:db8:1:3::a".parse().unwrap()).unwrap();
+    }
+
+    #[tokio::test]
+    async fn hub_that_stops_reading_does_not_hold_requests() {
+        let mut cfg = RelayConfig::new("https://r.test", tmp());
+        cfg.request_timeout = Duration::from_millis(50);
+        let relay = Relay::new(cfg).unwrap();
+        let (tx, _rx) = mpsc::channel(1);
+        tx.try_send((Message::Text("queue is full".into()), None)).unwrap();
+        let hub = HubConn {
+            conn_id: 1,
+            tx,
+            pending: Mutex::new(HashMap::new()),
+            next_id: AtomicU64::new(1),
+            http_slots: Arc::new(Semaphore::new(1)),
+            ws_slots: Arc::new(Semaphore::new(1)),
+            bodies: relay.hub_bodies(),
+            shutdown: watch::channel(false).0,
+        };
+        relay.hubs.lock().unwrap().insert("ab".into(), Arc::new(hub));
+        let req = Request::builder().uri("/h/ab/").body(Body::from("x")).unwrap();
+        let res = tokio::time::timeout(Duration::from_secs(5), dispatch(State(relay.clone()), req)).await.expect("request held");
+        assert_eq!(res.status(), StatusCode::GATEWAY_TIMEOUT);
+        assert_eq!(relay.inflight.available_permits(), relay.cfg.inflight_body_budget / 1024);
     }
 
     #[test]

@@ -147,17 +147,27 @@ pub async fn send(t: &Target, m: &Message) -> Result<()> {
     for (k, v) in &headers {
         rb = rb.header(k, v);
     }
-    let res = rb.send().await.map_err(|e| match crate::net_guard::msg_in(&e) {
+    let mut res = rb.send().await.map_err(|e| match crate::net_guard::msg_in(&e) {
         Some(m) => crate::i18n::error(m),
         None => anyhow!("request to {host} failed: {}", super::rest::error_chain(&e.without_url())),
     })?;
     let status = res.status().as_u16();
     if !(200..300).contains(&status) {
-        let mut snippet = res.text().await.unwrap_or_default();
-        snippet.truncate(200);
-        bail!("HTTP {status}: {snippet}");
+        bail!("HTTP {status}: {}", snippet(&mut res).await);
     }
     Ok(())
+}
+
+/// The start of an error page: at most 200 characters, whatever the server sends.
+async fn snippet(res: &mut reqwest::Response) -> String {
+    let mut buf = vec![];
+    while let Ok(Some(chunk)) = res.chunk().await {
+        buf.extend_from_slice(&chunk[..chunk.len().min(1024 - buf.len())]);
+        if buf.len() >= 1024 {
+            break;
+        }
+    }
+    String::from_utf8_lossy(&buf).chars().take(200).collect()
 }
 
 /// Configured targets: entry id → (service name, target).
@@ -465,6 +475,16 @@ mod tests {
         data.insert("priority".into(), json!("high"));
         data.insert("tags".into(), json!(["warning", "house"]));
         Message { message: "Door open".into(), title: Some("Alert".into()), data }
+    }
+
+    #[tokio::test]
+    async fn a_long_error_page_in_any_language_is_cut() {
+        // Byte 200 is in the middle of a letter.
+        let body = format!("x{}", "ж".repeat(4000));
+        let res = axum::http::Response::builder().status(500).body(body).unwrap();
+        let got = snippet(&mut res.into()).await;
+        assert_eq!(got.chars().count(), 200);
+        assert!(got.starts_with("xж"));
     }
 
     #[test]

@@ -29,7 +29,7 @@ mod rest;
 mod security;
 mod terminal;
 mod themes;
-pub use security::{audit_agent_call, needs_step_up, step_up_challenge, ReqCtx};
+pub use security::{audit_agent_call, needs_step_up, saving_gate, step_up_challenge, ReqCtx};
 #[cfg(test)]
 mod tests;
 mod ui;
@@ -597,13 +597,16 @@ impl FromRequestParts<AppState> for CurrentUser {
 
 /// Owner actions that run code on the hub or move the whole home in or out: uploading or
 /// installing a build, allowing unsigned builds, restoring / uploading / downloading a
-/// backup, backup destinations, installing plugins or changing plugin sources. A fresh
+/// backup, backup destinations, installing plugins or changing plugin sources, adding or
+/// enabling dashboard card modules. A fresh
 /// step-up is needed (at home too) and phone tokens are refused.
 pub fn owner_code_change(method: &axum::http::Method, path: &str) -> bool {
     use axum::http::Method;
     let p = path.trim_end_matches('/');
     let seg: Vec<&str> = p.trim_start_matches('/').split('/').collect();
     match seg.as_slice() {
+        // Every account's password hash and two-factor secret, like a stored backup.
+        ["api", "backup"] => *method == Method::GET,
         ["api", "backups", "config"] => *method == Method::PUT,
         ["api", "backups", "upload"] => *method == Method::POST,
         ["api", "backups", _] => *method == Method::GET,
@@ -612,14 +615,18 @@ pub fn owner_code_change(method: &axum::http::Method, path: &str) -> bool {
         ["api", "system", "update", "config"] => *method == Method::PUT,
         ["api", "plugins", "install"] | ["api", "plugins", "registry", "install"] => *method == Method::POST,
         ["api", "plugins", "registry"] => *method == Method::PUT,
+        // Card modules run in the page of everyone who opens the dashboard.
+        ["api", "dashboard_resources"] => *method == Method::POST,
+        ["api", "dashboard_resources", _] => *method == Method::PUT,
         _ => false,
     }
 }
 
 /// Account changes that need a fresh step-up (password or authenticator code within the
 /// step-up window), wherever the request comes from, and that phone tokens may not make:
-/// creating or editing users, temporary grants, invites, guest links, tokens, pairings,
-/// turning two-factor on and resetting someone else's two-factor.
+/// creating or editing users, temporary grants, handing the home over, invites, guest
+/// links, tokens, pairings, turning two-factor on, resetting someone else's two-factor,
+/// and the settings that decide when a password is asked (security, trusted networks).
 pub fn account_change(method: &axum::http::Method, path: &str) -> bool {
     use axum::http::Method;
     if matches!(*method, Method::GET | Method::HEAD | Method::OPTIONS) {
@@ -630,8 +637,10 @@ pub fn account_change(method: &axum::http::Method, path: &str) -> bool {
     match seg.as_slice() {
         ["api", "users"] => *method == Method::POST,
         ["api", "users", _] => matches!(*method, Method::PUT | Method::PATCH | Method::POST),
-        ["api", "users", _, "grants"] => *method == Method::POST,
         ["api", "users", _, "mfa"] => *method == Method::DELETE,
+        // Grants, ownership and whatever is added under a user; only taking away is free.
+        ["api", "users", _, _, ..] => *method != Method::DELETE,
+        ["api", "security"] | ["api", "auth", "trusted_networks"] => *method == Method::PUT,
         ["api", "invites"] | ["api", "guest_links"] | ["api", "remote", "pair"] | ["api", "mobile", "pair"] => *method == Method::POST,
         ["api", "auth", "tokens"] | ["api", "mcp", "tokens"] => *method == Method::POST,
         ["api", "auth", "mfa", "enable"] => true,
@@ -678,10 +687,31 @@ async fn audit_refusal(parts: &mut Parts, state: &AppState, u: &User, reason: &s
 /// the assistant (chat, voice) unless the link allows chat. Everything else is
 /// already limited by the guest's role and scope.
 pub fn link_allows_path(l: &crate::auth::LinkSession, path: &str) -> bool {
+    // As the router's path parameters see it: `/api/services/%61i/ask` is `ai.ask` too.
+    let path = &percent_decoded(path);
     if mints_credential(path) {
         return false;
     }
     l.chat || !(path.starts_with("/api/ai/") || path.starts_with("/api/services/ai/") || path.starts_with("/api/voice/"))
+}
+
+/// `%XX` escapes resolved (bytes that are not UTF-8 are replaced).
+fn percent_decoded(path: &str) -> String {
+    let hex = |b: Option<&u8>| b.and_then(|b| (*b as char).to_digit(16));
+    let (b, mut out, mut i) = (path.as_bytes(), Vec::with_capacity(path.len()), 0);
+    while i < b.len() {
+        match (b[i], hex(b.get(i + 1)), hex(b.get(i + 2))) {
+            (b'%', Some(h), Some(l)) => {
+                out.push((h * 16 + l) as u8);
+                i += 3;
+            }
+            (c, _, _) => {
+                out.push(c);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 /// Account changes that create or reset credentials (password, two-factor, tokens, OAuth

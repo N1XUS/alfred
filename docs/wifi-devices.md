@@ -38,14 +38,14 @@ Domain `tplink` (HA `tplink` / python-kasa equivalent). Local only; polled every
 
 **Setup prerequisites**
 - Legacy Kasa (XOR protocol, TCP 9999: HS100/HS103/HS105/HS110/HS200/HS220/HS300/KP115/KP303/KL1xx/KL4xx/LB1xx on older firmware): host only, no credentials.
-- Newer Kasa firmware (KLAP) and all Tapo: TP-Link cloud account e-mail + password. Used only to derive the local auth hash (md5/sha256 of the credentials); nothing is sent to the cloud. Must be the account the device was set up with.
+- Newer Kasa firmware (KLAP) and all Tapo: TP-Link cloud account e-mail + password. KLAP uses them only to derive the local auth hash (md5/sha256 of the credentials); nothing is sent to the cloud. `protocol: aes` (old Tapo firmware) is different: the device itself receives the password. Must be the account the device was set up with.
 - Tapo app, newer firmware: enable **Me → Third-Party Services → Third-Party Compatibility** (otherwise local login is refused).
 - Without credentials, the blank and TP-Link default credentials python-kasa uses are tried (works for unprovisioned / some devices).
 
 **Options**
 - `host`: IP, or `ip:port` = HTTP port for KLAP/AES (then XOR is skipped in auto mode).
 - `username` / `password` (stored as secret, redacted for non-admins).
-- `protocol`: `auto` (default: XOR on 9999 → KLAP `/app/handshake1` on HTTP 80 → AES securePassthrough), `xor`, `klap`, `aes`.
+- `protocol`: `auto` (default: XOR on 9999 → KLAP `/app/handshake1` on HTTP 80), `xor`, `klap`, `aes`. `aes` (securePassthrough) is never picked by itself: whatever answers at the address gets the password (hashed form first, then plain). Update the device's firmware if you can; else choose `aes` for a device you know.
 - `port`: legacy Kasa TCP port (9999). `name`: override device name. `scan_interval`: poll seconds (10; hubs 5).
 
 **Entities**
@@ -86,7 +86,7 @@ Domain `tplink` (HA `tplink` / python-kasa equivalent). Local only; polled every
 - Cameras (C1xx/C2xx, also as H200/H500 children: diagnostics only), robot vacuums, Deco/routers.
 - Hub children: child firmware updates, S220 second gang (one switch only), T315 e-ink settings, temperature/humidity history (`get_temperature_records`), KE100 calibration / window-open detection / schedules, hub alarm configuration (`set_alarm_configure`), button events while the hub is offline.
 
-**Scan network**: one-shot UDP broadcast — XOR-encrypted `get_sysinfo` to port 9999 (legacy Kasa: name, model, MAC) and the TDP probe to port 20002 (newer Kasa / Tapo: model, MAC, encryption type KLAP/AES, HTTP port). Results prefill `host`, `protocol`, `model`, `mac`; enter credentials for KLAP/AES devices. ~3 s; never periodic, no mDNS.
+**Scan network**: one-shot UDP broadcast — XOR-encrypted `get_sysinfo` to port 9999 (legacy Kasa: name, model, MAC) and the TDP probe to port 20002 (newer Kasa / Tapo: model, MAC, encryption type KLAP/AES, HTTP port). Results prefill `host`, `protocol` (never `aes`), `model`, `mac`; enter credentials for KLAP/AES devices. ~3 s; never periodic, no mDNS.
 <!-- /section:tplink -->
 
 <!-- section:yeelight -->

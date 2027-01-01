@@ -15,7 +15,7 @@ Spec for Alfred's own phone app (iPhone first, Android later). Hub code: `crates
 ## Pairing QR
 
 - Created by `POST /api/mobile/pair` (signed-in user), body `{user_id?, local_url?}`.
-  - Own phone: any user. For another user: admins only (403, `i18n.message = mobile.pair.others_admin_only`), and only for users they manage (owner: anyone; admins: members and below — never the owner or another admin, 403): the phone token acts as that user.
+  - Own phone: members and above (restricted users and guests: 403, `mobile.pair.ask_admin`; an admin pairs it for them). For another user: admins only (403, `i18n.message = mobile.pair.others_admin_only`), and only for users they manage (owner: anyone; admins: members and below — never the owner or another admin, 403): the phone token acts as that user.
   - At most 5 open codes per user (100 per hub) → 429. Not from a guest-link session or a phone token (403).
   - `local_url` default: `<X-Forwarded-Proto|http>://<Host>` of the request (UI sends `location.origin`).
   - Response `{qr, payload, expires_at, user_id}`; `qr` = the JSON text to encode.
@@ -79,7 +79,7 @@ Spec for Alfred's own phone app (iPhone first, Android later). Hub code: `crates
 - Cannot mint or reset credentials (403): `/api/auth/{password,mfa,tokens,revoke_all}`, `/api/oauth/`, `/api/mcp/tokens`, `/api/mobile/pair` — a stolen phone must not leave a credential behind that survives removing it.
 - Token gone (removed phone, "sign out everywhere", password reset, account deleted / expired) → the webhook is dead too (404).
 - Not listed under Settings › Account & tokens.
-- Phone-only: `GET /api/mobile/registration` → the phone's own record (no secrets) + `hub_id` + `settings.min_accuracy_m` + `remote_url` (current tunnel/relay https address, `null` = none; the app re-reads it on launch and foreground, so pairing before setting up remote access is fine); a browser session gets 403.
+- Phone-only: `GET /api/mobile/registration` → the phone's own record (no secrets) + `hub_id` + `settings.min_accuracy_m` + `remote_url` (current tunnel/relay https address, `null` = none); a browser session gets 403. Kept for older apps: the current app takes the same record from `hub_info` (sealed, no token sent).
 
 ## Crypto
 
@@ -186,6 +186,21 @@ Payload `{}`. Reply:
 
 - Non-passive zones; at most 20 (iOS region monitoring limit); order: home, then most entered by this phone, then nearest to its last fix. `priority` 1 = most important. Re-fetch after significant moves / on app launch.
 
+### `hub_info`
+
+Proof that an address is the paired hub; the app asks before it uses the address (see Hub identity).
+
+```json
+{"nonce":"q83vEjRWeJCrze8SNFZ4kA"}
+```
+
+- `nonce`: 16–128 characters, fresh random per request (app: 128 bits, base64url); else 400 `invalid`.
+- Reply `{"nonce":"<same>","remote":false,"registration":{…}}`:
+  - `nonce`: echo. Other replies are not tied to their request, so a recorded one would open too; this one is.
+  - `remote`: the request reached the hub from away (relay, Cloudflare, public address).
+  - `registration`: same record as `GET /api/mobile/registration` (`hub_id`, `settings`, `remote_url`, names; no secrets). Re-read on launch and foreground, so pairing before setting up remote access is fine.
+- Hubs without it answer 400 `unknown_type`.
+
 ### `register_push` / `update_registration`
 
 Same handler; any of `push_platform`, `push_token` (`null` clears), `app_version`, `os_version`, `model`, `push_e2e`. Reply `{"result":"updated","push":true,"push_e2e":true}`. Send on every token change and app update.
@@ -218,8 +233,29 @@ Automation example (door left open → Lock action → lock):
   actions: [{action: lock.lock, target: {entity_id: lock.front}}]
 ```
 
+## Hub identity (before the token is used)
+
+`http://alfred.local:8123` or a private IP can be anyone's device on another network. An address gets the bearer token or the web UI (which keeps the token in `localStorage`) only after it proved to be the paired hub.
+
+- Proof: 200 to `hub_info` that opens with the key pinned at pairing and echoes this request's `nonce`. Any other answer = not the hub → next address (`local_url`, then `remote_url`). Redirects are not followed.
+- Plain http + `remote: true` + the hub has a `remote_url` → refused: someone is forwarding to the hub's remote address. The app uses `remote_url` itself (also at home, when the phone reaches the hub over a public IPv6 address or a reverse proxy not in `trusted_proxies`).
+- `remote_url` changes: only from the sealed `hub_info` reply. A wrong address saved earlier is replaced at the next proof.
+- When: launch, foreground, network change, every 2 min of webhook use, after network errors, and right before sign-out (the only REST call the app makes with the token).
+- Web UI over http: closed when the app goes to the background or the network changes, opened again (same page) after a new proof. Over https it stays: TLS keeps checking the host.
+- Older hub (`unknown_type`): fails closed for the token and the web UI ("Update your hub"); sealed webhook calls (location, sensors, zones) go on. Older app + newer hub: unchanged.
+- Phone clock more than 5 min off → `stale` → no proof → hub shown as unreachable.
+- Pairing itself has no key or token yet: any address that answers is tried (see Short code › Check code).
+
+Not covered (plain http to the real hub):
+
+- Passive sniffer on the home network: reads the token from the web UI's own requests.
+- Active attacker on the same network: can pass the proof on to the real hub and then read or change what follows, or take over the address while the web UI is open (its page reconnects by itself with the token).
+- Forwarding from elsewhere to a hub with no `remote_url` that is reachable from the internet anyway (port forwarding).
+- Closing these needs TLS with the hub's CA pinned at pairing (docs/https.md has the listener). Until then an https `local_url` avoids them if the iPhone trusts its certificate.
+
 ## Push notifications
 
+- `notify.mobile_all` with `data.actions`: admins, automations and scripts only (403 `mobile.notify.actions_admin_only`); a tapped button acts with the rights of whoever taps it.
 - Services: `notify.mobile_<slug>` per phone, `notify.mobile_all` (every phone with a push token; reply `{sent, errors}`). Settings › Phones › bell = test push (`POST /api/mobile/devices/<id>/test`).
 - Who may call them (#53; gate `mobile::sender_check` in `Principal::check_call` + REST / WS gate):
   - Admins, automations, scripts' steps (run as the hub, also when a member's action triggered them): everything
@@ -288,7 +324,7 @@ Automation example (door left open → Lock action → lock):
 
 - Location: "Always" permission; significant-change service (~500 m, wakes the app), region monitoring for `get_zones` (≤ 20, priority order; `zone_event` + `source: region`), visits (`source: visit`); standard updates only while foreground. Send fixes as they come (the hub drops stale / out-of-order ones). Queue offline, send oldest first with increasing `counter`.
 - Pause tracking is phone-side: stop sending fixes and report `tracking_paused: true`.
-- Prefer `remote_url` when `local_url` is unreachable; the webhook is safe over either (TLS may end at Cloudflare).
+- Prefer `remote_url` when `local_url` is unreachable or is not the hub; the webhook is safe over either (TLS may end at Cloudflare), the token is not (see Hub identity).
 - Background budget: one webhook call per event; batch sensors into one `update_sensors`.
 - Keep the phone private key in the Keychain (`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`) so background launches can encrypt.
 - Re-pair on 404 from the webhook or 401 from the API.

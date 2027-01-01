@@ -667,10 +667,13 @@ pub fn snap_to_wall(f: &Floor, p: Pt, inset: f64) -> Option<(Pt, f64)> {
 }
 
 /// A placed device belongs to its room's area, and carries where it hangs (sensor role from the height).
+/// Locks, garage doors, … keep the area they have: automations that act on the room would operate them,
+/// so their room is changed only in their own settings (which ask for the password from away).
 fn tell_registry(hub: &Hub, dp: &derive::DPlacement) {
     let opts = json!({ "floor_id": dp.floor_id, "room_id": dp.room_id, "height_m": dp.height_m, "sensor_role": dp.sensor_role });
+    let moves = !crate::auth::perm::opener(hub, &dp.entity_id);
     hub.registry.update_entity(&dp.entity_id, |e| {
-        if let Some(a) = &dp.area_id {
+        if let Some(a) = dp.area_id.as_ref().filter(|_| moves) {
             e.area_id = Some(a.clone());
         }
         e.options.insert("house".into(), opts.clone());

@@ -32,7 +32,7 @@ mod triggers;
 pub use listeners::mqtt_match;
 use listeners::*;
 use owners::*;
-pub use scenes::{apply_scene_states, apply_scene_states_by, check_scene_calls, scene_calls, scene_entity_calls, SceneCall};
+pub use scenes::{apply_scene_states, apply_scene_states_by, check_scene_calls, scene_calls, scene_entity_calls, snapshot, SceneCall};
 use triggers::*;
 pub(crate) use triggers::{match_wait_trigger, trigger_entities};
 

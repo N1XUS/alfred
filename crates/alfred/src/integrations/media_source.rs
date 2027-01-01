@@ -297,10 +297,10 @@ pub async fn resolve(hub: &Arc<Hub>, id: &str, toward: Option<IpAddr>) -> Result
             if !path.is_file() {
                 bail!("media file not found");
             }
-            let mime = mime_guess::from_path(&path).first().map(|m| m.essence_str().to_owned());
+            let (_, mime) = class_for(&path).ok_or_else(|| anyhow!("not a media file"))?;
             return Ok(Resolved {
                 url: format!("{}{}", base_url(hub, toward), file_url(&path)),
-                mime_type: mime,
+                mime_type: Some(mime),
                 title: path.file_stem().map(|s| s.to_string_lossy().into_owned()),
                 thumbnail: None,
             });
@@ -386,18 +386,35 @@ fn clean_rel(rel: &str) -> Result<PathBuf> {
     Ok(out)
 }
 
+const MEDIA: &str = "media";
+
+/// The folder option: `media` or a folder inside it. Everything else in the data
+/// directory is the hub's own (keys, plugin data, recordings).
+fn media_folder(option: &str) -> Result<PathBuf> {
+    let r = clean_rel(option)?;
+    if !r.starts_with(MEDIA) {
+        bail!("the folder must be '{MEDIA}' or a folder inside it");
+    }
+    Ok(r)
+}
+
 /// The local media folder: `<data dir>/<folder option, default media>`.
 pub fn media_dir(hub: &Arc<Hub>) -> PathBuf {
-    let folder = options(hub).get("folder").and_then(Value::as_str).map(str::to_owned).unwrap_or_else(|| "media".into());
-    match clean_rel(&folder) {
-        Ok(r) if !r.as_os_str().is_empty() => hub.config_dir.join(r),
-        _ => hub.config_dir.join("media"),
-    }
+    let folder = options(hub).get("folder").and_then(Value::as_str).and_then(|f| media_folder(f).ok());
+    hub.config_dir.join(folder.unwrap_or_else(|| MEDIA.into()))
 }
 
 fn local_path(hub: &Arc<Hub>, rel: &str) -> Result<PathBuf> {
     let rel = url::form_urlencoded::parse(format!("x={}", rel.replace('+', "%2B")).as_bytes()).next().map(|(_, v)| v.into_owned()).unwrap_or_default();
-    Ok(media_dir(hub).join(clean_rel(&rel)?))
+    let root = media_dir(hub);
+    let path = root.join(clean_rel(&rel)?);
+    // A link inside the folder must not lead out of it.
+    if let (Ok(real), Ok(root)) = (path.canonicalize(), root.canonicalize()) {
+        if !real.starts_with(root) {
+            bail!("invalid media path");
+        }
+    }
+    Ok(path)
 }
 
 fn class_for(path: &Path) -> Option<(&'static str, String)> {
@@ -594,13 +611,13 @@ impl Integration for MediaSource {
         json!({
             "type": "object",
             "properties": {
-                "folder": { "type": "string", "title": "Local media folder", "default": "media", "description": "Relative to the data directory. Audio, video and image files in it are listed." }
+                "folder": { "type": "string", "title": "Local media folder", "default": "media", "description": "media, or a folder inside it such as media/music. Audio, video and image files in it are listed." }
             }
         })
     }
     async fn setup(&self, ctx: &mut SetupCtx) -> Result<()> {
         if let Some(f) = ctx.opt_str("folder") {
-            clean_rel(&f).map_err(|_| anyhow!("folder must be a relative path inside the data directory"))?;
+            media_folder(&f)?;
         }
         let dir = media_dir(&ctx.hub);
         if let Err(e) = std::fs::create_dir_all(&dir) {

@@ -101,7 +101,7 @@ pub async fn serve_with<L>(mut listener: L, app: Router, shutdown: impl std::fut
 where
     L: axum::serve::Listener<Addr = SocketAddr>,
 {
-    use hyper_util::rt::{TokioExecutor, TokioIo, TokioTimer};
+    use hyper_util::rt::{TokioIo, TokioTimer};
     let open = Arc::new(Open { limits, state: Default::default() });
     // Shutdown signal to every connection, and a way to wait until they are all gone.
     let (stop_tx, stop_rx) = tokio::sync::watch::channel(false);
@@ -128,9 +128,10 @@ where
                 let app = app.clone();
                 async move { tower::ServiceExt::oneshot(app, req.map(axum::body::Body::new)).await }
             });
-            let mut builder = hyper_util::server::conn::auto::Builder::new(TokioExecutor::new());
-            builder.http1().timer(TokioTimer::new()).header_read_timeout(limits.header_read_timeout);
-            let conn = builder.serve_connection_with_upgrades(TokioIo::new(io), service);
+            // HTTP/1.1 only: an HTTP/2 connection would have no header timeout.
+            let mut builder = hyper::server::conn::http1::Builder::new();
+            builder.timer(TokioTimer::new()).header_read_timeout(limits.header_read_timeout);
+            let conn = builder.serve_connection(TokioIo::new(io), service).with_upgrades();
             tokio::pin!(conn);
             let mut stopping = false;
             loop {
@@ -207,6 +208,16 @@ mod tests {
         let out = closed_within(&mut s, Duration::from_secs(5)).await;
         assert!(out.is_some(), "connection still open after the header timeout");
         assert!(!out.unwrap().contains("200 OK"));
+    }
+
+    /// HTTP/2 has no header timeout: its preface must not be a way around it.
+    #[tokio::test]
+    async fn http2_does_not_escape_the_header_timeout() {
+        let limits = ConnLimits { header_read_timeout: Duration::from_millis(300), ..Default::default() };
+        let (addr, _stop) = start(limits).await;
+        let mut s = tokio::net::TcpStream::connect(addr).await.unwrap();
+        s.write_all(b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n\0\0\0\x04\0\0\0\0\0").await.unwrap();
+        assert!(closed_within(&mut s, Duration::from_secs(3)).await.is_some(), "HTTP/2 connection still open");
     }
 
     #[tokio::test]

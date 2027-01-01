@@ -14,6 +14,7 @@
 
 - S3, C3, C6: use the socket marked USB (the chip's own).
 - Updates: the board's page → Firmware, over Wi-Fi, only when you press Install. A board that cannot reach Alfred with the new firmware goes back to the old one within about 15 minutes.
+- A board Alfred already knows that asks for a key again (erased, or reinstalled over USB): Alfred asks "Pair this board again?" and gives it a new key. Confirm only if you erased it yourself; the old key is never sent.
 - A new board takes a key only in its first 15 minutes after power-on; later: unplug it and plug it in.
 - Boards set up by hand (below) keep their own firmware and get no updates from Alfred.
 - For developers: builds in `firmware/esphome/shared/`, `scripts/build-firmware.sh`, raise `firmware/esphome/VERSION` for each release with changed firmware. Try unreleased builds: copy `dist/firmware` to `<config>/firmware` on the hub. Design: docs/design/esp32-setup.md.

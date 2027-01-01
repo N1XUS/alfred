@@ -54,6 +54,10 @@ impl Runtime {
 
     pub(super) async fn switch(&self, entity: &str, on: bool) {
         let domain = entity.split('.').next().unwrap_or("switch");
+        if !crate::integrations::heat_source(entity) {
+            tracing::warn!("heating: {entity} is not a device heating may switch");
+            return;
+        }
         if is_on(&self.hub, entity) == Some(on) && self.live.lock().sent.get(entity).is_some_and(|s| s.value == on.to_string()) {
             return;
         }

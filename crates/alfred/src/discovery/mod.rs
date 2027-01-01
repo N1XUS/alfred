@@ -119,11 +119,15 @@ pub struct Store {
     pub ignored: BTreeMap<String, Ignored>,
 }
 
+/// Longest time a find stays without being seen again.
+const MAX_TTL: Duration = Duration::from_secs(7 * 86_400);
+
 impl Store {
     /// Insert or refresh. Returns true when the visible content changed.
     pub fn upsert(&mut self, f: Found, now: Instant) -> bool {
         let key = f.key();
-        let exp = f.ttl.map(|t| now + t);
+        // Lifetimes come from the network: bounded, so a huge one cannot overflow the clock.
+        let exp = f.ttl.map(|t| now + t.min(MAX_TTL));
         let ts = Utc::now();
         if let Some(it) = self.items.get_mut(&key) {
             it.sources.insert(f.source, exp);

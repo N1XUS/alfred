@@ -9,6 +9,8 @@ enum WebhookType: String, Sendable, CaseIterable {
     case registerPush = "register_push"
     case updateRegistration = "update_registration"
     case notificationAction = "notification_action"
+    /// Proof that the address is the paired hub, plus this phone's registration.
+    case hubInfo = "hub_info"
 }
 
 /// Errors of hub calls, with the hub's error code (docs/mobile-api.md › Webhook › errors).
@@ -23,6 +25,8 @@ enum HubError: Error, Equatable, Sendable {
     case badReply
     /// The hub's key changed since pairing (pinned `hub_pub`).
     case hubKeyMismatch
+    /// The hub is too old to prove who it is (no `hub_info`): no token, no web UI.
+    case hubOutdated
     /// Short-code lookup refused for a while (429): `hubWide` = every short code was cancelled.
     case tooManyAttempts(retryAfter: Int, hubWide: Bool)
 

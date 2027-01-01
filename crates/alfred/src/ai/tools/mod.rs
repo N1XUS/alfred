@@ -23,6 +23,7 @@ pub mod state;
 pub mod undo;
 
 use crate::auth::Auth;
+use crate::automation::stepup::{has_template, templated_target};
 use crate::automation::Engine;
 use crate::core::{split_entity_id, Context, Hub};
 use crate::discovery::Discovery;
@@ -111,6 +112,9 @@ pub struct Grant {
     /// The acting user's permissions (role + scope), intersected with the allowlist
     /// above at use time. `None`: no user narrowing (tests, system).
     pub who: Option<crate::auth::Principal>,
+    /// A person approved this very call (or makes it): its steps may unlock, disarm or
+    /// open an entry. Otherwise they are refused when they run, see [`Grant::actor`].
+    pub step_up_ok: bool,
 }
 
 impl Grant {
@@ -133,6 +137,7 @@ impl Grant {
             call_ctx: None,
             request: None,
             who: caller.who.clone(),
+            step_up_ok: false,
         }
     }
 
@@ -165,9 +170,10 @@ impl Grant {
     }
 
     /// The caller of what this grant starts (scripts, scenes, automation runs): the
-    /// user's permissions and the token's allowlist. Step-up from away is the
-    /// confirmation gate's job here (in-app approval, see `call_inner`). `None`: no
-    /// user and no allowlist (tests, system).
+    /// user's permissions and the token's allowlist. Unlocking, disarming or opening an
+    /// entry is refused unless a person approved this call (`call_inner` holds such calls
+    /// first; this stops what it could not see). `None`: no user and no allowlist
+    /// (tests, system).
     pub fn actor(&self) -> Option<Arc<crate::auth::Actor>> {
         let allow = self.restricted().then(|| crate::auth::actor::Allowlist { entities: self.entities.clone(), areas: self.areas.clone() });
         let who = match (&self.who, &allow) {
@@ -175,7 +181,8 @@ impl Grant {
             (None, Some(_)) => crate::auth::Principal::system("agent"),
             (None, None) => return None,
         };
-        Some(Arc::new(crate::auth::Actor::new(who).with_allowlist(allow)))
+        let need = (!self.step_up_ok).then(|| crate::auth::actor::StepUpNeed { minutes: 0, methods: vec![] });
+        Some(Arc::new(crate::auth::Actor::new(who).with_allowlist(allow).with_step_up(need)))
     }
 
     pub fn ctx(&self) -> Context {
@@ -615,23 +622,28 @@ impl Toolbox {
             Ok(s) => s,
             Err(e) => return Outcome::Failed(Status::Denied, format!("{e:#}")),
         };
+        // Unlock / disarm / open an entry: from away it waits for an in-app approval
+        // with step-up, even for tokens that may act without confirmation.
+        let step_up = self.step_up_needed(&name, &args);
+        let sensitive = sensitive.or_else(|| step_up.as_ref().map(|action| format!("{}: {} ({action})", grant.who(), name.replace('_', " "))));
         if let Some(summary) = sensitive {
-            // Unlock / disarm / open an entry: from away it waits for an in-app approval
-            // with step-up, even for tokens that may act without confirmation.
-            let step_up = self.step_up_needed(&name, &args);
+            let step_up = step_up.is_some();
             let enabled = self.ext().ok().is_none_or(|x| x.auth.security().step_up);
-            let app_only = step_up && enabled && grant.who.as_ref().is_some_and(|p| p.remote);
+            let away = step_up && enabled && grant.who.as_ref().is_some_and(|p| p.remote);
             // A person approves, never the model alone: the in-app assistant gets no echo
             // token (the chat shows Approve), and unlock / disarm / open wait for a person
             // also for grants that may otherwise act without confirmation.
             // An outbound fetch to an address the model chose waits for a person, also for
             // grants that may otherwise act without confirmation.
-            let outbound = unlisted_blueprint_fetch(&name, &args);
-            // New tokens and users always wait for a person, also for grants that may
-            // otherwise act without confirmation.
+            // The same for an address that could carry home data or a stored password out.
+            let outbound = unlisted_blueprint_fetch(&name, &args)
+                || matches!(name.as_str(), "save_dashboard" | "update_integration" | "update_helper" | "configure_discovered" | "add_integration");
+            // New tokens and users always wait for a person, in the app with a fresh
+            // password: the client's own prompt is the client's word.
             let credential = CREDENTIAL_TOOLS.contains(&name.as_str());
             let human_only = step_up || outbound || credential || matches!(grant.source, Source::Assistant);
-            if (!opts.confirmed && (!grant.allow_sensitive || step_up || outbound || credential)) || app_only {
+            if (!opts.confirmed && (!grant.allow_sensitive || step_up || outbound || credential)) || away {
+                let app_only = away || credential;
                 let p = self.confirmations.create(grant.clone(), &name, args, summary, confirm::Hold { step_up, app_only, human_only });
                 return Outcome::Confirm(p);
             }
@@ -642,7 +654,7 @@ impl Toolbox {
     /// Execute a pending (confirmed) call with its original grant.
     async fn execute_confirmed(self: &Arc<Self>, p: confirm::Pending) -> Outcome {
         let opts = CallOpts { confirmed: true, progress: None };
-        let out = self.execute(&p.grant, &p.tool, &p.args, &opts).await;
+        let out = self.execute(&p.approved_grant(), &p.tool, &p.args, &opts).await;
         self.confirmations.finish(&p.id, &out);
         out
     }
@@ -666,7 +678,7 @@ impl Toolbox {
         match self.confirmations.take_by_id(id, &grant.principal) {
             Ok(p) => {
                 let opts = CallOpts { confirmed: true, progress };
-                let out = self.execute(&p.grant, &p.tool, &p.args, &opts).await;
+                let out = self.execute(&p.approved_grant(), &p.tool, &p.args, &opts).await;
                 self.confirmations.finish(&p.id, &out);
                 self.audit.record(&p.grant, &format!("{} (confirmed by user)", p.tool), &p.args, &out, started.elapsed());
                 out
@@ -718,7 +730,8 @@ impl Toolbox {
     /// The call unlocks / disarms / opens an entry, directly or through the steps of a
     /// script, scene or automation it runs: from away it waits for an in-app approval
     /// with step-up (the run's steps then act as the caller, see [`Grant::actor`]).
-    fn step_up_needed(&self, name: &str, args: &Value) -> bool {
+    /// `Some(what)`: the first such action.
+    fn step_up_needed(&self, name: &str, args: &Value) -> Option<String> {
         let s = |k: &str| args.get(k).and_then(Value::as_str).unwrap_or_default().to_owned();
         let e = &self.engine;
         let script = |id: &str| e.scripts().into_iter().find(|x| x.id == id).and_then(|x| e.resolve_script(&x).ok()).map(|x| x.sequence).unwrap_or_default();
@@ -730,20 +743,33 @@ impl Toolbox {
                 if let Some(d) = step.as_object_mut() {
                     d.insert("data".into(), Value::Object(data));
                 }
-                e.first_step_up(&[step]).is_some()
+                e.first_step_up(&[step])
             }
-            "run_script" => e.first_step_up(&script(s("id").trim_start_matches("script."))).is_some(),
-            "activate_scene" => e.scene_step_up(&s("id")).is_some(),
-            "trigger_automation" => e.first_step_up(&e.get(&s("id")).and_then(|a| e.resolve(&a).ok()).map(|a| a.actions).unwrap_or_default()).is_some(),
+            "run_script" => e.first_step_up(&script(s("id").trim_start_matches("script."))),
+            "activate_scene" => e.scene_step_up(&s("id")),
+            "save_scene" => config::planned_scene(&self.hub, args).and_then(|m| e.entities_step_up(&m)),
+            "trigger_automation" => e.first_step_up(&e.get(&s("id")).and_then(|a| e.resolve(&a).ok()).map(|a| a.actions).unwrap_or_default()),
             // Saving or switching on steps that a later trigger runs without anyone there:
             // the same person + fresh password as running them now.
             "create_automation" | "save_script" | "use_blueprint" if args.get("dry_run").and_then(Value::as_bool) != Some(true) => {
-                e.first_step_up(&config::planned_actions(e, name, args).unwrap_or_default()).is_some()
+                e.first_step_up(&config::planned_actions(e, name, args).unwrap_or_default())
             }
+            // Every automation made from it changes at once; what a URL holds is only known
+            // when it is fetched.
+            "import_blueprint"
+                if args.get("overwrite").and_then(Value::as_bool) == Some(true) && args.get("dry_run").and_then(Value::as_bool) != Some(true) =>
+            {
+                config::replaced_blueprint_step_up(e, args)
+            }
+            "create_helper" | "update_helper" | "add_integration" | "update_integration" => config::grown_group(self.ext().ok()?, &self.hub, name, args),
+            // Automations acting on a room would operate what is moved into it.
+            "update_entity" => crate::auth::perm::opener_into_area(&self.hub, &s("entity_id"), args.get("area_id")?.as_str()),
+            "update_device" => crate::auth::perm::opener_device_into_area(&self.hub, &s("device_id"), args.get("area_id")?.as_str()),
+            "undo_change" => self.undo.step_up(e, args.get("undo_id").and_then(Value::as_str).filter(|s| !s.is_empty())),
             "set_automation_enabled" if args.get("enabled").and_then(Value::as_bool) != Some(false) => {
-                e.first_step_up(&e.get(&s("id")).and_then(|a| e.resolve(&a).ok()).map(|a| a.actions).unwrap_or_default()).is_some()
+                e.first_step_up(&e.get(&s("id")).and_then(|a| e.resolve(&a).ok()).map(|a| a.actions).unwrap_or_default())
             }
-            _ => false,
+            _ => None,
         }
     }
 
@@ -870,6 +896,12 @@ impl Toolbox {
                 let host = url::Url::parse(&s("url")).ok().and_then(|u| u.host_str().map(str::to_owned)).unwrap_or_else(|| s("url"));
                 Some(format!("{}: import a blueprint from {host} (fetches {})", grant.who(), s("url")))
             }
+            // The stored password goes wherever the entry points.
+            "update_integration" | "update_helper" | "configure_discovered" | "add_integration" => {
+                self.ext().ok().and_then(|x| config::new_address(x, name, args)).map(|what| format!("{}: {what}", grant.who()))
+            }
+            // Opened by everyone who sees the dashboard; the address itself can carry data out.
+            "save_dashboard" => config::new_outside_address(&self.hub, args).map(|u| format!("{}: put an outside address on a dashboard: {u}", grant.who())),
             // Overwriting a blueprint changes every automation / script using it.
             "import_blueprint"
                 if args.get("overwrite").and_then(Value::as_bool) == Some(true) && args.get("dry_run").and_then(Value::as_bool) != Some(true) =>
@@ -934,7 +966,8 @@ fn step_sensitive(engine: &Engine, step: &Value, seen: &mut std::collections::Ha
         Value::Object(o) => o,
         _ => return None,
     };
-    if let Some(svc) = o.get("service").or_else(|| o.get("action")).and_then(Value::as_str) {
+    // Every key the runner could act on is judged: a harmless one cannot hide another.
+    for svc in ["service", "action"].iter().filter_map(|k| o.get(*k)?.as_str()) {
         if svc.contains("{{") || svc.contains("{%") {
             return Some(format!("templated service {svc}"));
         }
@@ -969,9 +1002,9 @@ fn step_sensitive(engine: &Engine, step: &Value, seen: &mut std::collections::Ha
                 }
             }
         }
-        return None;
     }
-    // Device action: {device_id, domain, type}.
+    // Device action: {device_id, domain, type}. What it runs comes from its entity or
+    // device; `domain` is only a label.
     if o.contains_key("device_id") && o.contains_key("type") {
         let domain = o.get("domain").and_then(Value::as_str).unwrap_or("");
         let kind = o.get("type").and_then(Value::as_str).unwrap_or("");
@@ -981,12 +1014,24 @@ fn step_sensitive(engine: &Engine, step: &Value, seen: &mut std::collections::Ha
         if domain.is_empty() || super::ai_sensitive_action(domain, kind, &[domain]) {
             return Some(format!("{domain} device action {kind}"));
         }
-        return None;
+        match crate::automation::stepup::device_step(o) {
+            Err(what) => return Some(what),
+            Ok(Some(step)) => {
+                if let Some(r) = step_sensitive(engine, &step, seen) {
+                    return Some(r);
+                }
+            }
+            Ok(None) => {}
+        }
     }
     if let Some(sc) = o.get("scene") {
         if super::ai_sensitive_action("scene", "turn_on", &[]) {
             return Some(format!("scene {}", sc.as_str().unwrap_or("?")));
         }
+    }
+    // Whatever listens for the event runs: an automation, a plugin.
+    if let Some(ev) = o.get("event") {
+        return Some(format!("event {}", ev.as_str().unwrap_or("?")));
     }
     if o.contains_key("notify") && super::ai_sensitive_action("notify", o.get("target").and_then(Value::as_str).unwrap_or("notify"), &[]) {
         return Some("notify".into());
@@ -1001,29 +1046,6 @@ fn step_sensitive(engine: &Engine, step: &Value, seen: &mut std::collections::Ha
     }
     // choose options are {conditions, sequence} objects: recursion reaches their sequence.
     ["choose", "default", "then", "else", "parallel", "sequence"].iter().filter_map(|k| o.get(*k)).find_map(|v| step_sensitive(engine, v, seen))
-}
-
-/// Keys that pick what a step acts on.
-const TARGET_KEYS: [&str; 5] = ["entity_id", "device_id", "area_id", "floor_id", "label_id"];
-
-/// Any string inside `v` is a Jinja template.
-fn has_template(v: &Value) -> bool {
-    match v {
-        Value::String(s) => s.contains("{{") || s.contains("{%"),
-        Value::Array(a) => a.iter().any(has_template),
-        Value::Object(o) => o.values().any(has_template),
-        _ => false,
-    }
-}
-
-/// The step's target (`target`, top-level or `data` entity / device / area / floor /
-/// label ids, or a whole templated `data`) is a template, so what it acts on is only
-/// known at run time.
-fn templated_target(o: &serde_json::Map<String, Value>) -> bool {
-    let keys = |m: &Value| TARGET_KEYS.iter().any(|k| m.get(*k).is_some_and(has_template));
-    o.get("target").is_some_and(has_template)
-        || TARGET_KEYS.iter().any(|k| o.get(*k).is_some_and(has_template))
-        || ["data", "data_template"].iter().filter_map(|k| o.get(*k)).any(|d| (d.is_string() && has_template(d)) || keys(d))
 }
 
 /// The literal `area_id` / `device_id` targets of a service step (top level,

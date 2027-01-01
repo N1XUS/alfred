@@ -15,6 +15,8 @@ use axum::response::IntoResponse;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use futures::{SinkExt as _, StreamExt as _};
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+use tokio::net::TcpStream;
 use tokio::sync::watch;
 use tokio_tungstenite::tungstenite::{self, client::IntoClientRequest as _, Message};
 
@@ -83,6 +85,8 @@ async fn start_fake_hub() -> SocketAddr {
                 Sse::new(s)
             }),
         )
+        .route("/api/medium", get(|| async { vec![b'x'; MEDIUM] }))
+        .route("/api/big", get(|| async { vec![b'x'; 64 * 1024 * 1024] }))
         .route(
             "/api/websocket",
             get(|ws: WebSocketUpgrade| async move {
@@ -108,8 +112,10 @@ async fn start_fake_hub() -> SocketAddr {
 }
 
 fn temp_dir() -> std::path::PathBuf {
+    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-    std::env::temp_dir().join(format!("alfred-relay-test-{}-{nanos}", std::process::id()))
+    std::env::temp_dir().join(format!("alfred-relay-test-{}-{nanos}-{seq}", std::process::id()))
 }
 
 async fn start_relay(domain: Option<&str>) -> (SocketAddr, Arc<Relay>) {
@@ -248,6 +254,71 @@ async fn websocket_echo() {
     let m = tokio::time::timeout(Duration::from_secs(5), ws.next()).await.unwrap().unwrap().unwrap();
     assert_eq!(m, Message::binary(vec![1u8, 2, 3]));
     ws.close(None).await.unwrap();
+}
+
+#[tokio::test]
+async fn an_oversized_websocket_message_closes_only_its_own_socket() {
+    let (relay, ids) = setup_with(1, |_| {}).await;
+    let url = format!("ws://{relay}/h/{}/api/websocket", ids[0]);
+    let (mut other, _) = tokio_tungstenite::connect_async(&url).await.unwrap();
+    let (mut ws, _) = tokio_tungstenite::connect_async(&url).await.unwrap();
+    // The largest allowed message passes.
+    ws.send(Message::binary(vec![7u8; 4 * 1024 * 1024])).await.unwrap();
+    assert_eq!(ws.next().await.unwrap().unwrap().into_data().len(), 4 * 1024 * 1024);
+    // May already fail while sending: the relay hangs up.
+    let _ = ws.send(Message::binary(vec![7u8; 5 * 1024 * 1024])).await;
+    let end = tokio::time::timeout(Duration::from_secs(5), ws.next()).await.expect("still open");
+    assert!(!matches!(end, Some(Ok(Message::Binary(_)))), "delivered");
+    other.send(Message::text("hi")).await.unwrap();
+    assert_eq!(other.next().await.unwrap().unwrap().into_text().unwrap().as_str(), "echo: hi", "the tunnel stays up");
+}
+
+#[tokio::test]
+async fn a_slow_reader_does_not_keep_the_hubs_slot() {
+    let (relay, ids) = setup_with(1, |c| c.max_concurrent_requests = 1).await;
+    // Asks for a streamed answer and never reads it.
+    let mut slow = TcpStream::connect(relay).await.unwrap();
+    let head = format!("GET /h/{}/api/big HTTP/1.1\r\nhost: relay.test\r\nx-forwarded-for: 192.0.2.1\r\n\r\n", ids[0]);
+    slow.write_all(head.as_bytes()).await.unwrap();
+    assert_eq!(status_line(&mut slow).await, "HTTP/1.1 200");
+    let free = async {
+        while hello_from(relay, &ids[0], "192.0.2.2").await != 200 {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(10), free).await.expect("the slot is still taken");
+}
+
+#[tokio::test]
+async fn an_unread_answer_counts_for_its_address_until_the_connection_is_closed() {
+    let (relay, ids) = setup_with(1, |c| {
+        c.max_streams_per_ip = 1;
+        c.write_timeout = Duration::from_millis(500);
+    })
+    .await;
+    // Below the size from which the hub streams; more than the sockets in between hold.
+    let mut slow = socket_with_small_buffer(relay).await;
+    let head = format!("GET /h/{}/api/medium HTTP/1.1\r\nhost: relay.test\r\nx-forwarded-for: 192.0.2.1\r\n\r\n", ids[0]);
+    slow.write_all(head.as_bytes()).await.unwrap();
+    assert_eq!(status_line(&mut slow).await, "HTTP/1.1 200");
+    assert_eq!(hello_from(relay, &ids[0], "192.0.2.1").await, 429, "still unread");
+    let free = async {
+        while hello_from(relay, &ids[0], "192.0.2.1").await != 200 {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(5), free).await.expect("the connection is still open");
+    // Read normally, it arrives whole.
+    let url = format!("http://{relay}/h/{}/api/medium", ids[0]);
+    assert_eq!(client().get(url).send().await.unwrap().bytes().await.unwrap().len(), MEDIUM);
+}
+
+const MEDIUM: usize = 1000 * 1024;
+
+async fn socket_with_small_buffer(to: SocketAddr) -> TcpStream {
+    let s = tokio::net::TcpSocket::new_v4().unwrap();
+    s.set_recv_buffer_size(4096).unwrap();
+    s.connect(to).await.unwrap()
 }
 
 #[tokio::test]
@@ -445,4 +516,146 @@ async fn per_ip_stream_limit_and_body_limit() {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     assert!(ok, "slot released after stream ends");
+}
+
+/// Connects `n` hubs to a relay with `f` applied. Returns the relay address and hub ids.
+async fn setup_with(n: usize, f: impl FnOnce(&mut RelayConfig)) -> (SocketAddr, Vec<String>) {
+    let hub = start_fake_hub().await;
+    let (relay, _) = start_relay_with(None, |c| {
+        c.allow_path_mode = true;
+        c.trusted_proxies = vec!["127.0.0.1".parse().unwrap()];
+        f(c);
+    })
+    .await;
+    let mut ids = vec![];
+    for _ in 0..n {
+        let (id, _) = alfred_tunnel::generate_credentials();
+        let (_t, mut rx) = start_tunnel(relay, hub, &id, SECRET);
+        wait_status(&mut rx, |s| *s == TunnelStatus::Connected).await;
+        ids.push(id);
+    }
+    (relay, ids)
+}
+
+/// Starts an upload from `ip` declaring `declared` bytes, sending only `sent` of them.
+async fn stalled_upload(relay: SocketAddr, hub_id: &str, ip: &str, declared: usize, sent: usize) -> TcpStream {
+    let mut s = TcpStream::connect(relay).await.unwrap();
+    let head = format!("POST /h/{hub_id}/api/echo HTTP/1.1\r\nhost: relay.test\r\nx-forwarded-for: {ip}\r\ncontent-length: {declared}\r\n\r\n");
+    s.write_all(head.as_bytes()).await.unwrap();
+    s.write_all(&vec![b'x'; sent]).await.unwrap();
+    s
+}
+
+async fn status_line(s: &mut TcpStream) -> String {
+    let mut buf = [0u8; 12];
+    tokio::time::timeout(Duration::from_secs(5), s.read_exact(&mut buf)).await.expect("no answer from the relay").unwrap();
+    String::from_utf8_lossy(&buf).into_owned()
+}
+
+async fn hello_from(relay: SocketAddr, hub_id: &str, ip: &str) -> u16 {
+    client().get(format!("http://{relay}/h/{hub_id}/api/hello")).header("x-forwarded-for", ip).send().await.unwrap().status().as_u16()
+}
+
+async fn upload_from(relay: SocketAddr, hub_id: &str, ip: &str, len: usize) -> u16 {
+    let req = client().post(format!("http://{relay}/h/{hub_id}/api/echo")).header("x-forwarded-for", ip).body(vec![0u8; len]);
+    req.send().await.unwrap().status().as_u16()
+}
+
+#[tokio::test]
+async fn slow_body_times_out_but_progressing_upload_passes() {
+    let (relay, ids) = setup_with(1, |c| c.body_timeout = Duration::from_millis(600)).await;
+    let mut stalled = stalled_upload(relay, &ids[0], "192.0.2.1", 10, 1).await;
+    let mut slow = stalled_upload(relay, &ids[0], "192.0.2.1", 4, 1).await;
+    for _ in 0..3 {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        slow.write_all(b"x").await.unwrap();
+    }
+    assert_eq!(status_line(&mut slow).await, "HTTP/1.1 200");
+    assert_eq!(status_line(&mut stalled).await, "HTTP/1.1 408");
+}
+
+#[tokio::test]
+async fn stalled_uploads_block_nobody_else() {
+    let (relay, ids) = setup_with(2, |c| {
+        c.max_body = 4096;
+        c.inflight_body_budget = 8192;
+        c.max_concurrent_requests = 2;
+    })
+    .await;
+    let mut held = vec![];
+    for ip in ["192.0.2.1", "192.0.2.2"] {
+        held.push(stalled_upload(relay, &ids[0], ip, 4096, 0).await);
+    }
+    // Let the relay take both requests.
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(hello_from(relay, &ids[1], "192.0.2.3").await, 200, "another hub");
+    assert_eq!(upload_from(relay, &ids[1], "192.0.2.3", 4096).await, 200, "another hub's upload");
+    assert_eq!(hello_from(relay, &ids[0], "192.0.2.3").await, 200, "the same hub");
+}
+
+#[tokio::test]
+async fn one_address_or_hub_cannot_use_the_whole_body_budget() {
+    // One hub: a quarter of 64 KiB; one address: a quarter of that.
+    let (relay, ids) = setup_with(2, |c| {
+        c.max_body = 4096;
+        c.inflight_body_budget = 64 * 1024;
+    })
+    .await;
+    let _held = stalled_upload(relay, &ids[0], "192.0.2.1", 4096, 3072).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(upload_from(relay, &ids[1], "192.0.2.1", 2048).await, 503, "same address, other hub");
+    assert_eq!(upload_from(relay, &ids[0], "192.0.2.2", 2048).await, 200, "same hub, other address");
+    let mut more = vec![];
+    for ip in ["192.0.2.3", "192.0.2.4", "192.0.2.5", "192.0.2.6"] {
+        more.push(stalled_upload(relay, &ids[0], ip, 4096, 3072).await);
+    }
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(upload_from(relay, &ids[0], "192.0.2.2", 2048).await, 503, "the hub's share is used up");
+    assert_eq!(upload_from(relay, &ids[1], "192.0.2.2", 4096).await, 200, "other address and hub");
+    assert_eq!(hello_from(relay, &ids[0], "192.0.2.1").await, 200, "requests without a body need no budget");
+}
+
+#[tokio::test]
+async fn ipv6_clients_are_counted_by_64() {
+    let (relay, ids) = setup_with(1, |c| c.max_streams_per_ip = 1).await;
+    let _held = stalled_upload(relay, &ids[0], "2001:db8:1:2::a", 10, 1).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(hello_from(relay, &ids[0], "2001:db8:1:2:ffff::b").await, 429);
+    assert_eq!(hello_from(relay, &ids[0], "2001:db8:1:3::a").await, 200);
+}
+
+#[tokio::test]
+async fn slow_request_headers_are_cut_off() {
+    let (relay, ids) = setup_with(1, |c| c.header_timeout = Duration::from_millis(300)).await;
+    // Opened before, used after the timeout: upgraded connections are not affected.
+    let (mut ws, _) = tokio_tungstenite::connect_async(format!("ws://{relay}/h/{}/api/websocket", ids[0])).await.unwrap();
+
+    // A client that never sends a byte, and one that keeps sending headers slowly.
+    let mut silent = TcpStream::connect(relay).await.unwrap();
+    let mut slow = TcpStream::connect(relay).await.unwrap();
+    slow.write_all(b"GET /healthz HTTP/1.1\r\nhost: relay.test\r\n").await.unwrap();
+    let (mut from_relay, mut to_relay) = slow.split();
+    let mut out = vec![];
+    let drip = async {
+        loop {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            let _ = to_relay.write_all(b"x-a: b\r\n").await;
+        }
+    };
+    let closed = async {
+        tokio::select! {
+            r = from_relay.read_to_end(&mut out) => drop(r),
+            _ = drip => {}
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(5), closed).await.expect("slow connection still open");
+    assert!(!String::from_utf8_lossy(&out).contains("200 OK"));
+    let _ = tokio::time::timeout(Duration::from_secs(5), silent.read(&mut [0u8; 64])).await.expect("silent connection still open");
+
+    ws.send(Message::text("hi")).await.unwrap();
+    let m = tokio::time::timeout(Duration::from_secs(5), ws.next()).await.unwrap().unwrap().unwrap();
+    assert_eq!(m, Message::text("echo: hi"));
+    // An answer longer than the timeout is not cut either (the event stream takes 600 ms).
+    let sse = client().get(format!("http://{relay}/h/{}/api/events", ids[0])).send().await.unwrap();
+    assert!(sse.text().await.unwrap().contains("tick 2"));
 }

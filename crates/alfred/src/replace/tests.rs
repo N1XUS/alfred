@@ -378,6 +378,7 @@ async fn the_service_is_for_admins_and_reaches_agents() {
         call_ctx: None,
         request: None,
         who: None,
+        step_up_ok: false,
     };
     let args = |dry: Value| json!({ "domain": "device", "service": "replace", "data": { "old_device_id": "0xold", "new_device_id": "0xnew", "dry_run": dry } });
     let out = t.call(&grant(Level::Control), "call_service", args(json!(false)), CallOpts::default()).await;

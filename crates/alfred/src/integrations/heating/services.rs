@@ -68,7 +68,7 @@ fn s(call: &ServiceCall, k: &str) -> Option<String> {
 }
 
 fn f(call: &ServiceCall, k: &str) -> Option<f64> {
-    call.data.get(k).and_then(|v| v.as_f64().or_else(|| v.as_str()?.parse().ok()))
+    call.get_f64(k)
 }
 
 /// Merge a JSON object patch into a serde value (shallow per object level, recursive for objects).

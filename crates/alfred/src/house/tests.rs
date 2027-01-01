@@ -572,6 +572,26 @@ async fn services_registered_with_response() {
     }
 }
 
+/// Automations that open every cover of a room must not get a garage door because of a drawing.
+#[tokio::test]
+async fn placing_a_garage_door_leaves_its_room() {
+    let (h, _d) = hub();
+    super::register_services(&h);
+    let call = |service: &'static str, data: Value| {
+        let h = h.clone();
+        async move { h.call_service("house", service, Default::default(), data.as_object().unwrap().clone(), Context::new()).await.unwrap() }
+    };
+    call("set_plan", json!({ "plan": two_rooms() })).await;
+    for (e, class) in [("cover.garage", "garage"), ("cover.blind", "blind")] {
+        h.set_state(e, "closed", json!({ "device_class": class }).as_object().cloned().unwrap(), Context::new());
+        h.registry.get_or_create_entity("test", None, e, None, None);
+        call("place_device", json!({ "entity_id": e, "room": "living" })).await;
+        assert!(h.registry.entity(e).unwrap().options.contains_key("house"), "{e} is on the plan");
+    }
+    assert_eq!(h.registry.entity_area("cover.garage"), None);
+    assert!(h.registry.entity_area("cover.blind").is_some());
+}
+
 #[tokio::test]
 async fn validate_keeps_a_draft_for_the_chat_preview() {
     let (h, _d) = hub();

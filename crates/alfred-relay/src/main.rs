@@ -35,16 +35,21 @@ struct Args {
     /// Max number of registered hub ids.
     #[arg(long, env = "ALFRED_RELAY_MAX_HUBS", default_value_t = 10_000)]
     max_hubs: usize,
-    /// Max new hub-id registrations per client IP per hour.
+    /// Max new hub-id registrations per client IP (IPv6: per /64) per hour.
     #[arg(long, env = "ALFRED_RELAY_REGISTRATIONS_PER_HOUR", default_value_t = 10)]
     registrations_per_hour: u32,
     /// Max request body forwarded to a hub (bytes, at most 16 MiB).
     #[arg(long, env = "ALFRED_RELAY_MAX_BODY", default_value_t = alfred_relay::DEFAULT_MAX_BODY)]
     max_body: usize,
-    /// Max concurrent requests + websockets per client IP.
+    /// Seconds for a whole request body to arrive (else 408). Raise it along with --max-body
+    /// when clients upload over slow lines.
+    #[arg(long, env = "ALFRED_RELAY_BODY_TIMEOUT", default_value_t = alfred_relay::DEFAULT_BODY_TIMEOUT.as_secs())]
+    body_timeout: u64,
+    /// Max concurrent requests + websockets per client IP (IPv6: per /64).
     #[arg(long, env = "ALFRED_RELAY_MAX_STREAMS_PER_IP", default_value_t = 32)]
     max_streams_per_ip: usize,
-    /// Global budget for buffered request bodies in flight (bytes).
+    /// Global budget for buffered request bodies in flight (bytes). One hub and one client
+    /// address can each hold a quarter of it.
     #[arg(long, env = "ALFRED_RELAY_INFLIGHT_BUDGET", default_value_t = 256 * 1024 * 1024)]
     inflight_budget: usize,
     /// TLS certificate chain (PEM). Requires the `tls` cargo feature.
@@ -74,6 +79,7 @@ async fn main() -> anyhow::Result<()> {
     cfg.max_hubs = args.max_hubs;
     cfg.registrations_per_ip_per_hour = args.registrations_per_hour;
     cfg.max_body = args.max_body.min(alfred_tunnel::proto::MAX_BODY);
+    cfg.body_timeout = std::time::Duration::from_secs(args.body_timeout.max(1));
     cfg.max_streams_per_ip = args.max_streams_per_ip.max(1);
     cfg.inflight_body_budget = args.inflight_budget.max(cfg.max_body);
     if cfg.domain.is_none() && !cfg.allow_path_mode {
@@ -120,7 +126,9 @@ async fn serve_tls(addr: SocketAddr, relay: std::sync::Arc<Relay>, cert: PathBuf
     #[allow(deprecated)]
     let _ = rustls::crypto::ring::default_provider().install_default();
     let tls = axum_server::tls_rustls::RustlsConfig::from_pem_file(cert, key).await?;
-    axum_server::bind_rustls(addr, tls).serve(alfred_relay::router(relay).into_make_service_with_connect_info::<SocketAddr>()).await?;
+    let mut server = axum_server::bind_rustls(addr, tls);
+    server.http_builder().http1().timer(hyper_util::rt::TokioTimer::new()).header_read_timeout(relay.config().header_timeout);
+    server.serve(alfred_relay::router(relay).into_make_service_with_connect_info::<SocketAddr>()).await?;
     Ok(())
 }
 

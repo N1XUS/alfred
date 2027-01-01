@@ -1,3 +1,4 @@
+import WebKit
 import XCTest
 @testable import Alfred
 
@@ -140,9 +141,28 @@ final class StateTests: XCTestCase {
 
     @MainActor
     func testWebBootstrapScriptEscapes() {
-        let s = HubWebView.bootstrapScript(origin: "http://h:1", token: "ab'\"</script>")
+        let s = HubWebView.bootstrapScript(base: URL(string: "http://h:1")!, token: "ab'\"</script>")
         XCTAssertTrue(s.contains(#""ab'\"<\/script>""#) || s.contains(#""ab'\"</script>""#))
         XCTAssertEqual(HubWebView.origin(of: URL(string: "http://alfred.local:8123/x")!), "http://alfred.local:8123")
+    }
+
+    func testWebViewStaysOnTheHub() {
+        func hub(_ url: String, _ base: String) -> Bool { HubWebView.isHub(URL(string: url)!, base: URL(string: base)!) }
+        XCTAssertTrue(hub("http://alfred.local:8123/#/rooms", "http://alfred.local:8123"))
+        XCTAssertFalse(hub("http://alfred.local:8124/", "http://alfred.local:8123"), "other port")
+        XCTAssertFalse(hub("https://alfred.local:8123/", "http://alfred.local:8123"), "other scheme")
+        XCTAssertFalse(hub("http://alfred.local:8123@evil.test/", "http://alfred.local:8123"), "user info is not the host")
+        // Path-mode relay: every hub behind it shares the origin.
+        XCTAssertTrue(hub("https://relay.test/h/ab12/#/", "https://relay.test/h/ab12"))
+        XCTAssertFalse(hub("https://relay.test/h/ab123/", "https://relay.test/h/ab12"))
+        XCTAssertFalse(hub("https://relay.test/", "https://relay.test/h/ab12/"))
+    }
+
+    func testWebViewComesBackToItsPage() {
+        let base = URL(string: "http://alfred.local:8123")!
+        XCTAssertEqual(HubWebView.start(base: base, route: "/rooms").absoluteString, "http://alfred.local:8123#/rooms")
+        XCTAssertEqual(HubWebView.start(base: base, route: nil), base)
+        XCTAssertEqual(HubWebView.start(base: base, route: "access=1"), base, "only UI routes")
     }
 }
 
@@ -159,5 +179,23 @@ final class ZoneMonitorTests: XCTestCase {
         _ = await (a, b, c)
         let n = await z.count
         XCTAssertEqual(n, 0)
+    }
+}
+
+/// The web view holds the token and reconnects by itself: closing must end it.
+@MainActor
+final class WebPageTests: XCTestCase {
+    func testClosingFreesTheWebView() async {
+        weak var web: WKWebView?
+        let holder: HubWebView.Holder = autoreleasepool {
+            let v = WKWebView()
+            web = v
+            return HubWebView.Holder(v)
+        }
+        XCTAssertNotNil(web)
+        autoreleasepool { holder.close() }
+        XCTAssertTrue(holder.subviews.isEmpty)
+        for _ in 0..<200 where web != nil { try? await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertNil(web, "nothing else keeps the page alive")
     }
 }

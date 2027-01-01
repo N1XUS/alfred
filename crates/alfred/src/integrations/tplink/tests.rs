@@ -548,9 +548,13 @@ async fn aes_tapo_plug_end_to_end() {
     let app = Router::new().route("/app", post(aes_app)).with_state(st.clone());
     let addr = crate::testkit::serve(app).await;
     let (h, _d) = hub();
-    // No /app/handshake1 route → KLAP probe 404s → AES.
+    // No /app/handshake1 route → KLAP probe 404s. Anything can answer like that, and AES
+    // hands over the account password: never without being told to.
     let user = "me@example.com";
-    setup(&h, json!({"host": addr.to_string(), "username": user, "password": "pw", "scan_interval": 60})).await.unwrap();
+    let e = setup(&h, json!({"host": addr.to_string(), "username": user, "password": "pw", "scan_interval": 60})).await.unwrap_err();
+    assert!(format!("{e:#}").contains("aes"), "{e:#}");
+    assert!(st.lock().s.is_none() && st.lock().log.is_empty(), "{:?}", st.lock().log);
+    setup(&h, json!({"host": addr.to_string(), "username": user, "password": "pw", "scan_interval": 60, "protocol": "aes"})).await.unwrap();
     let sw = h.states.domain("switch");
     assert_eq!(sw.len(), 1);
     assert_eq!((sw[0].state.as_str(), sw[0].attributes["friendly_name"].as_str()), ("off", Some("Coffee")));
@@ -560,6 +564,20 @@ async fn aes_tapo_plug_end_to_end() {
     let log = st.lock().log.clone();
     assert_eq!(log[0], "login_device token=");
     assert!(log.contains(&"set_device_info token=T0K".to_string()), "{log:?}");
+    // The hashed form goes first, the password itself only when the device refuses that.
+    let hashed = candidates(Some(user.into()), Some("pw".into())).len();
+    assert_eq!(log.iter().filter(|l| l.starts_with("login_device")).count(), hashed + 1, "{log:?}");
+}
+
+/// A scan reply is anyone's word: it cannot pick the protocol that hands over the password.
+#[test]
+fn a_scan_reply_cannot_choose_aes() {
+    let found = |enc: &str| {
+        let mut d = vec![0u8; 16];
+        d.extend(json!({"result": {"device_model": "P100", "ip": "10.0.0.5", "mgt_encrypt_schm": {"encrypt_type": enc, "http_port": 80}}}).to_string().bytes());
+        parse_reply("10.0.0.5:20002".parse().unwrap(), &d, true).unwrap().options.get("protocol").cloned()
+    };
+    assert_eq!((found("KLAP"), found("AES")), (Some(json!("klap")), None));
 }
 
 // ---------------------------------------------------------------- scan
@@ -1006,4 +1024,11 @@ async fn tapo_hub_firmware_update() {
     let s = h.states.get(&fw.entity_id).unwrap();
     assert_eq!((s.attributes["installed_version"].as_str(), s.attributes["in_progress"].as_bool()), (Some("1.5.10 Build 241010 Rel.100000"), Some(false)));
     assert_eq!(h.registry.device("tplink_3c_52_a1_00_11_22").unwrap().sw_version.as_deref(), Some("1.5.10 Build 241010 Rel.100000"));
+}
+
+#[test]
+fn a_huge_session_timeout_is_capped() {
+    for t in [u64::MAX, u64::MAX / 2, 0] {
+        assert!(expiry(Some(t)) <= std::time::Instant::now() + Duration::from_secs(86_400));
+    }
 }

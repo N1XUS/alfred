@@ -184,6 +184,7 @@ dependencies = [
  "clap",
  "futures",
  "hex",
+ "hyper-util",
  "reqwest",
  "rustls",
  "serde",

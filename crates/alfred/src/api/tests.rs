@@ -1404,6 +1404,7 @@ async fn plugin_install_and_registries_are_owner_only() {
     assert_ne!(st, StatusCode::FORBIDDEN, "owner may try to install");
 }
 
+mod access_gaps;
 /// Account and credential changes (fresh step-up, phone tokens, own account).
 mod accounts;
 /// Scripts / scenes / manual automation runs act with the caller's rights (#44).
