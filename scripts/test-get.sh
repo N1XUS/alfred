@@ -164,6 +164,41 @@ out="$(sh /get.sh --version $B 2>&1)" && bad "broken upgrade reported success" |
 /usr/local/bin/alfred --version | grep -q "$V" && pass "previous version restored" || bad "binary not restored"
 curl -fs http://127.0.0.1:8123/api/health >/dev/null && pass "hub back up after rollback" || bad "hub down after rollback"
 
+echo "== 4b. a version that first checks its database"
+# answers "starting" for 8 s, then either becomes ready or stops answering for good
+checking_build() { # version ready|dies
+  b="alfred-$1-linux-$ARCH"
+  mkdir -p "/srv/v$1" && cp -r "$d" "/tmp/stage/$b" && echo "$1" >"/tmp/stage/$b/VERSION"
+  cat >"/tmp/stage/$b/alfred" <<FAKE
+#!/bin/sh
+[ "\$1" = --version ] && { echo "alfred $1"; exit 0; }
+exec node -e '
+  const t = Date.now(), dies = "$2" === "dies";
+  require("http").createServer((q, r) => {
+    const starting = Date.now() - t < 8000;
+    if (!starting && dies) process.exit(1);
+    r.end(JSON.stringify(starting ? { status: "ok", starting: true, percent: 0 } : { status: "ok" }));
+  }).listen(8123);
+'
+FAKE
+  tar -C /tmp/stage -czf "/srv/v$1/alfred-linux-$ARCH.tar.gz" "$b"
+  (cd "/srv/v$1" && sha256sum "alfred-linux-$ARCH.tar.gz" >SHA256SUMS)
+  sign "/srv/v$1/alfred-linux-$ARCH.tar.gz"
+}
+checking_build 9.9.7 dies
+checking_build 9.9.8 ready
+out="$(sh /get.sh --version 9.9.7 2>&1)" && bad "a version that dies after the check reported success" || {
+  echo "$out" | grep -q "checks its stored data" && echo "$out" | grep -q "restoring $V" && pass "dies after the check: rolled back" || { echo "$out"; bad "no rollback after the check"; }
+}
+/usr/local/bin/alfred --version | grep -q "$V" && pass "previous version restored after the check" || bad "binary not restored after the check"
+if out="$(sh /get.sh --version 9.9.8 2>&1)"; then
+  echo "$out" | grep -q "checks its stored data" && pass "says that the database is being checked" || { echo "$out"; bad "no word about the check"; }
+  echo "$out" | grep -q "Alfred 9.9.8 is running" && ! curl -fs http://127.0.0.1:8123/api/health | grep -q starting && pass "says running only once it is ready" || { echo "$out"; bad "running too early"; }
+else
+  echo "$out"; bad "install of a checking version failed"
+fi
+sh /get.sh --archive "/srv/$TAG/alfred-linux-$ARCH.tar.gz" >/dev/null 2>&1 || bad "going back to $V"
+
 echo "== 5. bad input"
 cat /get.sh | sh -s -- -h | grep -q -- "--archive" && pass "-h works when piped" || bad "-h piped"
 out="$(sh /get.sh --port 9000 2>&1)" && bad "--port accepted" || pass "--port refused (port comes from alfred.toml)"

@@ -370,16 +370,18 @@ swap_in() { # src: atomically replace $BIN (copy next to it, flush, rename)
   cp -f "$1" "$BIN.new" && chmod 0755 "$BIN.new" && sync && mv -f "$BIN.new" "$BIN" && sync
 }
 
-healthy() {
+health() { # the hub's own report
   url="http://127.0.0.1:$PORT/api/health"
   if has curl; then
-    curl -fsS --max-time 3 "$url" 2>/dev/null | grep -q '"status":"ok"'
+    curl -fsS --max-time 3 "$url" 2>/dev/null
   elif has wget; then
-    wget -q -T 3 -O - "$url" 2>/dev/null | grep -q '"status":"ok"'
+    wget -q -T 3 -O - "$url" 2>/dev/null
   else
     return 1
   fi
 }
+
+healthy() { health | grep -q '"status":"ok"'; }
 
 wait_healthy() { # up to ~90 s: a Pi 2 takes a while on first start
   i=0
@@ -398,6 +400,49 @@ wait_healthy() { # up to ~90 s: a Pi 2 takes a while on first start
   done
   [ $TTY_OUT = 1 ] && printf '\n'
   return 1
+}
+
+# The hub answers "ok" with "starting":true while it checks a database that was not closed cleanly:
+# the new build runs, but nothing works yet. Wait for it, and tell how long it takes.
+# 0 = ready, 1 = it stopped answering for ~90 s, 2 = still checking after 30 minutes.
+wait_ready() {
+  silent=0 waited=0 told=0
+  while [ $waited -lt 1800 ]; do
+    report="$(health)" || report=""
+    case "$report" in
+      *'"starting":true'*)
+        silent=0
+        if [ $told = 0 ]; then
+          told=1
+          [ $TTY_OUT = 1 ] && printf '\r%60s\r' ''
+          info "Alfred runs, and first checks its stored data: it was not closed cleanly last time."
+          info "On a Raspberry Pi this can take 10 minutes or more. Leave it plugged in and do not restart it."
+        fi
+        ;;
+      *'"status":"ok"'*)
+        [ $TTY_OUT = 1 ] && [ $told = 1 ] && printf '\r%60s\r' ''
+        return 0
+        ;;
+      *)
+        silent=$((silent + 1))
+        if [ $silent -ge 45 ]; then
+          [ $TTY_OUT = 1 ] && printf '\n'
+          return 1
+        fi
+        ;;
+    esac
+    sleep 2
+    waited=$((waited + 2))
+    if [ $told = 1 ]; then
+      if [ $TTY_OUT = 1 ]; then
+        printf '\r  checking stored data… %s min %s s ' $((waited / 60)) $((waited % 60))
+      elif [ $((waited % 60)) -eq 0 ]; then
+        info "still checking stored data… $((waited / 60)) min"
+      fi
+    fi
+  done
+  [ $TTY_OUT = 1 ] && printf '\n'
+  return 2
 }
 
 as_alfred() { # run a command as the alfred user
@@ -629,14 +674,27 @@ install_alfred() {
   systemctl enable --quiet alfred
   systemctl enable --now --quiet alfred-update.path
   systemctl restart alfred
+  ready=1
   if wait_healthy; then
+    ready=0
+    wait_ready || ready=$?
+  fi
+  if [ $ready = 0 ]; then
     ok "Alfred $VERSION is running"
+  elif [ $ready = 2 ]; then
+    warn "Alfred $VERSION is installed and still checks its stored data. It opens by itself when that is done."
   elif [ -f "$LIB/alfred.prev" ] && [ -n "$current" ]; then
     warn "The new version did not start; restoring $current"
     systemctl stop alfred || true
     swap_in "$LIB/alfred.prev" || die "could not restore $LIB/alfred.prev; see: journalctl -u alfred -n 50"
     systemctl start alfred
-    wait_healthy && ok "Alfred $current is running again"
+    if wait_healthy; then
+      if wait_ready; then
+        ok "Alfred $current is running again"
+      else
+        warn "Alfred $current is back, but not ready yet"
+      fi
+    fi
     die "upgrade to $VERSION failed; see: journalctl -u alfred -n 50"
   else
     die "Alfred did not start; see: journalctl -u alfred -n 50"

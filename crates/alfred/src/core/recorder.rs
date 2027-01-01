@@ -22,7 +22,9 @@ impl Default for RecorderConfig {
     }
 }
 
-pub fn spawn(hub: Arc<Hub>, cfg: RecorderConfig) {
+/// The task ends by itself on shutdown, once the last batch and the states are written: wait for it
+/// before closing the database.
+pub fn spawn(hub: Arc<Hub>, cfg: RecorderConfig) -> tokio::task::JoinHandle<()> {
     let mut rx = hub.bus.subscribe();
     let mut shutdown = hub.shutdown_signal();
     tokio::spawn(async move {
@@ -58,7 +60,7 @@ pub fn spawn(hub: Arc<Hub>, cfg: RecorderConfig) {
                 }
             }
         }
-    });
+    })
 }
 
 async fn flush_now(hub: &Arc<Hub>, hist: &mut Vec<(String, HistoryPoint)>, log: &mut Vec<LogbookEntry>) {
